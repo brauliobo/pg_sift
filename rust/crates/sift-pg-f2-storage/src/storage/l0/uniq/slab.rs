@@ -763,7 +763,7 @@ pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_uniq_slab_prune(
+pub unsafe fn sift_r3_uniq_slab_prune(
     index: *mut c_void,
     heap: *mut c_void,
     mut plan: *const c_void,

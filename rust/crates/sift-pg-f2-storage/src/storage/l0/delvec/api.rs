@@ -9,13 +9,12 @@ use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::l0::delvec::dv_delta_exports::{
     sift_r3_dv_consolidate, sift_r3_dv_dirty_granules, sift_r3_dv_part_ndead,
     sift_r3_dv_refresh_desc, sift_r3_dv_stamp, sift_r3_dvd_deserialize,
-    sift_r3_dvd_deserialize_packed, sift_r3_dvd_read_tail,
+    sift_r3_dvd_deserialize_packed,
 };
 use crate::f2::storage::l0::delvec::dv_exports::{
     sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_image_merge, sift_r3_dv_image_read,
     sift_r3_dv_mask64, sift_r3_dv_read_stream, sift_r3_dv_row_deleted, sift_r3_dv_settle,
     sift_r3_dv_settle_part, sift_r3_dv_visible_rows, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
-    sift_r3_dv_write,
 };
 use crate::f2::storage::l0::delvec::{
     CChainStamp, CDv, CDvGran, CDvImage, CDvMark, CDvOps, CDvWalk, CXidCacheBuf,
@@ -23,11 +22,7 @@ use crate::f2::storage::l0::delvec::{
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dv_row_deleted`.
-pub unsafe extern "C" fn sift_dv_row_deleted(
-    g: *const CDvGran,
-    row: u16,
-    xc: *mut CXidCacheBuf,
-) -> bool {
+pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCacheBuf) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -71,11 +66,7 @@ pub unsafe extern "C" fn sift_dv_visible_rows(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dv_settle`.
-pub unsafe extern "C" fn sift_dv_settle(
-    dv: *const CDv,
-    horizon: u64,
-    stripped: *mut u64,
-) -> *mut CDv {
+pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: *mut u64) -> *mut CDv {
     let mut s = 0u64;
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     let out = unsafe {
@@ -86,23 +77,6 @@ pub unsafe extern "C" fn sift_dv_settle(
     // SAFETY: caller guarantees `stripped` is a valid writable `FullTransactionId *`.
     unsafe { *stripped = s };
     out
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_write`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_write(
-    rel: *mut c_void,
-    dv: *const CDv,
-    part_id: u32,
-    desc: *mut CPartDesc,
-) -> CExtent {
-    // SAFETY: `CExtent` is POD; `pg_rs_call_out` handles PG errors safely.
-    unsafe {
-        pg_rs_call_out(rel, zeroed(), |out, eb| {
-            sift_r3_dv_write(rel, dv, part_id, desc, out, eb)
-        })
-    }
 }
 
 /// # Safety
@@ -119,8 +93,7 @@ pub unsafe extern "C" fn sift_dv_extents(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_extents_push`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_extents_push(
+pub unsafe fn sift_dv_extents_push(
     rel: *mut c_void,
     d: *const CPartDesc,
     v: *mut *mut CExtent,
@@ -132,7 +105,6 @@ pub unsafe extern "C" fn sift_dv_extents_push(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_settle_part`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_settle_part(
     rel: *mut c_void,
     part_id: u32,
@@ -151,7 +123,7 @@ pub unsafe extern "C" fn sift_dv_settle_part(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_read_stream`.
-pub unsafe extern "C" fn sift_dv_read_stream(
+pub unsafe fn sift_dv_read_stream(
     rel: *mut c_void,
     desc: *const CPartDesc,
     _part_id: u32,
@@ -182,8 +154,7 @@ pub unsafe extern "C" fn sift_dv_read(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_walk_begin`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_walk_begin(
+pub unsafe fn sift_dv_walk_begin(
     w: *mut CDvWalk,
     rel: *mut c_void,
     desc: *const CPartDesc,
@@ -199,7 +170,7 @@ pub unsafe extern "C" fn sift_dv_walk_begin(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_walk_next`.
-pub unsafe extern "C" fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> bool {
+pub unsafe fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> bool {
     // SAFETY: `w` is a valid initialized `SiftDvWalk`.
     let rel = unsafe { (*w).rel };
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -208,8 +179,7 @@ pub unsafe extern "C" fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> 
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_image_read`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_image_read(
+pub unsafe fn sift_dv_image_read(
     rel: *mut c_void,
     desc: *const CPartDesc,
     granule_rows: *const u16,
@@ -225,8 +195,7 @@ pub unsafe extern "C" fn sift_dv_image_read(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dv_image_merge`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_image_merge(
+pub unsafe fn sift_dv_image_merge(
     img: *const CDvImage,
     marks: *const CDvMark,
     n: c_int,
@@ -251,26 +220,6 @@ pub unsafe extern "C" fn sift_dv_image_merge(
                 p,
                 eb,
             )
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dvd_read_tail`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dvd_read_tail(
-    dv: *mut CDv,
-    bytes: *const c_char,
-    from: u32,
-    len: u32,
-    granule_rows: *const u16,
-    ngranules: u32,
-    ops: *const CDvOps,
-) -> *const c_char {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |w, eb| {
-            sift_r3_dvd_read_tail(dv, bytes, from, len, granule_rows, ngranules, ops, w, eb)
         })
     }
 }
@@ -317,7 +266,7 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_stamp`.
-pub unsafe extern "C" fn sift_dv_stamp(rel: *mut c_void, dv_blk: u32) -> CChainStamp {
+pub unsafe fn sift_dv_stamp(rel: *mut c_void, dv_blk: u32) -> CChainStamp {
     // SAFETY: `CChainStamp` is POD; `pg_rs_call_out` handles PG errors safely.
     unsafe { pg_rs_call_out(rel, zeroed(), |c, eb| sift_r3_dv_stamp(rel, dv_blk, c, eb)) }
 }
@@ -366,7 +315,6 @@ pub unsafe extern "C" fn sift_dv_dirty_granules(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_consolidate`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_consolidate(
     rel: *mut c_void,
     part_id: u64,

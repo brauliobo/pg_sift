@@ -188,7 +188,7 @@ unsafe fn excl_lookup_key(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_cube_mask_stored(
+pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
     m: *const c_void,
     key_ord: u32,
     month: i32,
@@ -288,7 +288,7 @@ impl ExclReadCtx {
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_cube(
+pub unsafe fn sift_rs_f2a_scope_excl_cube(
     m: *const c_void,
     key_ord: u32,
     month: i32,
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_excl_cube(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
+pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     m: *const c_void,
     key_ord: u32,
     year: i32,
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_year_cube(
+pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
     m: *const c_void,
     key_ord: u32,
     year: i32,
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_excl_year_cube(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
+pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
     m: *const c_void,
     key_ord: u32,
     lo_day: i32,
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
 /// # Safety
 /// `m`, `day`, `has`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_days_cubes_stored(
+pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     m: *const c_void,
     key_ord: u32,
     lo_day: i32,
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_excl_days_cubes_stored(
 ///
 /// # Safety
 /// `m`, `months`, and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_months(
+pub unsafe fn sift_rs_f2a_scope_excl_months(
     m: *const c_void,
     key_ord: u32,
     months: *mut *mut i32,
@@ -588,7 +588,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_excl_months(
 ///
 /// # Safety
 /// `m` and `mask_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_ring_excl_mask_ord(
+pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
     m: *const c_void,
     ord: u32,
     ring: u32,
@@ -628,7 +628,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ring_excl_mask_ord(
 ///
 /// # Safety
 /// `m`, `r`, and `mask_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_ring_excl_mask(
+pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
     m: *const c_void,
     r: *const c_void,
     ring: u32,

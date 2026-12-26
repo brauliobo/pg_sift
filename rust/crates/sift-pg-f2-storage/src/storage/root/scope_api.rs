@@ -367,7 +367,7 @@ pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *cons
 
 // ---- 8. Granule Prefix-Int Promotion Bridge ----
 
-pub unsafe extern "C" fn sift_prefix_derive(
+pub unsafe fn sift_prefix_derive(
     col: *const CSiftColIn,
     n: c_int,
     cx: *mut CSiftPromoPrefix,

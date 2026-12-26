@@ -97,7 +97,7 @@ pub(crate) unsafe fn scube_group_sub_inner(
 ///
 /// # Safety
 /// `dst`, `src`, `loss`, and `mask_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_sub_tracked(
+pub unsafe fn sift_rs_f2a_scube_sub_tracked(
     dst: *mut SiftScopeCubeAccC,
     src_in: *const SiftScopeCubeAccC,
     need: SiftScopeNeedMaskC,
@@ -416,7 +416,7 @@ pub(crate) unsafe fn smonth_get_inner(
 ///
 /// # Safety
 /// `t` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_smonth_get(
+pub unsafe fn sift_rs_f2a_smonth_get(
     t: *mut SiftScopeMonthTableC,
     month_id: i32,
     shape: SiftScopeShapeC,
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_smonth_find(
 /// # Safety
 /// `t` and `r` must be valid; `sel`, `map`, and `bin_cut` may be null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_smonth_add_rows(
+pub unsafe fn sift_rs_f2a_smonth_add_rows(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     r: *const SiftScopeRowsC,
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_rs_f2a_smonth_add_rows(
 ///
 /// # Safety
 /// `t` and `src` must be valid; `map` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_smonth_merge_cube(
+pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     month_id: i32,
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_rs_f2a_smonth_merge_cube(
 ///
 /// # Safety
 /// `dst` and `src` must be valid; `map` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_smonth_merge(
+pub unsafe fn sift_rs_f2a_smonth_merge(
     dst: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     src: *const SiftScopeMonthTableC,
@@ -542,7 +542,7 @@ pub unsafe extern "C" fn sift_rs_f2a_smonth_merge(
 
 /// # Safety
 /// `t` must be valid.
-pub unsafe extern "C" fn sift_smonth_bytes(t: *const SiftScopeMonthTableC) -> usize {
+pub unsafe fn sift_smonth_bytes(t: *const SiftScopeMonthTableC) -> usize {
     // SAFETY: `t` is valid.
     let tr = unsafe { &*t };
     tr.bytes + (tr.ht_cap as usize) * size_of::<u32>()

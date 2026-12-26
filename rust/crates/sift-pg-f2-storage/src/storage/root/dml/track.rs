@@ -532,7 +532,6 @@ pub unsafe extern "C" fn sift_f2_track_state(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_reconcile(index: *mut c_void) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_reconcile_try(index, eb)) };
 }

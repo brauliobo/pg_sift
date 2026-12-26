@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_route_member(
+pub unsafe fn sift_rs_f2a_route_member(
     arg: *mut c_void,
     at: u32,
     out: *mut SiftScopeMemberSpanC,
@@ -18,7 +18,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_member(
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_route_ordinal(
+pub unsafe fn sift_rs_f2a_route_ordinal(
     arg: *mut c_void,
     pos: u64,
     out: *mut u32,
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_ordinal(
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_route_key(
+pub unsafe fn sift_rs_f2a_route_key(
     arg: *mut c_void,
     pos: u32,
     out: *mut i64,
@@ -192,7 +192,7 @@ unsafe fn meta_route_info(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_ent_route(
+pub unsafe fn sift_rs_f2a_scope_ent_route(
     m: *const c_void,
     entity_id: i64,
     homes: *mut i64,
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ent_route(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_member_keys(
+pub unsafe fn sift_rs_f2a_scope_member_keys(
     m: *const c_void,
     member: i64,
     keys: *mut i64,
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_member_keys(
 ///
 /// # Safety
 /// `m` and `exact_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_member_keys_exact(
+pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     m: *const c_void,
     exact_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_member_keys_exact(
 ///
 /// # Safety
 /// `m`, `max_part_gen`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_ent_route_gen(
+pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     m: *const c_void,
     max_part_gen: *mut u64,
     ok_out: *mut bool,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ent_route_gen(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_member_pairmap(
+pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     m: *const c_void,
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,

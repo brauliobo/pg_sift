@@ -15,7 +15,6 @@ use crate::guard::run_ffi;
 
 use super::pin_win::*;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
     let wr = unsafe { &mut *w.cast::<PinWin>() };
     if wr.tid_job != jobno {
@@ -47,8 +46,7 @@ pub unsafe extern "C" fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) 
     wr.tids[row as usize]
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
+pub unsafe fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
     let wr = unsafe { &*w };
     let job = &wr.jobs[jobno as usize];
     let pt = &wr.parts[job.part as usize];
@@ -273,7 +271,6 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_slot_view_a(
     sl: *const c_void,
     a: *mut c_void,

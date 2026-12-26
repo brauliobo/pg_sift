@@ -214,21 +214,6 @@ pub(crate) unsafe fn set_high_water_inner(
     Ok(())
 }
 
-/// Direct C-ABI export replacing `sift_fsm_set_high_water`.
-///
-/// # Safety
-/// `c` and `x` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_set_high_water(
-    c: *mut CFsmCtx,
-    x: *mut CSiftXlog,
-    high_water: u32,
-) {
-    // SAFETY: `c` is valid.
-    let rel = unsafe { (*c).rel };
-    pg_call_res(rel, || unsafe { set_high_water_inner(&*c, x, high_water) });
-}
-
 pub(crate) unsafe fn set_chain_flag_inner(
     c: &CFsmCtx,
     x: *mut CSiftXlog,
@@ -257,8 +242,7 @@ pub(crate) unsafe fn set_chain_flag_inner(
 ///
 /// # Safety
 /// `c` must be a valid `FsmCtx` with locked `buf0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_high_water(c: *mut CFsmCtx) -> u32 {
+pub unsafe fn sift_fsm_high_water(c: *mut CFsmCtx) -> u32 {
     // SAFETY: reads `high_water` from locked block 0 buffer.
     unsafe {
         let p0 = sift_f2_pg_buf_page((*c).buf0);
@@ -271,15 +255,6 @@ pub(crate) fn high_water_check_inner(start: u32, n: u32) -> Result<(), SiftError
         // SAFETY: validates high-water addition bounds.
         unsafe { sift_rs_fsm_high_water_check(start, n, eb) }
     })
-}
-
-/// Direct C-ABI export replacing `sift_fsm_high_water_check`.
-///
-/// # Safety
-/// `rel` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_high_water_check(rel: *mut c_void, start: u32, n: u32) {
-    pg_call_res(rel, || high_water_check_inner(start, n));
 }
 
 pub(crate) unsafe fn pop_class_in_inner(
@@ -543,22 +518,6 @@ pub(crate) unsafe fn alloc_reused_locked_inner(
         sift_rs_fsm_alloc_reused_locked(c.cast(), want_blocks, &mut found, out, eb)
     })?;
     Ok(found)
-}
-
-/// Direct C-ABI export replacing `sift_fsm_alloc_reused_locked`.
-///
-/// # Safety
-/// `c` and `out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_alloc_reused_locked(
-    c: *mut CFsmCtx,
-    want_blocks: u32,
-    out: *mut CSiftExtent,
-) -> bool {
-    let rel = unsafe { (*c).rel };
-    pg_call_res(rel, || unsafe {
-        alloc_reused_locked_inner(c, want_blocks, out)
-    })
 }
 
 pub(crate) fn alloc_below_inner(

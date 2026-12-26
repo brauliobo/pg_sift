@@ -258,7 +258,6 @@ pub(crate) unsafe fn sift_maint_par_drain(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_maint_window`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_window(
     rel: *mut c_void,
     window: *mut CSiftMaintWindow,

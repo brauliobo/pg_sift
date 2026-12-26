@@ -462,13 +462,13 @@ const fn plannable(p: &SiftPartDesc, level: u8, cold: bool) -> bool {
     p.level == level && (p.ext_flags & SIFT_PART_EXT_REMOTE) == 0 && part_is_cold(p) == cold
 }
 
-pub extern "C" fn sift_compact_l1_threshold() -> u32 {
+pub fn sift_compact_l1_threshold() -> u32 {
     let fanout = eff_limit(0, SIFT_COMPACT_FANOUT as u64) as u32;
     let l1_max = eff_limit(3, SIFT_COMPACT_L1_MAX as u64) as u32;
     fanout.min(l1_max)
 }
 
-pub extern "C" fn sift_compact_l1_due(count: u32) -> bool {
+pub fn sift_compact_l1_due(count: u32) -> bool {
     count >= sift_compact_l1_threshold()
 }
 
@@ -601,7 +601,7 @@ pub(crate) fn sift_compact_l0_crowded_count(l0: u64, n: u32) -> bool {
 
 /// # Safety
 /// `entries` must hold `n` valid `SiftPartitionEntry` items when `n > 0`.
-pub unsafe extern "C" fn sift_compact_l0_pressure(
+pub unsafe fn sift_compact_l0_pressure(
     entries: *const SiftPartitionEntry,
     n: c_int,
 ) -> SiftCompactL0Pressure {

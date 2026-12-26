@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_r3_l0_href_chain_read(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_href_submit(
+pub unsafe fn sift_r3_l0_href_submit(
     gc: *mut c_void,
     ctx: *const c_void,
     loc: *const CRelFileLocator,
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_r3_href_io_spare_release(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_href_append(
+pub unsafe fn sift_r3_l0_href_append(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_r3_l0_href_append(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_href_append_deleting(
+pub unsafe fn sift_r3_l0_href_append_deleting(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,

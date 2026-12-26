@@ -17,7 +17,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 ///
 /// # Safety
 /// `out` and `err` are valid.
-pub unsafe extern "C" fn sift_rs_preagg_record_reusable(
+pub unsafe fn sift_rs_preagg_record_reusable(
     flags: u32,
     src_dv_gen: u64,
     src_ndead: u32,
@@ -55,7 +55,7 @@ pub unsafe extern "C" fn sift_rs_preagg_record_reusable(
 ///
 /// # Safety
 /// `sec` is null or covers `len` readable bytes; `verdict` and `err` are valid.
-pub unsafe extern "C" fn sift_rs_preagg_packed_dv_check(
+pub unsafe fn sift_rs_preagg_packed_dv_check(
     flags: u32,
     src_gen: u64,
     src_dv_gen: u64,
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_rs_preagg_packed_dv_check(
 ///
 /// # Safety
 /// `vals` and `nulls` cover `n` entries; `ok` and `err` are valid.
-pub unsafe extern "C" fn sift_rs_preagg_normalize_dim(
+pub unsafe fn sift_rs_preagg_normalize_dim(
     kind: u8,
     vals: *mut i64,
     nulls: *mut bool,

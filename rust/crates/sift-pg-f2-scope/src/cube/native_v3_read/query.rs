@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_v3_dayrange_cube(
+pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
     m: *const c_void,
     key_ord: u32,
     excl_mode: bool,
@@ -43,7 +43,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_dayrange_cube(
 /// # Safety
 /// `m`, `day`, `has`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_v3_days_cubes(
+pub unsafe fn sift_rs_f2a_v3_days_cubes(
     m: *const c_void,
     key_ord: u32,
     excl_mode: bool,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_days_cubes(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_excl_cube(
+pub unsafe fn sift_rs_f2a_v3_excl_cube(
     m: *const c_void,
     key_ord: u32,
     month: i32,
@@ -193,7 +193,7 @@ unsafe fn with_v3_excl_months(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_excl_year_cube(
+pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
     m: *const c_void,
     key_ord: u32,
     year: i32,
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_excl_year_cube(
 ///
 /// # Safety
 /// `m`, `months_out`, and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_key_months(
+pub unsafe fn sift_rs_f2a_v3_key_months(
     m: *const c_void,
     key_ord: u32,
     months_out: *mut *mut i32,
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_key_months(
 ///
 /// # Safety
 /// `m`, `months_out`, and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_excl_months(
+pub unsafe fn sift_rs_f2a_v3_excl_months(
     m: *const c_void,
     key_ord: u32,
     months_out: *mut *mut i32,
@@ -407,7 +407,7 @@ pub(crate) unsafe fn v3_contrib_span_inner(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_v3_contrib_span(
+pub unsafe fn sift_rs_f2a_v3_contrib_span(
     m: *const c_void,
     ord: u32,
     blob_sec: *mut *const c_void,
@@ -472,7 +472,7 @@ pub(crate) unsafe fn v3_contrib_entry_at_inner(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_v3_contrib_entry_at(
+pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     m: *const c_void,
     is_v3: bool,
     dir_off: u64,
@@ -491,7 +491,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_contrib_entry_at(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_v3_load_cold(
+pub unsafe fn sift_rs_f2a_v3_load_cold(
     old: *const c_void,
     r: *const SiftScopeL2RootC,
     old_ord: u32,

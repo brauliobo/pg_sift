@@ -145,7 +145,7 @@ pub(crate) fn shift_u32_checked(
 /// # Safety
 /// `what` and `out` must be valid.
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub unsafe extern "C" fn sift_rs_f2a_scope_shift_u32(
+pub unsafe fn sift_rs_f2a_scope_shift_u32(
     off: u32,
     delta: i64,
     what: *const c_char,
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_shift_u32(
 /// # Safety
 /// `d` and `out` must be valid.
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub unsafe extern "C" fn sift_rs_f2a_sdict_write(
+pub unsafe fn sift_rs_f2a_sdict_write(
     d: *const SiftScopeDictC,
     out: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sdict_write(
 ///
 /// # Safety
 /// `out`, `d`, and `wide` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sdict_write_stream(
+pub unsafe fn sift_rs_f2a_sdict_write_stream(
     out: *mut SiftScopeWriteC,
     d: *const SiftScopeDictC,
     wide: *mut bool,
@@ -332,7 +332,7 @@ fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64, err: *mut SiftErrBuf
 ///
 /// # Safety
 /// `out` and `refs` (for `n` entries) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_put_refs(
+pub unsafe fn sift_rs_f2a_put_refs(
     out: *mut StringInfoDataC,
     refs: *const SiftScopeGranRefC,
     n: u32,
@@ -357,10 +357,7 @@ pub unsafe extern "C" fn sift_rs_f2a_put_refs(
 ///
 /// # Safety
 /// `months` must be valid.
-pub unsafe extern "C" fn sift_scope_months_cover(
-    months: *const SiftScopeMonthTableC,
-    rows: u64,
-) -> bool {
+pub unsafe fn sift_scope_months_cover(months: *const SiftScopeMonthTableC, rows: u64) -> bool {
     // SAFETY: `months` is valid.
     let mt = unsafe { &*months };
     let mut in_months = 0u64;
@@ -576,7 +573,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_l2_block_ex(
 ///
 /// # Safety
 /// `arg` and `bytes` (for `n` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_write_flat(
+pub unsafe fn sift_rs_f2a_scope_write_flat(
     arg: *mut c_void,
     bytes: *const c_void,
     n: u64,

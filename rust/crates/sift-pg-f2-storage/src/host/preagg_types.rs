@@ -52,6 +52,14 @@ pub struct CF2HostOps {
     pub _tail: [u8; 16],
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CStoreScopeDecl {
+    pub _pad0: u64,
+    pub member_leaf: i32,
+    pub time_leaf: i32,
+}
+
 /// C-ABI mirror of `SiftF2Store` (`src/col/f2/store/store.h`, 592 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -68,7 +76,13 @@ pub struct CF2Store {
     pub leaf_attno: *mut i16,
     pub _mid2: [u8; 67],
     pub headerless: bool,
-    pub _mid3: [u8; 132],
+    pub key_cols: [u16; 8],
+    pub nkey: i32,
+    pub _mid3: [u8; 24],
+    pub nscopes: i32,
+    pub _pad1: u32,
+    pub scopes: *const CStoreScopeDecl,
+    pub _mid4: [u8; 72],
     pub spec: crate::f2::storage::l0::rowbuf::CPartSpec,
     pub host_data: *mut c_void,
 }

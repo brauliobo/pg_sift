@@ -283,12 +283,12 @@ unsafe fn window_head(w: *mut CClaimWindow) -> *mut c_int {
 }
 
 /// Returns `offsetof(ClaimWindow, head) + (workers + 1) * sizeof(int)`.
-pub extern "C" fn sift_rs_derived_sched_window_bytes(workers: c_int) -> usize {
+pub fn sift_rs_derived_sched_window_bytes(workers: c_int) -> usize {
     size_of::<CClaimWindow>() + ((workers + 1) as usize) * size_of::<c_int>()
 }
 
 /// Executes all claims assigned to participant `p` (`execute_claims`).
-pub unsafe extern "C" fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
+pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_host_sched_phase_visit(0);
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                             -1,
                             false,
                             false,
-                            crate::host::host().sift_bsort_bytes_cmp,
+                            crate::host::sift_bsort_bytes_cmp,
                             ptr::null_mut(),
                         );
                     }
@@ -636,7 +636,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
 }
 
 /// Dispatches whole + split parts across participants (`dispatch`).
-pub unsafe extern "C" fn sift_rs_derived_sched_dispatch(
+pub unsafe fn sift_rs_derived_sched_dispatch(
     s: *mut CSchedule,
     walk: *const c_void,
     use_sort: bool,
@@ -658,11 +658,11 @@ pub unsafe extern "C" fn sift_rs_derived_sched_dispatch(
         (*ledger).validated.part_gen = (*mw).version;
         (*out).pending = sift_spool_budget(8192);
         (*ledger).output = out.cast();
-        (*s).loads = MemoryContextAllocZero((*s).scratch, n * size_of::<u64>()).cast();
+        (*s).loads = MemoryContextAllocZero((*s).scratch.cast(), n * size_of::<u64>()).cast();
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_derived_claim_worker_cap((*s).vst.total, (*s).participants, &mut (*s).cap, eb)
         });
-        (*s).tail = MemoryContextAlloc((*s).scratch, n * size_of::<c_int>()).cast();
+        (*s).tail = MemoryContextAlloc((*s).scratch.cast(), n * size_of::<c_int>()).cast();
         let head = window_head(w);
         for i in 0..n {
             *head.add(i) = -1;

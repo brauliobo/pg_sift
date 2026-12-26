@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_l0_slab_write_part(
+pub unsafe fn sift_r3_l0_slab_write_part(
     rel: *mut c_void,
     part_id: u64,
     spec: *const c_void,
@@ -341,7 +341,7 @@ impl Drop for EncodedBatchesGuard {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_slab_append(
+pub unsafe fn sift_r3_l0_slab_append(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_append(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_slab_append_deleting(
+pub unsafe fn sift_r3_l0_slab_append_deleting(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -652,7 +652,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_append_deleting(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_slab_publish(
+pub unsafe fn sift_r3_l0_slab_publish(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,

@@ -270,7 +270,7 @@ unsafe fn emit_wrapped_sec(
 ///
 /// # Safety
 /// `em` and `recs` (for `nrecs`) must be valid; either `flat` or `stream` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_object(
+pub unsafe fn sift_rs_f2a_emit_object(
     flat: *mut StringInfoDataC,
     stream: *mut SiftScopeWriteC,
     em: *mut SiftEmitC,

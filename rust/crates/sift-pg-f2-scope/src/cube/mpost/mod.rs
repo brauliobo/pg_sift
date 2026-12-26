@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_f2a_mpost_rec_cmp(a: *const c_void, b: *const c_vo
 ///
 /// # Safety
 /// `a` and `mcxt` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_init(
+pub unsafe fn sift_rs_f2a_mpost_init(
     a: *mut SiftMpostAccC,
     mcxt: *mut HostMemCtx,
     budget: *mut SiftScopePoolBudgetC,
@@ -107,10 +107,7 @@ pub unsafe extern "C" fn sift_rs_f2a_mpost_init(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_close(
-    a: *mut SiftMpostAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `a` is valid.
     let ar = unsafe { &mut *a };
     if !ar.active {
@@ -130,7 +127,7 @@ pub unsafe extern "C" fn sift_rs_f2a_mpost_close(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_note(
+pub unsafe fn sift_rs_f2a_mpost_note(
     a: *mut SiftMpostAccC,
     part_id: u64,
     member: i64,
@@ -162,12 +159,7 @@ pub unsafe extern "C" fn sift_rs_f2a_mpost_note(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_mpost_note_coarse(
-    a: *mut SiftMpostAccC,
-    part_id: u64,
-    lo: i64,
-    hi: i64,
-) {
+pub unsafe fn sift_mpost_note_coarse(a: *mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
     // SAFETY: records phase visit and borrows `a`.
     let ar = unsafe {
         sift_f2a_phase_visit_mpost(0);
@@ -472,7 +464,7 @@ pub(crate) unsafe extern "C" fn sift_mpost_build_layout(
 ///
 /// # Safety
 /// `pl` and `global_out` must be valid.
-pub unsafe extern "C" fn sift_mpost_local_to_global(
+pub unsafe fn sift_mpost_local_to_global(
     pl: *const SiftMpostLayoutC,
     lg: u32,
     global_out: *mut u32,
@@ -505,7 +497,7 @@ pub unsafe extern "C" fn sift_mpost_local_to_global(
 ///
 /// # Safety
 /// `w` and `mcxt` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_mw_init(
+pub unsafe fn sift_rs_f2a_mpost_mw_init(
     w: *mut SiftMpostWriterC,
     mcxt: *mut HostMemCtx,
     pool_limit: u64,

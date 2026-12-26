@@ -397,7 +397,7 @@ unsafe fn join_share_outputs(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_par_write`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_par_write(
+pub unsafe fn sift_compact_par_write(
     rel: *mut c_void,
     part_id: u64,
     in_parts: *const CSiftPartDesc,
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_compact_par_write(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_par_run`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_par_run(
+pub unsafe fn sift_compact_par_run(
     rel: *mut c_void,
     part_id: u64,
     descs: *const CSiftPartDesc,

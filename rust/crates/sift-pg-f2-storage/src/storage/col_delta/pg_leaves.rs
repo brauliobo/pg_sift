@@ -94,15 +94,7 @@ struct CL0SlabPageData {
 }
 const _: () = assert!(size_of::<CL0SlabPageData>() == 40);
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CL0HeapRef {
-    bi_hi: u16,
-    bi_lo: u16,
-    ip_posid: u16,
-    flags: u16,
-    xmin: u32,
-}
+use crate::storage::l0::uniq::CL0HeapRef;
 const _: () = assert!(size_of::<CL0HeapRef>() == 12);
 
 #[repr(C)]
@@ -715,8 +707,8 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
                 for r in 0..usize::from(sl.page_rows) {
                     let hr = &*refs.add(r);
                     if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, hr.xmin, 0) {
-                        let bno = (u64::from(hr.bi_hi) << 16) | u64::from(hr.bi_lo);
-                        on_tid(arg, (bno << 16) | u64::from(hr.ip_posid));
+                        let bno = u64::from(hr.ctid.block());
+                        on_tid(arg, (bno << 16) | u64::from(hr.ctid.ip_posid));
                     }
                 }
             } else {

@@ -4,7 +4,7 @@
 use core::ffi::c_int;
 use core::ptr;
 
-use sift_f2_part::rel_view::{collect_exc_rows, expand_keyp_mask, scatter_copy};
+use sift_f2_part::rel_view::{collect_exc_rows, expand_keyp_mask};
 
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -13,12 +13,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 ///
 /// # Safety
 /// `mask` holds `(cnt + 63) / 64` `u64`s when `state == 2`; `dst` holds `cnt` `bool`s.
-pub unsafe extern "C" fn sift_f2rs_expand_keyp_mask(
-    state: c_int,
-    mask: *const u64,
-    cnt: u16,
-    dst: *mut bool,
-) {
+pub unsafe fn sift_f2rs_expand_keyp_mask(state: c_int, mask: *const u64, cnt: u16, dst: *mut bool) {
     let _ = ffi_guard!(ptr::null_mut(), {
         let n = usize::from(cnt);
         let words = n.div_ceil(64);
@@ -29,11 +24,12 @@ pub unsafe extern "C" fn sift_f2rs_expand_keyp_mask(
     });
 }
 
-/// Shared scatter helper for `sift_f2rs_scatter_*`.
+/// Scatters values into the destination rows.
 ///
 /// # Safety
 /// `rows` and `vals` hold `n` readable items; `dst` holds `dst_len` writable items.
-unsafe fn scatter_ffi<T: Copy>(
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn scatter<T: Copy>(
     rows: *const u16,
     vals: *const T,
     n: c_int,
@@ -51,76 +47,16 @@ unsafe fn scatter_ffi<T: Copy>(
                 opt_slice_mut(dst, dlen),
             )
         };
-        scatter_copy(rs, vs, d);
+        sift_f2_part::rel_view::scatter_copy(rs, vs, d);
         Ok(())
     });
-}
-
-/// Scatters `vals[0..n)` into `dst[rows[j]]`.
-///
-/// # Safety
-/// `rows` and `vals` hold `n` items; `dst` holds `dst_len` items.
-pub unsafe extern "C" fn sift_f2rs_scatter_i64(
-    rows: *const u16,
-    vals: *const i64,
-    n: c_int,
-    dst: *mut i64,
-    dst_len: c_int,
-) {
-    // SAFETY: forwarded to `scatter_ffi`.
-    unsafe { scatter_ffi(rows, vals, n, dst, dst_len) };
-}
-
-/// Scatters `vals[0..n)` into `dst[rows[j]]`.
-///
-/// # Safety
-/// `rows` and `vals` hold `n` items; `dst` holds `dst_len` items.
-pub unsafe extern "C" fn sift_f2rs_scatter_f64(
-    rows: *const u16,
-    vals: *const f64,
-    n: c_int,
-    dst: *mut f64,
-    dst_len: c_int,
-) {
-    // SAFETY: forwarded to `scatter_ffi`.
-    unsafe { scatter_ffi(rows, vals, n, dst, dst_len) };
-}
-
-/// Scatters `vals[0..n)` into `dst[rows[j]]`.
-///
-/// # Safety
-/// `rows` and `vals` hold `n` items; `dst` holds `dst_len` items.
-pub unsafe extern "C" fn sift_f2rs_scatter_u32(
-    rows: *const u16,
-    vals: *const u32,
-    n: c_int,
-    dst: *mut u32,
-    dst_len: c_int,
-) {
-    // SAFETY: forwarded to `scatter_ffi`.
-    unsafe { scatter_ffi(rows, vals, n, dst, dst_len) };
-}
-
-/// Scatters `vals[0..n)` into `dst[rows[j]]`.
-///
-/// # Safety
-/// `rows` and `vals` hold `n` items; `dst` holds `dst_len` items.
-pub unsafe extern "C" fn sift_f2rs_scatter_bool(
-    rows: *const u16,
-    vals: *const bool,
-    n: c_int,
-    dst: *mut bool,
-    dst_len: c_int,
-) {
-    // SAFETY: forwarded to `scatter_ffi`.
-    unsafe { scatter_ffi(rows, vals, n, dst, dst_len) };
 }
 
 /// Collects exception-payload row indices (`sift_f2_decode_payloads`).
 ///
 /// # Safety
 /// `isnull`, `tags`, and `rows_out` hold `n` entries.
-pub unsafe extern "C" fn sift_f2rs_collect_exc_rows(
+pub unsafe fn sift_f2rs_collect_exc_rows(
     isnull: *const bool,
     tags: *const u8,
     n: c_int,

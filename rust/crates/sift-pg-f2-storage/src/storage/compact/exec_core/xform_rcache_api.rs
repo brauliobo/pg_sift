@@ -650,7 +650,7 @@ pub(crate) unsafe fn read_root_try(
 
 /// # Safety
 /// `cache_pin` must be null or a `TransformRootPin *` created by `sift_xform_pg_attach_pin`.
-pub unsafe extern "C" fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
+pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
     // SAFETY: atomically zeroes `pin_id` and releases pin in Rust `RootCache`.
     unsafe {
         let id = sift_xform_pg_take_pin_id(cache_pin);
@@ -701,7 +701,7 @@ pub unsafe extern "C" fn sift_transform_root_cache_install(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_repoint`.
-pub unsafe extern "C" fn sift_transform_root_cache_repoint(
+pub unsafe fn sift_transform_root_cache_repoint(
     rel: *mut c_void,
     old_ref: *const CSiftManifestScopeRef,
     new_ref: *const CSiftManifestScopeRef,

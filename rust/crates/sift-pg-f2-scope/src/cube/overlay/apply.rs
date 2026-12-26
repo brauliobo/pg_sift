@@ -45,7 +45,7 @@ unsafe fn parts_clean(
 /// # Safety
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_overlay_key_cube(
+pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     shape: SiftScopeShapeC,
@@ -346,7 +346,7 @@ unsafe fn key_granules_slice(
 /// # Safety
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_overlay_slice(
+pub unsafe fn sift_rs_f2a_scope_overlay_slice(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     key: i64,

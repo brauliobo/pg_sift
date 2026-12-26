@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_transform_resolve_preagg(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_resolve_preagg_desc`.
-pub unsafe extern "C" fn sift_transform_resolve_preagg_desc(
+pub unsafe fn sift_transform_resolve_preagg_desc(
     base_rel: *mut c_void,
     desc: *const CSiftPartDesc,
     previous: *const c_void,
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_transform_has_folded(
 
 /// # Safety
 /// `c` must be null or point to a valid `SiftTransformPreaggCorrs`.
-pub unsafe extern "C" fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs) {
+pub unsafe fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs) {
     if c.is_null() {
         return;
     }
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_transform_preagg_corrs_free(c: *mut CSiftTransform
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_preagg_corrs`.
-pub unsafe extern "C" fn sift_transform_read_preagg_corrs(
+pub unsafe fn sift_transform_read_preagg_corrs(
     base_rel: *mut c_void,
     part: *const CSiftPart,
     previous: *const c_void,

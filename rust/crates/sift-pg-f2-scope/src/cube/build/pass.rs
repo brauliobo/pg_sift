@@ -54,7 +54,7 @@ unsafe fn part_gen_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u
 ///
 /// # Safety
 /// `b` and `src` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_on_granule(
+pub unsafe fn sift_rs_f2a_scope_build_on_granule(
     b: *mut c_void,
     src: *const c_void,
     gidx: u32,
@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_on_granule(
 ///
 /// # Safety
 /// `b` and `src` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_pass2(
+pub unsafe fn sift_rs_f2a_scope_build_pass2(
     b: *mut c_void,
     src: *const c_void,
     err: *mut SiftErrBuf,
@@ -478,7 +478,7 @@ unsafe fn build_pass_common(
 ///
 /// # Safety
 /// `b`, `src`, and `gidx` (for `n > 0`) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_pass_list(
+pub unsafe fn sift_rs_f2a_scope_build_pass_list(
     b: *mut c_void,
     src: *const c_void,
     gidx: *const u32,

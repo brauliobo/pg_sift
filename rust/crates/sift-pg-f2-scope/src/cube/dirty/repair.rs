@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `dst` must be valid.
-pub unsafe extern "C" fn sift_scube_set_time(
+pub unsafe fn sift_scube_set_time(
     dst: *mut SiftScopeCubeAccC,
     time_min: i64,
     time_max: i64,
@@ -557,7 +557,7 @@ unsafe fn cold_ensure_excl(
 ///
 /// # Safety
 /// `m`, `nd`, `days`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_fold_node_days(
+pub unsafe fn sift_rs_f2a_scope_fold_node_days(
     m: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     excl: bool,

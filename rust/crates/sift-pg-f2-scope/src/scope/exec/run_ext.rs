@@ -92,7 +92,7 @@ use crate::host::fmix64 as c_sift_fmix64;
 ///
 /// # Safety
 /// `ext`, `val_out`, and `null_out` must be valid pointers.
-pub unsafe extern "C" fn sift_f2_scope_ext_pk_lookup(
+pub unsafe fn sift_f2_scope_ext_pk_lookup(
     ext: *const c_void,
     join_idx: i32,
     pk: i64,
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_f2_scope_ext_pk_lookup(
 ///
 /// # Safety
 /// `sp`, `sc`, `dx`, `keys`, `dim_slot`, `inexact` must be valid pointers.
-pub unsafe extern "C" fn sift_f2_scope_ext_cell_matches(
+pub unsafe fn sift_f2_scope_ext_cell_matches(
     sp: *const c_void,
     sc: *const c_void,
     dx: *const c_void,
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_f2_scope_ext_cell_matches(
 ///
 /// # Safety
 /// `sp`, `sc`, `dx`, `keys`, `dim_slot`, `inexact` must be valid pointers (`ext` may be null).
-pub unsafe extern "C" fn sift_f2_scope_ext_filter_matches(
+pub unsafe fn sift_f2_scope_ext_filter_matches(
     sp: *const c_void,
     sc: *const c_void,
     dx: *const c_void,
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_f2_scope_ext_filter_matches(
 ///
 /// # Safety
 /// All pointers must be valid for their documented sizes.
-pub unsafe extern "C" fn sift_rs_scope_resolve_dim_out(
+pub unsafe fn sift_rs_scope_resolve_dim_out(
     sp: *const c_void,
     sc: *const c_void,
     ext: *const c_void,
@@ -489,7 +489,7 @@ fn find_or_insert_ext(
 ///
 /// # Safety
 /// All pointers must be valid; `ext` may be null for `sift_f2_scope_dim_emit`.
-pub unsafe extern "C" fn sift_rs_scope_dim_emit_common(
+pub unsafe fn sift_rs_scope_dim_emit_common(
     sp: *const c_void,
     sc: *mut c_void,
     dx: *const c_void,

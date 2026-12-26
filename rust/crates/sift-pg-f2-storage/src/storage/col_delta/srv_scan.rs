@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_cdi_remap_load(
 
 /// # Safety
 /// Backing entrypoint for C shim `sift_cdi_part_map`.
-pub unsafe extern "C" fn sift_cdi_part_map(
+pub unsafe fn sift_cdi_part_map(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -773,7 +773,7 @@ pub unsafe extern "C" fn sift_cdi_map_granule(
 
 /// # Safety
 /// Backing entrypoint for C shim `sift_cdi_map_remaps`.
-pub unsafe extern "C" fn sift_cdi_map_remaps(map: *const CSiftColDeltaPartMap, g: u32) -> bool {
+pub unsafe fn sift_cdi_map_remaps(map: *const CSiftColDeltaPartMap, g: u32) -> bool {
     // SAFETY: checks TID remap bit in granule map bloom.
     unsafe { gran_remaps(sift_cdi_map_granule(map, g)) }
 }

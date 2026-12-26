@@ -112,11 +112,7 @@ where
 ///
 /// # Safety
 /// `c` must be a valid `FsmCtx`.
-pub unsafe extern "C" fn sift_fsm_recycle_slabs_batch(
-    c: *mut c_void,
-    limit: u32,
-    truncating: bool,
-) -> u32 {
+pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncating: bool) -> u32 {
     let mut returned = 0u32;
     let mut left = limit;
 
@@ -255,7 +251,7 @@ pub(crate) unsafe fn sift_fsm_rehome_sparse_lists(c: *mut c_void, max_pages: u32
 ///
 /// # Safety
 /// `c` must be a valid `FsmCtx`.
-pub unsafe extern "C" fn sift_fsm_recycle_and_trim_slabs(c: *mut c_void, limit: u32) -> u32 {
+pub unsafe fn sift_fsm_recycle_and_trim_slabs(c: *mut c_void, limit: u32) -> u32 {
     // SAFETY: `c` is a valid `FsmCtx`.
     let (rel, _, _, keep_empty) = unsafe { ctx_info(c) };
     // SAFETY: pure shared-state query.
@@ -275,7 +271,7 @@ pub unsafe extern "C" fn sift_fsm_recycle_and_trim_slabs(c: *mut c_void, limit: 
 ///
 /// # Safety
 /// `c` must be a valid `FsmCtx`.
-pub unsafe extern "C" fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
+pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
     // SAFETY: `c` is a valid `FsmCtx`.
     let mut got = unsafe { sift_fsm_recycle_and_trim_slabs(c, limit) };
     if got == 0 {

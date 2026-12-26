@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_cow_write_pck2(
+pub unsafe fn sift_rs_f2a_cow_write_pck2(
     arg: *mut c_void,
     out: *mut c_void,
     err: *mut SiftErrBuf,
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_rs_f2a_cow_write_pck2(
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_cow_materialize(
+pub unsafe fn sift_rs_f2a_cow_materialize(
     arg: *mut c_void,
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_rs_f2a_cow_materialize(
 ///
 /// # Safety
 /// `arg` must be a `Box<CowOverlayState>` pointer.
-pub unsafe extern "C" fn sift_rs_f2a_cow_close(arg: *mut c_void) {
+pub unsafe fn sift_rs_f2a_cow_close(arg: *mut c_void) {
     // SAFETY: reclaims ownership of boxed `CowOverlayState`.
     let mut p = unsafe { Box::from_raw(arg.cast::<CowOverlayState>()) };
     let mut eb = SiftErrBuf::zeroed();
@@ -465,7 +465,7 @@ unsafe fn collect_cow_touched_keys(
 ///
 /// # Safety
 /// `pm`, `src`, `n`, and `keys_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_keys_touched(
+pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     pm: *const SiftScopePairMapC,
     src: *const c_void,
     lo: u32,
@@ -557,7 +557,7 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_collect_node_ents(
+pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     old: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     pm: *const SiftScopePairMapC,

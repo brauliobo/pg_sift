@@ -579,7 +579,7 @@ fn part_codecs_train_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_part_codecs_free(pc: *mut CPartCodecs) {
+pub unsafe fn sift_part_codecs_free(pc: *mut CPartCodecs) {
     if !pc.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_rb_ctx_delete((*pc).cx) };
@@ -588,7 +588,7 @@ pub unsafe extern "C" fn sift_part_codecs_free(pc: *mut CPartCodecs) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_codecs_train(
+pub unsafe fn sift_r3_part_codecs_train(
     rows: *const CRows,
     tier: c_int,
     dicts: *const *const CR3DictEnc,

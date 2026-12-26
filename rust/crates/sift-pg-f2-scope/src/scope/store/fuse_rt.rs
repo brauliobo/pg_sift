@@ -39,20 +39,7 @@ use crate::abi::consts::INVALID_DSA_POINTER;
 
 use crate::f2::consts::SIFT_SCOPE_PAR_MERGE_MAX_SRC;
 
-/// Exact C ABI mirror of `FuseScope` (35168 bytes).
-#[repr(C)]
-struct CFuseScope {
-    ord: i32,
-    _pad0: [u8; 60],
-    maps: [u8; 13320],
-    _pad1: [u8; 3400],
-    spec: [u8; 2688],
-    _pad2: [u8; 112],
-    merge_active: bool,
-    _pad3: [u8; 7],
-    merge_peak_bytes: u64,
-    merge_plan: [u8; 15568],
-}
+use super::w6_structs::CFuseScope;
 
 /// Exact C ABI mirror of `FuseHdr` (104 bytes, flexible `scope[]` follows).
 use crate::f2::scope::store::w6_structs::CFuseHdr;
@@ -352,7 +339,6 @@ unsafe fn fuse_run_scopes(
         let mut srcs: CFuseParSrcs = unsafe { core::mem::zeroed() };
         let mut pk = 0u64;
         let mut spec = fs.spec;
-        let maps = fs.maps;
         let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
         status = unsafe {
             sift_pg_fuse_pm_view(h_ptr.cast(), (fs as *const CFuseScope).cast(), &mut pm, err)
@@ -378,29 +364,14 @@ unsafe fn fuse_run_scopes(
                 live_cx: scx,
                 ..unsafe { core::mem::zeroed() }
             };
-            // Bind spec.map_meas (@2120), output (@2128=null), mem_budget (@2192), pool_limit (@2200), pool_budget (@2208)
-            unsafe {
-                ptr::write(
-                    spec.as_mut_ptr().add(2120).cast::<*const u8>(),
-                    maps.as_ptr(),
-                );
-                ptr::write(
-                    spec.as_mut_ptr().add(2128).cast::<*mut c_void>(),
-                    ptr::null_mut(),
-                );
-                ptr::write(spec.as_mut_ptr().add(2192).cast::<u64>(), h.mem_budget);
-                let plim =
-                    sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_pool_cap_div(h.mem_budget, 8));
-                ptr::write(spec.as_mut_ptr().add(2200).cast::<u64>(), plim);
-                ptr::write(
-                    spec.as_mut_ptr()
-                        .add(2208)
-                        .cast::<*mut CSiftScopePoolBudget>(),
-                    &raw mut pb,
-                );
-            }
+            spec.map_meas = &raw const fs.maps;
+            spec.list_meas = ptr::null();
+            spec.mem_budget = h.mem_budget;
+            spec.pool_limit =
+                sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_pool_cap_div(h.mem_budget, 8));
+            spec.pool_budget = (&raw mut pb).cast();
             let job = CScopeMergeJob {
-                spec: spec.as_ptr().cast(),
+                spec: (&raw const spec).cast(),
                 pm: &pm,
                 parts: pts,
                 part_ids: ptr::null(),
@@ -418,7 +389,7 @@ unsafe fn fuse_run_scopes(
             status = unsafe {
                 sift_pg_fuse_par_merge_worker(
                     &job,
-                    fs.merge_plan.as_mut_ptr().cast(),
+                    (&raw mut fs.merge_plan).cast(),
                     sfs,
                     pfx.as_ptr(),
                     scx,
@@ -574,7 +545,6 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                 };
                 let mut srcs: CFuseParSrcs = unsafe { core::mem::zeroed() };
                 let mut spec = fs.spec;
-                let maps = fs.maps;
                 let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
                 status = unsafe {
                     sift_pg_fuse_pm_view(
@@ -601,18 +571,10 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     };
                 }
                 if status == SiftStatus::Ok {
-                    unsafe {
-                        ptr::write(
-                            spec.as_mut_ptr().add(2120).cast::<*const u8>(),
-                            maps.as_ptr(),
-                        );
-                        ptr::write(
-                            spec.as_mut_ptr().add(2128).cast::<*mut c_void>(),
-                            ptr::null_mut(),
-                        );
-                    }
+                    spec.map_meas = &raw const fs.maps;
+                    spec.list_meas = ptr::null();
                     let job = CScopeMergeJob {
-                        spec: spec.as_ptr().cast(),
+                        spec: (&raw const spec).cast(),
                         pm: &pm,
                         parts: pl,
                         part_ids: ptr::null(),
@@ -630,7 +592,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                         sift_pg_fuse_par_merge_plan(
                             &job,
                             h.nparticipants,
-                            fs.merge_plan.as_mut_ptr().cast(),
+                            (&raw mut fs.merge_plan).cast(),
                             &mut fs.merge_active,
                             err,
                         )

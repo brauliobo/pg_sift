@@ -62,7 +62,7 @@ fn clip_span(s: CScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
 ///
 /// # Safety
 /// `to` and `from` must cover `len` non-overlapping bytes; `spans` holds `nspans` entries.
-pub unsafe extern "C" fn sift_scope_chunk_planes(
+pub unsafe fn sift_scope_chunk_planes(
     to: *mut u8,
     from: *const u8,
     off: u64,

@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_r3_stage_rows_among(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_stream_dead(
+pub unsafe fn sift_r3_stage_stream_dead(
     rel: *mut c_void,
     snap: *mut c_void,
     emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),
@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_r3_stage_stream_dead(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_dead(
+pub unsafe fn sift_r3_stage_dead(
     rel: *mut c_void,
     snap: *mut c_void,
     n_out: *mut c_int,
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_r3_stage_flush_with_deletes(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_flush_all(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_stage_flush_all(err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         let list: Vec<*mut c_void> = STAGES.with(|c| c.borrow().clone());
         let mut eb = SiftErrBuf::zeroed();

@@ -64,20 +64,7 @@ pub struct CSiftLineageEventHdr {
     pub pad: u16,
 }
 
-/// C-ABI mirror of `SiftLineageEvent` (96 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLineageEvent {
-    pub hdr: CSiftLineageEventHdr,
-    pub old_parts: *mut c_void,
-    pub old_fold: *mut u64,
-    pub folded_att_bloom: u64,
-    pub has_folded_bloom: bool,
-    pub _pad: [u8; 7],
-    pub new_parts: *mut c_void,
-    pub gran_map: *mut c_void,
-    pub folded: *mut c_void,
-}
+pub use crate::host::CSiftLineageEvent;
 
 /// C-ABI mirror of `SiftLineageLog` (40 bytes).
 pub use crate::host::CSiftLineageLog;
@@ -477,7 +464,7 @@ impl ResolveHost for PgResolveHost {
 /// # Safety
 /// `out_view` and `ok_out` must be writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_xform_resolve_preagg(
+pub unsafe fn sift_rs_xform_resolve_preagg(
     base_rel: *mut c_void,
     part_gen: u64,
     header_blk: u32,
@@ -574,7 +561,7 @@ pub unsafe extern "C" fn sift_rs_xform_resolve_preagg(
 ///
 /// # Safety
 /// `ok_out` must be writable.
-pub unsafe extern "C" fn sift_rs_xform_source_gens(
+pub unsafe fn sift_rs_xform_source_gens(
     base_rel: *mut c_void,
     part: *const c_void,
     part_gen: u64,
@@ -614,7 +601,7 @@ pub unsafe extern "C" fn sift_rs_xform_source_gens(
 ///
 /// # Safety
 /// `log_out` and `ok_out` must be writable.
-pub unsafe extern "C" fn sift_rs_xform_to_scope_log(
+pub unsafe fn sift_rs_xform_to_scope_log(
     rel: *mut c_void,
     log_out: *mut CSiftLineageLog,
     ok_out: *mut bool,
@@ -662,17 +649,29 @@ pub unsafe extern "C" fn sift_rs_xform_to_scope_log(
                             nfolded_upd: 0,
                             pad: 0,
                         },
-                        old_parts: opt_off_ptr::<c_void>(raw_ptr, m.old_off, u32::from(m.nold))
-                            .cast_mut(),
+                        old_parts: opt_off_ptr::<super::xform_draft::CSiftLineagePartRef>(
+                            raw_ptr,
+                            m.old_off,
+                            u32::from(m.nold),
+                        )
+                        .cast_mut(),
                         old_fold: opt_off_ptr::<u64>(raw_ptr, m.fold_off, u32::from(m.nold))
                             .cast_mut(),
                         folded_att_bloom: m.folded_att_bloom,
                         has_folded_bloom: m.has_folded_bloom,
                         _pad: [0; 7],
-                        new_parts: opt_off_ptr::<c_void>(raw_ptr, m.new_off, u32::from(m.nnew))
-                            .cast_mut(),
-                        gran_map: opt_off_ptr::<c_void>(raw_ptr, m.map_off, u32::from(m.nmap))
-                            .cast_mut(),
+                        new_parts: opt_off_ptr::<super::xform_draft::CSiftLineagePartRef>(
+                            raw_ptr,
+                            m.new_off,
+                            u32::from(m.nnew),
+                        )
+                        .cast_mut(),
+                        gran_map: opt_off_ptr::<super::xform_draft::CSiftLineageGranMap>(
+                            raw_ptr,
+                            m.map_off,
+                            u32::from(m.nmap),
+                        )
+                        .cast_mut(),
                         folded: ptr::null_mut(),
                     }
                 };
@@ -708,7 +707,7 @@ pub unsafe extern "C" fn sift_rs_xform_to_scope_log(
 ///
 /// # Safety
 /// `retired` holds `nretired` entries; `folded_out` is writable.
-pub unsafe extern "C" fn sift_rs_xform_has_folded(
+pub unsafe fn sift_rs_xform_has_folded(
     rel: *mut c_void,
     retired: *const u64,
     nretired: u32,
@@ -745,7 +744,7 @@ pub unsafe extern "C" fn sift_rs_xform_has_folded(
 ///
 /// # Safety
 /// `out` and `ok_out` must be writable.
-pub unsafe extern "C" fn sift_rs_xform_read_preagg_corrs(
+pub unsafe fn sift_rs_xform_read_preagg_corrs(
     base_rel: *mut c_void,
     part_gen: u64,
     previous: *const c_void,

@@ -160,7 +160,7 @@ unsafe fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: 
 
 /// # Safety
 /// `cx`, `cursors`, and `cut` are valid pointers.
-pub unsafe extern "C" fn sift_loser_tree_create(
+pub unsafe fn sift_loser_tree_create(
     cx: *mut HostMemCtx,
     cursors: *mut *mut c_void,
     k: c_int,
@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_loser_tree_create(
 
 /// # Safety
 /// `lt` is valid.
-pub unsafe extern "C" fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
+pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
     // SAFETY: `lt` and `lt.tree` are valid.
     let ltr = unsafe { &*lt };
     // SAFETY: `tree[0]` holds winner.
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c
 /// Called via `SIFT_RS_CALL` trampoline for `sift_loser_tree_advance`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_loser_tree_advance`.
-pub unsafe extern "C" fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
+pub unsafe fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut
     };
 }
 
-pub unsafe extern "C" fn sift_rs_loser_tree_advance(
+pub unsafe fn sift_rs_loser_tree_advance(
     lt: *mut CLoserTree,
     exhausted_idx: *mut c_int,
     err: *mut SiftErrBuf,
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_f2_stage_check_unique(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_stage_check_unique(
+pub unsafe fn sift_rs_f2_stage_check_unique(
     st_ptr: *mut c_void,
     bs: *mut c_void,
     next: *mut c_void,
@@ -328,10 +328,7 @@ pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut c_void) {
     unsafe { crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_rs_tier_check_remote(p_0, eb)) };
 }
 
-pub unsafe extern "C" fn sift_rs_tier_check_remote(
-    rel: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let mut nents: c_int = 0;
         let mut ents: *mut c_void = ptr::null_mut();
@@ -446,7 +443,7 @@ pub unsafe extern "C" fn sift_tier_host_open(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_tier_host_open(
+pub unsafe fn sift_rs_tier_host_open(
     rel: *mut c_void,
     d: *const c_void,
     image: *mut *mut c_char,
@@ -484,7 +481,7 @@ pub unsafe extern "C" fn sift_tier_host_prime(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_tier_host_prime(
+pub unsafe fn sift_rs_tier_host_prime(
     rel: *mut c_void,
     parts: *const *const c_void,
     n: c_int,
@@ -515,7 +512,7 @@ pub unsafe extern "C" fn sift_tier_host_pf_open(p_0: *mut c_void, p_1: *mut c_vo
     }
 }
 
-pub unsafe extern "C" fn sift_rs_tier_host_pf_open(
+pub unsafe fn sift_rs_tier_host_pf_open(
     rel: *mut c_void,
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
@@ -576,7 +573,7 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_tier_host_read_ranges(
+pub unsafe fn sift_rs_tier_host_read_ranges(
     rel: *mut c_void,
     remote: *mut c_void,
     ranges: *const c_void,
@@ -602,28 +599,28 @@ pub unsafe extern "C" fn sift_rs_tier_host_read_ranges(
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe extern "C" fn sift_tier_lock_compaction(rel: *mut c_void, part_id: u64) -> bool {
+pub unsafe fn sift_tier_lock_compaction(rel: *mut c_void, part_id: u64) -> bool {
     // SAFETY: acquires conditional partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_acquire(rel, part_id, 0, true) }
 }
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe extern "C" fn sift_tier_unlock_compaction(rel: *mut c_void, part_id: u64) {
+pub unsafe fn sift_tier_unlock_compaction(rel: *mut c_void, part_id: u64) {
     // SAFETY: releases partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 0) };
 }
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe extern "C" fn sift_tier_lock_part(rel: *mut c_void, part_id: u64) {
+pub unsafe fn sift_tier_lock_part(rel: *mut c_void, part_id: u64) {
     // SAFETY: acquires blocking partition change lock (`kind=1`).
     let _ = unsafe { sift_f2d_part_lock_acquire(rel, part_id, 1, false) };
 }
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-pub unsafe extern "C" fn sift_tier_unlock_part(rel: *mut c_void, part_id: u64) {
+pub unsafe fn sift_tier_unlock_part(rel: *mut c_void, part_id: u64) {
     // SAFETY: releases partition change lock (`kind=1`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 1) };
 }
@@ -633,7 +630,7 @@ pub unsafe extern "C" fn sift_tier_unlock_part(rel: *mut c_void, part_id: u64) {
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_tier_release_extents`.
-pub unsafe extern "C" fn sift_tier_release_extents(
+pub unsafe fn sift_tier_release_extents(
     p_0: *mut c_void,
     p_1: u64,
     p_2: *const c_void,
@@ -651,7 +648,7 @@ pub unsafe extern "C" fn sift_tier_release_extents(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_tier_release_extents(
+pub unsafe fn sift_rs_tier_release_extents(
     rel: *mut c_void,
     part_id: u64,
     parts: *const c_void,
@@ -726,14 +723,14 @@ pub unsafe extern "C" fn sift_rs_tier_release_extents(
 
 /* ---- 4. core/f2/manifest/anchor.c ---- */
 
-pub extern "C" fn sift_mf_anchor_evict() -> bool {
+pub fn sift_mf_anchor_evict() -> bool {
     // SAFETY: evicts one entry from PG-managed LRU.
     unsafe { sift_f2d_anchor_lru_evict() }
 }
 
 /// # Safety
 /// `loc`, `entry`, and `out` are valid pointers.
-pub unsafe extern "C" fn sift_mf_anchor_get(
+pub unsafe fn sift_mf_anchor_get(
     loc: *const CRelFileLocator,
     entry: *const c_void,
     out: *mut CColDeltaAnchor,
@@ -746,7 +743,7 @@ pub unsafe extern "C" fn sift_mf_anchor_get(
 
 /// # Safety
 /// `loc` and `entry` are valid pointers.
-pub unsafe extern "C" fn sift_mf_anchor_put(
+pub unsafe fn sift_mf_anchor_put(
     loc: *const CRelFileLocator,
     entry: *const c_void,
     a: CColDeltaAnchor,

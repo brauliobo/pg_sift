@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_xform_pg_cache_counted(hit: bool) {
     }
 }
 
-pub unsafe extern "C" fn sift_transform_has_preagg(rel: *mut c_void) -> bool {
+pub unsafe fn sift_transform_has_preagg(rel: *mut c_void) -> bool {
     unsafe {
         if !sift_f2c_rel_is_table(rel) {
             return sift_derived_has_preagg(rel);
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_transform_has_preagg(rel: *mut c_void) -> bool {
     }
 }
 
-pub unsafe extern "C" fn sift_transform_preagg_caps(
+pub unsafe fn sift_transform_preagg_caps(
     rel: *mut c_void,
     need_str_dicts: *mut bool,
     granule_only: *mut bool,

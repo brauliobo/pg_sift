@@ -252,7 +252,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
 /// # Safety
 /// `handle`, `dicts`, `cells`, `dist`, `ok_out`, and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_merge_emit_groups(
+pub unsafe fn sift_rs_preagg_merge_emit_groups(
     handle: *mut c_void,
     dicts: *const SiftPreaggMergeDictsC,
     cells: *mut SiftPartBuf,
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_emit_groups(
 /// # Safety
 /// All pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_pack_subtracted_cells(
+pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     cd: *mut SiftPreaggCubeDesc,
     cells_raw: *const u8,
     ncells: u32,
@@ -550,7 +550,7 @@ impl MergeRunHost for CMergeRunHost {
 /// # Safety
 /// All non-null input/output buffers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_build_gran_runs(
+pub unsafe fn sift_rs_preagg_build_gran_runs(
     sources: *const SiftCompactLineageSrcC,
     ns: u32,
     gmap: *const SiftCompactLineageGranC,

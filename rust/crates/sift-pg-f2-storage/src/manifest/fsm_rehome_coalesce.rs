@@ -91,7 +91,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_meta_move_active(rel: *mut c_void) -> b
 ///
 /// # Safety
 /// `rel` and `out_ok` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_move_meta_below(
+pub unsafe fn sift_rs_fsm_move_meta_below(
     rel: *mut c_void,
     cut: u32,
     pages: u32,
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_fsm_move_meta_below(
 ///
 /// # Safety
 /// `rel` and `out_ok` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_slab_room_below(
+pub unsafe fn sift_rs_fsm_slab_room_below(
     rel: *mut c_void,
     from: u32,
     out_ok: *mut bool,
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_rs_fsm_slab_room_below(
 ///
 /// # Safety
 /// `ctx` and `out_blk` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_rehome_list_page(
+pub unsafe fn sift_rs_fsm_rehome_list_page(
     ctx: *mut c_void,
     cls: c_int,
     prev: u32,
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_rs_fsm_rehome_list_page(
 ///
 /// # Safety
 /// `rel` and `out_moved` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_rehome_lists(
+pub unsafe fn sift_rs_fsm_rehome_lists(
     rel: *mut c_void,
     from: u32,
     out_moved: *mut u32,
@@ -326,7 +326,7 @@ fn read_u32_le(buf: &[u8], off: usize) -> u32 {
 ///
 /// # Safety
 /// `ctx` and `out_merged` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_coalesce_window(
+pub unsafe fn sift_rs_fsm_coalesce_window(
     ctx: *mut c_void,
     target: c_int,
     out_merged: *mut bool,

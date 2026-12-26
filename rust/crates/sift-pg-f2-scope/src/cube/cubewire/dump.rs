@@ -43,7 +43,7 @@ pub(crate) unsafe fn scube_read_slice(
 /// # Safety
 /// `s`, `a`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scube_read_needs(
+pub unsafe fn sift_rs_f2a_scube_read_needs(
     s: *const c_void,
     off: u64,
     len: u32,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_scube_read(
 ///
 /// # Safety
 /// `p` (for `len` bytes), `a`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_read_bytes(
+pub unsafe fn sift_rs_f2a_scube_read_bytes(
     p: *const c_char,
     len: u32,
     a: *mut SiftScopeCubeAccC,
@@ -179,7 +179,7 @@ fn get_leaf_nn(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scube_read_leaf_nn(
+pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     p: *const c_char,
     len: u32,
     meas_mask: SiftMeasMaskC,
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scube_read_leaf_nn(
 ///
 /// # Safety
 /// `out` and `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_dump(
+pub unsafe fn sift_rs_f2a_scube_dump(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
@@ -378,7 +378,7 @@ fn raw_take_pod<T: Copy>(c: &mut WireCurC, dst: &mut T) -> bool {
 ///
 /// # Safety
 /// `p` (for `len` bytes), `a`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_undump(
+pub unsafe fn sift_rs_f2a_scube_undump(
     p: *const c_char,
     len: u32,
     a: *mut SiftScopeCubeAccC,

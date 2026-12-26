@@ -221,7 +221,6 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut c_void, leaves: *const i16, n: i
 }
 
 /// Replaces `sift_f2s_pair_types` (`src/col/f2/scope/scope.c`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
     unsafe { sift_pg_w4_pair_types(member, key) }
 }
@@ -423,7 +422,8 @@ pub(crate) unsafe fn sift_f2_scope_open(
         base: rel,
         summaries: rel,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     let span = CSiftScopeSpan {
         lo: 0,

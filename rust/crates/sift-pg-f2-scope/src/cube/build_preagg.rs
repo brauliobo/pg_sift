@@ -493,7 +493,7 @@ fn key_members_overlap_zone(k: &KeyAccC, mz: &SiftScopeZoneC) -> bool {
 ///
 /// # Safety
 /// `b`, `src`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_try_preagg_part(
+pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     b: *mut c_void,
     src: *const c_void,
     base_gidx: u32,

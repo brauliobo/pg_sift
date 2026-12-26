@@ -19,9 +19,9 @@ use crate::f2::storage::abi::{sift_f2_pg_next_full_xid, sift_f2st_phase_visit};
 use crate::host::sift_cache_create_context;
 use crate::host::sift_horizon;
 
+use sift_pg_agg_exec::abi::pg_sys::GetMemoryChunkSpace;
 unsafe extern "C" {
     pub(crate) fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut c_void) -> *mut c_void;
-    fn GetMemoryChunkSpace(ptr: *mut c_void) -> usize;
     fn sift_col_options_skip_index(rel: *mut c_void) -> *const c_char;
     fn sift_col_options_time_slice(rel: *mut c_void) -> *const c_char;
 

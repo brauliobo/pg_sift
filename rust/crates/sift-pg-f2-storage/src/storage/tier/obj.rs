@@ -765,7 +765,7 @@ unsafe fn init_obj_common(
 
 /// # Safety
 /// `obj`, `part` must be valid; `err` may be null or valid writable `SiftTierErrC`.
-pub unsafe extern "C" fn sift_tier_obj_build(
+pub unsafe fn sift_tier_obj_build(
     obj: *mut SiftTierObjC,
     part: *const SiftTierPartSrcC,
     err: *mut SiftTierErrC,
@@ -809,7 +809,7 @@ pub unsafe extern "C" fn sift_tier_obj_build(
 
 /// # Safety
 /// `obj`, `part` must be valid; `err` may be null or valid writable `SiftTierErrC`.
-pub unsafe extern "C" fn sift_tier_obj_build_v2(
+pub unsafe fn sift_tier_obj_build_v2(
     obj: *mut SiftTierObjC,
     part: *const SiftTierPartSrcC,
     err: *mut SiftTierErrC,
@@ -884,7 +884,7 @@ pub unsafe extern "C" fn sift_tier_obj_build_v2(
 
 /// # Safety
 /// `obj` must be null or initialized by `sift_tier_obj_build{,_v2}`.
-pub unsafe extern "C" fn sift_tier_obj_free(obj: *mut SiftTierObjC) {
+pub unsafe fn sift_tier_obj_free(obj: *mut SiftTierObjC) {
     if obj.is_null() {
         return;
     }

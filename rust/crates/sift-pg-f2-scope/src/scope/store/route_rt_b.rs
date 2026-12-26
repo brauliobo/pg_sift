@@ -285,7 +285,8 @@ pub unsafe fn sift_f2_scope_build_router(
         base: rel,
         summaries: rel,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     unsafe { sift_f2_scope_build_router_storage(&st, ord, snap, keys, nkeys, km, span, mcxt) }
 }
@@ -553,7 +554,8 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
         base: rel,
         summaries: rel,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     for i in 0..npreds.max(0) as usize {
         let pred = unsafe { &*preds.add(i) };

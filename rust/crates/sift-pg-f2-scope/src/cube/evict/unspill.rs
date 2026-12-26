@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `b`, `k`, `sec`, and `nodes` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_unspill(
+pub unsafe fn sift_rs_f2a_sbld_unspill(
     b: *mut c_void,
     k: *mut KeyAccC,
     sec: *const SiftScopeSectionC,
@@ -232,7 +232,7 @@ unsafe fn drop_l2(
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_drop_l2_run(
+pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
     b: *mut c_void,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
@@ -428,7 +428,7 @@ unsafe fn envelope_room(b: *const c_void, used: usize) -> usize {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_room(b: *mut c_void, used: usize) -> usize {
+pub unsafe fn sift_rs_f2a_sbld_room(b: *mut c_void, used: usize) -> usize {
     // SAFETY: reads `budget` and envelope room.
     let v = unsafe { bld_view(b) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_room(b: *mut c_void, used: usize) -> u
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
+pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
     // SAFETY: reads build memory contexts and envelope stats.
     unsafe {
         let v = bld_view(b);
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_over_budget(b: *const c_void) -> bool {
+pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const c_void) -> bool {
     // SAFETY: reads `acc_cx` and `mcxt` allocation totals.
     unsafe {
         let v = bld_view(b.cast_mut());
@@ -494,10 +494,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_over_budget(b: *const c_void) -> bool 
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_enforce_budget(
-    b: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_enforce_budget(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: measures memory and cuts/evicts if needed.
     unsafe {
         sift_rs_f2a_sbld_measure(b);
@@ -552,7 +549,7 @@ unsafe fn sbld_cut_needed(
 ///
 /// # Safety
 /// `b` and `over_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_evict_if_over(
+pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     b: *mut c_void,
     over_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -664,7 +661,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_evict_if_over(
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_ensure_excl(
+pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
     b: *const c_void,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,

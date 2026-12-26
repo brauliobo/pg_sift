@@ -488,13 +488,13 @@ pub(crate) unsafe fn stage_merge_partition_impl(
     }
 }
 
-pub extern "C" fn sift_r3_f2_stage_own_fds(budget: usize, k: c_int) -> c_int {
+pub fn sift_r3_f2_stage_own_fds(budget: usize, k: c_int) -> c_int {
     stage_own_fds_impl(budget, k)
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_merge_fanin(
+pub unsafe fn sift_r3_f2_stage_merge_fanin(
     st: *const CF2Stage,
     slices: *const CStageSlice,
     k: c_int,
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn sift_f2_stage_reduce(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_reduce(
+pub unsafe fn sift_r3_f2_stage_reduce(
     st: *mut CF2Stage,
     merge_cx: *mut c_void,
     slices: *mut CStageSlice,
@@ -552,7 +552,7 @@ pub unsafe extern "C" fn sift_r3_f2_stage_reduce(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_merge_partition(
+pub unsafe fn sift_r3_f2_stage_merge_partition(
     st: *mut CF2Stage,
     bs: *mut c_void,
     part_idx: c_int,
@@ -567,7 +567,7 @@ pub unsafe extern "C" fn sift_r3_f2_stage_merge_partition(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_merge_serial(
+pub unsafe fn sift_r3_f2_stage_merge_serial(
     st_ptr: *mut CF2Stage,
     bs: *mut c_void,
     err: *mut SiftErrBuf,
@@ -599,7 +599,7 @@ pub unsafe extern "C" fn sift_r3_f2_stage_merge_serial(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_merge_parallel(
+pub unsafe fn sift_r3_f2_stage_merge_parallel(
     st_ptr: *mut CF2Stage,
     bs: *mut c_void,
     claims: *mut CStageClaims,

@@ -410,7 +410,7 @@ pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_p1_summary_begin(
+pub unsafe fn sift_r3_p1_summary_begin(
     f: *const CF2Rel,
     budget: usize,
     seed: u64,
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_r3_p1_summary_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_p1_summary_observe_rowbuf(
+pub unsafe fn sift_r3_p1_summary_observe_rowbuf(
     sum: *mut CP1WorkerSummary,
     rb: *const CRowBuf,
     err: *mut SiftErrBuf,
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_r3_p1_summary_observe_rowbuf(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_p1_summary_serialize(
+pub unsafe fn sift_r3_p1_summary_serialize(
     sum: *const CP1WorkerSummary,
     out_ptr: *mut *mut c_void,
     out_len: *mut usize,

@@ -192,7 +192,7 @@ unsafe fn save_time(
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_time_cut(
+pub unsafe fn sift_rs_f2a_sbld_time_cut(
     b: *mut c_void,
     k: *mut KeyAccC,
     finish: bool,
@@ -623,7 +623,7 @@ unsafe fn merge_time(
 ///
 /// # Safety
 /// `b`, `st_stream`, `k`, and `rec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_time_emit(
+pub unsafe fn sift_rs_f2a_sbld_time_emit(
     b: *mut c_void,
     st_stream: *mut c_void,
     k: *mut KeyAccC,

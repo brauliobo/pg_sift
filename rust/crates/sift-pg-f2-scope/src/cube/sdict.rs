@@ -21,7 +21,7 @@ use crate::f2::cube::{palloc_in, pfree, regrow_in, set_err};
 
 /// # Safety
 /// `d` must be valid; `mcxt` must be a valid host `MemoryContext`.
-pub unsafe extern "C" fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
+pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
     if d.is_null() {
         return;
     }
@@ -61,11 +61,7 @@ unsafe fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
 
 /// # Safety
 /// `d` must be initialized; `s` must be readable for `len` bytes when `len > 0`.
-pub unsafe extern "C" fn sift_sdict_intern(
-    d: *mut SiftScopeDictC,
-    s: *const c_char,
-    len: u32,
-) -> u32 {
+pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u32) -> u32 {
     // SAFETY: `d` is valid and `s` is readable for `len` bytes.
     unsafe {
         let dr = &mut *d;
@@ -140,7 +136,7 @@ pub unsafe extern "C" fn sift_sdict_intern(
 ///
 /// # Safety
 /// `m`, `len_out`, `owned`, and `out_ptr` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_scope_dict_get(
+pub unsafe fn sift_rs_f2a_scope_dict_get(
     m: *const c_void,
     code: u32,
     len_out: *mut u32,
@@ -209,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_dict_get(
 ///
 /// # Safety
 /// `m` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_scope_dict_count(
+pub unsafe fn sift_rs_f2a_scope_dict_count(
     m: *const c_void,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -237,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_dict_count(
 ///
 /// # Safety
 /// `m`, `s` (for `len` bytes when `len > 0`), and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_scope_dict_find(
+pub unsafe fn sift_rs_f2a_scope_dict_find(
     m: *const c_void,
     s: *const c_char,
     len: u32,

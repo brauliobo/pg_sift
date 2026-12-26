@@ -208,7 +208,7 @@ unsafe fn merge_column(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dict_merge_plan_from`.
-pub unsafe extern "C" fn sift_dict_merge_plan_from(
+pub unsafe fn sift_dict_merge_plan_from(
     p_0: *mut c_void,
     p_1: u32,
     p_2: *const *const c_void,
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_dict_merge_plan_from(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_dict_merge_plan_from(
+pub unsafe fn sift_rs_dict_merge_plan_from(
     rel: *mut c_void,
     part_id: u32,
     at: *const *const c_void,
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_dict_merge_plan_from(
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_dict_merge_spec`.
-pub unsafe extern "C" fn sift_dict_merge_spec(
+pub unsafe fn sift_dict_merge_spec(
     m: *const CDictMerge,
     spec: *const CSiftPartSpec,
 ) -> CSiftPartSpec {
@@ -434,11 +434,7 @@ pub unsafe extern "C" fn sift_dict_merge_spec(
     out
 }
 
-pub unsafe extern "C" fn sift_rs_dict_merge_spec(
-    m: *const CDictMerge,
-    spec: *const u8,
-    out: *mut u8,
-) {
+pub unsafe fn sift_rs_dict_merge_spec(m: *const CDictMerge, spec: *const u8, out: *mut u8) {
     // SAFETY: copies 176-byte `SiftPartSpec` and replaces `kinds` at offset 8.
     unsafe {
         ptr::copy_nonoverlapping(spec, out, 176);
@@ -449,7 +445,7 @@ pub unsafe extern "C" fn sift_rs_dict_merge_spec(
 
 /// # Safety
 /// `m`, `rb`, `cols`, and `res` are valid pointers.
-pub unsafe extern "C" fn sift_dict_merge_finish(
+pub unsafe fn sift_dict_merge_finish(
     m: *const CDictMerge,
     rb: *const c_void,
     cols: *mut u8,

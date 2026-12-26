@@ -6,7 +6,7 @@ use super::*;
 ///
 /// # Safety
 /// `b` must be valid; `out` and `output` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_emit(
+pub unsafe fn sift_rs_f2a_sbld_emit(
     b: *mut c_void,
     out: *mut StringInfoDataC,
     output: *mut SiftScopeWriteC,
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_emit(
 ///
 /// # Safety
 /// `b` must be valid; `out` and `stats` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_end(
+pub unsafe fn sift_rs_f2a_scope_build_end(
     b: *mut c_void,
     out: *mut StringInfoDataC,
     stats: *mut c_void,

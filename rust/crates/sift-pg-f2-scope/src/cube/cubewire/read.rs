@@ -664,7 +664,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
 /// # Safety
 /// `s`, `a`, and `ok_out` must be valid; `m` may be null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scube_read_ext(
+pub unsafe fn sift_rs_f2a_scube_read_ext(
     m: *const c_void,
     s: *const c_void,
     off: u64,

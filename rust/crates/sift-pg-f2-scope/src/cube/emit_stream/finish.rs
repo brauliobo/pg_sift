@@ -132,7 +132,7 @@ unsafe fn finish_desc_section(
 ///
 /// # Safety
 /// `st` and `em` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_finish(
+pub unsafe fn sift_rs_f2a_emit_stream_finish(
     st: *mut SiftEmitStreamState,
     em: *mut SiftEmitC,
     err: *mut SiftErrBuf,
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_finish(
 ///
 /// # Safety
 /// `st` may be null or valid.
-pub unsafe extern "C" fn sift_emit_stream_abort(st: *mut SiftEmitStreamState) {
+pub unsafe fn sift_emit_stream_abort(st: *mut SiftEmitStreamState) {
     // SAFETY: unwind-closes stream.
     unsafe { stream_close(st, true) };
 }
@@ -360,7 +360,7 @@ unsafe fn dump_shard_pool(
 ///
 /// # Safety
 /// `st`, `out`, and `ft` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_shard_finish(
+pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
     st: *mut SiftEmitStreamState,
     out: *mut SiftScopeWriteC,
     ft: *mut SiftParShardFooterC,
@@ -510,7 +510,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_shard_finish(
 ///
 /// # Safety
 /// `st` and `info` must be valid.
-pub unsafe extern "C" fn sift_emit_stream_stitch_info(
+pub unsafe fn sift_emit_stream_stitch_info(
     st: *mut SiftEmitStreamState,
     info: *mut SiftEmitStreamStitchC,
 ) {
@@ -554,7 +554,7 @@ pub unsafe extern "C" fn sift_emit_stream_stitch_info(
 ///
 /// # Safety
 /// `st` and `root` must be valid; `topk_bytes` must be valid for `topk_len` when `topk_len > 0`.
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_stitch_root(
+pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
     st: *mut SiftEmitStreamState,
     root: *mut SiftScopeL2RootC,
     topk_bytes: *const c_char,
@@ -616,7 +616,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_stitch_root(
 ///
 /// # Safety
 /// `rec` must be valid.
-pub unsafe extern "C" fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
+pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
     // SAFETY: `rec` is valid.
     let rr = unsafe { &mut *rec };
     // SAFETY: frees heap allocations owned by `rec`.

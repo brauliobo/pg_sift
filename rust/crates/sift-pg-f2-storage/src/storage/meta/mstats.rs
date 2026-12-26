@@ -129,7 +129,6 @@ pub fn sift_mstats_hash_i64(v: i64) -> u64 {
 
 /// # Safety
 /// `p` must be readable for `len` bytes when `len > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_hash_bytes(p: *const c_void, len: u32) -> u64 {
     let bytes = if len == 0 || p.is_null() {
         &[][..]
@@ -161,8 +160,7 @@ pub(crate) unsafe fn sift_mstats_ndv_add_hash(s: *mut SiftMStatsNdv, h: u64) {
 
 /// # Safety
 /// `dst` and `src` must point to valid `SiftMStatsNdv`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mstats_ndv_merge(dst: *mut SiftMStatsNdv, src: *const SiftMStatsNdv) {
+pub unsafe fn sift_mstats_ndv_merge(dst: *mut SiftMStatsNdv, src: *const SiftMStatsNdv) {
     if dst.is_null() || src.is_null() {
         return;
     }
@@ -177,8 +175,7 @@ pub unsafe extern "C" fn sift_mstats_ndv_merge(dst: *mut SiftMStatsNdv, src: *co
 
 /// # Safety
 /// `s` must point to a valid `SiftMStatsNdv`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mstats_ndv_estimate(s: *const SiftMStatsNdv) -> u64 {
+pub unsafe fn sift_mstats_ndv_estimate(s: *const SiftMStatsNdv) -> u64 {
     if s.is_null() {
         return 0;
     }
@@ -327,12 +324,7 @@ pub unsafe extern "C" fn sift_mstats_col_get(ms: *const SiftMStatsC, c: i32) -> 
 
 /// # Safety
 /// `ms` must be opened; `out` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mstats_col_ndv(
-    ms: *const SiftMStatsC,
-    c: i32,
-    out: *mut SiftMStatsNdv,
-) -> bool {
+pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: *mut SiftMStatsNdv) -> bool {
     if ms.is_null() || out.is_null() {
         return false;
     }

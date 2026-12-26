@@ -227,10 +227,7 @@ unsafe fn run_write(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_run_cut(
-    b: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_run_cut(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: updates cut stats and writes run.
     let (v, sp) = unsafe {
         let v = bld_view(b);
@@ -602,7 +599,7 @@ unsafe fn runs_merge_level(
 ///
 /// # Safety
 /// `b` must be valid; `out` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_runs_end(
+pub unsafe fn sift_rs_f2a_sbld_runs_end(
     b: *mut c_void,
     out: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
@@ -659,7 +656,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_runs_end(
 ///
 /// # Safety
 /// `b` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_raw_open(
+pub unsafe fn sift_rs_f2a_sbld_raw_open(
     b: *const c_void,
     out: *mut *mut SiftSbldRawIterState,
     err: *mut SiftErrBuf,
@@ -687,7 +684,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_raw_open(
 ///
 /// # Safety
 /// `b`, `it`, `l1_sec`, `nodes`, `nnodes`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_raw_next(
+pub unsafe fn sift_rs_f2a_sbld_raw_next(
     b: *mut c_void,
     it: *mut SiftSbldRawIterState,
     l1_sec: *const SiftScopeSectionC,
@@ -766,7 +763,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_raw_next(
 ///
 /// # Safety
 /// `it` must be null or returned by `sift_rs_f2a_sbld_raw_open`.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_raw_close(it: *mut SiftSbldRawIterState) {
+pub unsafe fn sift_rs_f2a_sbld_raw_close(it: *mut SiftSbldRawIterState) {
     if !it.is_null() {
         // SAFETY: drops boxed iterator state.
         unsafe { drop(Box::from_raw(it)) };

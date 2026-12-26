@@ -16,7 +16,7 @@ pub unsafe extern "C" fn sift_chunk_close(c: *mut CChunk) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_chunk_release_strs(c: *mut CChunk) {
+pub unsafe fn sift_chunk_release_strs(c: *mut CChunk) {
     if !c.is_null() {
         // SAFETY: caller passes a valid `SiftChunk`.
         chunk_release_strs_impl(unsafe { &mut *c });
@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_chunk_release_strs(c: *mut CChunk) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_chunk_rank_advance(
+pub unsafe fn sift_chunk_rank_advance(
     c: *const CChunk,
     cur_word: *mut c_int,
     cur_rank: *mut c_int,
@@ -42,14 +42,14 @@ pub unsafe extern "C" fn sift_chunk_rank_advance(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_chunk_rank(c: *const CChunk, row: c_int) -> c_int {
+pub unsafe fn sift_chunk_rank(c: *const CChunk, row: c_int) -> c_int {
     // SAFETY: caller passes a valid opened `SiftChunk`.
     chunk_rank_impl(unsafe { &*c }, row)
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_str_own_free(own: *mut CStrOwn) {
+pub unsafe fn sift_str_own_free(own: *mut CStrOwn) {
     if own.is_null() {
         return;
     }

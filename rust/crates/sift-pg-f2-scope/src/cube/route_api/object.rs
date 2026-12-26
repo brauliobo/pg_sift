@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_scope_meta_open_range(
 ///
 /// # Safety
 /// `m` and `base` must be valid.
-pub unsafe extern "C" fn sift_scope_meta_open_ex(
+pub unsafe fn sift_scope_meta_open_ex(
     m: *mut SiftScopeMetaC,
     base: *const c_char,
     len: u64,

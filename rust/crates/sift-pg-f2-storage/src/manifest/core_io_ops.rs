@@ -29,7 +29,7 @@ use super::{CSiftExtent, page_mut, page_ref, write_out_slice};
 ///
 /// # Safety
 /// `pagestart` must point to `nextents` readable `u64`s when `nextents > 0`.
-pub unsafe extern "C" fn sift_rs_ios_seek_range(
+pub unsafe fn sift_rs_ios_seek_range(
     pagestart: *const u64,
     nextents: u32,
     first_lpage: u64,
@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_rs_ios_seek_range(
 ///
 /// # Safety
 /// `reqs` holds `nreqs` readable `SiftBlockReq`s; `req_cursor`, `out_req_idx`, `out_blkno` writable.
-pub unsafe extern "C" fn sift_rs_ios_next_req(
+pub unsafe fn sift_rs_ios_next_req(
     reqs: *const SiftBlockReq,
     nreqs: u32,
     req_cursor: *mut u32,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_ios_next_req(
 /// # Safety
 /// `extents` and `pagestart` hold `nextents` readable entries; cursor and outputs writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_ios_next_range(
+pub unsafe fn sift_rs_ios_next_range(
     extents: *const CSiftExtent,
     pagestart: *const u64,
     nextents: u32,
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_rs_f2_meta_seal(page: *mut u8, struct_size: usize)
 ///
 /// # Safety
 /// `blks` must point to `n` readable `u32`s when `n > 0`.
-pub unsafe extern "C" fn sift_rs_f2_max_block_no(blks: *const u32, n: i32) -> u32 {
+pub unsafe fn sift_rs_f2_max_block_no(blks: *const u32, n: i32) -> u32 {
     if blks.is_null() || n <= 0 {
         return 0;
     }
@@ -231,11 +231,7 @@ pub unsafe extern "C" fn sift_rs_bulk_run_sort_extents(
 ///
 /// # Safety
 /// `extents` holds `n` readable `CSiftExtent`s when `n > 0`.
-pub unsafe extern "C" fn sift_rs_bulk_run_fresh(
-    extents: *const CSiftExtent,
-    n: i32,
-    blk: u32,
-) -> bool {
+pub unsafe fn sift_rs_bulk_run_fresh(extents: *const CSiftExtent, n: i32, blk: u32) -> bool {
     if extents.is_null() || n <= 0 {
         return false;
     }
@@ -249,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_bulk_run_fresh(
 ///
 /// # Safety
 /// `blks` holds `n` writable `u32`s.
-pub unsafe extern "C" fn sift_rs_block_walk_dedup(blks: *mut u32, n: usize) -> usize {
+pub unsafe fn sift_rs_block_walk_dedup(blks: *mut u32, n: usize) -> usize {
     if blks.is_null() || n == 0 {
         return 0;
     }
@@ -262,7 +258,7 @@ pub unsafe extern "C" fn sift_rs_block_walk_dedup(blks: *mut u32, n: usize) -> u
 ///
 /// # Safety
 /// `pool_seen` must be non-null and writable.
-pub unsafe extern "C" fn sift_rs_block_walk_mark_pool(
+pub unsafe fn sift_rs_block_walk_mark_pool(
     pool_lo: u32,
     pool_span: u32,
     start: u32,

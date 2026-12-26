@@ -6,7 +6,7 @@ use super::*;
 ///
 /// # Safety
 /// `a` and `slot_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_get(
+pub unsafe fn sift_rs_f2a_em_get(
     a: *mut SiftEntityMonthAccC,
     mut k: EmKeyC,
     part_ok: bool,
@@ -334,7 +334,7 @@ unsafe fn try_fold_rows_used(
 ///
 /// # Safety
 /// `src` must be valid; `a` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_em_add_cube(
+pub unsafe fn sift_rs_f2a_em_add_cube(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
     month_id: i32,
@@ -526,7 +526,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
 ///
 /// # Safety
 /// `a`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_finish(
+pub unsafe fn sift_rs_f2a_em_finish(
     a: *mut SiftEntityMonthAccC,
     out: *mut c_void,
     ok_out: *mut bool,

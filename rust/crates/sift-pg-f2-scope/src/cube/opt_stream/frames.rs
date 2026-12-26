@@ -155,7 +155,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
 ///
 /// # Safety
 /// `sec` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_opt_stream_verify(
+pub unsafe fn sift_rs_f2a_opt_stream_verify(
     sec: *const SiftScopeSectionC,
     expect_magic: u32,
     ok_out: *mut bool,
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_rs_f2a_opt_stream_verify(
 
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_opt_dset_present_mask(a: *const SiftScopeCubeAccC) -> u8 {
+pub unsafe fn sift_opt_dset_present_mask(a: *const SiftScopeCubeAccC) -> u8 {
     // SAFETY: `a` is valid.
     let ar = unsafe { &*a };
     let mut mask = 0u8;
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_opt_dset_present_mask(a: *const SiftScopeCubeAccC)
 
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_opt_group_present_mask(a: *const SiftScopeCubeAccC) -> u16 {
+pub unsafe fn sift_opt_group_present_mask(a: *const SiftScopeCubeAccC) -> u16 {
     // SAFETY: `a` is valid.
     let ar = unsafe { &*a };
     let mut mask = 0u16;
@@ -277,7 +277,7 @@ pub(crate) fn put_dset_frame_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, prese
 
 /// # Safety
 /// `c` and `a` must be valid.
-pub unsafe extern "C" fn sift_opt_get_one_dset(
+pub unsafe fn sift_opt_get_one_dset(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     d: u32,
@@ -359,7 +359,7 @@ pub(super) fn slice_sub_frame(c: &mut WireCurC, sl: u64, sub: &mut WireCurC) -> 
 
 /// # Safety
 /// `p` (for `len` bytes) and `a` must be valid.
-pub unsafe extern "C" fn sift_opt_get_dset_frame(
+pub unsafe fn sift_opt_get_dset_frame(
     p: *const c_char,
     len: u32,
     a: *mut SiftScopeCubeAccC,

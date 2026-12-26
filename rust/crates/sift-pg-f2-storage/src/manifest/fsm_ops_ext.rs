@@ -94,11 +94,7 @@ pub unsafe extern "C" fn sift_rs_fsm_check_root(
 ///
 /// # Safety
 /// `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_high_water_check(
-    start: u32,
-    n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_fsm_high_water_check(start: u32, n: u32, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, { high_water_check(BlockNo::new(start), n) })
 }
 
@@ -131,7 +127,7 @@ pub unsafe extern "C" fn sift_rs_fsm_pop_list_head(
 }
 
 /// Live `reclaim.c:xid_matured`.
-pub extern "C" fn sift_rs_fsm_xid_matured(
+pub fn sift_rs_fsm_xid_matured(
     safexid: u64,
     exclusive: bool,
     standby_horizon: u64,
@@ -153,7 +149,7 @@ pub extern "C" fn sift_rs_fsm_xid_matured(
 ///
 /// # Safety
 /// `m` is null or a valid `SiftFsmMetaPageData`.
-pub unsafe extern "C" fn sift_rs_fsm_fits_repack(m: *const SiftFsmMetaPageData) -> bool {
+pub unsafe fn sift_rs_fsm_fits_repack(m: *const SiftFsmMetaPageData) -> bool {
     // SAFETY: caller passes null or valid `SiftFsmMetaPageData`.
     unsafe { m.as_ref() }.is_some_and(fits_bounded_repack)
 }
@@ -218,7 +214,7 @@ pub unsafe extern "C" fn sift_rs_fsm_release_mvcc_in(
 /// # Safety
 /// All pointers valid for `n` promoted slots and `q_nentries` queue extents.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_apply_promoted(
+pub unsafe fn sift_rs_fsm_apply_promoted(
     meta: *mut SiftFsmMetaPageData,
     v2: *mut SiftFsmRootV2,
     q_extents: *mut SiftFsmExtent,
@@ -250,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_fsm_apply_promoted(
 /// # Safety
 /// `slabs[0..n]`, `on[0..n]`, `chain_hosts[0..n]`, `has_free_bits[0..words]`, `has_partial_bits[0..words]` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_index_slabs(
+pub unsafe fn sift_rs_fsm_index_slabs(
     slabs: *mut *mut SiftFsmSlab,
     on: *mut i32,
     chain_hosts: *const bool,
@@ -296,11 +292,7 @@ pub unsafe extern "C" fn sift_rs_fsm_index_slabs(
 ///
 /// # Safety
 /// `slab_ptrs` holds `n` valid pointers to `SiftFsmSlab` sorted by ascending `start`.
-pub unsafe extern "C" fn sift_rs_fsm_dir_find(
-    slab_ptrs: *const *const SiftFsmSlab,
-    n: u32,
-    blk: u32,
-) -> i32 {
+pub unsafe fn sift_rs_fsm_dir_find(slab_ptrs: *const *const SiftFsmSlab, n: u32, blk: u32) -> i32 {
     if slab_ptrs.is_null() || n == 0 {
         return -1;
     }

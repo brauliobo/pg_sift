@@ -354,7 +354,6 @@ unsafe fn rewrite_output_budget(spent: u64) -> u64 {
 
 /// # Safety
 /// Always safe to call on a PG backend.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vac_output_budget() -> u64 {
     // SAFETY: returns remaining write budget in maintenance step or `u64::MAX`.
     unsafe {
@@ -368,7 +367,6 @@ pub unsafe extern "C" fn sift_f2_vac_output_budget() -> u64 {
 
 /// # Safety
 /// Always safe to call on a PG backend.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
     // SAFETY: checks whether estimated write cost fits in step budget.
     unsafe {
@@ -447,7 +445,6 @@ pub unsafe fn sift_f2_vac_stage_chunk(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_vac_compact_group(
     rel: *mut c_void,
@@ -516,7 +513,7 @@ pub(crate) use super::vac_run_clean::{
 
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_vac_compact_partition(
+pub unsafe fn sift_f2_vac_compact_partition(
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,

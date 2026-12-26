@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `m` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_meta_ensure_topk(
+pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
     m: *mut SiftScopeMetaC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -109,7 +109,7 @@ unsafe fn open_footer_table<T>(
 ///
 /// # Safety
 /// `m`, `obj`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_meta_open_range(
+pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     m: *mut SiftScopeMetaC,
     obj: *const SiftScopeSectionC,
     flags: u32,
@@ -583,7 +583,7 @@ unsafe fn l2_find_ordinal(
 ///
 /// # Safety
 /// `m` and `res_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_l2_find_ord(
+pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
     m: *const SiftScopeMetaC,
     scope_key: i64,
     out: *mut SiftScopeL2RootC,
@@ -622,7 +622,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_l2_find_ord(
 ///
 /// # Safety
 /// `m`, `r`, and `ord_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_root_ordinal(
+pub unsafe fn sift_rs_f2a_scope_root_ordinal(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ord_out: *mut u32,

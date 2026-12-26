@@ -222,7 +222,7 @@ unsafe fn prepare_rmask<'a>(
 /// # Safety
 /// Pointers must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_rmask_build(
+pub unsafe fn sift_rs_f2a_scope_rmask_build(
     m: *const c_void,
     keys: *const i64,
     nkeys: u32,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_rmask_build(
 /// # Safety
 /// Pointers must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_rmask_members(
+pub unsafe fn sift_rs_f2a_scope_rmask_members(
     m: *const c_void,
     keys: *const i64,
     nkeys: u32,

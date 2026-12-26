@@ -126,8 +126,7 @@ const fn key_kind(kind: i32, hint: u8) -> u8 {
 
 /// # Safety
 /// `kinds`, `hints`, `flags` (nullable), and `spec` are valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_key_spec(
+pub unsafe fn sift_f2_key_spec(
     kinds: *const i32,
     hints: *const u8,
     flags: *const u8,
@@ -165,7 +164,7 @@ pub unsafe extern "C" fn sift_f2_key_spec(
 
 /// # Safety
 /// `ps` points to `SiftPartSpec`; `spec` is writable.
-pub unsafe extern "C" fn sift_f2_part_key_spec(ps: *const c_void, spec: *mut CKeySpec) -> bool {
+pub unsafe fn sift_f2_part_key_spec(ps: *const c_void, spec: *mut CKeySpec) -> bool {
     // SAFETY: `ps` points to a valid `SiftPartSpec`.
     let psr = unsafe { &*ps.cast::<CSiftPartSpec>() };
     let nsort = psr.nsort.max(0) as usize;
@@ -210,7 +209,7 @@ pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     out
 }
 
-pub unsafe extern "C" fn sift_rs_f2_store_rel(s: *const u8, out: *mut u8) {
+pub unsafe fn sift_rs_f2_store_rel(s: *const u8, out: *mut u8) {
     // SAFETY: `s` points to `SiftF2Store` and `out` is writable `SiftF2Rel`.
     unsafe {
         ptr::write_bytes(out, 0, core::mem::size_of::<CSiftF2Rel>());
@@ -622,7 +621,7 @@ pub unsafe extern "C" fn sift_part_key_marks(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_part_key_marks(
+pub unsafe fn sift_rs_part_key_marks(
     rel: *mut c_void,
     cpart: *const c_void,
     f: *const c_void,

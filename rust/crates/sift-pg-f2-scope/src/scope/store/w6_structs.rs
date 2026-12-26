@@ -148,7 +148,8 @@ pub struct CDerivedLinkEntry {
     pub src_gen: u64,
     pub derived_gen: u64,
     pub src_dv_gen: u64,
-    pub _tail: [u8; 8],
+    pub src_ndead: u32,
+    pub link_flags: u32,
 }
 
 /// C ABI mirror of `SiftDerivedRecord` (384 bytes).
@@ -157,7 +158,8 @@ pub struct CDerivedLinkEntry {
 pub struct CDerivedRecord {
     pub link: CDerivedLinkEntry,
     pub part: SiftPartDesc,
-    pub _tail: [u8; 40],
+    pub granule: u32,
+    pub _tail: [u8; 36],
 }
 
 /// C ABI mirror of `SiftDerivedLedger` (296 bytes).

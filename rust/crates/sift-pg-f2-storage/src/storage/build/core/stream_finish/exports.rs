@@ -4,7 +4,7 @@ use super::*;
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_stream_finish(
+pub unsafe fn sift_r3_part_stream_finish(
     w_raw: *mut c_void,
     ended_out: *mut *const CPendDelRec,
     nended_out: *mut c_int,
@@ -827,7 +827,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_finish(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
+pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
     // SAFETY: `w_raw` is null or a valid `SiftPartStreamWriter`.
     unsafe {
         if w_raw.is_null() {

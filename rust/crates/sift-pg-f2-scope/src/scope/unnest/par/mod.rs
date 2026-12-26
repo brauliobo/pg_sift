@@ -17,7 +17,6 @@ use crate::f2::scope::unnest::par_gen::{
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::{par_elem_keep, par_fold_slot, par_next_batch, par_redo};
-use crate::host::group_ops as sift_par_group_ops;
 use crate::host::sift_gather_width;
 use crate::host::sift_par_group_create;
 use crate::host::sift_par_pool_threads;
@@ -32,6 +31,7 @@ use crate::shared::CSiftParWordShape;
 use crate::shared::CSiftVec;
 use sift_abi::agg::SVEC_DICT32;
 use sift_abi::agg::SVEC_STRVIEW;
+use sift_pg_agg_exec::par::group_p2::sift_par_group_ops;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_core::sys::runtime::shm_par::CShmErr;
 
@@ -497,18 +497,18 @@ unsafe extern "C" fn op_phase1_cb(
 ) -> bool {
     let r = unsafe { &*ctx.cast::<UnParState>() };
     unsafe {
-        (sift_par_group_ops().phase1.unwrap_unchecked())(r.grp, t, lo, hi, sc.cast(), d, e.cast())
+        (sift_par_group_ops.phase1.unwrap_unchecked())(r.grp, t, lo, hi, sc.cast(), d, e.cast())
     }
 }
 
 unsafe extern "C" fn op_prepare_cb(ctx: *mut c_void, t: i32, e: *mut CShmErr) -> bool {
     let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops().prepare.unwrap_unchecked())(r.grp, t, e.cast()) }
+    unsafe { (sift_par_group_ops.prepare.unwrap_unchecked())(r.grp, t, e.cast()) }
 }
 
 unsafe extern "C" fn op_seal_cb(ctx: *mut c_void, np: *mut u32, e: *mut CShmErr) -> bool {
     let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops().seal.unwrap_unchecked())(r.grp, np, e.cast()) }
+    unsafe { (sift_par_group_ops.seal.unwrap_unchecked())(r.grp, np, e.cast()) }
 }
 
 unsafe extern "C" fn op_phase2_cb(
@@ -519,12 +519,12 @@ unsafe extern "C" fn op_phase2_cb(
     e: *mut CShmErr,
 ) -> bool {
     let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops().phase2.unwrap_unchecked())(r.grp, t, p, w.cast(), e.cast()) }
+    unsafe { (sift_par_group_ops.phase2.unwrap_unchecked())(r.grp, t, p, w.cast(), e.cast()) }
 }
 
 unsafe extern "C" fn op_finish_cb(ctx: *mut c_void) {
     let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops().finish.unwrap_unchecked())(r.grp) };
+    unsafe { (sift_par_group_ops.finish.unwrap_unchecked())(r.grp) };
 }
 
 unsafe extern "C" fn op_ovf_cb(_ctx: *mut c_void, _l: *const crate::shared::CParRange, _n: u32) {}

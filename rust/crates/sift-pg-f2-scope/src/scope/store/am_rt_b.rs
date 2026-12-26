@@ -126,24 +126,14 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         unsafe { *old }
     } else {
         let mut r: CDerivedRecord = unsafe { core::mem::zeroed() };
-        r.link = CDerivedLinkEntry {
-            src_gen: 1,
-            derived_gen: 0,
-            src_dv_gen: 0,
-            _tail: [0; 8],
-        };
+        r.link.src_gen = 1;
         r
     };
     let mut staging: CDerivedRecord = if !prev_staging.is_null() {
         unsafe { *prev_staging }
     } else {
         let mut r: CDerivedRecord = unsafe { core::mem::zeroed() };
-        r.link = CDerivedLinkEntry {
-            src_gen: SIFT_SCOPE_STAGING_SRC_GEN,
-            derived_gen: 0,
-            src_dv_gen: 0,
-            _tail: [0; 8],
-        };
+        r.link.src_gen = SIFT_SCOPE_STAGING_SRC_GEN;
         r
     };
     if build.trigger == SIFT_DTRIG_NONE && (old.is_null() || !prev_staging.is_null()) {

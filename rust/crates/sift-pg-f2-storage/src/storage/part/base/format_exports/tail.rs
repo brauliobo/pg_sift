@@ -4,7 +4,7 @@ use super::*;
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_in_memory(
+pub unsafe fn sift_r3_part_in_memory(
     rel: *mut c_void,
     pin_ptr: *const CPartIn,
     d_out: *mut CPartDesc,
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_move_tail_guarded(
+pub unsafe fn sift_r3_part_move_tail_guarded(
     rel: *mut c_void,
     part: *const c_void,
     cut: u32,

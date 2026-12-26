@@ -641,7 +641,7 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_skip_build`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_skip_build(
+pub unsafe fn sift_rs_skip_build(
     rows: *const c_void,
     gstart: *const c_int,
     ng_in: c_int,

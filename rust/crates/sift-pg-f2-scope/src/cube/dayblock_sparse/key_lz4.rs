@@ -40,7 +40,7 @@ pub(crate) unsafe fn sparse_merge_day_inner(
 ///
 /// # Safety
 /// `dt`, `out_buf`, `entry`, and `ok_out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_dayblock_pack_key(
+pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     key_ord: u32,
     dt: *const SiftScopeDayTableC,
     out_buf: *mut c_void,
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sparse_key_walk_inner(
 /// # Safety
 /// Pointers must be valid for their declared use.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_dayblock_sparse_key_walk(
+pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
     bytes: *const c_char,
     entry: *const SiftScopeDayBlockEntryC,
     lo_day: i32,

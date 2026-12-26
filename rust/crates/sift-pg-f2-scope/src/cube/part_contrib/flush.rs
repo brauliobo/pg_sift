@@ -346,7 +346,7 @@ unsafe fn pcw_merge_group(
 ///
 /// # Safety
 /// `w` and `out_sec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcw_finish(
+pub unsafe fn sift_rs_f2a_pcw_finish(
     w: *mut SiftPartContribWriterC,
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pcw_finish(
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_pcontrib_flush_key(
+pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
     b: *mut c_void,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,

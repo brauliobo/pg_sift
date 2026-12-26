@@ -84,17 +84,7 @@ pub struct CScopeCfgFull {
     pub run: *const c_void,
 }
 
-/// Exact C ABI mirror of `SiftScopeDimDesc` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CScopeDimDesc {
-    pub leaf: i16,
-    pub kind: u8,
-    pub nflag_codes: u8,
-    pub wide_dict: u32,
-    pub flag_codes: [u32; 3],
-    pub _pad: u32,
-}
+pub use super::SiftScopeDimDescC as CScopeDimDesc;
 
 /// Exact C ABI mirror of `SiftScopeMapMeasures` (13320 bytes).
 #[repr(C)]
@@ -151,7 +141,10 @@ pub struct CScopePlanSynopsis {
 pub struct CSiftLineageEvent {
     pub hdr: crate::f2::storage::compact::xform_ops::CSiftLineageEventHdr,
     pub old_parts: *mut crate::f2::storage::compact::xform_draft::CSiftLineagePartRef,
-    pub extra_fields: [u64; 3],
+    pub old_fold: *mut u64,
+    pub folded_att_bloom: u64,
+    pub has_folded_bloom: bool,
+    pub _pad: [u8; 7],
     pub new_parts: *mut crate::f2::storage::compact::xform_draft::CSiftLineagePartRef,
     pub gran_map: *mut crate::f2::storage::compact::xform_draft::CSiftLineageGranMap,
     pub folded: *mut crate::f2::storage::compact::xform_draft::CSiftLineageFoldedRow,
@@ -210,7 +203,8 @@ pub struct CSiftScopeStorage {
     pub base: *mut c_void,
     pub summaries: *mut c_void,
     pub summary_gen: u64,
-    pub rest: [u64; 2],
+    pub build: *mut c_void,
+    pub publication_cost: u64,
 }
 
 /// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).

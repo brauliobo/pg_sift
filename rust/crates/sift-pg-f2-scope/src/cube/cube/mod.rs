@@ -77,13 +77,11 @@ pub(crate) const fn scope_month_of(ts: i64) -> i32 {
     ((y - 2000) * 12 + ((m - 1) as i64)) as i32
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_scope_month_of(ts: i64) -> i32 {
+pub fn sift_scope_month_of(ts: i64) -> i32 {
     scope_month_of(ts)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_scope_month_first(month_id: i32) -> i64 {
+pub fn sift_scope_month_first(month_id: i32) -> i64 {
     let mid = i64::from(month_id);
     let y = 2000 + floor_div(mid, 12);
     let m = (mid - floor_div(mid, 12) * 12) as i32 + 1;
@@ -121,7 +119,7 @@ pub(crate) fn shape_equal_ref(a: &SiftScopeShapeC, b: &SiftScopeShapeC) -> bool 
 
 /// # Safety
 /// `a` and `b` must be valid pointers.
-pub unsafe extern "C" fn sift_scope_shape_compatible(
+pub unsafe fn sift_scope_shape_compatible(
     a: *const SiftScopeShapeC,
     b: *const SiftScopeShapeC,
 ) -> bool {
@@ -182,18 +180,14 @@ pub(crate) unsafe extern "C" fn sift_scube_sort(a: *const SiftScopeCubeAccC) {
 
 /// # Safety
 /// `d` must be valid.
-pub unsafe extern "C" fn sift_dim_limit(d: *const SiftScopeDimC) -> u32 {
+pub unsafe fn sift_dim_limit(d: *const SiftScopeDimC) -> u32 {
     // SAFETY: `d` is valid.
     dim_limit_of(unsafe { &*d })
 }
 
 /// # Safety
 /// `a` and `d` must be valid.
-pub unsafe extern "C" fn sift_dim_size(
-    a: *mut SiftScopeCubeAccC,
-    d: *mut SiftScopeDimC,
-    ngroups: u32,
-) {
+pub unsafe fn sift_dim_size(a: *mut SiftScopeCubeAccC, d: *mut SiftScopeDimC, ngroups: u32) {
     // SAFETY: `a` and `d` are valid.
     let (ar, dr) = unsafe { (&*a, &mut *d) };
     let bytes = (ngroups as usize) * rec_size(&ar.shape, u32::from(dr.nk));
@@ -257,7 +251,7 @@ pub(crate) unsafe fn scube_init_group_inner(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_init_group(
+pub unsafe fn sift_rs_f2a_scube_init_group(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
@@ -293,7 +287,7 @@ pub(crate) unsafe fn scube_view_inner(
 ///
 /// # Safety
 /// `a` and `leaf` (when `shape.nmeas > 0`) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_view(
+pub unsafe fn sift_rs_f2a_scube_view(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
@@ -356,10 +350,7 @@ unsafe fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) {
 
 /// # Safety
 /// `dst` and `src` must be valid pointers.
-pub unsafe extern "C" fn sift_scube_fold_leaves(
-    dst: *mut SiftScopeCubeAccC,
-    src: *const SiftScopeCubeAccC,
-) {
+pub unsafe fn sift_scube_fold_leaves(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC) {
     // SAFETY: `dst` and `src` are valid.
     let (dr, sr) = unsafe { (&mut *dst, &*src) };
     if !mm_any(sr.null_leaves) && !mm_any(dr.null_leaves) {
@@ -416,7 +407,7 @@ pub(crate) unsafe fn scube_init_inner(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_init(
+pub unsafe fn sift_rs_f2a_scube_init(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,

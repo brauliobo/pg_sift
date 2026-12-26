@@ -150,7 +150,6 @@ unsafe fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_h
 
 /// # Safety
 /// Called via granule trampoline for `sift_fsst_chunk_open`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_fsst_chunk_open(
     c: *const CChunk,
     f: *mut CFsstChunk,

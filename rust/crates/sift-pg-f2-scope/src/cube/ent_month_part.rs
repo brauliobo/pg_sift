@@ -110,7 +110,7 @@ pub(crate) unsafe extern "C" fn sift_em_live(a: *const SiftEntityMonthAccC) -> b
 ///
 /// # Safety
 /// `a` and `aborted_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_aborted(
+pub unsafe fn sift_rs_f2a_em_aborted(
     a: *mut SiftEntityMonthAccC,
     aborted_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -139,10 +139,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_aborted(
 ///
 /// # Safety
 /// `a` and `close_file` must be valid.
-pub unsafe extern "C" fn sift_em_close_parts(
-    a: *mut SiftEntityMonthAccC,
-    close_file: *const c_void,
-) {
+pub unsafe fn sift_em_close_parts(a: *mut SiftEntityMonthAccC, close_file: *const c_void) {
     // SAFETY: delegates BufFile closes to thin C trampoline.
     unsafe { sift_f2a_em_close_parts(a, close_file) };
 }
@@ -151,7 +148,7 @@ pub unsafe extern "C" fn sift_em_close_parts(
 ///
 /// # Safety
 /// `a` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_part_open(
+pub unsafe fn sift_rs_f2a_em_part_open(
     a: *mut SiftEntityMonthAccC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -317,7 +314,7 @@ unsafe fn em_part_row(
 ///
 /// # Safety
 /// `a`, `k`, and `r` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_add_row_key(
+pub unsafe fn sift_rs_f2a_em_add_row_key(
     a: *mut SiftEntityMonthAccC,
     k: *const EmKeyC,
     r: *const crate::f2::cube::abi::SiftScopeRowsC,
@@ -382,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_add_row_key(
 ///
 /// # Safety
 /// `hll` must point to `EM_HLL_M` (2048) bytes.
-pub unsafe extern "C" fn sift_em_hll_estimate(hll: *const u8) -> f64 {
+pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
     let m = EM_HLL_M as f64;
     let alpha = 0.7213 / (1.0 + 1.079 / m);
     let mut inv = 0.0f64;
@@ -407,7 +404,7 @@ pub unsafe extern "C" fn sift_em_hll_estimate(hll: *const u8) -> f64 {
 ///
 /// # Safety
 /// `a` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_collapse_parts(
+pub unsafe fn sift_rs_f2a_em_collapse_parts(
     a: *mut SiftEntityMonthAccC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -636,7 +633,7 @@ unsafe fn em_replay_row(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_drain_parts(
+pub unsafe fn sift_rs_f2a_em_drain_parts(
     a: *mut SiftEntityMonthAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -755,7 +752,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_drain_parts(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC) -> bool {
+pub unsafe fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC) -> bool {
     // SAFETY: `a` is valid.
     let ar = unsafe { &*a };
     if ar.max_entries == u32::MAX || ar.nparts_seen < 2 || ar.cur_part_id == 0 {
@@ -778,7 +775,7 @@ pub unsafe extern "C" fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC
 ///
 /// # Safety
 /// `a`, `src`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_fold_rows(
+pub unsafe fn sift_rs_f2a_em_fold_rows(
     a: *mut SiftEntityMonthAccC,
     src: *const c_void,
     gidx: u32,

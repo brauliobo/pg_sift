@@ -253,7 +253,7 @@ rs_unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) ->
 rs_unsafe fn sift_derived_base_has_derived(base: *mut c_void) -> bool;
 c_unsafe fn sift_derived_request_for_base(base: *mut c_void);
 c_unsafe fn sift_derived_base_oid(heap: *mut c_void, indexoid: u32) -> u32;
-c_unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool;
+rs_unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool;
 rs_unsafe fn sift_host_derived_corrupt(index: *mut c_void, msg: *const c_char) -> !;
 rs_unsafe fn sift_host_derived_seg_corrupt(index: *mut c_void, gen_v: u64, msg: *const c_char) -> !;
 c_unsafe fn sift_derived_list_decode(
@@ -396,7 +396,7 @@ c_unsafe fn sift_preagg_copy_sketches(
     len: u64,
     data: *mut crate::f2::storage::abi::SiftPartBuf,
 ) -> bool;
-c_unsafe fn sift_preagg_same_cube(
+rs_unsafe fn sift_preagg_same_cube(
     a: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
     b: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
 ) -> bool;

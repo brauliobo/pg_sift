@@ -435,7 +435,8 @@ unsafe fn rowbuf_write_cell_val(
         let iu = idx as usize;
         *(*(*rb).isnull.add(li)).add(iu) = isnull;
         if tag != 0 && (*(*rb).tag.add(li)).is_null() {
-            *(*rb).tag.add(li) = MemoryContextAllocZero((*rb).cx, arr_len.max(1) as usize).cast();
+            *(*rb).tag.add(li) =
+                MemoryContextAllocZero((*rb).cx.cast(), arr_len.max(1) as usize).cast();
         }
         if !(*(*rb).tag.add(li)).is_null() {
             *(*(*rb).tag.add(li)).add(iu) = tag;
@@ -623,9 +624,10 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             if (*(*rb).xpay.add(li)).is_null() {
                 let cap = arr_len.max(1) as usize;
                 *(*rb).xpay.add(li) =
-                    MemoryContextAllocZero((*rb).cx, cap * size_of::<*const c_char>()).cast();
+                    MemoryContextAllocZero((*rb).cx.cast(), cap * size_of::<*const c_char>())
+                        .cast();
                 *(*rb).xplen.add(li) =
-                    MemoryContextAllocZero((*rb).cx, cap * size_of::<u32>()).cast();
+                    MemoryContextAllocZero((*rb).cx.cast(), cap * size_of::<u32>()).cast();
             }
             *(*(*rb).xpay.add(li)).add(iu) = (*cell).xp.cast();
             *(*(*rb).xplen.add(li)).add(iu) = (*cell).xplen;

@@ -542,7 +542,8 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
         base,
         summaries: index,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     let mut store: *mut c_void = ptr::null_mut();
     let rs = unsafe { sift_pg_f2_store_open(base, &mut store, err) };

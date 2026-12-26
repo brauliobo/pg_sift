@@ -565,7 +565,6 @@ pub(crate) unsafe fn sift_f2s_lineage_consumer_end(slot: i32) {
 }
 
 /// Replaces `sift_f2s_lineage_has_consumers` (`src/col/f2/scope/bridge.c`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool {
     let s = unsafe { bridge_get(false) };
     if s.is_null() {
@@ -618,8 +617,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(summary_raw: *const c_void, arg:
 }
 
 /// Replaces `sift_f2s_bridge_prune` (`src/col/f2/scope/bridge.c`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s_bridge_prune(rel: *mut c_void) {
+pub unsafe fn sift_f2s_bridge_prune(rel: *mut c_void) {
     let prune_lineage = !BRIDGE_SKIP_LINEAGE.with(Cell::get);
     let s = unsafe { bridge_get(false) };
     if s.is_null() {

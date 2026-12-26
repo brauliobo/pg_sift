@@ -204,7 +204,7 @@ pub(super) fn read_scope_agg_items(
 ///
 /// # Safety
 /// `spec`, `out_merge`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_scope_merge_begin(
+pub unsafe fn sift_rs_scope_merge_begin(
     spec: *const c_void,
     out_merge: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_rs_scope_merge_begin(
 ///
 /// # Safety
 /// `merge` must be a valid `ScopeMergeState` pointer returned by `sift_rs_scope_merge_begin`.
-pub unsafe extern "C" fn sift_scope_merge_dset1_meas(merge: *const c_void) -> i32 {
+pub unsafe fn sift_scope_merge_dset1_meas(merge: *const c_void) -> i32 {
     if merge.is_null() {
         return -1;
     }
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_scope_merge_dset1_meas(merge: *const c_void) -> i3
 ///
 /// # Safety
 /// `merge`, `spec`, `cube`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_scope_merge_add(
+pub unsafe fn sift_rs_scope_merge_add(
     merge: *mut c_void,
     key: Datum,
     month: i32,
@@ -841,7 +841,7 @@ fn emit_in_memory(
 ///
 /// # Safety
 /// `merge` must be a valid `ScopeMergeState` pointer (consumed on return).
-pub unsafe extern "C" fn sift_rs_scope_merge_emit_counted(
+pub unsafe fn sift_rs_scope_merge_emit_counted(
     merge: *mut c_void,
     emit_fn: *const c_void,
     arg: *mut c_void,
@@ -867,7 +867,7 @@ pub unsafe extern "C" fn sift_rs_scope_merge_emit_counted(
 ///
 /// # Safety
 /// `merge` must be null or a valid `ScopeMergeState` pointer.
-pub unsafe extern "C" fn sift_scope_merge_free(merge: *mut c_void) {
+pub unsafe fn sift_scope_merge_free(merge: *mut c_void) {
     if merge.is_null() {
         return;
     }

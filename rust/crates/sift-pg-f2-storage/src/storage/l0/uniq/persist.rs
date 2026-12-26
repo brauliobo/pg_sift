@@ -232,7 +232,6 @@ pub(crate) unsafe fn sift_uniq_persist_store(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64) {
     let u_ptr = uniq_pool_get();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

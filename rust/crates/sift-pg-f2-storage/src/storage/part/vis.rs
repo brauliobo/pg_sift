@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_vis_part_class(
 
 /// # Safety
 /// `d` and `g` are valid readable pointers.
-pub unsafe extern "C" fn sift_vis_granule_inserts_settled(
+pub unsafe fn sift_vis_granule_inserts_settled(
     d: *const CPartDesc,
     g: *const CGranuleDesc,
     snap_xmin: u64,
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_vis_deleted_cached(c: *mut c_void, xmax: u32, cmax
 
 /// # Safety
 /// `d` points to a readable `SiftPartDesc`.
-pub unsafe extern "C" fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
+pub unsafe fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
     if d.is_null() {
         return false;
     }
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_inserts_visible`.
-pub unsafe extern "C" fn sift_rs_part_inserts_visible(
+pub unsafe fn sift_rs_part_inserts_visible(
     rel: *mut c_void,
     part: *const c_void,
     snap: *const c_void,
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_rs_part_inserts_visible(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_try_seal`.
-pub unsafe extern "C" fn sift_rs_part_try_seal(
+pub unsafe fn sift_rs_part_try_seal(
     rel: *mut c_void,
     part_id: u32,
     d: *mut CPartDesc,
@@ -396,7 +396,7 @@ unsafe fn open_part_and_gdir(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_count_visible`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_part_count_visible(
+pub unsafe fn sift_rs_part_count_visible(
     rel: *mut c_void,
     d_in: *const CPartDesc,
     part_id: u32,

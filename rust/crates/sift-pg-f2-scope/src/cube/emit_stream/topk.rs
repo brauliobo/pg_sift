@@ -116,7 +116,7 @@ unsafe fn ensure_l1_hi_pool(
 ///
 /// # Safety
 /// `st` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_key_begin(
+pub unsafe fn sift_rs_f2a_emit_stream_key_begin(
     st: *mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_key_begin(
 ///
 /// # Safety
 /// `st` and `d` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_stitch_l1_desc(
+pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
     st: *mut SiftEmitStreamState,
     d: *const SiftScopeL1NodeC,
     hi: u32,
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_stitch_l1_desc(
 ///
 /// # Safety
 /// `st` and `nr` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_l1_node(
+pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
     st: *mut SiftEmitStreamState,
     nr: *const SiftKeyNodeRecC,
     err: *mut SiftErrBuf,
@@ -251,7 +251,7 @@ pub(super) unsafe fn stream_record_root(
 ///
 /// # Safety
 /// `st` and `rec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_key_finish(
+pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
     st: *mut SiftEmitStreamState,
     rec: *mut SiftKeyRecC,
     err: *mut SiftErrBuf,

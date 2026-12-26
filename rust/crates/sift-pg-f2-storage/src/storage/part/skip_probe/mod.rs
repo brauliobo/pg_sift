@@ -381,7 +381,7 @@ unsafe fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> 
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_skip_open`.
-pub unsafe extern "C" fn sift_rs_skip_open(
+pub unsafe fn sift_rs_skip_open(
     rel: *mut c_void,
     part: *const c_void,
     out_reader: *mut *mut CSkipReader,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_skip_open(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_skip_check`.
-pub unsafe extern "C" fn sift_rs_skip_check(
+pub unsafe fn sift_rs_skip_check(
     rel: *mut c_void,
     part: *const c_void,
     err: *mut SiftErrBuf,

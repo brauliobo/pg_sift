@@ -597,7 +597,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
 /// # Safety
 /// `s`, `encoded` (`s.encoded_len` bytes), and `entries` (`s.raw_len / 32` entries)
 /// must be valid pointers.
-pub unsafe extern "C" fn sift_scope_em_decode(
+pub unsafe fn sift_scope_em_decode(
     s: *const CScopeEmSpan,
     encoded: *const u8,
     entries: *mut CSiftScopeEntityMonthEntry,

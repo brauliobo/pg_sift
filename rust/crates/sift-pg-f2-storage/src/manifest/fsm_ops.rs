@@ -155,7 +155,7 @@ where
 ///
 /// # Safety
 /// `m` must be null or point to a valid `SiftFsmMetaPageData`.
-pub unsafe extern "C" fn sift_rs_fsm_slab_free_class(
+pub unsafe fn sift_rs_fsm_slab_free_class(
     m: *const SiftFsmMetaPageData,
     want: i32,
     split: bool,
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_rs_fsm_slab_free_class(
 ///
 /// # Safety
 /// `slab`, `out_lo`, and `out_mask` must be valid writable pointers.
-pub unsafe extern "C" fn sift_rs_fsm_slab_take_window(
+pub unsafe fn sift_rs_fsm_slab_take_window(
     slab: *mut SiftFsmSlab,
     max_take: u32,
     out_lo: *mut u32,
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_fsm_slab_take_window(
 }
 
 /// Live `meta_below_reserve` backed by `sift_f2_fsm::slab::meta_below_reserve_raw`.
-pub extern "C" fn sift_rs_fsm_meta_below_reserve(
+pub fn sift_rs_fsm_meta_below_reserve(
     meta_free_count: u32,
     nslabs: u32,
     quarantine_extents: u32,
@@ -213,7 +213,7 @@ pub extern "C" fn sift_rs_fsm_meta_below_reserve(
 ///
 /// # Safety
 /// `t` points to a valid `SiftFsmSlabTable`.
-pub unsafe extern "C" fn sift_rs_fsm_table_find(t: *const CSiftFsmSlabTableHdr, blk: u32) -> i32 {
+pub unsafe fn sift_rs_fsm_table_find(t: *const CSiftFsmSlabTableHdr, blk: u32) -> i32 {
     // SAFETY: caller guarantees `t` is a valid slab table.
     let Some((_, slabs)) = (unsafe { slab_table_slice(t) }) else {
         return -1;
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_rs_fsm_table_find(t: *const CSiftFsmSlabTableHdr, 
 }
 
 /// Live `slab_dir_choose_take` (`chain.c:sift_fsm_dir_take`).
-pub extern "C" fn sift_rs_fsm_dir_choose_take(
+pub fn sift_rs_fsm_dir_choose_take(
     n: u32,
     lowest_free: i32,
     lowest_partial: i32,
@@ -236,7 +236,7 @@ pub extern "C" fn sift_rs_fsm_dir_choose_take(
 ///
 /// # Safety
 /// `s` points to a valid `SiftFsmSlab` (or null).
-pub unsafe extern "C" fn sift_rs_fsm_slab_first_free(s: *const SiftFsmSlab) -> u32 {
+pub unsafe fn sift_rs_fsm_slab_first_free(s: *const SiftFsmSlab) -> u32 {
     // SAFETY: caller passes null or valid `SiftFsmSlab`.
     match unsafe { s.as_ref() } {
         Some(slab) => slab_first_free(slab).map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32),
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_rs_fsm_append_queue_entries(
 ///
 /// # Safety
 /// `entries` holds `n` readable `SiftFsmExtent`s; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_validate_struct_entries(
+pub unsafe fn sift_rs_fsm_validate_struct_entries(
     entries: *const SiftFsmExtent,
     n: usize,
     struct_epoch: u64,

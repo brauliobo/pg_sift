@@ -301,7 +301,7 @@ unsafe fn collect_record_inner(
 ///
 /// # Safety
 /// `c`, `rec`, `h` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_collect_record(
+pub unsafe fn sift_rs_col_delta_collect_record(
     c: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const SiftColDeltaEntryHdr,

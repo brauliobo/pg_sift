@@ -459,8 +459,7 @@ pub unsafe extern "C" fn sift_derived_base_oid(heap: *mut c_void, indexoid: u32)
     pg_call_val(|| derived_base_oid_rs(heap, indexoid))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_has_preagg(base: *mut c_void) -> bool {
+pub unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool {
     pg_call_val(|| {
         let am = qa(1, ptr::null(), ptr::null(), 1) as u32;
         let baseoid = rel_oid(base);

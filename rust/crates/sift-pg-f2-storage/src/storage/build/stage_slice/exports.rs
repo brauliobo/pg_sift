@@ -64,7 +64,7 @@ pub unsafe extern "C" fn sift_stage_find_split_perm(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_append_slice_perm(
+pub unsafe fn sift_r3_stage_append_slice_perm(
     rb: *const CRowBuf,
     perm: *const c_int,
     lo: c_int,
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_r3_stage_append_slice_perm(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_measure_slice(
+pub unsafe fn sift_r3_stage_measure_slice(
     rb: *const CRowBuf,
     out_len: *mut usize,
     err: *mut SiftErrBuf,
@@ -128,7 +128,7 @@ fn buffile_write_raw(out: *mut c_void, data: *const u8, len: usize) -> Result<()
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_stream_begin(
+pub unsafe fn sift_r3_stage_stream_begin(
     out: *mut c_void,
     fileno: *mut c_int,
     offset: *mut i64,
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_r3_stage_stream_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_stream_chunk(
+pub unsafe fn sift_r3_stage_stream_chunk(
     rb: *const CRowBuf,
     dels: *const CSliceStageDel,
     ndels: c_int,
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_r3_stage_stream_chunk(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_stream_end(
+pub unsafe fn sift_r3_stage_stream_end(
     out: *mut c_void,
     written_out: *mut usize,
     err: *mut SiftErrBuf,
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_r3_stage_stream_end(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_del_hash_build(
+pub unsafe fn sift_r3_stage_del_hash_build(
     ended: *const CPendDelRec,
     nended: c_int,
     out: *mut CStageDelHash,

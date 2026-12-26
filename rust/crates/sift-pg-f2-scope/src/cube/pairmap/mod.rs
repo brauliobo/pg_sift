@@ -215,7 +215,7 @@ pub(crate) unsafe extern "C" fn sift_spm_build(
 ///
 /// # Safety
 /// `pm`, `keys` (when `nkeys > 0`), and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_probed_subset(
+pub unsafe fn sift_rs_f2a_spm_probed_subset(
     pm: *const SiftScopePairMapC,
     keys: *const i64,
     nkeys: u32,
@@ -288,7 +288,7 @@ pub(crate) unsafe fn spm_member_at_res(
 ///
 /// # Safety
 /// `pm` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_member_at(
+pub unsafe fn sift_rs_f2a_spm_member_at(
     pm: *const SiftScopePairMapC,
     pos: u32,
     out: *mut SiftScopeMemberSpanC,
@@ -317,7 +317,7 @@ pub(crate) unsafe fn spm_ordinal_at_res(
 ///
 /// # Safety
 /// `pm` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_ordinal_at(
+pub unsafe fn sift_rs_f2a_spm_ordinal_at(
     pm: *const SiftScopePairMapC,
     pos: u64,
     out: *mut u32,
@@ -364,7 +364,7 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
 ///
 /// # Safety
 /// `pm` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_member_lower_bound(
+pub unsafe fn sift_rs_f2a_spm_member_lower_bound(
     pm: *const SiftScopePairMapC,
     member: i64,
     out: *mut u32,
@@ -402,7 +402,7 @@ pub(crate) unsafe fn spm_key_of_res(
 ///
 /// # Safety
 /// `pm` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_key_of(
+pub unsafe fn sift_rs_f2a_spm_key_of(
     pm: *const SiftScopePairMapC,
     ord: u32,
     out: *mut i64,
@@ -458,7 +458,7 @@ pub(crate) unsafe fn spm_key_ordinal_res(
 ///
 /// # Safety
 /// `pm` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_key_ordinal(
+pub unsafe fn sift_rs_f2a_spm_key_ordinal(
     pm: *const SiftScopePairMapC,
     key: i64,
     out: *mut i32,
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_key_ordinal(
 ///
 /// # Safety
 /// `pm`, `members`, `now`, and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_patched(
+pub unsafe fn sift_rs_f2a_spm_patched(
     pm: *const SiftScopePairMapC,
     members: *const i64,
     nm: u32,
@@ -560,10 +560,7 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_patched(
 ///
 /// # Safety
 /// `pm` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_spm_free(
-    pm: *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC, err: *mut SiftErrBuf) -> SiftStatus {
     if pm.is_null() {
         return SiftStatus::Ok;
     }

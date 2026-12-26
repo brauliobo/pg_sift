@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_rs_bw_walk_partdir(
 ///
 /// # Safety
 /// `(ptr, n)` must have been returned by `sift_rs_bw_walk_partdir`.
-pub unsafe extern "C" fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
+pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
     if !ptr.is_null() && n > 0 {
         let len = n as usize;
         // SAFETY: allocated with `Vec::shrink_to_fit` in `sift_rs_bw_walk_partdir`.
@@ -622,7 +622,7 @@ pub extern "C" fn sift_rs_f2_codec_class(enc: u16) -> u32 {
 ///
 /// # Safety
 /// Output pointers must be writable.
-pub unsafe extern "C" fn sift_rs_ios_mode_policy(
+pub unsafe fn sift_rs_ios_mode_policy(
     mode: u32,
     nblocks: u64,
     nbuffers: i32,

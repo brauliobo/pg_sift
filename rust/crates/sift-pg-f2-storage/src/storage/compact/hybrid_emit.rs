@@ -336,7 +336,7 @@ pub(crate) fn check_granule_codec_bad_inner(
 /// # Safety
 /// `in_parts` holds `ngens`; `grans` holds `ng`; output pointers writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_hyb_splice_marks_full(
+pub unsafe fn sift_rs_hyb_splice_marks_full(
     nkey_cols: u8,
     key_bytes: u8,
     in_parts: *const CSiftHybridIn,
@@ -397,7 +397,7 @@ pub unsafe extern "C" fn sift_rs_hyb_splice_marks_full(
 /// # Safety
 /// All arrays match declared counts; output pointers writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_hyb_splice_skip_full(
+pub unsafe fn sift_rs_hyb_splice_skip_full(
     in_parts: *const CSiftHybridIn,
     nparts: c_int,
     dominant: c_int,
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_rs_hyb_splice_skip_full(
 /// # Safety
 /// All arrays match declared counts; `out_ptr` and `len_out` writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_hyb_splice_col_stats_full(
+pub unsafe fn sift_rs_hyb_splice_col_stats_full(
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
     grans: *const CSiftHybridOutGran,

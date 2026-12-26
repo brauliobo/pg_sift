@@ -18,7 +18,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeRollupDefC, SiftScopeShapeC};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeRollupDefC};
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_count, sift_rs_f2a_scope_dict_get};
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -76,22 +76,7 @@ pub(crate) struct CDimReader {
     pub pphys: i32,
 }
 
-/// Exact C ABI mirror of `SiftScopeBuildSpec` (2688 bytes).
-#[repr(C)]
-pub(crate) struct CScopeBuildSpec {
-    pub shape: SiftScopeShapeC,
-    pub _pad0: [u8; 2068],
-    pub flags: u32,
-    pub _pad1: u32,
-    pub null_filter_leaf: i32,
-    pub _pad2: [u8; 148],
-    pub dim_desc: [CScopeDimDesc; 8],
-    pub _pad3: u32,
-    pub append_dict: *const *const c_char,
-    pub append_dict_len: *const u32,
-    pub append_dict_n: u32,
-    pub _tail: [u8; 172],
-}
+pub(crate) use super::w6_structs::CScopeBuildSpec;
 
 const _: () = {
     assert!(size_of::<CDimReader>() == 64);
@@ -146,8 +131,8 @@ pub(crate) unsafe fn sift_f2b_dim_stats(
     unsafe {
         sift_pg_phase_visit_w4(7);
         *out = CDimStats {
-            nrows: st.nrows,
-            nnull: st.nnull,
+            nrows: st.shape.nrows,
+            nnull: st.shape.nnull,
             min: st.min,
             max: st.max,
             nsamples: if ngrans > 1 { 2 } else { 1 },
@@ -746,7 +731,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_dims_infer(
         member_leaf: cfg.member_leaf,
         time_leaf: cfg.time_leaf,
         dual_excl_leaf: if (spec.flags & SIFT_SMETA_DUAL_EXCL) != 0 {
-            spec.null_filter_leaf
+            i32::from(spec.null_filter_leaf)
         } else {
             -1
         },

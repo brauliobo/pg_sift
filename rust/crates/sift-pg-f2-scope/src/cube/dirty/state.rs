@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `repair`, `src`, `all`, `loss`, and `seen` must be valid.
-pub unsafe extern "C" fn sift_scope_fold_repair(
+pub unsafe fn sift_scope_fold_repair(
     repair: *mut SiftScopeCubeAccC,
     src: *mut SiftScopeCubeAccC,
     all: *mut SiftScopeCubeAccC,
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_scope_fold_repair(
 ///
 /// # Safety
 /// `all`, `repair`, and `loss` must be valid.
-pub unsafe extern "C" fn sift_scope_apply_repair(
+pub unsafe fn sift_scope_apply_repair(
     all: *mut SiftScopeCubeAccC,
     repair: *mut SiftScopeCubeAccC,
     loss: *const SiftScopeSubLossC,
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_scope_apply_repair(
 ///
 /// # Safety
 /// `st` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_sub_state_init(
+pub unsafe fn sift_rs_f2a_scope_sub_state_init(
     st: *mut SiftKeySubStateC,
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_sub_state_init(
 ///
 /// # Safety
 /// `st` must be valid.
-pub unsafe extern "C" fn sift_scope_sub_state_free(st: *mut SiftKeySubStateC) {
+pub unsafe fn sift_scope_sub_state_free(st: *mut SiftKeySubStateC) {
     // SAFETY: `st` is valid.
     let s = unsafe { &mut *st };
     // SAFETY: frees all owned sub-structures.
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_scope_sub_state_free(st: *mut SiftKeySubStateC) {
 ///
 /// # Safety
 /// `st` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_sub_state_ensure_excl(
+pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(
     st: *mut SiftKeySubStateC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -508,7 +508,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_load_l1_node_state(
 ///
 /// # Safety
 /// `old`, `r`, `l2`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_load_l2_state(
+pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     old: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ord: u32,

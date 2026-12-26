@@ -30,7 +30,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_cursor_open(
+pub unsafe fn sift_r3_f2_stage_cursor_open(
     merge_cx: *mut c_void,
     slice: *const CStageSlice,
     spec: *const CPartSpec,
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor)
     };
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_cursor_close(
+pub unsafe fn sift_r3_f2_stage_cursor_close(
     cur: *mut CStageSliceCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_r3_f2_stage_cursor_close(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_cursor_cmp_tail(
+pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
     a_ptr: *const CStageSliceCursor,
     b_ptr: *const CStageSliceCursor,
     keys_cover_order: bool,
@@ -156,8 +156,7 @@ pub unsafe extern "C" fn sift_r3_f2_stage_cursor_cmp_tail(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_stage_cursor_emit`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_stage_cursor_emit(
+pub unsafe fn sift_f2_stage_cursor_emit(
     p_0: *mut CStageSliceCursor,
     p_1: *mut CRowBuf,
     p_2: *mut CSliceStageDel,
@@ -171,7 +170,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_emit(
     };
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_cursor_emit(
+pub unsafe fn sift_r3_f2_stage_cursor_emit(
     cur: *mut CStageSliceCursor,
     dst_rb: *mut CRowBuf,
     del_out: *mut CSliceStageDel,
@@ -198,7 +197,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCurso
     }
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_cursor_advance(
+pub unsafe fn sift_r3_f2_stage_cursor_advance(
     cur_ptr: *mut CStageSliceCursor,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,

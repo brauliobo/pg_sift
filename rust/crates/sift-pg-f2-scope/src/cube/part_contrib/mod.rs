@@ -100,7 +100,7 @@ pub(crate) const fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_part_owner_at(
+pub unsafe fn sift_rs_f2a_scope_part_owner_at(
     m: *const SiftScopeMetaC,
     i: u32,
     out: *mut u64,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_part_owner_at(
 ///
 /// # Safety
 /// `parts` must be valid for `nparts` entries.
-pub unsafe extern "C" fn sift_scope_parts_base_order(
+pub unsafe fn sift_scope_parts_base_order(
     parts: *const SiftScopePartMapEntryC,
     nparts: u32,
 ) -> *mut u32 {
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_scope_parts_base_order(
 ///
 /// # Safety
 /// `parts`, `order` (or null), and `owners` (or null) must be valid for `nparts`.
-pub unsafe extern "C" fn sift_scope_part_id_in(
+pub unsafe fn sift_scope_part_id_in(
     parts: *const SiftScopePartMapEntryC,
     order: *const u32,
     owners: *const u64,
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_scope_part_id_in(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_granule_part_id(
+pub unsafe fn sift_rs_f2a_scope_granule_part_id(
     m: *const SiftScopeMetaC,
     gidx: u32,
     out: *mut u64,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_granule_part_id(
 ///
 /// # Safety
 /// `m`, `nd` (or null), and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_node_part_id(
+pub unsafe fn sift_rs_f2a_scope_node_part_id(
     m: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     out: *mut u64,
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_node_part_id(
 ///
 /// # Safety
 /// `v` must be valid for `n` sorted elements.
-pub unsafe extern "C" fn sift_u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
+pub unsafe fn sift_u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_pcontrib(2) };
     if v.is_null() || n == 0 {
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_f2a_pcontrib_entry_cmp(a: *const c_void, b: *const
 ///
 /// # Safety
 /// `w` and `cx` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcw_init_budget(
+pub unsafe fn sift_rs_f2a_pcw_init_budget(
     w: *mut SiftPartContribWriterC,
     cx: *mut HostMemCtx,
     pool_inline: u64,
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pcw_init_budget(
 ///
 /// # Safety
 /// `w` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcw_close(
+pub unsafe fn sift_rs_f2a_pcw_close(
     w: *mut SiftPartContribWriterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pcw_close(
 ///
 /// # Safety
 /// `w` must be valid.
-pub unsafe extern "C" fn sift_pcw_abort(w: *mut SiftPartContribWriterC) {
+pub unsafe fn sift_pcw_abort(w: *mut SiftPartContribWriterC) {
     // SAFETY: `w` is valid.
     let wr = unsafe { &*w };
     if wr.inited && !wr.p.is_null() {
@@ -471,7 +471,7 @@ unsafe fn pcw_push_entry(
 ///
 /// # Safety
 /// `w` and `bytes` (for `len`) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcw_add_bytes(
+pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     w: *mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pcw_add_bytes(
 ///
 /// # Safety
 /// `w` and `sec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcw_copy_section(
+pub unsafe fn sift_rs_f2a_pcw_copy_section(
     w: *mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
@@ -559,7 +559,7 @@ unsafe fn pcontrib_cursor_key_at(
 ///
 /// # Safety
 /// `cur` and `m` (or null) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_cursor_init(
+pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
     cur: *mut SiftPcontribCursorC,
     m: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,

@@ -153,7 +153,7 @@ pub(crate) fn span_month(month: i32) -> CSiftScopeSpan {
 ///
 /// # Safety
 /// `p`, `a`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_rowset_index(
+pub unsafe fn sift_rs_f2b_rowset_index(
     p: *mut c_void,
     a: *mut c_void,
     err: *mut SiftErrBuf,
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_rs_f2b_rowset_index(
 ///
 /// # Safety
 /// `out`, `sc`, `sink_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_sink_one(
+pub unsafe fn sift_rs_f2b_sink_one(
     out: *mut c_void,
     sc: *const c_void,
     sink_out: *mut CSiftF2sSink,
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_rs_f2b_sink_one(
 ///
 /// # Safety
 /// `sc`, `sink_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_sink_days(
+pub unsafe fn sift_rs_f2b_sink_days(
     sc: *const c_void,
     d_lo: i32,
     nd: u32,
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_rs_f2b_sink_days(
 ///
 /// # Safety
 /// `k`, `r`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_sink_add(
+pub unsafe fn sift_rs_f2b_sink_add(
     k: *mut CSiftF2sSink,
     r: *const c_void,
     i: u32,
@@ -370,10 +370,7 @@ pub(crate) unsafe fn sift_f2s_sink_take(k: *mut CSiftF2sSink, d: i32) -> *mut c_
 ///
 /// # Safety
 /// `k` and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_sink_reset(
-    k: *mut CSiftF2sSink,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2b_sink_reset(k: *mut CSiftF2sSink, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `k` is valid.
         let sink = unsafe { &mut *k };
@@ -407,10 +404,7 @@ pub unsafe extern "C" fn sift_rs_f2b_sink_reset(
 ///
 /// # Safety
 /// `k` and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_sink_free(
-    k: *mut CSiftF2sSink,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2b_sink_free(k: *mut CSiftF2sSink, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: resets sink first.
     crate::try_status!(unsafe { sift_rs_f2b_sink_reset(k, err) });
     // SAFETY: `k` is valid.
@@ -429,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_f2b_sink_free(
 ///
 /// # Safety
 /// `a`, `k`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_rowset_run_sink(
+pub unsafe fn sift_rs_f2b_rowset_run_sink(
     a: *const c_void,
     run: u32,
     span: CSiftScopeSpan,
@@ -475,7 +469,7 @@ pub unsafe extern "C" fn sift_rs_f2b_rowset_run_sink(
 ///
 /// # Safety
 /// `p`, `a`, `k`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_rowset_sink(
+pub unsafe fn sift_rs_f2b_rowset_sink(
     p: *mut c_void,
     a: *mut c_void,
     scope_key: i64,
@@ -523,7 +517,7 @@ pub unsafe extern "C" fn sift_rs_f2b_rowset_sink(
 ///
 /// # Safety
 /// `p`, `s`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_slot_pending(
+pub unsafe fn sift_rs_f2b_slot_pending(
     p: *mut c_void,
     s: *const c_void,
     pending: *const CSiftPendDelIndex,
@@ -570,7 +564,7 @@ pub unsafe extern "C" fn sift_rs_f2b_slot_pending(
 ///
 /// # Safety
 /// `p`, `s`, `tix`, `hit_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_px_may_hit(
+pub unsafe fn sift_rs_f2b_px_may_hit(
     p: *mut c_void,
     s: *mut c_void,
     g: u32,
@@ -688,7 +682,7 @@ pub(crate) unsafe fn sift_f2s_pend_need_mask(p: *const c_void, mr: *const c_void
 ///
 /// # Safety
 /// `p`, `span`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_keys_mask(
+pub unsafe fn sift_rs_f2b_keys_mask(
     p: *mut c_void,
     span: *const CSiftScopeSpan,
     out: *mut *const c_void,

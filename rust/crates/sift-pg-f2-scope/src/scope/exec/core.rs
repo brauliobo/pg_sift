@@ -35,7 +35,7 @@ pub extern "C" fn sift_scope_quarter_end(quarter_id: i32) -> i64 {
 ///
 /// # Safety
 /// `set` and `inexact` must be valid pointers; `set.vals` must be valid for `set.n` elements when `set.n > 0`.
-pub unsafe extern "C" fn sift_f2_scope_dim_set_match(
+pub unsafe fn sift_f2_scope_dim_set_match(
     set: *const SiftScopeDimSetC,
     neg: bool,
     kind: u32,

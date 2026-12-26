@@ -18,7 +18,6 @@ use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeShapeC;
 use crate::shared::SiftMeasMaskC;
 use crate::shared::SiftScopeLeafAggC;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::cfg_structs::{CF2Store, CScopeCfgFull};
@@ -52,24 +51,7 @@ pub(super) use crate::f2::consts::{
     SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_SRC_PATCHED, SIFT_PREAGG_GRANULE,
 };
 
-/// Exact C ABI mirror of `SiftPreaggCubeDesc` (152 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CPreaggCubeFull {
-    pub ndims: u8,
-    pub nmeasures: u8,
-    pub _pad0: u8,
-    pub flags: u8,
-    pub _pad1: [u8; 12],
-    pub dim_leaf: [u16; 16],
-    pub dim_kind: [u8; 16],
-    pub meas_kind: [u8; 16],
-    pub meas_leaf: [u16; 16],
-    pub _pad2: [u8; 20],
-    pub bin_meas: u8,
-    pub _pad3: [u8; 3],
-    pub bin_cut: [f64; 2],
-}
+pub(crate) use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc as CPreaggCubeFull;
 
 /// Exact C ABI mirror of `SiftPreaggStored` (7776 bytes).
 #[repr(C)]
@@ -93,33 +75,12 @@ pub(super) struct CPreaggStored {
     _tail: [u8; 64],
 }
 
-/// Exact C ABI mirror of `SiftPreaggPart` (13512 bytes).
-#[repr(C)]
-pub(crate) struct CPreaggPart {
-    pub _pad0: [u8; 14],
-    pub ncubes: u16,
-    pub ngranules: u32,
-    pub _pad1: [u8; 20],
-    pub cube: [CPreaggCubeFull; 48],
-    pub _tail: [u8; 6176],
-}
+pub(crate) use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 
 /// Exact C ABI mirror of `SiftPreaggGran` (96 bytes).
 pub(super) use crate::shared::CPreaggGran;
 
-/// Exact C ABI mirror of `SiftDerivedRecord` (384 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CDerivedRecord {
-    pub _link0: u64,
-    pub derived_gen: u64,
-    pub src_dv_gen: u64,
-    pub src_ndead: u32,
-    pub link_flags: u32,
-    pub part: CSiftPartDesc,
-    pub granule: u32,
-    pub _tail: [u8; 36],
-}
+pub(crate) use super::w6_structs::CDerivedRecord;
 
 const _: () = {
     assert!(size_of::<CPreaggCubeFull>() == 152);
@@ -140,12 +101,12 @@ const _: () = {
     assert!(offset_of!(CPreaggStored, plan_ncubes) == 408);
     assert!(offset_of!(CPreaggStored, plan_cubes) == 416);
     assert!(size_of::<CPreaggPart>() == 13512);
-    assert!(offset_of!(CPreaggPart, ncubes) == 14);
-    assert!(offset_of!(CPreaggPart, ngranules) == 16);
+    assert!(offset_of!(CPreaggPart, hdr.ncubes) == 14);
+    assert!(offset_of!(CPreaggPart, hdr.ngranules) == 16);
     assert!(offset_of!(CPreaggPart, cube) == 40);
     assert!(size_of::<CPreaggGran>() == 96);
     assert!(size_of::<CDerivedRecord>() == 384);
-    assert!(offset_of!(CDerivedRecord, derived_gen) == 8);
+    assert!(offset_of!(CDerivedRecord, link.derived_gen) == 8);
     assert!(offset_of!(CDerivedRecord, part) == 32);
     assert!(offset_of!(CDerivedRecord, granule) == 344);
 };

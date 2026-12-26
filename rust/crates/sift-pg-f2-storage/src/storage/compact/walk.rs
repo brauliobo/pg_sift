@@ -77,11 +77,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
 ///
 /// # Safety
 /// `one` and `arg` (`SiftCompactRowFilter *`) must be valid.
-pub unsafe extern "C" fn sift_compact_filter_row(
-    one: *mut CSiftRowBuf,
-    r: c_int,
-    arg: *mut c_void,
-) -> bool {
+pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
     // SAFETY: zero live `Drop` locals; reads row/filter state per C contract.
     unsafe {
         let f = &mut *arg.cast::<SiftCompactRowFilterC>();

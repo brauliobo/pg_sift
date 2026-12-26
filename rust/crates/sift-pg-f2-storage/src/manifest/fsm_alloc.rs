@@ -237,7 +237,7 @@ impl MetaGrowHost for PgFsmHost {
 ///
 /// # Safety
 /// `ctx` is a valid `FsmCtx *`; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_push_free_run(
+pub unsafe fn sift_rs_fsm_push_free_run(
     ctx: *mut c_void,
     start: u32,
     n: u32,
@@ -395,10 +395,7 @@ pub unsafe extern "C" fn sift_rs_fsm_alloc_stream_locked(
 ///
 /// # Safety
 /// `ctx` is a valid `FsmCtx *`; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_grow_meta(
-    ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_fsm_grow_meta(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, { grow_meta_flow(&PgFsmHost { ctx }) })
 }
 

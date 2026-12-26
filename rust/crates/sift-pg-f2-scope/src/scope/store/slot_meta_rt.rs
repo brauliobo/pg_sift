@@ -338,7 +338,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_preagg_single_day(
     }
     let pp = unsafe { &*pp_ptr };
     let mut cube = -1i32;
-    for k in 0..usize::from(pp.ncubes) {
+    for k in 0..usize::from(pp.hdr.ncubes) {
         if (pp.cube[k].flags & SIFT_PCUBE_KIND) == 0 && pp.cube[k].ndims == 0 {
             cube = k as i32;
             break;

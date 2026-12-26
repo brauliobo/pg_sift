@@ -17,7 +17,7 @@ pub(super) fn has_minimum(tree: &CFsmQueueTree, minimum: u64) -> bool {
 ///
 /// # Safety
 /// `rel` and `out_ok` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_queue_select(
+pub unsafe fn sift_rs_fsm_queue_select(
     rel: *mut c_void,
     head: u32,
     minimum: u64,
@@ -132,7 +132,7 @@ pub(super) unsafe fn queue_summary(
 ///
 /// # Safety
 /// `rel`, `root`, `queue` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_quarantine_refresh(
+pub unsafe fn sift_rs_fsm_quarantine_refresh(
     rel: *mut c_void,
     root: *mut u8,
     queue: *const u8,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn quarantine_lag_inner(
 ///
 /// # Safety
 /// `rel` and `out_lag` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_quarantine_lag(
+pub unsafe fn sift_rs_fsm_quarantine_lag(
     rel: *mut c_void,
     held: u64,
     standby_lag: u64,
@@ -270,7 +270,7 @@ pub(crate) unsafe fn quarantine_peek_inner(
 ///
 /// # Safety
 /// `rel` and `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_quarantine_peek(
+pub unsafe fn sift_rs_fsm_quarantine_peek(
     rel: *mut c_void,
     out: *mut CSiftFsmQuarantinePeek,
     err: *mut SiftErrBuf,
@@ -318,7 +318,7 @@ pub(super) unsafe fn reclaim_blocker_inner(
 ///
 /// # Safety
 /// `rel`, `p`, `out_str` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_reclaim_blocker(
+pub unsafe fn sift_rs_fsm_reclaim_blocker(
     rel: *mut c_void,
     p: *const CSiftFsmQuarantinePeek,
     out_str: *mut *const c_char,
@@ -374,7 +374,7 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftE
 ///
 /// # Safety
 /// `rel` and `out_blk` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_tail_blocker(
+pub unsafe fn sift_rs_fsm_tail_blocker(
     rel: *mut c_void,
     out_blk: *mut c_int,
     err: *mut SiftErrBuf,
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_rs_fsm_tail_blocker(
 ///
 /// # Safety
 /// `rel` and `out_blk` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_shrink_block(
+pub unsafe fn sift_rs_fsm_shrink_block(
     rel: *mut c_void,
     shrink_blocked: u16,
     out_blk: *mut c_int,

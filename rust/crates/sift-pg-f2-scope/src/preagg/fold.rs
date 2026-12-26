@@ -199,7 +199,7 @@ unsafe fn borrow_cols<'a>(cols: *const SiftColIn, ncols: usize, nrows: usize) ->
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_v2_cube_granule(
+pub unsafe fn sift_rs_preagg_v2_cube_granule(
     cd: *const SiftPreaggCubeDesc,
     sketches: *const SiftPreaggSketchSpec,
     cols: *const SiftColIn,
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_rs_preagg_v2_cube_granule(
 ///
 /// # Safety
 /// `plan`, `nan_next`, `out_handle`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_stream_new(
+pub unsafe fn sift_rs_preagg_stream_new(
     plan: *const SiftPreaggPlan,
     nan_next: *const u8,
     out_handle: *mut *mut c_void,
@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stream_new(
 ///
 /// # Safety
 /// `handle` must be null or a live handle returned by `sift_rs_preagg_stream_new`.
-pub unsafe extern "C" fn sift_rs_preagg_stream_free(handle: *mut c_void) {
+pub unsafe fn sift_rs_preagg_stream_free(handle: *mut c_void) {
     if !handle.is_null() {
         // SAFETY: `handle` was allocated by `Box::into_raw` in `sift_rs_preagg_stream_new`.
         unsafe {
@@ -418,7 +418,7 @@ unsafe fn with_stream_inputs<R>(
 /// # Safety
 /// All pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_stream_begin_granule(
+pub unsafe fn sift_rs_preagg_stream_begin_granule(
     handle: *mut c_void,
     cols: *const SiftColIn,
     ncols: c_int,
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stream_begin_granule(
 /// # Safety
 /// All pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_stream_fold_rows(
+pub unsafe fn sift_rs_preagg_stream_fold_rows(
     handle: *mut c_void,
     cols: *const SiftColIn,
     ncols: c_int,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stream_fold_rows(
 ///
 /// # Safety
 /// `handle`, `ok_out`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_stream_end_granule(
+pub unsafe fn sift_rs_preagg_stream_end_granule(
     handle: *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stream_end_granule(
 /// # Safety
 /// All pointers must cover `ncubes` elements (or valid structs).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_stream_emit_run(
+pub unsafe fn sift_rs_preagg_stream_emit_run(
     handle: *mut c_void,
     ncubes: c_int,
     budget: *mut CPreaggBudget,
@@ -585,7 +585,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stream_emit_run(
 ///
 /// # Safety
 /// `active_leaves` covers `nactive` ints; `out_handle` and `err` are valid.
-pub unsafe extern "C" fn sift_rs_preagg_images_new(
+pub unsafe fn sift_rs_preagg_images_new(
     ncols: c_int,
     active_leaves: *const c_int,
     nactive: c_int,
@@ -617,7 +617,7 @@ pub unsafe extern "C" fn sift_rs_preagg_images_new(
 ///
 /// # Safety
 /// `handle` must be null or allocated by `sift_rs_preagg_images_new`.
-pub unsafe extern "C" fn sift_rs_preagg_images_free(handle: *mut c_void) {
+pub unsafe fn sift_rs_preagg_images_free(handle: *mut c_void) {
     if !handle.is_null() {
         // SAFETY: `handle` was created by `Box::into_raw` in `sift_rs_preagg_images_new`.
         unsafe {
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_rs_preagg_images_free(handle: *mut c_void) {
 /// # Safety
 /// `handle`, `bytes` (for `len`), `code_out`, `prov_n_out`, `ok_out`, `err` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_image_intern(
+pub unsafe fn sift_rs_preagg_image_intern(
     handle: *mut c_void,
     leaf: c_int,
     bytes: *const c_char,
@@ -674,7 +674,7 @@ pub unsafe extern "C" fn sift_rs_preagg_image_intern(
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_image_codes(
+pub unsafe fn sift_rs_preagg_image_codes(
     handle: *mut c_void,
     leaf: c_int,
     col: *const SiftColIn,
@@ -787,7 +787,7 @@ pub unsafe extern "C" fn sift_rs_preagg_image_codes(
 ///
 /// # Safety
 /// `handle`, `dict_out`, `ok_out`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_image_finish_leaf(
+pub unsafe fn sift_rs_preagg_image_finish_leaf(
     handle: *mut c_void,
     leaf: c_int,
     dict_out: *mut *const SiftDictEnc,

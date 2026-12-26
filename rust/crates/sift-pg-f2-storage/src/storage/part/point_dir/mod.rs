@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_point_col_put(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_point_col_put(
+pub unsafe fn sift_rs_point_col_put(
     hashes: *const u64,
     refs: *const u32,
     n: u32,
@@ -322,26 +322,6 @@ pub extern "C" fn sift_point_dir_fits(
         && cost <= budget
         && spent.saturating_add(cost) <= budget
         && (out_len as u64).saturating_add(spent).saturating_add(cost) <= max_sec
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_point_dir_build`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_point_dir_build`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_point_dir_build(
-    p_0: *const c_void,
-    p_1: *const c_int,
-    p_2: c_int,
-    p_3: u64,
-    p_4: *mut c_void,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
-            sift_rs_point_dir_build(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_point_dir_build(

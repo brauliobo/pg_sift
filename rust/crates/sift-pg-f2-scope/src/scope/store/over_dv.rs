@@ -54,7 +54,7 @@ pub(crate) use super::query_rt::{sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row
 ///
 /// # Safety
 /// `e` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
+pub unsafe fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
     // SAFETY: copies slice pointers from `SiftDvDeltaEntry` to `SiftScopeRows`.
     unsafe { sift_f2b_hook_dv_entry_rows(e, out) };
 }
@@ -64,7 +64,7 @@ pub unsafe extern "C" fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2b_decode_dv_granules(
+pub unsafe fn sift_rs_f2b_decode_dv_granules(
     p: *mut c_void,
     s: *mut c_void,
     dv: *const c_void,
@@ -443,7 +443,7 @@ fn cache_covers_exclusions(
 ///
 /// # Safety
 /// `p`, `s`, `dirty_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_slot_dirty(
+pub unsafe fn sift_rs_f2b_slot_dirty(
     p: *mut c_void,
     s: *mut c_void,
     dirty_out: *mut bool,
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_rs_f2b_slot_dirty(
 ///
 /// # Safety
 /// `p`, `ok_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_prepare_gone(
+pub unsafe fn sift_rs_f2b_prepare_gone(
     p: *mut c_void,
     span: CSiftScopeSpan,
     ok_out: *mut bool,
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_rs_f2b_prepare_gone(
 ///
 /// # Safety
 /// `sc`, `ok_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_prepare_exclusions(
+pub unsafe fn sift_rs_f2b_prepare_exclusions(
     sc: *mut c_void,
     span: CSiftScopeSpan,
     ok_out: *mut bool,
@@ -523,7 +523,7 @@ pub unsafe extern "C" fn sift_rs_f2b_prepare_exclusions(
 ///
 /// # Safety
 /// `p`, `k`, `what_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_gone_sink(
+pub unsafe fn sift_rs_f2b_gone_sink(
     p: *mut c_void,
     scope_key: i64,
     span: CSiftScopeSpan,
@@ -641,7 +641,7 @@ fn gone_one(
 ///
 /// # Safety
 /// `p`, `out`, `what_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_gone_span_cube(
+pub unsafe fn sift_rs_f2b_gone_span_cube(
     p: *mut c_void,
     scope_key: i64,
     span: CSiftScopeSpan,
@@ -665,7 +665,7 @@ pub unsafe extern "C" fn sift_rs_f2b_gone_span_cube(
 ///
 /// # Safety
 /// `arg`, `out`, `what_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_gone_cube(
+pub unsafe fn sift_rs_f2b_gone_cube(
     arg: *mut c_void,
     scope_key: i64,
     month: i32,

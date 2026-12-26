@@ -52,11 +52,11 @@ impl Default for CF2CvOp {
     }
 }
 
+use sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToAttach;
 unsafe extern "C" {
     pub(crate) fn sift_f2cv_pg_op(op: c_int, a: *mut CF2CvOp, err: *mut SiftErrBuf) -> SiftStatus;
     fn LockPage(rel: *mut c_void, blkno: u32, lockmode: c_int);
 
-    fn WaitForParallelWorkersToAttach(pcxt: *mut c_void);
 }
 
 #[allow(non_snake_case)]
@@ -115,8 +115,7 @@ pub(crate) unsafe fn sift_f2c_adopt_limit() -> c_int {
     unsafe { scalar_i64(2) as c_int }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_limit_eff(which: c_int) -> i64 {
+pub unsafe fn sift_compact_limit_eff(which: c_int) -> i64 {
     if (0..=3).contains(&which) {
         unsafe { scalar_i64(3 + which) }
     } else {

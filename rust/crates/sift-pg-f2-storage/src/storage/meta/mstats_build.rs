@@ -174,7 +174,6 @@ pub unsafe fn sift_mstats_add_joint_hashes(
 
 /// # Safety
 /// `b` must be null or valid `SiftMStatsBuilder`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_set_ndv_exact(b: *mut SiftMStatsBuilder, c: i32, ndv: u32) {
     if b.is_null() || c < 0 {
         return;

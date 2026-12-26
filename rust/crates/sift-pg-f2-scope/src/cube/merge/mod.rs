@@ -121,7 +121,7 @@ struct MergeL0 {
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_merge_entries_read(
+pub unsafe fn sift_rs_f2a_merge_entries_read(
     arg: *mut c_void,
     off: u64,
     mut len: u64,
@@ -302,7 +302,7 @@ fn stream_l0_run(
 ///
 /// # Safety
 /// `arg` must point to a `u32` slice base.
-pub unsafe extern "C" fn sift_rs_f2a_merge_sliced_ref(
+pub unsafe fn sift_rs_f2a_merge_sliced_ref(
     arg: *mut c_void,
     mut rf: SiftScopeGranRefC,
 ) -> SiftScopeGranRefC {
@@ -409,7 +409,7 @@ impl MergeSrcWin {
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_merge_sec_win_read(
+pub unsafe fn sift_rs_f2a_merge_sec_win_read(
     arg: *mut c_void,
     abs_off: u64,
     len: u64,
@@ -480,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_f2a_merge_sec_win_read(
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_merge_win_l1_read(
+pub unsafe fn sift_rs_f2a_merge_win_l1_read(
     arg: *mut c_void,
     off: u64,
     len: u64,
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_rs_f2a_merge_win_l1_read(
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_merge_win_excl_read(
+pub unsafe fn sift_rs_f2a_merge_win_excl_read(
     arg: *mut c_void,
     off: u64,
     len: u64,

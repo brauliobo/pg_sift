@@ -41,7 +41,7 @@ unsafe fn publish_opt_converted<S, T: Copy + From<S>>(
 
 /// # Safety
 /// `buf` must hold at least 64 readable bytes; `hdr` must be writable; `err` may be null.
-pub unsafe extern "C" fn sift_tier_obj_parse_header(
+pub unsafe fn sift_tier_obj_parse_header(
     buf: *const c_void,
     hdr: *mut SiftRemotePartHeaderC,
     err: *mut SiftTierErrC,
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_tier_obj_parse_header(
 
 /// # Safety
 /// `hdr` must be valid; `tail` must hold `hdr.total_len - hdr.footer_off` bytes; `ranges` writable.
-pub unsafe extern "C" fn sift_tier_obj_parse_tail(
+pub unsafe fn sift_tier_obj_parse_tail(
     hdr: *const SiftRemotePartHeaderC,
     tail: *const c_void,
     ranges: *mut *mut SiftRemoteRangeC,
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_tier_obj_parse_tail(
 
 /// # Safety
 /// `buf` readable for `len` bytes; output pointers must be valid; `err` may be null.
-pub unsafe extern "C" fn sift_tier_obj_parse_v2_root(
+pub unsafe fn sift_tier_obj_parse_v2_root(
     buf: *const c_void,
     len: u32,
     ref_p: *const SiftTierPartRefC,
@@ -205,7 +205,7 @@ unsafe fn publish_idx_items<S, T: Copy + From<S>>(
 
 /// # Safety
 /// `buf` readable for `len` bytes; `nentries` and `items_out` must be valid; `err` may be null.
-pub unsafe extern "C" fn sift_tier_obj_parse_v2_idx_block(
+pub unsafe fn sift_tier_obj_parse_v2_idx_block(
     buf: *const c_void,
     len: u32,
     expected_level: u16,
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_tier_obj_parse_v2_idx_block(
 
 /// # Safety
 /// `ranges` must hold `n` valid entries when `n > 0`; `first` must be valid writable storage.
-pub unsafe extern "C" fn sift_tier_ranges_cover(
+pub unsafe fn sift_tier_ranges_cover(
     ranges: *const SiftRemoteRangeC,
     n: u32,
     off: u64,

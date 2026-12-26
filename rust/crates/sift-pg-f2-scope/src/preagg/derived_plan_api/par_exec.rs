@@ -286,13 +286,13 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> *const c_vo
 }
 
 /// Returns `sizeof(DerivedParallelC)` for C DSM allocation.
-pub extern "C" fn sift_rs_derived_par_sh_size() -> usize {
+pub fn sift_rs_derived_par_sh_size() -> usize {
     size_of::<DerivedParallelC>()
 }
 
 /// Initializes `DerivedParallelC` in DSM (`derived_par_init_shared`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_derived_par_init_shared(
+pub unsafe fn sift_rs_derived_par_init_shared(
     sh: *mut DerivedParallelC,
     base_oid: u32,
     n: c_int,
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_init_shared(
 }
 
 /// Zeroes the range headers region in DSM when `nranges > 0`.
-pub unsafe extern "C" fn sift_rs_derived_par_zero_ranges(
+pub unsafe fn sift_rs_derived_par_zero_ranges(
     sh: *const DerivedParallelC,
     parts: *const SiftDerivedSourcePart,
 ) {
@@ -384,7 +384,7 @@ unsafe fn par_init_build(sh: *mut DerivedParallelC, build: *mut SiftDerivedBuild
 
 /// Parallel whole-part build loop (`build_parts`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_derived_par_build_parts(
+pub unsafe fn sift_rs_derived_par_build_parts(
     sh: *mut DerivedParallelC,
     parts: *const SiftDerivedSourcePart,
     heap: *mut c_void,
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_build_parts(
 
 /// Parallel dirty-range build loop (`build_dirty_ranges`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_derived_par_build_dirty_ranges(
+pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
     sh: *mut DerivedParallelC,
     parts: *const SiftDerivedSourcePart,
     dirty: *const SiftPreaggDirtyRange,
@@ -514,7 +514,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_build_dirty_ranges(
 
 /// Worker execution body invoked inside `PG_TRY` of `sift_derived_build_worker`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_derived_par_worker_exec(
+pub unsafe fn sift_rs_derived_par_worker_exec(
     sh: *mut DerivedParallelC,
     parts: *mut c_void,
     heap: *mut c_void,
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_worker_exec(
 }
 
 /// Worker epilogue: flushes atomic stats or writes `links-%d` BufFile.
-pub unsafe extern "C" fn sift_rs_derived_par_worker_finish(
+pub unsafe fn sift_rs_derived_par_worker_finish(
     sh: *mut DerivedParallelC,
     build: *const SiftDerivedBuildPrefix,
 ) {
@@ -651,7 +651,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_worker_finish(
 
 /// Leader range-build helper for single-part parallel range builds.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_derived_par_leader_range(
+pub unsafe fn sift_rs_derived_par_leader_range(
     sh: *mut DerivedParallelC,
     shared_part: *const SiftDerivedSourcePart,
     heap: *mut c_void,
@@ -686,7 +686,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_leader_range(
 
 /// Collects shared DSM records (`collect_shared_records`) and optional dirty-range telemetry.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_derived_par_collect_shared(
+pub unsafe fn sift_rs_derived_par_collect_shared(
     sh: *mut DerivedParallelC,
     records: *const SiftDerivedRecord,
     priors: *const SiftDerivedRecord,
@@ -732,7 +732,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_collect_shared(
 
 /// Collects parallel range results (`collect_ranges`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_derived_par_collect_ranges(
+pub unsafe fn sift_rs_derived_par_collect_ranges(
     sh: *mut DerivedParallelC,
     part: *const SiftDerivedSourcePart,
     index: *mut c_void,
@@ -772,7 +772,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_collect_ranges(
 }
 
 /// Collects whole-part parallel results (shared records or worker BufFiles).
-pub unsafe extern "C" fn sift_rs_derived_par_collect_parts(
+pub unsafe fn sift_rs_derived_par_collect_parts(
     sh: *mut DerivedParallelC,
     records: *const SiftDerivedRecord,
     nworkers: c_int,

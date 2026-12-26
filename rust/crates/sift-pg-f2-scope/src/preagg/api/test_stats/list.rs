@@ -12,7 +12,7 @@ const DLH_OFF_PREAGG_OFF: usize = 156;
 const DLH_OFF_PREAGG_LEN: usize = 160;
 
 /// Reports lookup list cells for a part (`sift_rs_test_derived_list_report_part`).
-pub unsafe extern "C" fn sift_rs_test_derived_list_report_part(
+pub unsafe fn sift_rs_test_derived_list_report_part(
     rel: *mut c_void,
     part: *const CPart,
     rsi: *mut c_void,
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_rs_test_derived_list_report_part(
 }
 
 /// Reports lookup list cubes for a part (`sift_rs_test_derived_list_report_cubes`).
-pub unsafe extern "C" fn sift_rs_test_derived_list_report_cubes(
+pub unsafe fn sift_rs_test_derived_list_report_cubes(
     rel: *mut c_void,
     part: *const CPart,
     rsi: *mut c_void,

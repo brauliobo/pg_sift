@@ -226,7 +226,7 @@ unsafe fn day_walk_inner(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_dayblock_unpack_mask(
+pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
     bytes: *const c_char,
     entry: *const SiftScopeDayBlockEntryC,
     want_mask: u32,
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_rs_f2a_dayblock_unpack_mask(
 /// # Safety
 /// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_dayblock_unpack_days(
+pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
     bytes: *const c_char,
     entry: *const SiftScopeDayBlockEntryC,
     want_mask: u32,
@@ -300,7 +300,7 @@ pub unsafe extern "C" fn sift_rs_f2a_dayblock_unpack_days(
 ///
 /// # Safety
 /// `days` (may be null) and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_l1_days_write(
+pub unsafe fn sift_rs_f2a_l1_days_write(
     days: *const SiftScopeDayTableC,
     out: *mut c_void,
     err: *mut SiftErrBuf,
@@ -373,7 +373,7 @@ unsafe fn write_dense_days_vec(
 ///
 /// # Safety
 /// `bytes`, `dst`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_l1_days_read(
+pub unsafe fn sift_rs_f2a_l1_days_read(
     bytes: *const c_char,
     len: u32,
     dst: *mut SiftScopeDayTableC,
@@ -467,7 +467,7 @@ pub unsafe extern "C" fn sift_rs_f2a_l1_days_read(
 ///
 /// # Safety
 /// `all`, `months`, `days`, and `out` must be valid (`all` may be null).
-pub unsafe extern "C" fn sift_rs_f2a_l1_excl_write(
+pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
@@ -670,7 +670,7 @@ pub(crate) unsafe fn l1_excl_fold_inner(
 ///
 /// # Safety
 /// Pointers must be valid (`all`, `months` may be null).
-pub unsafe extern "C" fn sift_rs_f2a_l1_excl_fold(
+pub unsafe fn sift_rs_f2a_l1_excl_fold(
     bytes: *const c_char,
     len: u32,
     all: *mut SiftScopeCubeAccC,
@@ -694,7 +694,7 @@ pub unsafe extern "C" fn sift_rs_f2a_l1_excl_fold(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_l1_excl_read(
+pub unsafe fn sift_rs_f2a_l1_excl_read(
     bytes: *const c_char,
     len: u32,
     all: *mut SiftScopeCubeAccC,
@@ -739,7 +739,7 @@ pub unsafe extern "C" fn sift_rs_f2a_l1_excl_read(
 ///
 /// # Safety
 /// `bytes`, `entry`, `dst`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_dayblock_unpack_to_table(
+pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
     bytes: *const c_char,
     entry: *const SiftScopeDayBlockEntryC,
     dst: *mut SiftScopeDayTableC,
@@ -813,7 +813,7 @@ pub(crate) unsafe fn sift_scube_flatten_leaves(a: *mut SiftScopeCubeAccC) {
 ///
 /// # Safety
 /// `dst` and `src` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_merge_leaves(
+pub unsafe fn sift_rs_f2a_scube_merge_leaves(
     dst: *mut SiftScopeCubeAccC,
     src_in: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,

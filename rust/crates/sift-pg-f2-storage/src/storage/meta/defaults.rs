@@ -144,7 +144,6 @@ unsafe fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
 }
 
 /// Allocates an empty `SiftSchemaDefaults`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_defaults_new() -> *mut CSchemaDefaults {
     // SAFETY: allocates zeroed struct in CurrentMemoryContext.
     unsafe {
@@ -184,7 +183,6 @@ pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
 
 /// # Safety
 /// `d` and `v` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_add(
     d: *mut CSchemaDefaults,
     v: *const CDefaultVal,
@@ -261,7 +259,6 @@ unsafe fn grow_pg_array<T>(arr: &mut *mut T, cap: &mut c_int) {
 
 /// # Safety
 /// `d` is a valid `SiftSchemaDefaults*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attnum: i16) -> c_int {
     // SAFETY: `d` is valid.
     let dr = unsafe { &mut *d };
@@ -291,7 +288,6 @@ pub unsafe extern "C" fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attn
 
 /// # Safety
 /// `d`, `out`, and `len` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_encode(
     d: *mut CSchemaDefaults,
     out: *mut *mut u8,
@@ -591,7 +587,6 @@ unsafe fn val_equal(a: &CDefaultVal, b: &CDefaultVal) -> bool {
 
 /// # Safety
 /// `part`, `catalog`, and `bad_attnum` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_check(
     part: *const CSchemaDefaults,
     catalog: *const CSchemaDefaults,

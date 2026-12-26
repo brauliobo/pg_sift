@@ -133,7 +133,7 @@ unsafe fn copy_u16_rows(src: *const u16, n: u16) -> *mut u16 {
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_preagg_try_fold_cd_delta(
+pub unsafe fn sift_preagg_try_fold_cd_delta(
     _heap: *mut c_void,
     index: *mut c_void,
     base: *const c_void,
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_preagg_try_fold_cd_delta(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_preagg_try_fold_dv_delta(
+pub unsafe fn sift_preagg_try_fold_dv_delta(
     heap: *mut c_void,
     index: *mut c_void,
     base: *const c_void,

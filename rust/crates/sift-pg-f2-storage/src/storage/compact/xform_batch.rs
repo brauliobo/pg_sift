@@ -362,7 +362,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
 ///
 /// # Safety
 /// `d` may be null or a valid `SiftTransformDraft`.
-pub unsafe extern "C" fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
+pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
     if d.is_null() {
         return;
     }
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_transform_draft_free(d: *mut CSiftTransformDraft) 
 ///
 /// # Safety
 /// `v` may be null or a valid `SiftTransformEventView`.
-pub unsafe extern "C" fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
+pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
     if v.is_null() {
         return;
     }

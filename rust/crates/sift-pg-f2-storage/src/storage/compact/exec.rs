@@ -122,7 +122,7 @@ pub(crate) unsafe extern "C" fn sift_rs_par_res_add(
 ///
 /// # Safety
 /// Pure scalar computation.
-pub unsafe extern "C" fn sift_rs_compact_filter_row_cls(
+pub unsafe fn sift_rs_compact_filter_row_cls(
     keep_dead: bool,
     is_dead: bool,
     xmin: u32,

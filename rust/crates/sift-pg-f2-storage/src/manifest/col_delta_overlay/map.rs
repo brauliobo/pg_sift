@@ -501,7 +501,7 @@ unsafe fn lay_over(
 ///
 /// # Safety
 /// `c` and `out` must be valid; `old` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_part_map_merge(
+pub unsafe fn sift_rs_col_delta_part_map_merge(
     old: *mut CSiftColDeltaPartMap,
     old_goes: bool,
     c: *mut CSiftColDeltaCollector,
@@ -642,7 +642,7 @@ unsafe fn check_interrupts_or_free(
 ///
 /// # Safety
 /// `chain`, `ops`, `why`, `out` must be valid; `observer` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_build_part_map(
+pub unsafe fn sift_rs_col_delta_build_part_map(
     chain: *mut CSiftColDeltaChain,
     part_gen: u64,
     ngranules: u32,
@@ -720,7 +720,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_build_part_map(
 ///
 /// # Safety
 /// `chain`, `ops`, `why`, `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_build_gran_map_at_cut(
+pub unsafe fn sift_rs_col_delta_build_gran_map_at_cut(
     chain: *mut CSiftColDeltaChain,
     part_gen: u64,
     ngranules: u32,

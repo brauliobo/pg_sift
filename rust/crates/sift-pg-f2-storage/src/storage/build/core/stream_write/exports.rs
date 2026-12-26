@@ -23,7 +23,7 @@ pub unsafe extern "C" fn sift_r3_stream_flush_granule(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_stream_push_cursor_row(
+pub unsafe fn sift_r3_part_stream_push_cursor_row(
     w_raw: *mut c_void,
     cur_raw: *mut CStageSliceCursor,
     err: *mut SiftErrBuf,
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_push_cursor_row(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_stream_begin(
+pub unsafe fn sift_r3_part_stream_begin(
     bs: *mut c_void,
     part_idx: c_int,
     shared: *const CBuildSharedCodecs,
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags: u32) {
+pub unsafe fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags: u32) {
     // SAFETY: `w_raw` is a valid `SiftPartStreamWriter`.
     unsafe {
         let w = CStreamPtr(w_raw.cast());
@@ -460,10 +460,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_stream_free(
-    w_raw: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         if w_raw.is_null() {

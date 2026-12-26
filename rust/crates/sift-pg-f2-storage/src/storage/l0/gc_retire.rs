@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut c_void) {
 /// Called via `SIFT_RS_CALL` trampoline for `sift_l0_gc_submit`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_gc_submit`.
-pub unsafe extern "C" fn sift_l0_gc_submit(
+pub unsafe fn sift_l0_gc_submit(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: *const c_void,
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_l0_gc_submit(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_l0_gc_submit(
+pub unsafe fn sift_rs_l0_gc_submit(
     gc: *mut c_void,
     req: *const c_void,
     apply: *const c_void,
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_l0_gc_lock_shards(
 
 /// # Safety
 /// `held` holds `nheld` stripe ids locked by `sift_l0_gc_lock_shards`.
-pub unsafe extern "C" fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld: u32) {
+pub unsafe fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld: u32) {
     for i in (0..(nheld as usize)).rev() {
         // SAFETY: releases stripes in reverse order.
         unsafe { sift_f2d_part_stripe_unlock(*held.add(i)) };
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const
 /// Called via `SIFT_RS_CALL` trampoline for `sift_l0_dir_release`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_dir_release`.
-pub unsafe extern "C" fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
+pub unsafe fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: 
     };
 }
 
-pub unsafe extern "C" fn sift_rs_l0_dir_release(
+pub unsafe fn sift_rs_l0_dir_release(
     io: *const c_void,
     anchor: u32,
     follow_draining: bool,
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_rs_l0_dir_release(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_l0_flush_retire`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_flush_retire`.
-pub unsafe extern "C" fn sift_l0_flush_retire(p_0: *mut c_void) {
+pub unsafe fn sift_l0_flush_retire(p_0: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
@@ -184,10 +184,7 @@ pub unsafe extern "C" fn sift_l0_flush_retire(p_0: *mut c_void) {
     };
 }
 
-pub unsafe extern "C" fn sift_rs_l0_flush_retire(
-    f: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `f` points to a valid `SiftL0Flush`.
         let fl = unsafe { &*f.cast::<CSiftL0Flush>() };
@@ -233,7 +230,7 @@ pub unsafe extern "C" fn sift_l0_dir_totals(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_l0_dir_totals(
+pub unsafe fn sift_rs_l0_dir_totals(
     io: *const c_void,
     anchor: u32,
     dir_in: *const CL0ShardDirData,

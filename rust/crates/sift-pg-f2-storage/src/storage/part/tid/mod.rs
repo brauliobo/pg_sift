@@ -85,7 +85,7 @@ unsafe fn restore_offsets(start: *mut u32, nb: u32) {
 }
 
 /// Returns byte size of one TID hash slot for `version`.
-pub extern "C" fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
+pub fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
     if version == SIFT_TID_HASH_VER_V3 {
         core::mem::size_of::<TidHashSlotV3>() as u64
     } else {
@@ -95,7 +95,7 @@ pub extern "C" fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
 
 /// # Safety
 /// `len` is writable.
-pub unsafe extern "C" fn sift_tid_hash_alloc(
+pub unsafe fn sift_tid_hash_alloc(
     nrows: u64,
     ng: u32,
     rpack: bool,
@@ -427,7 +427,7 @@ unsafe fn read_hdr_impl(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_read_header`.
-pub unsafe extern "C" fn sift_rs_tid_hash_read_header(
+pub unsafe fn sift_rs_tid_hash_read_header(
     rel: *mut c_void,
     part: *const c_void,
     se: *const CSecDirEntry,
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_tid_hash_read_header(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_check`.
-pub unsafe extern "C" fn sift_rs_tid_hash_check(
+pub unsafe fn sift_rs_tid_hash_check(
     rel: *mut c_void,
     part: *const c_void,
     nrows: u64,

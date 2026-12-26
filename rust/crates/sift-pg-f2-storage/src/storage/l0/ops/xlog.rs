@@ -13,7 +13,7 @@ use crate::f2::storage::l0::ops::{
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_xlog_append(
+pub unsafe fn sift_r3_l0_xlog_append(
     rel: *mut c_void,
     buf: c_int,
     part_gen: u64,
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_r3_l0_xlog_append(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_xlog_redo(r: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_r3_l0_xlog_redo(r: *mut c_void, err: *mut SiftErrB
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_xlog_desc(
+pub unsafe fn sift_r3_l0_xlog_desc(
     buf: *mut c_void,
     r: *mut c_void,
     err: *mut SiftErrBuf,

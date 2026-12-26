@@ -272,7 +272,7 @@ unsafe fn encode_refs_si(
 ///
 /// # Safety
 /// `nr` and `fn_ptr` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_join_node_refs(
+pub unsafe fn sift_rs_f2a_join_node_refs(
     nr: *mut SiftKeyNodeRecC,
     fn_ptr: *const c_void,
     arg: *mut c_void,

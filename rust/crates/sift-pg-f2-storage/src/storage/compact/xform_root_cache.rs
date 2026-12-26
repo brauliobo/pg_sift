@@ -251,7 +251,7 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_pin_release(
 ///
 /// # Safety
 /// `locator` may be null or a valid `RelFileLocator`.
-pub unsafe extern "C" fn sift_transform_root_cache_invalidate(locator: *const CRelFileLocator) {
+pub unsafe fn sift_transform_root_cache_invalidate(locator: *const CRelFileLocator) {
     if !locator.is_null() {
         // SAFETY: `locator` is non-null.
         let loc = to_locator(unsafe { &*locator });

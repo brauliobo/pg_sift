@@ -104,11 +104,7 @@ unsafe fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
 }
 
 /// Adds a dimension to `s.plan.cube[0]` (`sift_rs_preagg_spec_add_dim`).
-pub unsafe extern "C" fn sift_rs_preagg_spec_add_dim(
-    s: *mut CPreaggIndexSpec,
-    leaf: c_int,
-    kind: u8,
-) -> bool {
+pub unsafe fn sift_rs_preagg_spec_add_dim(s: *mut CPreaggIndexSpec, leaf: c_int, kind: u8) -> bool {
     // SAFETY: `s` is valid.
     unsafe {
         let s = &mut *s;
@@ -131,7 +127,7 @@ pub unsafe extern "C" fn sift_rs_preagg_spec_add_dim(
 }
 
 /// Maps a column definition to `SiftPreaggMeasKind` (`sift_rs_preagg_spec_measure_kind`).
-pub unsafe extern "C" fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> u8 {
+pub unsafe fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> u8 {
     // SAFETY: `d` is valid.
     unsafe {
         let d = &*d;
@@ -154,7 +150,7 @@ pub unsafe extern "C" fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> 
 }
 
 /// Adds a measure to `s.plan.cube[0]` (`sift_rs_preagg_spec_add_measure`).
-pub unsafe extern "C" fn sift_rs_preagg_spec_add_measure(
+pub unsafe fn sift_rs_preagg_spec_add_measure(
     s: *mut CPreaggIndexSpec,
     leaf: c_int,
     kind: u8,
@@ -225,7 +221,7 @@ unsafe fn add_distinct(s: &mut CPreaggIndexSpec, schema: &CColSchema, leaf: c_in
 
 /// Adds declared measures, include columns, buckets, enum, unnest/map/list flags,
 /// lookup leaves, and per-fact rollups (`sift_rs_preagg_spec_finalize_body`).
-pub unsafe extern "C" fn sift_rs_preagg_spec_finalize_body(
+pub unsafe fn sift_rs_preagg_spec_finalize_body(
     s: *mut CPreaggIndexSpec,
     index: *mut c_void,
     base: *const CDerivedBase,
@@ -428,7 +424,7 @@ pub unsafe extern "C" fn sift_rs_preagg_spec_finalize_body(
 
 /// Completes grouping-set cube construction after PG `get_attnum` resolution
 /// (`sift_rs_preagg_spec_apply_grouping_sets`).
-pub unsafe extern "C" fn sift_rs_preagg_spec_apply_grouping_sets(
+pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
     s: *mut CPreaggIndexSpec,
     schema: *const CColSchema,
     d_paths: *const CPreaggPathSpec,
@@ -498,7 +494,7 @@ pub unsafe extern "C" fn sift_rs_preagg_spec_apply_grouping_sets(
 }
 
 /// Finishes `SiftPreaggIndexSpec` preparation (`sift_rs_preagg_spec_prepare_finish`).
-pub unsafe extern "C" fn sift_rs_preagg_spec_prepare_finish(
+pub unsafe fn sift_rs_preagg_spec_prepare_finish(
     s: *mut CPreaggIndexSpec,
     base: *const CDerivedBase,
     granularity: c_int,

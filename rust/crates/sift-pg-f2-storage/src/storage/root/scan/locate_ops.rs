@@ -401,7 +401,6 @@ pub unsafe fn tid_scan_open_res(
     Ok(raw)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void {
     unsafe { (*scan.cast::<TidScan>()).view.cast() }
 }
@@ -495,7 +494,7 @@ pub unsafe fn visit_granules_res(
     res
 }
 
-pub unsafe extern "C" fn sift_f2_locate_ordinal(
+pub unsafe fn sift_f2_locate_ordinal(
     rel: *mut c_void,
     store: *mut c_void,
     entry: *const CSiftPartitionEntry,
@@ -511,7 +510,6 @@ pub unsafe extern "C" fn sift_f2_locate_ordinal(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_locate_order(
     rel: *mut c_void,
     store: *mut c_void,
@@ -805,7 +803,7 @@ unsafe fn with_visit_pins(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_locate_published_if(
+pub unsafe fn sift_f2_locate_published_if(
     rel: *mut c_void,
     store: *mut c_void,
     tid: u64,
@@ -845,7 +843,7 @@ pub unsafe extern "C" fn sift_f2_locate_published_if(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_locate_read_in(
+pub unsafe fn sift_f2_locate_read_in(
     pins: *mut c_void,
     rel: *mut c_void,
     store: *mut c_void,

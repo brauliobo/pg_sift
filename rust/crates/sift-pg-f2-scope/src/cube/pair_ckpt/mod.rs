@@ -209,7 +209,7 @@ use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 ///
 /// # Safety
 /// `s`, `h`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_read_hdr(
+pub unsafe fn sift_rs_f2a_pck2_read_hdr(
     s: *const SiftScopeSectionC,
     h: *mut SiftPairCkptV2HdrC,
     ok_out: *mut bool,
@@ -279,7 +279,7 @@ pub(crate) unsafe fn pck2_read_block(
 ///
 /// # Safety
 /// `s` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_check(
+pub unsafe fn sift_rs_f2a_pck2_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_check(
 ///
 /// # Safety
 /// `s` and `exact_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_exact(
+pub unsafe fn sift_rs_f2a_pck2_exact(
     s: *const SiftScopeSectionC,
     exact_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -521,7 +521,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
 ///
 /// # Safety
 /// `out`, `it`, and `mcxt` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_write_iter(
+pub unsafe fn sift_rs_f2a_pck2_write_iter(
     out: *mut c_void,
     it: *mut SiftPairIterC,
     mcxt: *mut HostMemCtx,
@@ -681,7 +681,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_write_iter(
 ///
 /// # Safety
 /// `out` and `pm` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_write_pairs(
+pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     out: *mut c_void,
     pm: *const SiftScopePairMapC,
     err: *mut SiftErrBuf,
@@ -709,7 +709,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_write_pairs(
 ///
 /// # Safety
 /// `s`, `h`, `bidx_out`, and `found_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_find_block(
+pub unsafe fn sift_rs_f2a_pck2_find_block(
     s: *const SiftScopeSectionC,
     h: *const SiftPairCkptV2HdrC,
     member: i64,

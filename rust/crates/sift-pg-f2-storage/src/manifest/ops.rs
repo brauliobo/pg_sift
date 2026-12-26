@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_rs_mf_int_search(
 ///
 /// # Safety
 /// `leaves` holds `n` writable `i32`s.
-pub unsafe extern "C" fn sift_rs_mf_dedup_leaves(leaves: *mut i32, n: u32) -> i32 {
+pub unsafe fn sift_rs_mf_dedup_leaves(leaves: *mut i32, n: u32) -> i32 {
     if leaves.is_null() || n == 0 {
         return 0;
     }

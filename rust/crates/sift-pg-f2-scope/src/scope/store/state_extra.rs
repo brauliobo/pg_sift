@@ -321,7 +321,6 @@ pub extern "C" fn sift_rs_f2b_pending_journal_forget(index_oid: u32) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().forget(index_oid));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool {
     PENDING_JOURNALS.with(|p| p.borrow().contains(index_oid))
 }
@@ -343,7 +342,6 @@ pub extern "C" fn sift_rs_f2b_pending_journal_clear() {
 ///
 /// # Safety
 /// `oids_out`, `n_out`, and `err` are writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_pending_journal_list(
     oids_out: *mut *mut u32,
     n_out: *mut u32,

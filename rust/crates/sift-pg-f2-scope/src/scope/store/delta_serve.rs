@@ -579,7 +579,7 @@ pub(crate) unsafe fn sift_f2_scope_mode(sc: *const c_void) -> i32 {
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2b_scope_key_cube(
+pub unsafe fn sift_rs_f2b_scope_key_cube(
     sc: *mut c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
@@ -606,7 +606,7 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_key_cube(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2b_scope_window_cube(
+pub unsafe fn sift_rs_f2b_scope_window_cube(
     sc: *mut c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
@@ -630,7 +630,7 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_window_cube(
 ///
 /// # Safety
 /// `sc`, `rank_out`, and `err` must be valid pointers (`last` may be null).
-pub unsafe extern "C" fn sift_rs_f2b_scope_added_rank(
+pub unsafe fn sift_rs_f2b_scope_added_rank(
     sc: *const c_void,
     key: i64,
     ring: i32,

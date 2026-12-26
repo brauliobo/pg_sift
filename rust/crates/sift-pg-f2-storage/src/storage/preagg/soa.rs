@@ -34,7 +34,7 @@ unsafe fn req_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
 
 /// # Safety
 /// `cd` must point to a valid `SiftPreaggCubeDesc`.
-pub unsafe extern "C" fn sift_preagg_cube_find_dim(
+pub unsafe fn sift_preagg_cube_find_dim(
     cd: *const SiftPreaggCubeDesc,
     leaf: u16,
     kind: u8,
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_preagg_cube_find_dim(
 
 /// # Safety
 /// `sub` and `sup` must point to valid `SiftPreaggCubeDesc` structs.
-pub unsafe extern "C" fn sift_preagg_cube_dims_subset(
+pub unsafe fn sift_preagg_cube_dims_subset(
     sub: *const SiftPreaggCubeDesc,
     sup: *const SiftPreaggCubeDesc,
 ) -> bool {

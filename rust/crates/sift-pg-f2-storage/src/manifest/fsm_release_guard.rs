@@ -77,7 +77,7 @@ use super::fm_leaf::{
 ///
 /// # Safety
 /// `rel`, `root`, `ext` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_release_guard(
+pub unsafe fn sift_rs_fsm_release_guard(
     rel: *mut c_void,
     root: *const u8,
     ext: *const CSiftExtent,
@@ -272,7 +272,7 @@ unsafe fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), S
 ///
 /// # Safety
 /// `rel` and `out_blk` must be valid; `g` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_uncommitted_guard_alloc_meta(
+pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
     rel: *mut c_void,
     out_blk: *mut u32,
@@ -331,7 +331,7 @@ unsafe fn track_extents_inner(
 ///
 /// # Safety
 /// `g`, `ext`, `err` valid or null.
-pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_extents(
+pub unsafe fn sift_rs_uncommitted_guard_track_extents(
     g: *mut CSiftUncommittedGuard,
     ext: *const CSiftExtent,
     n: c_int,
@@ -357,7 +357,7 @@ fn desc_u64(desc: &[u8; SIFT_PART_DESC_SIZE], off: usize) -> u64 {
 ///
 /// # Safety
 /// `g`, `blks`, `err` valid or null.
-pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_blocks(
+pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
     g: *mut CSiftUncommittedGuard,
     blks: *const u32,
     n: c_int,
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
 ///
 /// # Safety
 /// `dst`, `src`, `err` valid or null.
-pub unsafe extern "C" fn sift_rs_uncommitted_guard_transfer(
+pub unsafe fn sift_rs_uncommitted_guard_transfer(
     dst: *mut CSiftUncommittedGuard,
     src: *mut CSiftUncommittedGuard,
     err: *mut SiftErrBuf,

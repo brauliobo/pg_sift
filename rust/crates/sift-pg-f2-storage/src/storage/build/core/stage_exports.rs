@@ -4,7 +4,7 @@ use super::*;
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_begin(
+pub unsafe fn sift_r3_f2_stage_begin(
     index: *mut c_void,
     f: *const CF2Rel,
     splits: *const CBuildRange,
@@ -169,17 +169,14 @@ pub unsafe extern "C" fn sift_r3_f2_stage_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_work_full(
-    st: *const CF2Stage,
-    rb: *const CRowBuf,
-) -> bool {
+pub unsafe fn sift_r3_f2_stage_work_full(st: *const CF2Stage, rb: *const CRowBuf) -> bool {
     // SAFETY: `st` and `rb` are valid.
     unsafe { stage_rowbuf_used(&*rb) >= ((*st).work_cap as u64) || sift_r3_st_rowbuf_at_cap(rb, 0) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_spill_bucket_name(
+pub unsafe fn sift_r3_stage_spill_bucket_name(
     buf: *mut c_char,
     len: usize,
     bucket_id: c_int,
@@ -199,25 +196,21 @@ pub unsafe extern "C" fn sift_r3_stage_spill_bucket_name(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_spilled(st: *const CF2Stage, part: c_int) -> bool {
+pub unsafe fn sift_r3_stage_spilled(st: *const CF2Stage, part: c_int) -> bool {
     // SAFETY: `st` is valid.
     unsafe { stage_spilled_impl(&*st, part) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_claim_order(
-    st: *const CF2Stage,
-    order: *mut u32,
-    rem: *mut u32,
-) {
+pub unsafe fn sift_r3_f2_stage_claim_order(st: *const CF2Stage, order: *mut u32, rem: *mut u32) {
     // SAFETY: `st`, `order`, `rem` are valid.
     unsafe { stage_claim_order_impl(&*st, order, rem) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_plan_claims(
+pub unsafe fn sift_r3_f2_stage_plan_claims(
     st: *const CF2Stage,
     claims: *mut CStageClaims,
     err: *mut SiftErrBuf,
@@ -264,7 +257,7 @@ pub unsafe extern "C" fn sift_f2_stage_flush_work(
     };
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_flush_work(
+pub unsafe fn sift_r3_f2_stage_flush_work(
     st_ptr: *mut CF2Stage,
     rb_ptr: *mut CRowBuf,
     ended: *const CPendDelRec,
@@ -377,7 +370,7 @@ pub unsafe extern "C" fn sift_f2_stage_scan_done(p_0: *mut CF2Stage) {
     };
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_scan_done(
+pub unsafe fn sift_r3_f2_stage_scan_done(
     st_ptr: *mut CF2Stage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -448,10 +441,7 @@ pub unsafe extern "C" fn sift_r3_f2_stage_scan_done(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_set_shared_codecs(
-    st_ptr: *mut CF2Stage,
-    sc: *mut c_void,
-) {
+pub unsafe fn sift_r3_f2_stage_set_shared_codecs(st_ptr: *mut CF2Stage, sc: *mut c_void) {
     // SAFETY: `st_ptr` is a valid `SiftF2Stage`.
     unsafe {
         let st = &mut *st_ptr;
@@ -465,21 +455,21 @@ pub unsafe extern "C" fn sift_r3_f2_stage_set_shared_codecs(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_dsa(st: *const CF2Stage) -> *mut c_void {
+pub unsafe fn sift_r3_f2_stage_dsa(st: *const CF2Stage) -> *mut c_void {
     // SAFETY: `st` is valid.
     unsafe { (*st).dsa }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_p1_summary(st: *const CF2Stage) -> *mut c_void {
+pub unsafe fn sift_r3_f2_stage_p1_summary(st: *const CF2Stage) -> *mut c_void {
     // SAFETY: `st` is valid.
     unsafe { (*st).p1 }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
+pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
     // SAFETY: `st_ptr` is null or a valid `SiftF2Stage`.
     unsafe {
         if st_ptr.is_null() {
@@ -529,7 +519,7 @@ pub unsafe extern "C" fn sift_stage_next(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_stage_next(
+pub unsafe fn sift_r3_stage_next(
     st: *const CF2Stage,
     it: *mut CStageSliceIter,
     out: *mut *const CStageSlice,
@@ -562,7 +552,7 @@ pub unsafe extern "C" fn sift_f2_stage_collect_slices(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_f2_stage_collect_slices(
+pub unsafe fn sift_r3_f2_stage_collect_slices(
     st: *const CF2Stage,
     part_idx: c_int,
     out: *mut *mut CStageSlice,
@@ -599,8 +589,7 @@ pub unsafe extern "C" fn sift_f2_stage_claim_order(
 ) {
     unsafe { sift_r3_f2_stage_claim_order(st, order, rem) };
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_stage_cursor_cmp_tail(
+pub unsafe fn sift_f2_stage_cursor_cmp_tail(
     a: *const crate::f2::storage::build::core::CStageSliceCursor,
     b: *const crate::f2::storage::build::core::CStageSliceCursor,
     keys_cover_order: bool,

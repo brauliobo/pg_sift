@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
 /// # Safety
 /// Pointers must satisfy `sift_tier_sweep_key` contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tier_sweep_key(
+pub unsafe fn sift_rs_tier_sweep_key(
     be: *mut CTierBackend,
     scope: u64,
     key: *const c_char,

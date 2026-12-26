@@ -677,7 +677,6 @@ pub unsafe extern "C" fn sift_f2_store_open(rel: *mut c_void) -> *mut CSiftF2Sto
 
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_scope_option(rel: *mut c_void) -> *const c_char {
     run_store(rel, ptr::null(), || {
         let s = store_open_impl(rel)?;

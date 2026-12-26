@@ -337,14 +337,14 @@ pub extern "C" fn sift_part_dict_max(nn: u64) -> u32 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, len: u32) -> u32 {
+pub unsafe fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, len: u32) -> u32 {
     // SAFETY: caller passes a valid `SiftDictEnc` and `len`-byte string.
     dict_find_impl(unsafe { &*d }, s, len)
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
+pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
     // SAFETY: caller passes a valid `SiftColIn` for `n` rows.
     let c = unsafe { &*col };
     let mut total = str_total(c, n);

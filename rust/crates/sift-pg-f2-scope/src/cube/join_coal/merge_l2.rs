@@ -93,7 +93,7 @@ unsafe fn dayblocks_unpack_sec(
 ///
 /// # Safety
 /// `m` and `dst` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_dayblocks_unpack_key(
+pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     dst: *mut SiftScopeDayTableC,
@@ -157,7 +157,7 @@ unsafe fn excl_ensure(
 ///
 /// # Safety
 /// `m` and `dstp` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_excl_merge_key(
+pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     shape: SiftScopeShapeC,

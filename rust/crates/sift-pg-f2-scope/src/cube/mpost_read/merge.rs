@@ -5,7 +5,7 @@ use super::*;
 ///
 /// # Safety
 /// `job`, `out_pool`, `out_sec`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_merge_sources(
+pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     job: *const c_void,
     out_pool: *mut c_void,
     out_sec: *mut SiftScopeSectionC,
@@ -259,7 +259,7 @@ unsafe fn decode_meta_part(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_refresh_merge(
+pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
     job: *const c_void,

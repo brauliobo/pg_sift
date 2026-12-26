@@ -20,7 +20,7 @@ unsafe fn read_gen_run(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_part_at(
+pub unsafe fn sift_rs_f2a_v3_part_at(
     m: *const c_void,
     i: u32,
     out: *mut SiftScopePartMapEntryC,
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_part_at(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_part_phys_first_at(
+pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
     m: *const c_void,
     i: u32,
     out: *mut u32,
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_part_phys_first_at(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_part_owner_at(
+pub unsafe fn sift_rs_f2a_v3_part_owner_at(
     m: *const c_void,
     i: u32,
     out: *mut u64,
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_part_owner_at(
 ///
 /// # Safety
 /// `m` and `parts` must be valid; `owners` and `phys_first` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_v3_copy_parts(
+pub unsafe fn sift_rs_f2a_v3_copy_parts(
     m: *const c_void,
     parts: *mut SiftScopePartMapEntryC,
     owners: *mut u64,
@@ -256,7 +256,7 @@ unsafe fn v3_part_dir_find_at_inner(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid; `pidx_out` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_v3_part_dir_find_at(
+pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     m: *const c_void,
     partition_id: u64,
     pidx_out: *mut u64,
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_part_dir_find_at(
 ///
 /// # Safety
 /// `m` and `ok_out` must be valid; `part_gen` and `physical_granule` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_v3_resolve_local(
+pub unsafe fn sift_rs_f2a_v3_resolve_local(
     m: *const c_void,
     partition_id: u64,
     local_granule: u64,
@@ -375,7 +375,7 @@ unsafe fn v3_find_gidx_part_run(
 ///
 /// # Safety
 /// `m` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_gidx_part(
+pub unsafe fn sift_rs_f2a_v3_gidx_part(
     m: *const c_void,
     gidx: u64,
     part_gen: *mut u64,
@@ -406,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_gidx_part(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_granule_part_id(
+pub unsafe fn sift_rs_f2a_v3_granule_part_id(
     m: *const c_void,
     gidx: u64,
     out: *mut u64,
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_granule_part_id(
 ///
 /// # Safety
 /// `hdr` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_route_read_hdr(
+pub unsafe fn sift_rs_f2a_v3_route_read_hdr(
     m: *const c_void,
     hdr: *mut ScopeKeyPartRouteHdrC,
     ok_out: *mut bool,
@@ -521,7 +521,7 @@ unsafe fn sum_entry_cube_lens<T: Default>(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_unreachable_bytes(
+pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
     m: *const c_void,
     out: *mut u64,
     err: *mut SiftErrBuf,

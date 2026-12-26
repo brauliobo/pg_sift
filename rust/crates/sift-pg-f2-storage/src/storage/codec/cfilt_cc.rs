@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
 /// # Safety
 /// `keys` holds `nn` i64s; `set` holds `nset` sorted i64s; `live` is null or holds
 /// `ceil(nn/64)` u64s; `out` holds `SIFT_COL_NWORDS(nn)` writable u64s.
-pub unsafe extern "C" fn sift_cf_set_i64_keys(
+pub unsafe fn sift_cf_set_i64_keys(
     keys: *const i64,
     nn: u32,
     set: *const i64,

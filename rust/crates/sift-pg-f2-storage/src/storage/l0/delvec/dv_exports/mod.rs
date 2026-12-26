@@ -27,8 +27,7 @@ use sift_host::SiftError;
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
+pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
     // SAFETY: `dv` points to a valid `SiftDv`.
     let dv = unsafe { &*dv };
     let mut lo: c_int = 0;
@@ -53,12 +52,7 @@ pub unsafe extern "C" fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_dv_granule_equal(
-    left: *const CDv,
-    lg: u32,
-    right: *const CDv,
-    rg: u32,
-) -> bool {
+pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv, rg: u32) -> bool {
     let a = if !left.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_dv_granule(left, lg) }
@@ -89,8 +83,7 @@ pub unsafe extern "C" fn sift_dv_granule_equal(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_ndead(dv: *const CDv) -> u64 {
+pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
     // SAFETY: `dv` points to a valid `SiftDv`.
     let dv = unsafe { &*dv };
     let mut n = 0u64;
@@ -103,7 +96,6 @@ pub unsafe extern "C" fn sift_dv_ndead(dv: *const CDv) -> u64 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_find(
     g: *const CDvGran,
     row: u16,
@@ -140,7 +132,6 @@ pub unsafe extern "C" fn sift_dv_find(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
     // SAFETY: `d` points to a valid `SiftPartDesc`.
     let dv_blk = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF) };
@@ -155,15 +146,14 @@ pub unsafe extern "C" fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderData {
+pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderData {
     // SAFETY: `image` points to a valid `CDvImage`.
     unsafe { (*image).bytes.cast::<CDvHeaderData>() }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
+pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
     // SAFETY: `img` points to a valid `CDvImage`.
     let img = unsafe { &*img };
     let mut lo: c_int = 0;
@@ -193,7 +183,7 @@ pub unsafe extern "C" fn sift_dv_image_dead(img: *const CDvImage, granule: u32, 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_dv_gran_free(g: *mut CDvGran) {
+pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
     // SAFETY: `g` points to a `CDvGran` whose arrays were palloc'd.
     let g = unsafe { &*g };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -204,8 +194,7 @@ pub unsafe extern "C" fn sift_dv_gran_free(g: *mut CDvGran) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_walk_end(w: *mut CDvWalk) {
+pub unsafe fn sift_dv_walk_end(w: *mut CDvWalk) {
     // SAFETY: `w` was initialized by `sift_dv_walk_begin`.
     let w = unsafe { &*w };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -228,7 +217,7 @@ pub unsafe extern "C" fn sift_dv_walk_end(w: *mut CDvWalk) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_row_deleted(
+pub unsafe fn sift_r3_dv_row_deleted(
     g: *const CDvGran,
     row: u16,
     xc: *mut CXidCacheBuf,
@@ -307,7 +296,7 @@ pub unsafe extern "C" fn sift_r3_dv_mask64(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_visible_rows(
+pub unsafe fn sift_r3_dv_visible_rows(
     g: *const CDvGran,
     snap: *mut c_void,
     out_rows: *mut u16,
@@ -355,7 +344,7 @@ pub unsafe extern "C" fn sift_dv_conflict_out(
     };
 }
 
-pub unsafe extern "C" fn sift_r3_dv_conflict_out(
+pub unsafe fn sift_r3_dv_conflict_out(
     g: *const CDvGran,
     rel: *mut c_void,
     snap: *mut c_void,
@@ -396,7 +385,7 @@ pub unsafe extern "C" fn sift_r3_dv_conflict_out(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_settle(
+pub unsafe fn sift_r3_dv_settle(
     dv: *const CDv,
     horizon: u64,
     stripped: *mut u64,
@@ -488,7 +477,7 @@ pub unsafe extern "C" fn sift_r3_dv_settle(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_write(
+pub unsafe fn sift_r3_dv_write(
     rel: *mut c_void,
     dv: *const CDv,
     part_id: u32,

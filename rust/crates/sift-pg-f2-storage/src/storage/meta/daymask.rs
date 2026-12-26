@@ -307,7 +307,6 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: *mut u64) -> 
 
 /// # Safety
 /// `bp`, `secs`, and `nsec` must be valid pointers; `secs` must have capacity for `*nsec + 1`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_add_section(
     bp: *mut *mut SiftDaymaskBuilder,
     secs: *mut SiftSecInputC,

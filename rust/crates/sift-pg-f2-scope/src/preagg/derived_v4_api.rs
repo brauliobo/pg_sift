@@ -70,12 +70,12 @@ pub struct SiftDerivedPredicateC {
 
 type SiftSubxactFn = unsafe extern "C" fn(*mut c_void);
 
+use crate::pg::server::ExecDropSingleTupleTableSlot;
 unsafe extern "C" {
     static sift_on_corruption: c_int;
     #[cfg(feature = "testing")]
     static mut sift_link_reused: u64;
 
-    fn ExecDropSingleTupleTableSlot(slot: *mut c_void);
 }
 
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_io_host_make;

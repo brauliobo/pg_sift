@@ -150,8 +150,7 @@ pub(crate) unsafe fn sift_rs_granule_has_wide_str(
 
 /// # Safety
 /// Called via granule trampoline for `sift_granule_chunk_off`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_granule_chunk_off(
+pub unsafe fn sift_rs_granule_chunk_off(
     off: u64,
     len: u64,
     out: *mut u32,

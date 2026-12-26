@@ -85,8 +85,7 @@ pub unsafe extern "C" fn sift_dvd_base_crc(bytes: *const c_char, base_len: u32) 
 ///
 /// # Safety
 /// `bytes` must hold `len` readable bytes; `base_len` must be a valid writable `u32`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dvd_check_stream(
+pub unsafe fn sift_dvd_check_stream(
     bytes: *const c_char,
     len: u32,
     part_gen: u64,

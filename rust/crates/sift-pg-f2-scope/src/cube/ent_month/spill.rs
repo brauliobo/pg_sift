@@ -518,7 +518,7 @@ pub(super) unsafe fn em_write_run(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_spill(
+pub unsafe fn sift_rs_f2a_em_spill(
     a: *mut SiftEntityMonthAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

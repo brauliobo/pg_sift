@@ -299,7 +299,7 @@ pub(crate) fn hot_flush_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_is_dir(
+pub unsafe fn sift_r3_l0_slab_is_dir(
     rel: *mut c_void,
     _part_id: u64,
     blk: u32,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_is_dir(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_dir_pages(
+pub unsafe fn sift_r3_l0_dir_pages(
     rel: *mut c_void,
     part_id: u64,
     anchor: u32,
@@ -342,7 +342,7 @@ pub unsafe extern "C" fn sift_r3_l0_dir_pages(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_units(
+pub unsafe fn sift_r3_l0_slab_units(
     rel: *mut c_void,
     part_id: u64,
     anchor: u32,
@@ -389,7 +389,7 @@ unsafe fn scan_dir_with_cb<T: Default>(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_dir_rows(
+pub unsafe fn sift_r3_l0_dir_rows(
     rel: *mut c_void,
     part_id: u64,
     anchor: u32,
@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_r3_l0_dir_rows(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_dir_stamp(
+pub unsafe fn sift_r3_l0_dir_stamp(
     rel: *mut c_void,
     part_id: u64,
     anchor: u32,
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_r3_l0_dir_stamp(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_settle(
+pub unsafe fn sift_r3_l0_settle(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_r3_l0_settle(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_hot_active(rel: *mut c_void, part_id: u64) -> bool {
+pub unsafe fn sift_l0_hot_active(rel: *mut c_void, part_id: u64) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let t = unsafe { sift_r3_l0_hot_table_try_c() };
     let Ok(shm) = find_held(t, rel, part_id) else {
@@ -575,7 +575,7 @@ unsafe fn hot_write_guarded(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_hot_refs(
+pub unsafe fn sift_r3_l0_hot_refs(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn sift_r3_l0_hot_refs(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_hot_batches(
+pub unsafe fn sift_r3_l0_hot_batches(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn sift_r3_l0_hot_batches(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_lock_busy(
+pub unsafe fn sift_r3_l0_lock_busy(
     rel: *mut c_void,
     part_id: u64,
     out: *mut bool,
@@ -685,7 +685,7 @@ pub unsafe extern "C" fn sift_r3_l0_lock_busy(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_lock_range(
+pub unsafe fn sift_r3_l0_lock_range(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -703,7 +703,7 @@ pub unsafe extern "C" fn sift_r3_l0_lock_range(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_hot_test_hold_fatal(
+pub unsafe fn sift_r3_l0_hot_test_hold_fatal(
     rel: *mut c_void,
     part_id: u64,
     err: *mut SiftErrBuf,
@@ -733,7 +733,7 @@ pub unsafe extern "C" fn sift_r3_l0_hot_test_hold_fatal(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_hot_test_draining(
+pub unsafe fn sift_r3_l0_hot_test_draining(
     rel: *mut c_void,
     part_id: u64,
     anchor: u32,
@@ -753,7 +753,7 @@ pub unsafe extern "C" fn sift_r3_l0_hot_test_draining(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_hot_test_promote(
+pub unsafe fn sift_r3_l0_hot_test_promote(
     rel: *mut c_void,
     part: *const c_void,
     href: bool,
@@ -812,7 +812,7 @@ pub unsafe extern "C" fn sift_r3_l0_hot_test_promote(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_hot_test_holders(rel: *mut c_void, part_id: u64) -> u32 {
+pub unsafe fn sift_l0_hot_test_holders(rel: *mut c_void, part_id: u64) -> u32 {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let t = unsafe { sift_r3_l0_hot_table_try_c() };
     let Ok(shm) = find_held(t, rel, part_id) else {

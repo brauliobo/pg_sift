@@ -278,7 +278,7 @@ unsafe fn decode_prefix(
 ///
 /// # Safety
 /// `section[..len]`, `h`, and `dict[..2]` must be valid.
-pub unsafe extern "C" fn sift_rs_derived_list_decode_api(
+pub unsafe fn sift_rs_derived_list_decode_api(
     section: *const c_void,
     len: u64,
     ncols: c_int,

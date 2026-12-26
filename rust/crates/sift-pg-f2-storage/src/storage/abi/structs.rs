@@ -353,7 +353,7 @@ pub struct CSiftHybridCtx {
     pub _pad1: u32,
     pub dp: crate::f2::storage::compact::hybrid_dict::CSiftHybridDictPlan,
     pub range_types: *const u32,
-    pub pa_plan: [u8; 13_472],
+    pub pa_plan: crate::host::SiftPreaggPlan,
     pub has_preagg: bool,
     pub _pad2: [u8; 7],
     pub derived: *mut c_void,

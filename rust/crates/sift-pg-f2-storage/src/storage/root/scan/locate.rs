@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
     true
 }
 
-pub unsafe extern "C" fn f2_locate_invalidate(relid: u32) {
+pub unsafe fn f2_locate_invalidate(relid: u32) {
     TIDS.with(|c| {
         let mut st = c.borrow_mut();
         if relid == 0 {
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn f2_locate_invalidate(relid: u32) {
     });
 }
 
-pub unsafe extern "C" fn f2_locate_forget(locator: *const c_void) {
+pub unsafe fn f2_locate_forget(locator: *const c_void) {
     if locator.is_null() {
         return;
     }
@@ -211,7 +211,7 @@ pub unsafe extern "C" fn f2_locate_forget(locator: *const c_void) {
     });
 }
 
-pub unsafe extern "C" fn f2_locate_invalidate_hits(hashvalue: u32) {
+pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
     let relids: Vec<u32> = TIDS.with(|c| {
         c.borrow()
             .lru
@@ -453,7 +453,7 @@ pub unsafe fn locate_checked_packed_res(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_locate_checked_packed(
+pub unsafe fn sift_f2_locate_checked_packed(
     rel: *mut c_void,
     store: *mut c_void,
     tid: u64,
@@ -474,7 +474,6 @@ pub unsafe extern "C" fn sift_f2_locate_checked_packed(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_locate_checked(
     rel: *mut c_void,
     store: *mut c_void,

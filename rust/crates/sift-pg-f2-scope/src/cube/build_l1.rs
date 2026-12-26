@@ -108,7 +108,7 @@ unsafe fn sbld_l1_info(b: *mut c_void) -> SbldL1Info {
 ///
 /// # Safety
 /// `b`, `k`, `n`, and `blk` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_encode_l1_node(
+pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
     b: *mut c_void,
     k: *mut KeyAccC,
     n: *mut NodeRecC,
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_encode_l1_node(
 ///
 /// # Safety
 /// `k` must be valid.
-pub unsafe extern "C" fn sift_sbld_release_open_l1(k: *mut KeyAccC) {
+pub unsafe fn sift_sbld_release_open_l1(k: *mut KeyAccC) {
     // SAFETY: `k` is valid.
     let kr = unsafe { &mut *k };
     // SAFETY: frees all open L1 structures.
@@ -306,7 +306,7 @@ unsafe fn open_node_reset(
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_fold_l1_to_l2(
+pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
     b: *mut c_void,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_fold_l1_to_l2(
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_flush_l1(
+pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     b: *mut c_void,
     k: *mut KeyAccC,
     release: bool,

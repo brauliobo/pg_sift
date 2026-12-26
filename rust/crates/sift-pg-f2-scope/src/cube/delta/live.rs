@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `m`, `n`, `q`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_node_gross_cube(
+pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     q: *const SiftScopeQueryNeedsC,
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_node_gross_cube(
 ///
 /// # Safety
 /// `m`, `r`, `q`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_gross_cube(
+pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,

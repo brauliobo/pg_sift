@@ -106,8 +106,7 @@ pub extern "C" fn sift_f2_scope_note_qual() {
 ///
 /// # Safety
 /// `reason` may be null or a valid C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_note_fallback_reason(reason: *const c_char) {
+pub unsafe fn sift_f2_scope_note_fallback_reason(reason: *const c_char) {
     let r = cstr_opt(reason);
     TELEMETRY.with(|t| t.borrow_mut().note_fallback_reason(r));
 }
@@ -116,33 +115,28 @@ pub unsafe extern "C" fn sift_f2_scope_note_fallback_reason(reason: *const c_cha
 ///
 /// # Safety
 /// `reason` may be null or a valid C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_note_full_build(reason: *const c_char) {
+pub unsafe fn sift_f2_scope_note_full_build(reason: *const c_char) {
     let r = cstr_opt(reason);
     TELEMETRY.with(|t| t.borrow_mut().note_full_build(r));
 }
 
 /// Records decoded rows for a partition (`sift_f2_scope_note_decoded`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_decoded(part_id: u64, nrows: u64) {
+pub fn sift_f2_scope_note_decoded(part_id: u64, nrows: u64) {
     TELEMETRY.with(|t| t.borrow_mut().note_decoded(part_id, nrows));
 }
 
 /// Records a metadata swap (`sift_f2_scope_note_metadata_swap`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_metadata_swap() {
+pub fn sift_f2_scope_note_metadata_swap() {
     TELEMETRY.with(|t| t.borrow_mut().refresh.metadata_swaps += 1);
 }
 
 /// Records folded rows applied (`sift_f2_scope_note_folded_rows`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_folded_rows(nrows: u64) {
+pub fn sift_f2_scope_note_folded_rows(nrows: u64) {
     TELEMETRY.with(|t| t.borrow_mut().refresh.folded_rows_applied += nrows as i64);
 }
 
 /// Records rebuilt partitions (`sift_f2_scope_note_rebuilt_partitions`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_rebuilt_partitions(nparts: u64) {
+pub fn sift_f2_scope_note_rebuilt_partitions(nparts: u64) {
     TELEMETRY.with(|t| t.borrow_mut().refresh.rebuilt_partitions += nparts as i64);
 }
 
@@ -152,8 +146,7 @@ pub(crate) fn sift_f2_scope_decoded_partition_count() -> u64 {
 }
 
 /// Records dirty keys/members (`sift_f2_scope_note_dirty`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_dirty(nkeys: u64, nmembers: u64) {
+pub fn sift_f2_scope_note_dirty(nkeys: u64, nmembers: u64) {
     TELEMETRY.with(|t| {
         let mut g = t.borrow_mut();
         g.refresh.dirty_keys += nkeys as i64;
@@ -162,14 +155,12 @@ pub extern "C" fn sift_f2_scope_note_dirty(nkeys: u64, nmembers: u64) {
 }
 
 /// Records lineage events replayed (`sift_f2_scope_note_lineage_replay`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_lineage_replay(nevents: u64) {
+pub fn sift_f2_scope_note_lineage_replay(nevents: u64) {
     TELEMETRY.with(|t| t.borrow_mut().refresh.lineage_events_replayed += nevents as i64);
 }
 
 /// Records parallel workers launched (`sift_f2_scope_note_par_workers`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_par_workers(nworkers: i32) {
+pub fn sift_f2_scope_note_par_workers(nworkers: i32) {
     if nworkers > 0 {
         TELEMETRY.with(|t| t.borrow_mut().refresh.parallel_workers_launched += i64::from(nworkers));
     }
@@ -182,8 +173,7 @@ pub extern "C" fn sift_f2_scope_note_map_sort_put() {
 }
 
 /// Records physical granule visits (`sift_f2_scope_note_granule_visits`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_scope_note_granule_visits(n: u64) {
+pub fn sift_f2_scope_note_granule_visits(n: u64) {
     TELEMETRY.with(|t| t.borrow_mut().physical_granule_visits += n as i64);
 }
 

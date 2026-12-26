@@ -145,7 +145,7 @@ pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
 ///
 /// # Safety
 /// `schema`, `cx`, `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_cdi_schema_parent(
+pub unsafe fn sift_rs_cdi_schema_parent(
     schema: *const CSiftColSchema,
     cx: *mut HostMemCtx,
     out: *mut *mut i16,
@@ -186,7 +186,7 @@ pub(super) unsafe fn patch_leaf(attnum: i16, ncols: c_int, leaf_attno: *const i1
 ///
 /// # Safety
 /// All pointers must be valid or null as allowed by the C API; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_cdi_patch_granule_att(
+pub unsafe fn sift_rs_cdi_patch_granule_att(
     gm: *const CSiftColDeltaGranMap,
     ncols: c_int,
     parent: *const i16,
@@ -356,7 +356,7 @@ pub(super) fn exc_cmp(a: &CSiftVariantExcSummary, b: &CSiftVariantExcSummary) ->
 ///
 /// # Safety
 /// `pruned_leaf`, `nout`, `out` must be valid; `map`, `exc`, `err` valid or null.
-pub unsafe extern "C" fn sift_rs_cdi_exceptions(
+pub unsafe fn sift_rs_cdi_exceptions(
     map: *const CSiftColDeltaPartMap,
     exc: *const CSiftVariantExcSummary,
     nexc: c_int,

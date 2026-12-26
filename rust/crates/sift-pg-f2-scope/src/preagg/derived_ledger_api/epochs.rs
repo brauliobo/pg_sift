@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_derived_previous(
 ///
 /// # Safety
 /// `ledger` and `previous` must be valid.
-pub unsafe extern "C" fn sift_rs_derived_retirement_diff_build(
+pub unsafe fn sift_rs_derived_retirement_diff_build(
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
 ) -> *mut c_void {
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_rs_derived_retirement_diff_build(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_derived_retire_records(
+pub unsafe fn sift_rs_derived_retire_records(
     index: *mut c_void,
     sort: *mut c_void,
     previous: *const SiftDerivedLedger,

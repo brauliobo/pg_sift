@@ -55,7 +55,7 @@ pub(crate) fn relocate_l1_node_wide(
 ///
 /// # Safety
 /// `out` and `section` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_stream_range(
+pub unsafe fn sift_rs_f2a_scope_stream_range(
     out: *mut SiftScopeWriteC,
     section: *const SiftScopeSectionC,
     off: u64,
@@ -258,11 +258,7 @@ pub(super) unsafe fn emit_aligned_block(
 ///
 /// # Safety
 /// `d` must be valid.
-pub unsafe extern "C" fn sift_emit_relocate_l1_node(
-    d: *mut SiftScopeL1NodeC,
-    old_base: u32,
-    at: u64,
-) {
+pub unsafe fn sift_emit_relocate_l1_node(d: *mut SiftScopeL1NodeC, old_base: u32, at: u64) {
     // SAFETY: `d` is valid.
     let dr = unsafe { &mut *d };
     dr.flags = (dr.flags & !SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
@@ -286,7 +282,7 @@ pub unsafe extern "C" fn sift_emit_relocate_l1_node(
 ///
 /// # Safety
 /// `out`, `dir`, `nsec`, and `start_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_emit_begin_section(
+pub unsafe fn sift_rs_f2a_emit_begin_section(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
@@ -399,7 +395,7 @@ unsafe fn l0_expand_entry(
 ///
 /// # Safety
 /// `out`, `dir`, `nsec`, and `em` must be valid; `off64` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_emit_l0_section(
+pub unsafe fn sift_rs_f2a_emit_l0_section(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
@@ -561,7 +557,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_l0_section(
 ///
 /// # Safety
 /// `em` must be valid; `parts` must be valid for `n` entries when `n > 0`.
-pub unsafe extern "C" fn sift_emit_parts(
+pub unsafe fn sift_emit_parts(
     em: *mut SiftEmitC,
     source: *const c_void,
     parts: *const SiftScopePartMapEntryC,

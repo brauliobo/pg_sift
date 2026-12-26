@@ -259,7 +259,7 @@ unsafe fn stream_cube_at(
 /// # Safety
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_emit_excl_key(
+pub unsafe fn sift_rs_f2a_emit_excl_key(
     key_ord: u32,
     r: *const SiftKeyRecC,
     out: *mut c_void,

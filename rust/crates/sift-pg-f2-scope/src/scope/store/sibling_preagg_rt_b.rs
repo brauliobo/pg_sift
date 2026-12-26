@@ -219,9 +219,9 @@ pub(super) unsafe fn collect_part_records(
             return Ok(false);
         }
         let rec = unsafe { *rec_p };
-        if rec.src_dv_gen != 0
-            || rec.src_ndead != 0
-            || (rec.link_flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) != 0
+        if rec.link.src_dv_gen != 0
+            || rec.link.src_ndead != 0
+            || (rec.link.link_flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) != 0
         {
             return Ok(false);
         }
@@ -246,11 +246,11 @@ pub(super) unsafe fn collect_part_records(
         }
         let rec = unsafe { *rec_p };
         let (mut take, mut step_bytes) = (0u32, 0u64);
-        let ok = rec.derived_gen != 0
+        let ok = rec.link.derived_gen != 0
             && unsafe { sift_pg_w4_preagg_dv_current(rec_p, desc) }
-            && rec.src_dv_gen == 0
-            && rec.src_ndead == 0
-            && (rec.link_flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) == 0
+            && rec.link.src_dv_gen == 0
+            && rec.link.src_ndead == 0
+            && (rec.link.link_flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) == 0
             && recs.len() < SIFT_SCOPE_L1_CAP
             && unsafe {
                 sift_rs_f2b_preagg_step_gran(
@@ -374,11 +374,11 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                 for rs_rec in &recs {
                     let sliced = sift_pg_w4_derived_is_slice(&rs_rec.rec);
                     let use_rollup = (!whole_part || sliced)
-                        && (rs_rec.rec.link_flags & SIFT_DERIVED_PART_PARTIALS) != 0;
+                        && (rs_rec.rec.link.link_flags & SIFT_DERIVED_PART_PARTIALS) != 0;
                     let (mut ppart, mut pp_ptr) = (ptr::null_mut(), ptr::null_mut::<CPreaggPart>());
                     let rs = sift_pg_w4_preagg_open_part_sec(
                         cand.stored.index,
-                        &rs_rec.rec.part,
+                        (&raw const rs_rec.rec.part).cast(),
                         if use_rollup {
                             SEC_PREAGG_ROLLUP
                         } else {
@@ -408,11 +408,11 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     let rg1 = if per_gran {
                         rg0 + rs_rec.ngrans
                     } else {
-                        pp.ngranules
+                        pp.hdr.ngranules
                     };
                     let ci = cand.cube as usize;
-                    if rg1 > pp.ngranules
-                        || ci >= usize::from(pp.ncubes)
+                    if rg1 > pp.hdr.ngranules
+                        || ci >= usize::from(pp.hdr.ncubes)
                         || !sift_pg_w4_preagg_same_cube(&cand.stored.plan_cubes[ci], &pp.cube[ci])
                     {
                         ok = false;

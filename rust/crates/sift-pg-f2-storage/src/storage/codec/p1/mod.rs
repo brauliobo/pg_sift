@@ -251,7 +251,7 @@ pub unsafe fn sift_r3_p1_mem_release_os(bytes: usize) {
 }
 
 #[inline]
-pub unsafe extern "C" fn sift_r3_p1_mem_delete_release(cx: *mut c_void) {
+pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut c_void) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
 

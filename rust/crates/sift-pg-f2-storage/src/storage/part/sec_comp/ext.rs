@@ -39,7 +39,7 @@ unsafe fn read_validated_blocked_hdr(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_dir_open`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_part_blocked_dir_open(
+pub unsafe fn sift_rs_part_blocked_dir_open(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_part_blocked_dir_open(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_read_slice`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_part_blocked_read_slice(
+pub unsafe fn sift_rs_part_blocked_read_slice(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_part_blocked_read_slice(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_decompress_all`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_part_blocked_decompress_all(
+pub unsafe fn sift_rs_part_blocked_decompress_all(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_rs_part_blocked_decompress_all(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_check_blocked_section`.
-pub unsafe extern "C" fn sift_rs_part_check_blocked_section(
+pub unsafe fn sift_rs_part_check_blocked_section(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_part_check_blocked_section(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_decoded_size`.
-pub unsafe extern "C" fn sift_rs_part_decoded_size(
+pub unsafe fn sift_rs_part_decoded_size(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_rs_part_decoded_size(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_decompress_section`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_part_decompress_section(
+pub unsafe fn sift_rs_part_decompress_section(
     sec: *const CSecDirEntry,
     stored: *const c_char,
     cx: *mut HostMemCtx,
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_part_decompress_section(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_decompress_prefix`.
-pub unsafe extern "C" fn sift_rs_part_decompress_prefix(
+pub unsafe fn sift_rs_part_decompress_prefix(
     sec: *const CSecDirEntry,
     stored: *const c_char,
     dst: *mut c_void,
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_rs_part_decompress_prefix(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_prepare_sections`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_part_prepare_sections(
+pub unsafe fn sift_rs_part_prepare_sections(
     secs: *mut CCrcSecInput,
     nsec: c_int,
     hdr_ver: u16,
@@ -489,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_part_prepare_sections(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_publish_caps`.
-pub unsafe extern "C" fn sift_rs_part_publish_caps(
+pub unsafe fn sift_rs_part_publish_caps(
     rel: *mut c_void,
     hdr_ver: u16,
     fmt21_flags: u32,

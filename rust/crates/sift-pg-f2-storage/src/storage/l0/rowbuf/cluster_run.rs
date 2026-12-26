@@ -305,7 +305,7 @@ fn granule_key_range_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_rowbuf_cluster_ex(
+pub unsafe fn sift_r3_rowbuf_cluster_ex(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,
     tier: c_int,
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_r3_rowbuf_cluster_ex(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_granule_key_range(
+pub unsafe fn sift_r3_granule_key_range(
     spec: *const CPartSpec,
     v: *const CGranuleView,
     out: *mut CGranuleKeyRange,

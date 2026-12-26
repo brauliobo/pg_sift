@@ -37,7 +37,7 @@ const fn pglz_max_output(dlen: u32) -> usize {
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_pack_item`.
-pub unsafe extern "C" fn sift_rs_pack_item(
+pub unsafe fn sift_rs_pack_item(
     rel: *mut c_void,
     d: *const CPartDesc,
     part_id: u32,
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_rs_pack_item(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_pack_read`.
-pub unsafe extern "C" fn sift_rs_pack_read(
+pub unsafe fn sift_rs_pack_read(
     slot: *const CPackedSlot,
     bytes: *const c_char,
     len_out: *mut u32,
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_pack_read(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_pack_write`.
-pub unsafe extern "C" fn sift_rs_pack_write(
+pub unsafe fn sift_rs_pack_write(
     rel: *mut c_void,
     items: *const CPackItem,
     n: c_int,

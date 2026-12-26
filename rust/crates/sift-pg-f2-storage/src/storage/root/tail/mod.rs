@@ -347,7 +347,6 @@ impl<'t> Host<'t> for RelocateHost {
 
 /// # Safety
 /// `rel` and `store` must be valid; `lock_skipped` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
     rel: *mut c_void,
     store: *const c_void,
@@ -432,7 +431,7 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
 
 /// # Safety
 /// `rel` must be valid; `guard` may be null; `write_fn` is a valid C callback.
-pub unsafe extern "C" fn sift_tail_write_below_cut(
+pub unsafe fn sift_tail_write_below_cut(
     rel: *mut c_void,
     want_blocks: u64,
     cut: u32,

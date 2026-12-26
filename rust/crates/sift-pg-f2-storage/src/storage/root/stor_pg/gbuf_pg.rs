@@ -210,7 +210,6 @@ pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
     pin
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(pin, false, 2);
@@ -219,7 +218,7 @@ pub unsafe extern "C" fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void {
     }
 }
 
-pub unsafe extern "C" fn sift_f2_pin_disown(pin: *mut c_void) {
+pub unsafe fn sift_f2_pin_disown(pin: *mut c_void) {
     unsafe {
         *pin.cast::<u8>().add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
         resowner_op(pin, false, 1);
@@ -379,7 +378,6 @@ unsafe fn ensure_xact_hooks() {
     unsafe { st_fast(1, &mut r) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_track_xact(gb: *mut c_void) {
     unsafe {
         ensure_xact_hooks();
@@ -392,7 +390,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_track_xact(gb: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_untrack_xact(gb: *mut c_void) {
     let p = gb.cast::<u8>();
     if unsafe { *p.add(GB_ON_XACT).cast::<bool>() } {
@@ -401,7 +398,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_untrack_xact(gb: *mut c_void) {
     }
 }
 
-pub unsafe extern "C" fn sift_f2_pin_track_xact(pin: *mut c_void) {
+pub unsafe fn sift_f2_pin_track_xact(pin: *mut c_void) {
     unsafe {
         ensure_xact_hooks();
         let p = pin.cast::<u8>();
@@ -413,7 +410,7 @@ pub unsafe extern "C" fn sift_f2_pin_track_xact(pin: *mut c_void) {
     }
 }
 
-pub unsafe extern "C" fn sift_f2_pin_untrack_xact(pin: *mut c_void) {
+pub unsafe fn sift_f2_pin_untrack_xact(pin: *mut c_void) {
     let p = pin.cast::<u8>();
     if unsafe { *p.add(PIN_ON_XACT).cast::<bool>() } {
         unsafe { *p.add(PIN_ON_XACT).cast::<bool>() = false };
@@ -824,7 +821,7 @@ unsafe fn gbuf_make_inner(
     res
 }
 
-pub unsafe extern "C" fn sift_f2_gbuf_load_cols(
+pub unsafe fn sift_f2_gbuf_load_cols(
     rel: *mut c_void,
     store: *mut c_void,
     pin: *mut c_void,

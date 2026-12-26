@@ -31,10 +31,7 @@ pub unsafe extern "C" fn sift_f2_scope_window_span(w: *const ScopeMonthWindowC) 
 ///
 /// # Safety
 /// `cube` must be a valid `SiftScopeCubeAcc` pointer.
-pub unsafe extern "C" fn sift_f2_scope_ext_bin_ok(
-    cube: *const SiftScopeCubeAccC,
-    attno: i32,
-) -> bool {
+pub unsafe fn sift_f2_scope_ext_bin_ok(cube: *const SiftScopeCubeAccC, attno: i32) -> bool {
     if cube.is_null() || attno < 0 {
         return false;
     }
@@ -57,7 +54,7 @@ pub unsafe extern "C" fn sift_f2_scope_ext_bin_ok(
 ///
 /// # Safety
 /// `gm` must hold at least `attno + 1` entries; `bins` must be null or hold all bin entries.
-pub unsafe extern "C" fn sift_f2_scope_ext_bin_cnt(
+pub unsafe fn sift_f2_scope_ext_bin_cnt(
     shape: SiftScopeShapeC,
     bins: *const SiftScopeGroupBinsC,
     gm: *const SiftScopeGroupMC,
@@ -103,7 +100,7 @@ pub unsafe extern "C" fn sift_f2_scope_ext_bin_cnt(
 ///
 /// # Safety
 /// All non-null output pointers must satisfy their documented sizes.
-pub unsafe extern "C" fn sift_f2_scope_select_dim(
+pub unsafe fn sift_f2_scope_select_dim(
     cube: *const SiftScopeCubeAccC,
     use_rollup: i32,
     dim_mask: u32,

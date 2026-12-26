@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_r3_dvd_read_tail(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dvd_deserialize(
+pub unsafe fn sift_r3_dvd_deserialize(
     bytes: *const c_char,
     len: u32,
     part_gen: u64,
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_r3_dvd_deserialize(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dvd_deserialize_packed(
+pub unsafe fn sift_r3_dvd_deserialize_packed(
     bytes: *const c_char,
     len: u64,
     nrows: u64,
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_r3_dvd_deserialize_packed(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_stamp(
+pub unsafe fn sift_r3_dv_stamp(
     rel: *mut c_void,
     dv_blk: u32,
     out: *mut CChainStamp,
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_r3_dv_stamp(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_part_ndead(
+pub unsafe fn sift_r3_dv_part_ndead(
     rel: *mut c_void,
     d: *const CPartDesc,
     out: *mut u64,
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_r3_dv_refresh_desc(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_dirty_granules(
+pub unsafe fn sift_r3_dv_dirty_granules(
     rel: *mut c_void,
     d: *const CPartDesc,
     granule_rows: *const u16,
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_r3_dv_dirty_granules(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_consolidate(
+pub unsafe fn sift_r3_dv_consolidate(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,

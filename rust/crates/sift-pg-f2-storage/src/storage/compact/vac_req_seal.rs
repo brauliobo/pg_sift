@@ -465,9 +465,8 @@ fn seal_parts_entry(
 ///
 /// # Safety
 /// `rel`, `cand`, `gens`, and `prechecked` must be valid per C contract.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_vac_settle_or_seal_parts(
+pub unsafe fn sift_f2_vac_settle_or_seal_parts(
     rel: *mut c_void,
     cand: *const CSiftPartitionEntry,
     all: bool,
@@ -503,7 +502,7 @@ pub unsafe extern "C" fn sift_f2_vac_settle_or_seal_parts(
 ///
 /// # Safety
 /// `rel`, optional `target`, and optional `settled_version` must be valid per C contract.
-pub unsafe extern "C" fn sift_f2_vac_seal_parts(
+pub unsafe fn sift_f2_vac_seal_parts(
     rel: *mut c_void,
     horizon: u64,
     target: *const CSiftPartitionEntry,

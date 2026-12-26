@@ -41,7 +41,7 @@ pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_voi
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_stream_parts_matching(
+pub unsafe fn sift_f2_stream_parts_matching(
     rel: *mut c_void,
     snap: *mut c_void,
     bytes: usize,
@@ -119,11 +119,11 @@ pub unsafe extern "C" fn sift_f2_scan_morsel_begin(
     }
 }
 
-pub unsafe extern "C" fn sift_f2_scan_morsel_set_view(scan: *mut c_void, view: *const u64) {
+pub unsafe fn sift_f2_scan_morsel_set_view(scan: *mut c_void, view: *const u64) {
     unsafe { sift_f2s3_par_morsel_set_view(scan, view) };
 }
 
-pub unsafe extern "C" fn sift_f2_scan_morsel_set_cdview(
+pub unsafe fn sift_f2_scan_morsel_set_cdview(
     scan: *mut c_void,
     read_fn: *const c_void,
     arg: *mut c_void,

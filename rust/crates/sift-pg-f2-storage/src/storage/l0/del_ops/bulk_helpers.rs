@@ -34,7 +34,7 @@ use crate::ffi_guard;
 
 /// # Safety
 /// `recs` and `done` must hold `n` valid entries when `n > 0`.
-pub unsafe extern "C" fn sift_rs_del_part_may_hold(
+pub unsafe fn sift_rs_del_part_may_hold(
     recs: *const CPendDelRec,
     n: c_int,
     done: *const bool,
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_rs_del_part_may_hold(
 /// # Safety
 /// Combines pending and incoming delete records, unpairs update pairs, and drops aborted XIDs.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_del_combine_recs(
+pub unsafe fn sift_rs_del_combine_recs(
     pend: *const CPendDelRec,
     npend: c_int,
     recs_in: *const CPendDelRec,
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_rs_del_combine_recs(
 /// # Safety
 /// Allocates and fills unresolved waiting delete records (`r3_unresolved_waiting`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_del_unresolved_waiting_alloc(
+pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     recs: *const CPendDelRec,
     n: c_int,
     done: *const bool,
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_rs_del_unresolved_waiting_alloc(
 /// # Safety
 /// Opens part + granule dir + existing DV image and locates delete marks (`r3_locate_part_dels`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_del_locate_part(
+pub unsafe fn sift_rs_del_locate_part(
     rel: *mut c_void,
     d: *const CPartDesc,
     part_id: u64,
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_rs_del_locate_part(
 
 /// # Safety
 /// Applies an in-place DV delta append and updates `updated[*nupdated]` if section flags changed.
-pub unsafe extern "C" fn sift_rs_del_apply_dv_delta(
+pub unsafe fn sift_rs_del_apply_dv_delta(
     rel: *mut c_void,
     d: *const CPartDesc,
     append: *const CDvAppend,
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_rs_del_apply_dv_delta(
 /// # Safety
 /// Pure scalar check for lock-free bulk delete view race validation.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_del_lf_raced(
+pub unsafe fn sift_rs_del_lf_raced(
     now_manifest_blk: u32,
     v_manifest_blk: u32,
     now_manifest_gen: u64,

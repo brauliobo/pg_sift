@@ -452,7 +452,7 @@ fn stream_point_finish_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_stream_point_free(w: *mut c_void) {
+pub unsafe fn sift_stream_point_free(w: *mut c_void) {
     let wp = CStreamWriterPtr(w.cast::<u8>());
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let npt = unsafe { *wp.npt_cols() };
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn sift_stream_point_free(w: *mut c_void) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stream_km_add(
+pub unsafe fn sift_r3_stream_km_add(
     w: *mut c_void,
     gcols: *const CColIn,
     cnt: c_int,
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_r3_stream_km_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stream_skip_add(
+pub unsafe fn sift_r3_stream_skip_add(
     w: *mut c_void,
     g: u32,
     gcols: *const CColIn,
@@ -493,7 +493,7 @@ pub unsafe extern "C" fn sift_r3_stream_skip_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stream_skip_finish(
+pub unsafe fn sift_r3_stream_skip_finish(
     w: *mut c_void,
     aux: *const c_void,
     out: *mut CPartBuf,
@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_r3_stream_skip_finish(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stream_point_add(
+pub unsafe fn sift_r3_stream_point_add(
     w: *mut c_void,
     g: u32,
     gcols: *const CColIn,
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn sift_r3_stream_point_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stream_point_finish(
+pub unsafe fn sift_r3_stream_point_finish(
     w: *mut c_void,
     part_bytes: u64,
     out: *mut CStringInfoData,

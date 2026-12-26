@@ -364,7 +364,7 @@ unsafe fn v3_key_cube_common(
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_v3_key_cube_needs(
+pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     m: *const c_void,
     key_ord: u32,
     month: i32,
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_key_cube_needs(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_key_year_cube(
+pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     m: *const c_void,
     key_ord: u32,
     year: i32,

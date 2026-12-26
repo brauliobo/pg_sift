@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const
 ///
 /// # Safety
 /// `s`, `mcxt`, and `budget` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_homes_init(
+pub unsafe fn sift_rs_f2a_homes_init(
     s: *mut SiftHomeSetC,
     mcxt: *mut HostMemCtx,
     budget: *mut c_void,
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_rs_f2a_homes_init(
 ///
 /// # Safety
 /// `s`, `src`, `h`, and `caller` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_homes_runs(
+pub unsafe fn sift_rs_f2a_homes_runs(
     s: *mut SiftHomeSetC,
     src: *const c_void,
     gidx: u32,
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_rs_f2a_homes_runs(
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_homes_keep_part(
+pub unsafe fn sift_rs_f2a_homes_keep_part(
     s: *mut SiftHomeSetC,
     part_gen: u64,
     err: *mut SiftErrBuf,
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_f2a_homes_keep_part(
 ///
 /// # Safety
 /// `s`, `pm`, and `fit_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_homes_fit(
+pub unsafe fn sift_rs_f2a_homes_fit(
     s: *const SiftHomeSetC,
     pm: *mut SiftScopePairMapC,
     ord: u32,

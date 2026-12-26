@@ -762,7 +762,7 @@ pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_stream_room(b: *mut c_void) -> u64 {
+pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut c_void) -> u64 {
     // SAFETY: computes per-pool stream budget.
     let used = unsafe { sift_f2a_bld_mem_used(b) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

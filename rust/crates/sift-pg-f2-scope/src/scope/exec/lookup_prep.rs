@@ -266,7 +266,7 @@ fn table_insert(
 ///
 /// # Safety
 /// `ls_ptr` may be null or point to a `LookupState *` allocated by `sift_rs_scope_lookup_prepare`.
-pub unsafe extern "C" fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
+pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
     if ls_ptr.is_null() {
         return;
     }
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
 ///
 /// # Safety
 /// `css`, `sp`, `out`, `ok_out`, `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_scope_lookup_prepare(
+pub unsafe fn sift_rs_scope_lookup_prepare(
     css: *mut c_void,
     sp: *const c_void,
     out: *mut *mut c_void,

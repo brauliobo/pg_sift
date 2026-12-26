@@ -141,7 +141,7 @@ unsafe fn em_collect_section_ents(
 ///
 /// # Safety
 /// `job` and `dirty` (for `ndirty`) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_refresh_job_changed(
+pub unsafe fn sift_rs_f2a_refresh_job_changed(
     job: *mut c_void,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,

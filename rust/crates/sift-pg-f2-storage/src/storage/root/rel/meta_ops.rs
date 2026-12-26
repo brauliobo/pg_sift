@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_col_meta_read_inline(
     pg_call_res(rel, || read_meta_inline_inner(rel, inline_entries, n))
 }
 
-pub unsafe extern "C" fn sift_col_open_meta(
+pub unsafe fn sift_col_open_meta(
     rel: *mut c_void,
     out: *mut SiftColMetaPageData,
 ) -> *const SiftColMetaPageData {
@@ -150,7 +150,6 @@ pub unsafe extern "C" fn sift_col_open_meta(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_note_ok(
     rel: *mut c_void,
     job: c_int,

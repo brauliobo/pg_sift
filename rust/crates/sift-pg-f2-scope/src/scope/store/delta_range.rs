@@ -514,7 +514,7 @@ pub(crate) fn range_cube_impl(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2b_scope_range_cube(
+pub unsafe fn sift_rs_f2b_scope_range_cube(
     sc: *mut c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,

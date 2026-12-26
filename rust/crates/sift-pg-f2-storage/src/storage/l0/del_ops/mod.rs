@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_pd_apply(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_pend_del_chain_ready_at(
+pub unsafe fn sift_pend_del_chain_ready_at(
     rel: *mut c_void,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_pend_del_chain_ready_at(
     }
 }
 
-pub unsafe extern "C" fn sift_pend_del_worker_ready(
+pub unsafe fn sift_pend_del_worker_ready(
     rel: *mut c_void,
     e: *const CPartitionEntryBuf,
     urgent: bool,
@@ -290,7 +290,6 @@ pub unsafe extern "C" fn sift_pend_del_read_live(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_stamp(
     rel: *mut c_void,
     part_id: u64,
@@ -304,7 +303,6 @@ pub unsafe extern "C" fn sift_pend_del_stamp(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_del_bulk(
     rel: *mut c_void,
     part_id: u64,

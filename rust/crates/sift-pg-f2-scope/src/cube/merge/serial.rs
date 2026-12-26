@@ -724,7 +724,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_merge_keys_serial(
+pub unsafe fn sift_rs_f2a_merge_keys_serial(
     job: *const SiftScopeMergeJobC,
     slice_base: *const u32,
     wide: bool,

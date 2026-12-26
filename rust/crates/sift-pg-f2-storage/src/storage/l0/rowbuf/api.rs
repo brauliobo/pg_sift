@@ -81,12 +81,7 @@ pub unsafe extern "C" fn sift_rowbuf_copy_row(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_row_key`.
-pub unsafe extern "C" fn sift_row_key(
-    spec: *const CPartSpec,
-    cells: *const CCell,
-    tid: u64,
-    key: *mut u8,
-) {
+pub unsafe fn sift_row_key(spec: *const CPartSpec, cells: *const CCell, tid: u64, key: *mut u8) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -97,11 +92,7 @@ pub unsafe extern "C" fn sift_row_key(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_row_key_prefix`.
-pub unsafe extern "C" fn sift_row_key_prefix(
-    spec: *const CPartSpec,
-    cells: *const CCell,
-    key: *mut u8,
-) {
+pub unsafe fn sift_row_key_prefix(spec: *const CPartSpec, cells: *const CCell, key: *mut u8) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -112,7 +103,7 @@ pub unsafe extern "C" fn sift_row_key_prefix(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_add_granule`.
-pub unsafe extern "C" fn sift_rowbuf_add_granule(
+pub unsafe fn sift_rowbuf_add_granule(
     rb: *mut CRowBuf,
     v: *const CGranuleView,
     vers: *const CRowVer,
@@ -142,7 +133,7 @@ pub unsafe extern "C" fn sift_rowbuf_add_granule(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_add_granule_mapped`.
-pub unsafe extern "C" fn sift_rowbuf_add_granule_mapped(
+pub unsafe fn sift_rowbuf_add_granule_mapped(
     rb: *mut CRowBuf,
     v: *const CGranuleView,
     vers: *const CRowVer,
@@ -173,7 +164,7 @@ pub unsafe extern "C" fn sift_rowbuf_add_granule_mapped(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_add_granule_rows`.
-pub unsafe extern "C" fn sift_rowbuf_add_granule_rows(
+pub unsafe fn sift_rowbuf_add_granule_rows(
     rb: *mut CRowBuf,
     v: *const CGranuleView,
     spec: *const CPartSpec,
@@ -202,7 +193,7 @@ pub unsafe extern "C" fn sift_rowbuf_add_granule_rows(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_add_granule_cols`.
-pub unsafe extern "C" fn sift_rowbuf_add_granule_cols(
+pub unsafe fn sift_rowbuf_add_granule_cols(
     rb: *mut CRowBuf,
     v: *const CGranuleView,
     spec: *const CPartSpec,
@@ -285,7 +276,7 @@ pub unsafe extern "C" fn sift_rowbuf_cluster_gated(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_cluster_compact`.
-pub unsafe extern "C" fn sift_rowbuf_cluster_compact(
+pub unsafe fn sift_rowbuf_cluster_compact(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,
     tier: c_int,
@@ -312,7 +303,7 @@ pub unsafe extern "C" fn sift_rowbuf_cluster_compact(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_granule_key_range`.
-pub unsafe extern "C" fn sift_granule_key_range(
+pub unsafe fn sift_granule_key_range(
     spec: *const CPartSpec,
     v: *const CGranuleView,
     out: *mut CGranuleKeyRange,

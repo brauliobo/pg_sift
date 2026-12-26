@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::col_delta_idx::CColView;
-use crate::f2::storage::abi::base::{CColPred, CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::base::{CColPred, CVariantExcSummary};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry,
@@ -308,36 +308,7 @@ pub struct CSiftF2Batch {
     pub _tail: [u64; 4],
 }
 
-/// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/sink/sink.h`, 168 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2GranOffer {
-    pub rel: *mut c_void,
-    pub part: *const CSiftPart,
-    pub desc: *const CSiftPartDesc,
-    pub schema: *const CSiftColSchema,
-    pub g: u32,
-    pub _pad0: u32,
-    pub gd: *const CGranuleDesc,
-    pub dead: *const c_void,
-    pub snap: *mut c_void,
-    pub preds: *const CColPred,
-    pub psets: *const c_void,
-    pub npreds: c_int,
-    pub _pad1: u32,
-    pub decided: *const bool,
-    pub zones: *const *const SiftZone,
-    pub exceptions: *const bool,
-    pub pend_hit: bool,
-    pub _pad2: [u8; 7],
-    pub patch: *const c_void,
-    pub patch_attno: *const i16,
-    pub px: *const c_void,
-    pub vis: c_int,
-    pub _pad3: u32,
-    pub phys: *const i16,
-    pub _pad4: u64,
-}
+pub use crate::host::CSiftF2GranOffer;
 
 /// C-ABI mirror of `SiftConjunctInit` (`src/agg/filter_adapt.h`, 32 bytes).
 #[repr(C)]

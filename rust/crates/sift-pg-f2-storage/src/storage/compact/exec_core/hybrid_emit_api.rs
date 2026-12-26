@@ -607,7 +607,7 @@ unsafe fn append_emitted_part(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_emit_side`.
-pub unsafe extern "C" fn sift_hybrid_emit_side(
+pub unsafe fn sift_hybrid_emit_side(
     hx: *mut CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     ng: u32,
@@ -648,19 +648,4 @@ pub unsafe extern "C" fn sift_hybrid_emit_side(
             append_emitted_part(hx, out, nout, d);
         }
     }
-}
-
-#[cfg(feature = "testing")]
-/// # Safety
-/// Test entrypoint wrapping `emit_subpart` for unit tests.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_emit_subpart(
-    hx: *const CSiftHybridCtx,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
-    epoch_id: i64,
-    res: *mut CSiftCompactResult,
-) -> CSiftPartDesc {
-    // SAFETY: forwards to `emit_subpart`.
-    unsafe { emit_subpart(hx, grans, ng, epoch_id, res) }
 }

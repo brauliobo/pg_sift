@@ -343,7 +343,7 @@ unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_account(
+pub unsafe fn sift_rs_f2a_sbld_account(
     b: *mut c_void,
     k: *mut KeyAccC,
     _err: *mut SiftErrBuf,

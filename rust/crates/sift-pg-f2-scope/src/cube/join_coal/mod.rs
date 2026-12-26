@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_join_coalescible_state(
+pub unsafe fn sift_join_coalescible_state(
     amode: u32,
     arefs: u32,
     abloom_len: u32,
@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_join_coalescible_state(
 ///
 /// # Safety
 /// `a` and `b` must be valid.
-pub unsafe extern "C" fn sift_join_coalescible_pair(
+pub unsafe fn sift_join_coalescible_pair(
     a: *const SiftScopeL1NodeC,
     b: *const SiftScopeL1NodeC,
 ) -> bool {
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_join_coalescible_pair(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_join_bloom_pair_candidate(
+pub unsafe fn sift_join_bloom_pair_candidate(
     amode: u32,
     arefs: u32,
     abloom_len: u32,
@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_join_bloom_pair_candidate(
 ///
 /// # Safety
 /// `nd`, `blk`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_join_bloom_union_fits(
+pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
     cbloom: *const c_char,
     cbloom_len: u32,
     nd: *const SiftScopeL1NodeC,
@@ -480,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_f2a_join_bloom_union_fits(
 ///
 /// # Safety
 /// `a`, `ablk`, `b`, `bblk`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_join_bloom_nodes_fit(
+pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
     a: *const SiftScopeL1NodeC,
     ablk: *const c_char,
     ablk_len: u32,
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_rs_f2a_join_bloom_nodes_fit(
 ///
 /// # Safety
 /// `m`, `root` (or null), and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_join_key_has_coalescible(
+pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
     ok_out: *mut bool,

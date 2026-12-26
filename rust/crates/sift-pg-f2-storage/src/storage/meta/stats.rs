@@ -316,8 +316,7 @@ fn enc_add(a: &mut ColAcc, enc: u16, bytes: u32) {
 
 /// # Safety
 /// `b` must be valid and `0 <= c < b.ncols`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_stats_granule(
+pub unsafe fn sift_col_stats_granule(
     b: *mut SiftColStatsBuilder,
     c: i32,
     nrows: u32,
@@ -342,8 +341,7 @@ pub unsafe extern "C" fn sift_col_stats_granule(
 
 /// # Safety
 /// `b` must be a valid builder (consumed and freed); `len` must be valid writable storage.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_stats_finish(
+pub unsafe fn sift_col_stats_finish(
     b: *mut SiftColStatsBuilder,
     ngranules: u32,
     len: *mut u64,

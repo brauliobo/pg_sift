@@ -514,7 +514,7 @@ pub unsafe extern "C" fn sift_dv_read_coverage(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_dv_read_coverage(
+pub unsafe fn sift_r3_dv_read_coverage(
     rel: *mut c_void,
     d: *const CPartDesc,
     bits_out: *mut *mut u64,
@@ -551,7 +551,7 @@ pub unsafe extern "C" fn sift_dv_v2_dirty_granules(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_dv_v2_dirty_granules(
+pub unsafe fn sift_r3_dv_v2_dirty_granules(
     rel: *mut c_void,
     d: *const CPartDesc,
     ngranules: u32,
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_r3_dv_v2_dirty_granules(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_prepare_delta(
+pub unsafe fn sift_r3_dv_prepare_delta(
     d: *const CPartDesc,
     img: *const c_void,
     marks: *const CDvMark,
@@ -587,23 +587,7 @@ pub unsafe extern "C" fn sift_r3_dv_prepare_delta(
     })
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dv_write_delta`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_write_delta(
-    p_0: *mut c_void,
-    p_1: *const CPartDesc,
-    p_2: *const CDvAppend,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_r3_dv_write_delta(p_0, p_1, p_2, eb))
-    };
-}
-
-pub unsafe extern "C" fn sift_r3_dv_write_delta(
+pub unsafe fn sift_r3_dv_write_delta(
     rel: *mut c_void,
     d: *const CPartDesc,
     append: *const CDvAppend,
@@ -631,7 +615,7 @@ pub unsafe extern "C" fn sift_dv_stream_untailed(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_dv_stream_untailed(
+pub unsafe fn sift_r3_dv_stream_untailed(
     rel: *mut c_void,
     dv_blk: u32,
     len_out: *mut u32,

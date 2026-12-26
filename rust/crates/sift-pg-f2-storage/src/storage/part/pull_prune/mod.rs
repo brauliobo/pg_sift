@@ -78,7 +78,7 @@ fn pr_has_exc(pr: &CSiftF2PullPrune, g: u32, leaf: c_int, is_key_exists: bool) -
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_begin(
+pub unsafe fn sift_rs_f2_pull_prune_begin(
     pr: *mut c_void,
     index: *mut c_void,
     spec: *const c_void,
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_begin(
 
 /// # Safety
 /// `w` is readable.
-pub unsafe extern "C" fn sift_f2_time_window_clean_flags(
+pub unsafe fn sift_f2_time_window_clean_flags(
     anchor_flags: u16,
     w: *const CF2TimeWin,
 ) -> CF2TimeWin {
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_f2_time_window_clean_flags(
     clean
 }
 
-pub unsafe extern "C" fn sift_rs_f2_time_window_clean(
+pub unsafe fn sift_rs_f2_time_window_clean(
     index: *mut c_void,
     e: *const c_void,
     w: *const CF2TimeWin,
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_rs_f2_time_window_clean(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_entry(
+pub unsafe fn sift_rs_f2_pull_prune_entry(
     pr: *const c_void,
     e: *const c_void,
     prune_out: *mut bool,
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_entry(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_part(
+pub unsafe fn sift_rs_f2_pull_prune_part(
     pr: *const c_void,
     e: *const c_void,
     d: *const c_void,

@@ -391,8 +391,7 @@ pub(crate) unsafe fn hyb_point_col_put_try(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_rebuild_point_dir`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_rebuild_point_dir(
+pub unsafe fn sift_hybrid_rebuild_point_dir(
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     ng: u32,

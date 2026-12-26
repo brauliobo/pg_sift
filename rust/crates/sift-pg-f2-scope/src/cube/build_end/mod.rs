@@ -540,7 +540,7 @@ unsafe fn decode_end_block(
 ///
 /// # Safety
 /// `b`, `k`, `l1_sec`, and `nodes` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_l2_from_nodes(
+pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     b: *mut c_void,
     k: *mut KeyAccC,
     l1_sec: *const SiftScopeSectionC,

@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `m`, `n`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_node_cube(
+pub unsafe fn sift_rs_f2a_scope_node_cube(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     month: i32,
@@ -20,7 +20,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_node_cube(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_slice_cube_needs_stored(
+pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     m: *const SiftScopeMetaC,
     slice_id: u32,
     distinct: bool,
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_slice_cube_needs_stored(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_slice_cube(
+pub unsafe fn sift_rs_f2a_scope_slice_cube(
     m: *const SiftScopeMetaC,
     slice_id: u32,
     out: *mut SiftScopeCubeAccC,
@@ -225,7 +225,7 @@ unsafe fn footer_nonempty_or_false<T>(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_year_cube_mask_stored(
+pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     year: i32,
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_key_year_cube_mask_stored(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_year_cube(
+pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     year: i32,
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_key_year_cube(
 /// # Safety
 /// `sec`, `out`, `any`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_dayblocks_range_read(
+pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
     sec: *const SiftScopeSectionC,
     entries_off: u64,
     cnt: u32,
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_dayblocks_range_read(
 ///
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_dayrange_cube_stored(
+pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_key_dayrange_cube_stored(
 /// # Safety
 /// `m`, `day`, `has`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_days_cubes_stored(
+pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,

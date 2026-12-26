@@ -292,7 +292,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_ensure_chunks`.
-pub unsafe extern "C" fn sift_f2_gbuf_ensure_chunks(
+pub unsafe fn sift_f2_gbuf_ensure_chunks(
     p_0: *mut c_void,
     p_1: *mut c_void,
     p_2: *const c_int,
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_ensure_chunks(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_gbuf_ensure_chunks(
+pub unsafe fn sift_r3_gbuf_ensure_chunks(
     rel: *mut c_void,
     gb_p: *mut c_void,
     chunks: *const c_int,
@@ -326,7 +326,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_ensure_chunks(
 ///
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_gbuf_load_maint`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_load_maint(
     rel: *mut c_void,
     gb_p: *mut c_void,
@@ -340,7 +339,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_maint(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_gbuf_load_maint(
+pub unsafe fn sift_r3_gbuf_load_maint(
     rel: *mut c_void,
     gb_p: *mut c_void,
     err: *mut SiftErrBuf,
@@ -361,7 +360,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_load_maint(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_init_sliced`.
-pub unsafe extern "C" fn sift_f2_gbuf_init_sliced(
+pub unsafe fn sift_f2_gbuf_init_sliced(
     p_0: *mut c_void,
     p_1: *mut c_void,
     p_2: *const bool,
@@ -375,7 +374,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_init_sliced(
     };
 }
 
-pub unsafe extern "C" fn sift_r3_gbuf_init_sliced(
+pub unsafe fn sift_r3_gbuf_init_sliced(
     rel: *mut c_void,
     gb_p: *mut c_void,
     want: *const bool,

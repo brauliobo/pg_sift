@@ -213,7 +213,7 @@ unsafe fn build_part_dir_raw(
 ///
 /// # Safety
 /// `out`, `dir`, `nsec`, `em`, and `hdr` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_emit_part_dir(
+pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     out: *mut c_void,
     dir: *mut c_void,
     nsec: *mut u32,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_f2a_v3_emit_part_dir(
 ///
 /// # Safety
 /// `out`, `dir`, `nsec` must be valid; `pcontrib` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_v3_emit_part_cubes(
+pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
     out: *mut c_void,
     dir: *mut c_void,
     nsec: *mut u32,
@@ -501,7 +501,7 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
 ///
 /// # Safety
 /// `m` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_v3_meta_open(
+pub unsafe fn sift_rs_f2a_v3_meta_open(
     m: *mut c_void,
     lazy: bool,
     ok_out: *mut bool,

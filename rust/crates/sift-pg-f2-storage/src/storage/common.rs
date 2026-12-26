@@ -768,13 +768,7 @@ pub(crate) unsafe fn write_opt<T>(out: *mut T, val: T) {
 /// # Safety
 /// `a` must be readable for `alen` bytes when `alen > 0`; `b` for `blen` bytes when `blen > 0`.
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_str_cmp(
-    a: *const c_char,
-    alen: u32,
-    b: *const c_char,
-    blen: u32,
-) -> c_int {
+pub unsafe fn sift_f2_str_cmp(a: *const c_char, alen: u32, b: *const c_char, blen: u32) -> c_int {
     let sa = if alen == 0 {
         &[][..]
     } else {

@@ -388,11 +388,7 @@ pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *con
     unsafe { sift_progress_phase((*t).index, phase) };
 }
 
-pub unsafe extern "C" fn sift_f2_trace_phase_total(
-    t: *const CSiftF2Trace,
-    phase: *const c_char,
-    total: u64,
-) {
+pub unsafe fn sift_f2_trace_phase_total(t: *const CSiftF2Trace, phase: *const c_char, total: u64) {
     unsafe { sift_progress_phase_total((*t).index, phase, total) };
 }
 
@@ -436,7 +432,7 @@ unsafe fn index_facts(
     })
 }
 
-pub unsafe extern "C" fn sift_f2_say_vacuum(
+pub unsafe fn sift_f2_say_vacuum(
     t: *const CSiftF2Trace,
     elevel: c_int,
     tuples_removed: f64,
@@ -482,7 +478,6 @@ pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vacuum_progress_begin(rel: *mut c_void) {
     unsafe {
         let relid = cf2_rel_flags(rel).n[1];
@@ -506,19 +501,16 @@ pub unsafe extern "C" fn sift_f2_vacuum_progress_total(rel: *mut c_void) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_vacuum_progress_scanned(done: c_int, nunits: c_int) {
     let tot = i64::from(VACUUM_TOTAL_BLOCKS.with(Cell::get));
     let val = tot * i64::from(done) / i64::from(nunits.max(1));
     unsafe { pgstat_progress_update_param(PROGRESS_VACUUM_HEAP_BLKS_SCANNED, val) };
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_vacuum_progress_phase(phase: c_int) {
     unsafe { pgstat_progress_update_param(PROGRESS_VACUUM_PHASE, i64::from(phase)) };
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: u64, cycles: u32) {
     let idx = [
         PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS,
@@ -535,7 +527,6 @@ pub extern "C" fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: 
     unsafe { pgstat_progress_update_multi_param(4, idx.as_ptr(), val.as_ptr()) };
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_int) {
     let idx = [
         PROGRESS_VACUUM_INDEXES_TOTAL,
@@ -545,7 +536,6 @@ pub extern "C" fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_
     unsafe { pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr()) };
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_vacuum_progress_end() {
     unsafe { pgstat_progress_end_command() };
 }

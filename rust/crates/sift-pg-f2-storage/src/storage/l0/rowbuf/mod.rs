@@ -238,7 +238,7 @@ unsafe fn sift_r3_host_alloc_exact_cx(
 /// # Safety
 /// `name` must be a valid NUL-terminated C string; `err` must be valid.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_ctx_create_exact(
+pub unsafe fn sift_r3_rb_ctx_create_exact(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_r3_rb_ctx_create_exact(
 /// # Safety
 /// `parent` must be a valid PG `MemoryContext`; `name` a C string; `err` valid.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_ctx_create(
+pub unsafe fn sift_r3_rb_ctx_create(
     parent: *mut c_void,
     name: *const c_char,
     err: *mut SiftErrBuf,
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_r3_rb_ctx_create(
 /// # Safety
 /// `cx` must be null or a valid PG `MemoryContext`; `err` valid.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_alloc(
+pub unsafe fn sift_r3_rb_alloc(
     cx: *mut c_void,
     bytes: usize,
     zero: bool,
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_r3_rb_alloc(
 /// # Safety
 /// `ptr` must be a valid PG allocation; `err` valid.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_repalloc_huge(
+pub unsafe fn sift_r3_rb_repalloc_huge(
     ptr: *mut c_void,
     bytes: usize,
     err: *mut SiftErrBuf,
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_r3_rb_repalloc_huge(
 /// # Safety
 /// `arena` must point to writable `CStrArena`; `cx` must be a valid `MemoryContext`.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut c_void) {
+pub unsafe fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut c_void) {
     // SAFETY: direct Rust call to `sift_str_arena_init`.
     unsafe { crate::f2::storage::root::entry::sift_str_arena_init(arena.cast(), cx.cast()) };
 }
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut 
 /// # Safety
 /// `arena`, `s`, `out`, `err` must satisfy the `SiftStrArena` C-ABI contract.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_str_arena_copy(
+pub unsafe fn sift_r3_rb_str_arena_copy(
     arena: *mut c_void,
     s: *const c_char,
     len: u32,
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_r3_rb_str_arena_copy(
 /// # Safety
 /// Safe to call from PostgreSQL backend context.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_row_cap() -> i64 {
+pub unsafe fn sift_r3_rb_row_cap() -> i64 {
     // SAFETY: reads `rowbuf_rows` limit via `sift_host_limit_get`.
     unsafe { crate::c_host::sift_host_limit_get(c"rowbuf_rows".as_ptr(), 26_843_545) }
 }
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_r3_rb_row_cap() -> i64 {
 /// # Safety
 /// Safe to call from PostgreSQL backend context.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_elem_cap() -> u64 {
+pub unsafe fn sift_r3_rb_elem_cap() -> u64 {
     // SAFETY: reads `rowbuf_elems` limit via `sift_host_limit_get`.
     unsafe { crate::c_host::sift_host_limit_get(c"rowbuf_elems".as_ptr(), 134_217_727) as u64 }
 }
@@ -363,7 +363,7 @@ pub unsafe extern "C" fn sift_r3_rb_granule_rows() -> c_int {
 /// # Safety
 /// `out_ptr`, `out_len`, and `err` must be valid writable pointers.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_num64_datum_try(
+pub unsafe fn sift_r3_rb_num64_datum_try(
     v: i64,
     scale: u8,
     out_ptr: *mut *const c_char,
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_r3_rb_num64_datum_try(
 /// # Safety
 /// `s`, `tids`, `rf`, `opt`, and `err` must uphold the C-ABI contract of `sift_chunk_put_tids`.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_chunk_put_tids_try(
+pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     s: *mut CStringInfoData,
     tids: *const u64,
     n: c_int,

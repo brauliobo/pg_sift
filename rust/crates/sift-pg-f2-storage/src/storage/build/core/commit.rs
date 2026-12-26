@@ -125,11 +125,7 @@ unsafe fn range_free(out: *mut CBuildRangeOut, dsa: *mut c_void) -> Result<(), S
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_use_ranges(
-    bs: *mut c_void,
-    ranges: *const CBuildRange,
-    n: c_int,
-) {
+pub unsafe fn sift_r3_f2_build_use_ranges(bs: *mut c_void, ranges: *const CBuildRange, n: c_int) {
     // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe {
         let b = CBuildPtr(bs.cast());
@@ -141,7 +137,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_use_ranges(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_use_range_out(bs: *mut c_void, out: *mut CBuildRangeOut) {
+pub unsafe fn sift_r3_f2_build_use_range_out(bs: *mut c_void, out: *mut CBuildRangeOut) {
     // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe {
         *CBuildPtr(bs.cast()).range_out() = out;
@@ -150,7 +146,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_use_range_out(bs: *mut c_void, out: *m
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_refresh_budget(
+pub unsafe fn sift_r3_f2_build_refresh_budget(
     bs: *mut c_void,
     nparticipants: c_int,
     err: *mut SiftErrBuf,
@@ -212,7 +208,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_stage_begin(
+pub unsafe fn sift_r3_f2_build_stage_begin(
     bs: *mut c_void,
     parallel: bool,
     direct_spill: bool,
@@ -270,7 +266,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_stage_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_stage_p1_summary(bs: *const c_void) -> *mut c_void {
+pub unsafe fn sift_r3_f2_build_stage_p1_summary(bs: *const c_void) -> *mut c_void {
     // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe {
         let st = *CBuildPtr(bs.cast_mut().cast()).stage();
@@ -284,10 +280,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_stage_p1_summary(bs: *const c_void) ->
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_stage_set_shared_codecs(
-    bs: *mut c_void,
-    sc: *mut c_void,
-) {
+pub unsafe fn sift_r3_f2_build_stage_set_shared_codecs(bs: *mut c_void, sc: *mut c_void) {
     // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe {
         let st = *CBuildPtr(bs.cast()).stage();
@@ -299,7 +292,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_stage_set_shared_codecs(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_stage_plan_claims(
+pub unsafe fn sift_r3_f2_build_stage_plan_claims(
     bs: *const c_void,
     claims: *mut c_void,
     err: *mut SiftErrBuf,
@@ -314,7 +307,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_stage_plan_claims(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_stage_merge(
+pub unsafe fn sift_r3_f2_build_stage_merge(
     bs: *mut c_void,
     claims: *mut c_void,
     err: *mut SiftErrBuf,
@@ -338,10 +331,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_stage_merge(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_stage_end(
-    bs: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_f2_build_stage_end(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -354,28 +344,28 @@ pub unsafe extern "C" fn sift_r3_f2_build_stage_end(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_index(bs: *const c_void) -> *mut c_void {
+pub unsafe fn sift_r3_f2_build_index(bs: *const c_void) -> *mut c_void {
     // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe { CBuildPtr(bs.cast_mut().cast()).index() }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_rel(bs: *const c_void) -> *const c_void {
+pub unsafe fn sift_r3_f2_build_rel(bs: *const c_void) -> *const c_void {
     // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe { CBuildPtr(bs.cast_mut().cast()).f().cast() }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_part_id(bs: *const c_void, range: c_int) -> u64 {
+pub unsafe fn sift_r3_f2_build_part_id(bs: *const c_void, range: c_int) -> u64 {
     // SAFETY: `bs` is a valid `SiftF2Build` and `range` is in bounds.
     unsafe { (*(*CBuildPtr(bs.cast_mut().cast()).splits()).add(range as usize)).id }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_record_part(
+pub unsafe fn sift_r3_f2_build_record_part(
     bs: *mut c_void,
     range: c_int,
     desc: *const CPartDesc,
@@ -442,10 +432,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_record_part(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_fuse_begin(
-    bs: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_f2_build_fuse_begin(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -480,7 +467,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_fuse_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_fuse_decide(
+pub unsafe fn sift_r3_f2_build_fuse_decide(
     bs: *mut c_void,
     sc: *const c_void,
     nparticipants: c_int,
@@ -510,7 +497,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_fuse_decide(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_fuse_attach(
+pub unsafe fn sift_r3_f2_build_fuse_attach(
     bs: *mut c_void,
     at: *mut c_void,
     fs: *mut c_void,
@@ -533,7 +520,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_fuse_attach(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_fuse_end(
+pub unsafe fn sift_r3_f2_build_fuse_end(
     bs: *mut c_void,
     leader: bool,
     concurrent: bool,
@@ -568,7 +555,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_fuse_end(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_drop(
+pub unsafe fn sift_r3_f2_build_drop(
     bs: *mut c_void,
     unwind: bool,
     err: *mut SiftErrBuf,
@@ -590,10 +577,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_drop(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_abort_ranged(
-    bs: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_f2_build_abort_ranged(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         if bs.is_null() {
@@ -625,7 +609,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_abort_ranged(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_build_commit_ranged(
+pub unsafe fn sift_r3_f2_build_commit_ranged(
     bs: *mut c_void,
     out_any: *mut bool,
     err: *mut SiftErrBuf,

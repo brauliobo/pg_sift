@@ -225,7 +225,7 @@ pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
 
 /* ---- Direct C-ABI entrypoints ---- */
 
-pub unsafe extern "C" fn sift_f2_journal_flush() {
+pub unsafe fn sift_f2_journal_flush() {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| run_ffi(eb, || flush_held_impl())) };
 }

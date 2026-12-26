@@ -186,10 +186,7 @@ unsafe fn sift_f2d_struct_read_active() -> bool {
 
 /// # Safety
 /// `locator` and `page` are valid pointers.
-pub unsafe extern "C" fn sift_col_meta_plan_put_page(
-    locator: *const CRelFileLocator,
-    page: *const u8,
-) {
+pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page: *const u8) {
     if locator.is_null() || page.is_null() {
         return;
     }
@@ -298,10 +295,7 @@ unsafe fn with_meta_plan_slot(
 
 /// # Safety
 /// `locator` and `out` are valid pointers.
-pub unsafe extern "C" fn sift_col_meta_plan_get_meta(
-    locator: *const CRelFileLocator,
-    out: *mut u8,
-) -> bool {
+pub unsafe fn sift_col_meta_plan_get_meta(locator: *const CRelFileLocator, out: *mut u8) -> bool {
     if out.is_null() {
         return false;
     }
@@ -320,7 +314,7 @@ pub unsafe extern "C" fn sift_col_meta_plan_get_meta(
 
 /// # Safety
 /// `locator` and `meta_out` are valid pointers; `inline_entries` and `n` are nullable.
-pub unsafe extern "C" fn sift_col_meta_plan_get_inline(
+pub unsafe fn sift_col_meta_plan_get_inline(
     locator: *const CRelFileLocator,
     meta_out: *mut u8,
     inline_entries: *mut *mut c_void,
@@ -425,8 +419,7 @@ pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRe
 
 /// # Safety
 /// `locator` and `out` are valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_plan_cache_peek(
+pub unsafe fn sift_col_meta_plan_cache_peek(
     locator: *const CRelFileLocator,
     out: *mut CMetaPeek,
 ) -> bool {
@@ -447,11 +440,7 @@ pub unsafe extern "C" fn sift_col_meta_plan_cache_peek(
 
 /// # Safety
 /// `locator` points to a readable `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_plan_cache_put_peek(
-    locator: *const CRelFileLocator,
-    peek: CMetaPeek,
-) {
+pub unsafe fn sift_col_meta_plan_cache_put_peek(locator: *const CRelFileLocator, peek: CMetaPeek) {
     if locator.is_null() {
         return;
     }
@@ -525,7 +514,7 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_meta_read_tail_inline`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_meta_read_tail_inline(
+pub unsafe fn sift_rs_col_meta_read_tail_inline(
     rel: *mut c_void,
     inline_entries: *mut *mut c_void,
     n: *mut c_int,
@@ -688,7 +677,7 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
 
 /// # Safety
 /// `meta`, `tail`, and `hdr_out` are valid when non-null.
-pub unsafe extern "C" fn sift_col_meta_tail_check_hdr(
+pub unsafe fn sift_col_meta_tail_check_hdr(
     meta: *const u8,
     flag: u64,
     tail: *const u8,

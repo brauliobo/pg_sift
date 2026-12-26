@@ -128,7 +128,7 @@ unsafe fn em_want(v: &SiftBuildViewC, gidx: u32) -> bool {
 ///
 /// # Safety
 /// `spec`, `pm`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_begin(
+pub unsafe fn sift_rs_f2a_scope_build_begin(
     spec: *const c_void,
     pm: *mut SiftScopePairMapC,
     out: *mut *mut c_void,
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_begin(
 ///
 /// # Safety
 /// `b` and `base_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_add_part_owned(
+pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     b: *mut c_void,
     part_gen: u64,
     ngranules: u32,
@@ -301,10 +301,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_add_part_owned(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_set_last_phys_first(
-    b: *mut c_void,
-    phys_first: u32,
-) {
+pub unsafe fn sift_rs_f2a_scope_build_set_last_phys_first(b: *mut c_void, phys_first: u32) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
@@ -318,11 +315,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_set_last_phys_first(
 ///
 /// # Safety
 /// `b` may be null; `data` must span `len` bytes if non-null.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_set_list_cube(
-    b: *mut c_void,
-    data: *const c_char,
-    len: u64,
-) {
+pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(b: *mut c_void, data: *const c_char, len: u64) {
     if !b.is_null() && !data.is_null() && len > 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
@@ -342,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_set_list_cube(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_ring_order(b: *mut c_void, order: *const c_void) {
+pub unsafe fn sift_rs_f2a_scope_build_ring_order(b: *mut c_void, order: *const c_void) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
@@ -354,7 +347,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_ring_order(b: *mut c_void, orde
 ///
 /// # Safety
 /// `b` must be valid; `strs` must span `n` pointers when `n > 0`.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_seed_strs(
+pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
     b: *mut c_void,
     strs: *const *const c_char,
     lens: *const u32,
@@ -381,7 +374,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_seed_strs(
 ///
 /// # Safety
 /// `b` and `old` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_seed_dict(
+pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
     b: *mut c_void,
     old: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
@@ -471,10 +464,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_seed_dict(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_set_mask(
-    b: *mut c_void,
-    mask: *const SiftScopeGranMaskC,
-) {
+pub unsafe fn sift_rs_f2a_scope_build_set_mask(b: *mut c_void, mask: *const SiftScopeGranMaskC) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
@@ -520,7 +510,7 @@ unsafe fn key_takes(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32, gidx:
 ///
 /// # Safety
 /// `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_member_note(
+pub unsafe fn sift_rs_f2a_sbld_member_note(
     k: *mut KeyAccC,
     member: i64,
     coded: bool,
@@ -589,7 +579,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_member_note(
 ///
 /// # Safety
 /// `k` must be valid and `k.nrefs < SIFT_SCOPE_L1_CAP`.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_ref_append(k: *mut KeyAccC, gidx: u32, slice_id: u32) {
+pub unsafe fn sift_rs_f2a_sbld_ref_append(k: *mut KeyAccC, gidx: u32, slice_id: u32) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let kr = unsafe { &mut *k };
     if kr.nrefs == 0 {

@@ -58,7 +58,7 @@ pub(super) unsafe fn sbld_pcontrib_info(b: *mut c_void) -> SbldPcontribInfo {
 ///
 /// # Safety
 /// `b`, `k`, `out_pcw` (or null), and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_pcontrib_fold_key(
+pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     b: *mut c_void,
     k: *mut KeyAccC,
     out_pcw: *mut SiftPartContribWriterC,
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_pcontrib_fold_key(
 ///
 /// # Safety
 /// `b` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_part_switch(
+pub unsafe fn sift_rs_f2a_sbld_part_switch(
     b: *mut c_void,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
@@ -265,7 +265,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_part_switch(
 ///
 /// # Safety
 /// `b` and `out_pcw` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_pcontrib_prepare(
+pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
     b: *mut c_void,
     out_pcw: *mut SiftPartContribWriterC,
     pool_limit: u64,
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_pcontrib_prepare(
 ///
 /// # Safety
 /// `job`, `pcw`, and `out_sec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_merge_sources(
+pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     job: *const c_void,
     pcw: *mut SiftPartContribWriterC,
     pool_limit: u64,
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pcontrib_merge_sources(
 ///
 /// # Safety
 /// `job` must be valid.
-pub unsafe extern "C" fn sift_refresh_all_parts_dirty(job: *const c_void) -> bool {
+pub unsafe fn sift_refresh_all_parts_dirty(job: *const c_void) -> bool {
     struct DirtyPartsInfo {
         parts: *const SiftScopePartMapEntryC,
         part_ids: *const u64,
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn sift_refresh_all_parts_dirty(job: *const c_void) -> boo
 ///
 /// # Safety
 /// `old`, `spec`, `p`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_plan_drops_part_local(
+pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     old: *const SiftScopeMetaC,
     spec: *const c_void,
     p: *mut SiftCubeKeyPlanC,

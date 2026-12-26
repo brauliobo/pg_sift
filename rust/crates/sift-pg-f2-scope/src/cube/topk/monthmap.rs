@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `a` and `out` must be valid; `remap` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_mmap_write(
+pub unsafe fn sift_rs_f2a_mmap_write(
     a: *mut SiftMonthMapAccC,
     ngranules: u32,
     remap: *const SiftScopeSectionC,
@@ -251,7 +251,7 @@ pub(super) unsafe fn monthmap_nmonths_inner(
 ///
 /// # Safety
 /// `m`, `r`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_monthmap_nmonths(
+pub unsafe fn sift_rs_f2a_scope_monthmap_nmonths(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     out: *mut u32,
@@ -287,7 +287,7 @@ pub(super) unsafe fn monthmap_ngranules_inner(
 ///
 /// # Safety
 /// `m`, `r`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_monthmap_ngranules(
+pub unsafe fn sift_rs_f2a_scope_monthmap_ngranules(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     out: *mut u32,
@@ -355,7 +355,7 @@ pub(super) unsafe fn monthmap_buckets_inner(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_monthmap_buckets(
+pub unsafe fn sift_rs_f2a_scope_monthmap_buckets(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     out: *mut SiftScopeMonthBucketC,
@@ -479,7 +479,7 @@ pub(super) unsafe fn monthmap_bucket_granules_inner(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_monthmap_bucket_granules(
+pub unsafe fn sift_rs_f2a_scope_monthmap_bucket_granules(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     b: *const SiftScopeMonthBucketC,

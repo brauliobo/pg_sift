@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::{CcChunk, CcInfo, CcKind, CcPolicy, encode_chunk, scan_lz4};
+use sift_codec::{CcChunk, CcInfo, CcKind, CcPolicy, encode_chunk};
 use sift_host::SiftError;
 
 use crate::c_host::CAbiHost;
@@ -100,12 +100,6 @@ pub unsafe fn sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize) {
         // SAFETY: reconstructs the exact Vec forgotten in `export_vec_buf`.
         drop(unsafe { Vec::from_raw_parts(ptr, len, cap) });
     }
-}
-
-/// Returns true when LZ4 beats zstd under the string-scan cost rule (`sift_cc_scan_lz4`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_cc_scan_lz4(zlen: usize, llen: usize, rawlen: usize) -> bool {
-    scan_lz4(zlen, llen, rawlen)
 }
 
 /// Encodes `keys[0..n)` into a newly allocated `0xC5` chunk blob.

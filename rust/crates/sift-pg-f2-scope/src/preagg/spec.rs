@@ -65,7 +65,7 @@ unsafe fn alloc_c_str(s: &str) -> *const c_char {
 /// `value` must be a valid NUL-terminated C string; output arrays cover `SIFT_PREAGG_MAX_CUBES`
 /// and `SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_parse_grouping_sets(
+pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     value: *const c_char,
     out_dims: *mut *const c_char,
     out_ndims: *mut c_int,
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_rs_preagg_parse_grouping_sets(
 ///
 /// # Safety
 /// `cubes` covers `SIFT_PREAGG_MAX_CUBES`; `elem_dims` covers `nelem` ints.
-pub unsafe extern "C" fn sift_rs_preagg_per_fact_rollups(
+pub unsafe fn sift_rs_preagg_per_fact_rollups(
     cubes: *mut SiftPreaggCubeDesc,
     ncubes: *mut c_int,
     elem_dims: *const c_int,
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_rs_preagg_per_fact_rollups(
 /// # Safety
 /// Input arrays cover `nsets`, `nsets * SIFT_PREAGG_MAX_DIMS`, `ndist`; `out_cubes` covers `nsets`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_build_grouping_set_cubes(
+pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     tmpl: *const SiftPreaggCubeDesc,
     nbase_dims: c_int,
     set_ndims: *const c_int,
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_rs_preagg_build_grouping_set_cubes(
 /// # Safety
 /// `out_ok` and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_synopsis_may_carry(
+pub unsafe fn sift_rs_preagg_synopsis_may_carry(
     ledger_n: c_int,
     has_cur: bool,
     cur_base_relnum: u32,
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_rs_preagg_synopsis_may_carry(
 ///
 /// # Safety
 /// `src_ngranules[..ns]` and `out_gmap[..ng]` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_build_concat_gmap(
+pub unsafe fn sift_rs_preagg_build_concat_gmap(
     src_ngranules: *const u32,
     ns: u32,
     ng: u32,
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_rs_preagg_build_concat_gmap(
 /// # Safety
 /// All non-null arrays cover `ncols` items.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_compute_rem_want(
+pub unsafe fn sift_rs_preagg_compute_rem_want(
     want: *const bool,
     pred_want: *const bool,
     pass: *const bool,

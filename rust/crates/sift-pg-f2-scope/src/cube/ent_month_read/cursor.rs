@@ -248,7 +248,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_em_read_cube_presence(
 ///
 /// # Safety
 /// `grp_masks` must be valid for `ngrps` entries when `ngrps > 0` and non-null.
-pub unsafe extern "C" fn sift_em_presence_done(
+pub unsafe fn sift_em_presence_done(
     present: SiftMeasMaskC,
     meas_mask: SiftMeasMaskC,
     grp_masks: *const SiftMeasMaskC,

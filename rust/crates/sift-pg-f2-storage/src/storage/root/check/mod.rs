@@ -720,7 +720,7 @@ pub(crate) unsafe fn check_part_impl(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_check_part`.
-pub unsafe extern "C" fn sift_f2_check_part(
+pub unsafe fn sift_f2_check_part(
     rel: *mut c_void,
     current: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,

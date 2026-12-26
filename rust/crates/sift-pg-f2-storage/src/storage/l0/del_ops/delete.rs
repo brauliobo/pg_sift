@@ -682,8 +682,7 @@ pub(crate) fn locate_ordered_impl(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_del_locate`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_del_locate(
+pub unsafe fn sift_del_locate(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: *const CGranuleDesc,
@@ -702,7 +701,7 @@ pub unsafe extern "C" fn sift_del_locate(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_del_locate(
+pub unsafe fn sift_r3_del_locate(
     rel: *mut c_void,
     part: *const c_void,
     dir: *const CGranuleDesc,
@@ -757,7 +756,7 @@ pub unsafe extern "C" fn sift_r3_del_locate(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_del_bulk_range`.
-pub unsafe extern "C" fn sift_del_bulk_range(
+pub unsafe fn sift_del_bulk_range(
     p_0: *mut c_void,
     p_1: u64,
     p_2: *const u8,
@@ -775,7 +774,7 @@ pub unsafe extern "C" fn sift_del_bulk_range(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_del_bulk_range(
+pub unsafe fn sift_r3_del_bulk_range(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,

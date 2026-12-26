@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_l0_page_is_dir(pg: *const c_char) -> bool {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
+pub unsafe fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
     fence(Ordering::SeqCst);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { (*shm).dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::SeqCst) };
@@ -157,14 +157,14 @@ pub unsafe extern "C" fn sift_l0_hot_init(t: *mut c_void, tranche: c_int) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_hot_unpin(e: *mut CL0ShardShm) {
+pub unsafe fn sift_l0_hot_unpin(e: *mut CL0ShardShm) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { (*e).active.fetch_sub(1, Ordering::SeqCst) };
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_hot_find(
+pub unsafe fn sift_l0_hot_find(
     t: *mut c_void,
     loc: *const CRelFileLocator,
     part_id: u64,
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_l0_hot_find(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_hot_claim(
+pub unsafe fn sift_l0_hot_claim(
     t: *mut c_void,
     loc: *const CRelFileLocator,
     part_id: u64,
@@ -282,18 +282,14 @@ unsafe fn with_locked_flush_shards<R>(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_flush_epoch(f: *mut CL0Flush) -> u64 {
+pub unsafe fn sift_l0_flush_epoch(f: *mut CL0Flush) -> u64 {
     // SAFETY: locks all shards of `f` while reading `write_epoch`.
     unsafe { with_locked_flush_shards(f, |_, shm| shm.write_epoch.load(Ordering::Relaxed)) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_flush_pause(
-    f: *mut CL0Flush,
-    _dir: u32,
-    epoch: *const u64,
-) -> bool {
+pub unsafe fn sift_l0_flush_pause(f: *mut CL0Flush, _dir: u32, epoch: *const u64) -> bool {
     // SAFETY: locks all shards of `f` while checking epoch and optionally unloading.
     unsafe {
         with_locked_flush_shards(f, |fr, shm| {
@@ -308,7 +304,7 @@ pub unsafe extern "C" fn sift_l0_flush_pause(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_flush_resume(f: *mut CL0Flush, dir: u32) {
+pub unsafe fn sift_l0_flush_resume(f: *mut CL0Flush, dir: u32) {
     fence(Ordering::SeqCst);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { (*(*f).shm).dir_blk.store(dir, Ordering::SeqCst) };
@@ -318,7 +314,7 @@ pub unsafe extern "C" fn sift_l0_flush_resume(f: *mut CL0Flush, dir: u32) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_dir_create(
+pub unsafe fn sift_r3_l0_dir_create(
     io: *const CL0PageIO,
     nshards: u32,
     draining: u32,
@@ -353,7 +349,7 @@ pub unsafe extern "C" fn sift_r3_l0_dir_create(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_dir_promote(
+pub unsafe fn sift_r3_l0_dir_promote(
     io: *const CL0PageIO,
     cold_tail: u32,
     nshards: u32,
@@ -427,7 +423,7 @@ pub unsafe extern "C" fn sift_r3_l0_dir_promote(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_dir_read(
+pub unsafe fn sift_r3_l0_dir_read(
     io: *const CL0PageIO,
     blk: u32,
     out: *mut CL0ShardDirData,
@@ -442,7 +438,7 @@ pub unsafe extern "C" fn sift_r3_l0_dir_read(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_shm_load(
+pub unsafe fn sift_r3_l0_shm_load(
     io: *const CL0PageIO,
     shm: *mut CL0ShardShm,
     dir_blk: u32,
@@ -458,7 +454,7 @@ pub unsafe extern "C" fn sift_r3_l0_shm_load(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_shard_apply(
+pub unsafe fn sift_r3_l0_shard_apply(
     ctx: *mut c_void,
     items: *const *mut c_void,
     n: u32,
@@ -472,7 +468,7 @@ pub unsafe extern "C" fn sift_r3_l0_shard_apply(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_scan(
+pub unsafe fn sift_r3_l0_scan(
     io: *const CL0PageIO,
     anchor: u32,
     v: *const CL0ScanVisitor,
@@ -487,7 +483,7 @@ pub unsafe extern "C" fn sift_r3_l0_scan(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_flush_seal(
+pub unsafe fn sift_r3_l0_flush_seal(
     f: *mut CL0Flush,
     commit_anchor: unsafe extern "C" fn(*mut c_void, u32, CL0Totals),
     cctx: *mut c_void,
@@ -623,7 +619,7 @@ pub unsafe extern "C" fn sift_r3_l0_flush_seal(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_flush_publish(
+pub unsafe fn sift_r3_l0_flush_publish(
     f: *mut CL0Flush,
     publish: unsafe extern "C" fn(*mut c_void, u32, CL0Totals),
     pctx: *mut c_void,

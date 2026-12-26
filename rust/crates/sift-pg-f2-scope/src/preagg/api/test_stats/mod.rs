@@ -466,7 +466,7 @@ unsafe extern "C" fn visit_soa_cb(
 }
 
 /// Computes preagg storage breakdown across all parts (`sift_rs_test_preagg_storage_breakdown`).
-pub unsafe extern "C" fn sift_rs_test_preagg_storage_breakdown(
+pub unsafe fn sift_rs_test_preagg_storage_breakdown(
     rel: *mut c_void,
     agg_out: *mut CPreaggBreakdownAgg,
 ) {
@@ -477,10 +477,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_storage_breakdown(
 }
 
 /// Computes preagg SoA info across all parts (`sift_rs_test_preagg_soa_info`).
-pub unsafe extern "C" fn sift_rs_test_preagg_soa_info(
-    rel: *mut c_void,
-    agg_out: *mut CPreaggSoaInfoAgg,
-) {
+pub unsafe fn sift_rs_test_preagg_soa_info(rel: *mut c_void, agg_out: *mut CPreaggSoaInfoAgg) {
     // SAFETY: `agg_out` points to `[CPreaggSoaInfoAgg; 2]`.
     unsafe {
         sift_test_for_each_part(rel, visit_soa_cb, agg_out.cast());
@@ -488,7 +485,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_soa_info(
 }
 
 /// Computes contrib tree state metrics (`sift_rs_test_preagg_contrib_tree_state`).
-pub unsafe extern "C" fn sift_rs_test_preagg_contrib_tree_state(
+pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
     rel: *mut c_void,
     fallbacks: i64,
     vals_out: *mut i64,
@@ -526,7 +523,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_contrib_tree_state(
 }
 
 /// Computes granule coverage histogram for a target `src_gen` (`sift_rs_test_derived_granule_coverage`).
-pub unsafe extern "C" fn sift_rs_test_derived_granule_coverage(
+pub unsafe fn sift_rs_test_derived_granule_coverage(
     rel: *mut c_void,
     target_gen: u64,
     vals_out: *mut i64,
@@ -583,7 +580,7 @@ pub unsafe extern "C" fn sift_rs_test_derived_granule_coverage(
 
 /// Core execution of `sift_test_f2_preagg` (`sift_rs_test_f2_preagg_run`).
 /// Returns `false` if the part has no 1-dim cube or no dead rows in granule `g`.
-pub unsafe extern "C" fn sift_rs_test_f2_preagg_run(
+pub unsafe fn sift_rs_test_f2_preagg_run(
     rel: *mut c_void,
     d: *const SiftPartDesc,
     part_id: u32,
@@ -666,7 +663,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_preagg_run(
 }
 
 /// Verifies time strides on a freshly written part (`sift_rs_test_f2_tstride_verify`).
-pub unsafe extern "C" fn sift_rs_test_f2_tstride_verify(
+pub unsafe fn sift_rs_test_f2_tstride_verify(
     rel: *mut c_void,
     part: *const CPart,
     n: c_int,
@@ -705,7 +702,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_tstride_verify(
 }
 
 /// Computes `(ngranules, crc32c)` digest of dicts + granules for one part (`sift_rs_test_f2_part_digest_one`).
-pub unsafe extern "C" fn sift_rs_test_f2_part_digest_one(
+pub unsafe fn sift_rs_test_f2_part_digest_one(
     rel: *mut c_void,
     pd: *const SiftPartDesc,
     part_id: u32,
@@ -751,7 +748,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_part_digest_one(
 }
 
 /// Scans lead key column ordering across parts (`sift_rs_test_f2_order_scan`).
-pub unsafe extern "C" fn sift_rs_test_f2_order_scan(
+pub unsafe fn sift_rs_test_f2_order_scan(
     rel: *mut c_void,
     parts: *const SiftPartDesc,
     nparts: c_int,

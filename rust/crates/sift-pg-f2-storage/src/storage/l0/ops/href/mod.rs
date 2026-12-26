@@ -233,19 +233,14 @@ pub(crate) fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr>
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_href_fxid(xid: u32) -> u64 {
+pub unsafe fn sift_l0_href_fxid(xid: u32) -> u64 {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_xid_fxid_at(sift_r3_l0h_next_fxid(), xid) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_href_format(
-    pg: *mut c_char,
-    prev: u32,
-    chain_pages: u16,
-    chain_rows: u32,
-) {
+pub unsafe fn sift_l0_href_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -265,7 +260,7 @@ pub unsafe extern "C" fn sift_l0_href_format(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32) {
+pub unsafe fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -316,7 +311,7 @@ pub unsafe extern "C" fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapR
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_href_seal(pg: *mut c_char) {
+pub unsafe fn sift_l0_href_seal(pg: *mut c_char) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -339,7 +334,7 @@ pub unsafe extern "C" fn sift_href_io_init(h: *mut c_void, rel: *mut c_void, par
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_href_first(
+pub unsafe fn sift_r3_l0_href_first(
     io: *const CL0PageIO,
     refs: *const CL0HeapRef,
     n: u32,
@@ -374,7 +369,7 @@ pub unsafe extern "C" fn sift_r3_l0_href_first(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_href_chain_append(
+pub unsafe fn sift_r3_l0_href_chain_append(
     io: *const CL0PageIO,
     mut tail: u32,
     mut refs: *const CL0HeapRef,

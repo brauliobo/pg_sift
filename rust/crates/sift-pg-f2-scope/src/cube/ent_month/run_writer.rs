@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `a`, `dst_slot`, and `src_slot` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_merge_slot(
+pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: *mut SiftEntityMonthAccC,
     dst_slot: *mut c_char,
     src_slot: *mut c_char,
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_merge_slot(
 ///
 /// # Safety
 /// `a` must be valid; `cap` must be a power of 2.
-pub unsafe extern "C" fn sift_rs_f2a_em_rehash(
+pub unsafe fn sift_rs_f2a_em_rehash(
     a: *mut SiftEntityMonthAccC,
     cap: u32,
     _err: *mut SiftErrBuf,
@@ -108,7 +108,7 @@ fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
 ///
 /// # Safety
 /// `mcxt` and `out` must be valid; `bin_cut` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_em_begin(
+pub unsafe fn sift_rs_f2a_em_begin(
     mcxt: *mut HostMemCtx,
     shape: SiftScopeShapeC,
     bin_cut: *const [f64; 2],
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_begin(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_em_share(a: *mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
+pub unsafe fn sift_em_share(a: *mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
     // SAFETY: `a` is valid.
     unsafe {
         (*a).abort_flag = flag;
@@ -191,11 +191,7 @@ pub unsafe extern "C" fn sift_em_share(a: *mut SiftEntityMonthAccC, flag: *mut u
 ///
 /// # Safety
 /// `a` may be null or valid.
-pub unsafe extern "C" fn sift_em_set_shard(
-    a: *mut SiftEntityMonthAccC,
-    shard_id: u32,
-    shard_n: u32,
-) {
+pub unsafe fn sift_em_set_shard(a: *mut SiftEntityMonthAccC, shard_id: u32, shard_n: u32) {
     if !a.is_null() {
         // SAFETY: `a` is non-null.
         unsafe {
@@ -209,7 +205,7 @@ pub unsafe extern "C" fn sift_em_set_shard(
 ///
 /// # Safety
 /// `a` may be null or valid.
-pub unsafe extern "C" fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
+pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
     if a.is_null() {
         return;
     }
@@ -275,7 +271,7 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
 ///
 /// # Safety
 /// `a` may be null or valid.
-pub unsafe extern "C" fn sift_em_drop(a: *mut SiftEntityMonthAccC) {
+pub unsafe fn sift_em_drop(a: *mut SiftEntityMonthAccC) {
     // SAFETY: drops accumulator normally.
     unsafe { em_drop_impl(a, false) };
 }
@@ -303,7 +299,7 @@ fn em_spill_codec() -> u8 {
 ///
 /// # Safety
 /// `f` and `fbuf` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_flush_frame(
+pub unsafe fn sift_rs_f2a_em_flush_frame(
     f: *mut c_void,
     fbuf: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
@@ -388,7 +384,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_flush_frame(
 ///
 /// # Safety
 /// `f` and `in_f` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_frame_next(
+pub unsafe fn sift_rs_f2a_em_frame_next(
     f: *mut c_void,
     in_f: *mut EmFrameInC,
     err: *mut SiftErrBuf,

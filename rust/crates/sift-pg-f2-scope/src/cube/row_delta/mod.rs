@@ -731,7 +731,7 @@ unsafe fn take_node(
 ///
 /// # Safety
 /// `p` and `l2` must be valid.
-pub unsafe extern "C" fn sift_scope_keep_l2(p: *mut SiftCubeKeyPlanC, l2: *mut SiftKeySubStateC) {
+pub unsafe fn sift_scope_keep_l2(p: *mut SiftCubeKeyPlanC, l2: *mut SiftKeySubStateC) {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_row_delta(7) };
     // SAFETY: `p` and `l2` are valid.

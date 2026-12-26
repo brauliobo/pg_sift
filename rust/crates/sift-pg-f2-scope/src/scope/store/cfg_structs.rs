@@ -26,29 +26,6 @@ pub(crate) use crate::shared::CColDef;
 
 pub(crate) use crate::f2::preagg::api::abi::CColSchema;
 
-/// Exact C ABI mirror of `SiftF2Store.spec` (`SiftStoreSpec`, 176 bytes).
-#[repr(C)]
-pub(crate) struct CStoreSpec {
-    pub _pad0: [u8; 48],
-    pub preagg_decl: *const CPreaggDecl,
-    pub _pad1: [u8; 16],
-    pub key_leaf: *const bool,
-    pub _pad2: [u8; 24],
-    pub parent: *const i16,
-    pub _pad3: [u8; 64],
-}
-
-pub(crate) use sift_pg_f2_storage::host::CPreaggDecl;
-
-/// Exact C ABI mirror of `SiftScopeDecl` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CStoreScopeDecl {
-    pub _pad0: u64,
-    pub member_leaf: i32,
-    pub time_leaf: i32,
-}
-
 /// Exact C ABI mirror of `SiftColRel` prefix up to `scope_leaf` (188 bytes).
 #[repr(C)]
 pub(crate) struct CColRelScope {
@@ -57,27 +34,7 @@ pub(crate) struct CColRelScope {
     pub scope_leaf: [i32; 4],
 }
 
-/// Exact C ABI mirror of `SiftF2Store` (592 bytes).
-#[repr(C)]
-pub(crate) struct CF2Store {
-    pub _pad0: [u8; 136],
-    pub schema: *const CColSchema,
-    pub _pad1: [u8; 36],
-    pub ncols: i32,
-    pub natts: i32,
-    pub _pad2: [u8; 4],
-    pub att_first: *const i32,
-    pub _pad3: [u8; 76],
-    pub key_cols: [u16; 8],
-    pub nkey: i32,
-    pub _pad4: [u8; 24],
-    pub nscopes: i32,
-    pub _pad5: u32,
-    pub scopes: *const CStoreScopeDecl,
-    pub _pad6: [u8; 72],
-    pub spec: CStoreSpec,
-    pub host_data: *const c_void,
-}
+pub(crate) use sift_pg_f2_storage::host::CF2Store;
 
 pub(crate) use crate::f2::scope::store::structs::CScopeKeyDecl;
 

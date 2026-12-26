@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_f2_slab_desc_read(
     }
 }
 
-pub unsafe extern "C" fn sift_f2_slab_locate_tid(
+pub unsafe fn sift_f2_slab_locate_tid(
     rel: *mut c_void,
     store: *const c_void,
     e: *const CSiftPartitionEntry,
@@ -414,7 +414,7 @@ pub unsafe fn view_matching_res(
     vres
 }
 
-pub unsafe extern "C" fn sift_f2_view_matching(
+pub unsafe fn sift_f2_view_matching(
     rel: *mut c_void,
     store: *const c_void,
     match_fn: *const c_void,
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_f2_view_matching(
     }
 }
 
-pub unsafe extern "C" fn sift_f2_view(
+pub unsafe fn sift_f2_view(
     rel: *mut c_void,
     store: *const c_void,
     mcxt: *mut c_void,

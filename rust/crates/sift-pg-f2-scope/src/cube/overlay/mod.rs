@@ -160,7 +160,7 @@ unsafe fn old_member(
 /// # Safety
 /// Pointers must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_overlay_classify(
+pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     key: i64,

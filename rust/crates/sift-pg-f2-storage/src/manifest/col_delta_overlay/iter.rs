@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
 ///
 /// # Safety
 /// `cx` and `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_part_map_context(
+pub unsafe fn sift_rs_col_delta_part_map_context(
     cx: *mut HostMemCtx,
     out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_context(
 ///
 /// # Safety
 /// `map_cx` and `out` must be valid; `map` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_part_map_share(
+pub unsafe fn sift_rs_col_delta_part_map_share(
     map_cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
     out: *mut *mut CSiftColDeltaPartMap,
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
 ///
 /// # Safety
 /// `cx` must be valid; `map` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_part_map_hold_in(
+pub unsafe fn sift_rs_col_delta_part_map_hold_in(
     cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
@@ -374,7 +374,7 @@ unsafe fn apply_cell(
 ///
 /// # Safety
 /// `cells` must be valid; `gm` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_apply_cells(
+pub unsafe fn sift_rs_col_delta_apply_cells(
     cells: *mut CSiftColDeltaCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,

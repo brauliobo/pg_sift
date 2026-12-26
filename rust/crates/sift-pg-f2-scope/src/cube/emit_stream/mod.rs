@@ -294,7 +294,7 @@ unsafe fn init_pool(
 ///
 /// # Safety
 /// `out` and `p` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_stream_and_close(
+pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
     err: *mut SiftErrBuf,
@@ -359,7 +359,7 @@ unsafe fn stream_and_close_pool(
 ///
 /// # Safety
 /// `st` must be valid.
-pub unsafe extern "C" fn sift_emit_stream_mem_used(st: *const SiftEmitStreamState) -> u64 {
+pub unsafe fn sift_emit_stream_mem_used(st: *const SiftEmitStreamState) -> u64 {
     // SAFETY: queries allocated bytes in `st.mcxt`.
     unsafe { sift_f2a_mcxt_mem_allocated((*st).mcxt, true) as u64 }
 }
@@ -393,7 +393,7 @@ unsafe fn stream_share_room(s: &mut SiftEmitStreamState) {
 ///
 /// # Safety
 /// `st` must be valid; `budget` may be null.
-pub unsafe extern "C" fn sift_emit_stream_set_budget(
+pub unsafe fn sift_emit_stream_set_budget(
     st: *mut SiftEmitStreamState,
     budget: *mut SiftScopePoolBudgetC,
 ) {
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_emit_stream_set_budget(
 ///
 /// # Safety
 /// `st` must be valid.
-pub unsafe extern "C" fn sift_emit_stream_share_room(st: *mut SiftEmitStreamState, room: u64) {
+pub unsafe fn sift_emit_stream_share_room(st: *mut SiftEmitStreamState, room: u64) {
     // SAFETY: `st` is valid.
     let s = unsafe { &mut *st };
     s.shared_room = room;
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_emit_stream_share_room(st: *mut SiftEmitStreamStat
 ///
 /// # Safety
 /// `st` must be valid.
-pub unsafe extern "C" fn sift_emit_stream_set_peak(
+pub unsafe fn sift_emit_stream_set_peak(
     st: *mut SiftEmitStreamState,
     root_cx: *mut HostMemCtx,
     peak_bytes: *mut u64,
@@ -448,9 +448,7 @@ pub unsafe extern "C" fn sift_emit_stream_set_peak(
 ///
 /// # Safety
 /// `st` may be null or valid.
-pub unsafe extern "C" fn sift_emit_stream_opt(
-    st: *mut SiftEmitStreamState,
-) -> *mut SiftOptWritersC {
+pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOptWritersC {
     if st.is_null() {
         ptr::null_mut()
     } else {
@@ -463,7 +461,7 @@ pub unsafe extern "C" fn sift_emit_stream_opt(
 ///
 /// # Safety
 /// `st` may be null or valid.
-pub unsafe extern "C" fn sift_emit_stream_is_shard(st: *const SiftEmitStreamState) -> bool {
+pub unsafe fn sift_emit_stream_is_shard(st: *const SiftEmitStreamState) -> bool {
     // SAFETY: `st` is checked for null.
     !st.is_null() && unsafe { (*st).shard_mode }
 }
@@ -472,10 +470,7 @@ pub unsafe extern "C" fn sift_emit_stream_is_shard(st: *const SiftEmitStreamStat
 ///
 /// # Safety
 /// `st` may be null or valid.
-pub unsafe extern "C" fn sift_emit_stream_set_opt(
-    st: *mut SiftEmitStreamState,
-    opt: *mut SiftOptWritersC,
-) {
+pub unsafe fn sift_emit_stream_set_opt(st: *mut SiftEmitStreamState, opt: *mut SiftOptWritersC) {
     if !st.is_null() {
         // SAFETY: `st` is non-null.
         unsafe { (*st).opt = opt };

@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut c_void, err: *cons
     unsafe { run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false) };
 }
 
-pub unsafe extern "C" fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
+pub unsafe fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
     unsafe {
         let h = inline_hdr(page);
         h.cast::<u8>().add((*h).parts_off as usize).cast()
@@ -366,11 +366,7 @@ pub unsafe extern "C" fn sift_col_meta_copy_inline(
     });
 }
 
-pub unsafe extern "C" fn sift_col_meta_set_inline(
-    p0: *mut u8,
-    ents: *const CSiftPartitionEntry,
-    n: c_int,
-) {
+pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionEntry, n: c_int) {
     unsafe {
         let m = page_meta(p0);
         let msz = col_meta_size(m);

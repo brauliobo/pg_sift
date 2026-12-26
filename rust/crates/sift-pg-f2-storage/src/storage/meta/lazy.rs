@@ -18,50 +18,11 @@ pub const SIFT_LF_SKIP: i32 = 0;
 pub const SIFT_LF_SPARSE: i32 = 1;
 pub const SIFT_LF_DENSE: i32 = 2;
 
-/// C-ABI mirror of `SiftConjunctInit` in `src/agg/filter_adapt.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftConjunctInit {
-    pub col: i32,
-    pub barrier_group: u8,
-    pub pass_prior: f64,
-    pub cpu_ns_row: f64,
-    pub io_bytes_row: f64,
-}
+pub use crate::host::SiftConjunctInit;
 
-/// C-ABI mirror of `SiftConjunctState` in `src/agg/filter_adapt.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftConjunctState {
-    pub col: i32,
-    pub barrier_group: u8,
-    pub seen: bool,
-    pub seen_cpu: bool,
-    pub pass: f64,
-    pub cpu: f64,
-    pub io: f64,
-    pub total_rows_in: u64,
-    pub total_rows_out: u64,
-    pub total_skipped: u64,
-}
+pub use crate::host::SiftConjunctState;
 
-/// C-ABI mirror of `SiftAdaptiveFilter` in `src/agg/filter_adapt.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAdaptiveFilter {
-    pub n: i32,
-    pub io_cold: bool,
-    pub order: *mut i32,
-    pub cur: *mut i32,
-    pub seg_start: *mut i32,
-    pub seg_end: *mut i32,
-    pub explore_cursor: i32,
-    pub explore_slot: i32,
-    pub granules_seen: u32,
-    pub n_reorders: u32,
-    pub window: u32,
-    pub st: *mut SiftConjunctState,
-}
+pub use crate::host::SiftAdaptiveFilter;
 
 /// C-ABI mirror of `SiftLfOps` in `src/col/f2/lazy.h`.
 #[repr(C)]

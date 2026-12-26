@@ -452,7 +452,7 @@ pub(crate) unsafe fn sift_l0_encode_batches(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_l0_encode_batches(
+pub unsafe fn sift_rs_l0_encode_batches(
     rb: *const c_void,
     recs: *mut *mut c_void,
     nrecs: *mut c_int,
@@ -588,7 +588,7 @@ fn read_compact_tid(
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_rs_l0_decode_batch_cols(
+pub unsafe fn sift_rs_l0_decode_batch_cols(
     rel: *mut c_void,
     rb: *mut c_void,
     spec: *const c_void,
@@ -773,7 +773,7 @@ pub unsafe extern "C" fn sift_l0_batch_tids(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_l0_batch_tids(
+pub unsafe fn sift_rs_l0_batch_tids(
     rel: *mut c_void,
     b: *const u8,
     spec: *const c_void,
@@ -912,7 +912,7 @@ pub unsafe extern "C" fn sift_l0_batch_tid_bounds(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_l0_batch_tid_bounds(
+pub unsafe fn sift_rs_l0_batch_tid_bounds(
     rel: *mut c_void,
     b: *const u8,
     spec: *const c_void,

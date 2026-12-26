@@ -280,7 +280,7 @@ pub unsafe extern "C" fn sift_compact_granule_state_build_hybrid(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_read_desc`.
-pub unsafe extern "C" fn sift_compact_lineage_read_desc(
+pub unsafe fn sift_compact_lineage_read_desc(
     rel: *mut c_void,
     desc: *const CSiftPartDesc,
     part_id: u32,
@@ -532,7 +532,7 @@ pub unsafe extern "C" fn sift_transform_draft_capture_full(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_capture_inline_full`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_transform_capture_inline_full(
+pub unsafe fn sift_transform_capture_inline_full(
     d: *mut CSiftTransformDraft,
     cx: *mut HostMemCtx,
     rel: *mut c_void,

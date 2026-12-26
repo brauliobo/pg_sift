@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
 ///
 /// # Safety
 /// `m`, `r`, `e`, `months`, and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_months_live(
+pub unsafe fn sift_rs_f2a_scope_months_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     e: *const c_void,

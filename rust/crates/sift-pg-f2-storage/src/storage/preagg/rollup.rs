@@ -133,7 +133,7 @@ fn same_cell(cd: &SiftPreaggCubeDesc, projected: &[u8], cell: &[u8], dist: &[u8]
 
 /// # Safety
 /// `full` and `cd` must point to valid `SiftPreaggCubeDesc` structs.
-pub unsafe extern "C" fn sift_preagg_rollup_elidable(
+pub unsafe fn sift_preagg_rollup_elidable(
     full: *const SiftPreaggCubeDesc,
     cd: *const SiftPreaggCubeDesc,
 ) -> bool {

@@ -202,7 +202,7 @@ unsafe fn decode_posting_raw(
 
 /// # Safety
 /// `data` holds `len` readable bytes when non-null.
-pub unsafe extern "C" fn sift_rdep_validate_header(data: *const c_void, len: u64) -> *const c_char {
+pub unsafe fn sift_rdep_validate_header(data: *const c_void, len: u64) -> *const c_char {
     if data.is_null() {
         return c"the reverse dependency directory header is truncated".as_ptr();
     }
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_rdep_mark_bm(arg: *mut c_void, slice_id: u32) {
 
 /// # Safety
 /// `data` holds `len` readable bytes; if `canon` is non-null it holds `canon_len` bytes.
-pub unsafe extern "C" fn sift_rdep_lookup_hash(
+pub unsafe fn sift_rdep_lookup_hash(
     data: *const c_void,
     len: u64,
     domain: u8,

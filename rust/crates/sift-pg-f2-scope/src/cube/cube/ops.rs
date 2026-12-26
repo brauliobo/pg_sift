@@ -338,7 +338,7 @@ pub(crate) unsafe fn scube_add_row_inner(
 ///
 /// # Safety
 /// `a` and `r` must be valid; `map` and `bin_cut` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scube_add_row(
+pub unsafe fn sift_rs_f2a_scube_add_row(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
     row: u32,
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scube_add_row(
 ///
 /// # Safety
 /// `a` and `r` must be valid; `sel`, `map`, and `bin_cut` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scube_add_rows(
+pub unsafe fn sift_rs_f2a_scube_add_rows(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
     sel: *const u32,
@@ -717,7 +717,7 @@ pub(crate) unsafe fn scube_merge_inner(
 ///
 /// # Safety
 /// `dst` and `src` must be valid; `map` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scube_merge(
+pub unsafe fn sift_rs_f2a_scube_merge(
     dst: *mut SiftScopeCubeAccC,
     src: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,

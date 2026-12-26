@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_build(
     if rs != SiftStatus::Ok {
         return rs;
     }
-    sc.buckets = st.spec.preagg_decl;
+    sc.buckets = st.spec.preagg_decl.cast();
     unsafe { cfg_auto(st_ptr, sc, true, true) };
     SiftStatus::Ok
 }

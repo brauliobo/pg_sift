@@ -499,7 +499,7 @@ unsafe fn old_member_owned(
 ///
 /// # Safety
 /// `dst` and `rows` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_fold_row(
+pub unsafe fn sift_rs_f2a_scope_fold_row(
     dst: *mut SiftKeySubStateC,
     rows: *const SiftScopeRowsC,
     r: u32,

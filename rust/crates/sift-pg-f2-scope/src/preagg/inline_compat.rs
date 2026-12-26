@@ -41,9 +41,8 @@ use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 pub(crate) use crate::host::sift_f2d_f24_ext_write_allowed;
 pub(crate) use crate::host::sift_r3_rb_granule_rows;
 
+use sift_pg_agg_exec::abi::pg_sys::repalloc_huge;
 unsafe extern "C" {
-
-    fn repalloc_huge(p: *mut c_void, size: usize) -> *mut c_void;
 
     pub(crate) fn sift_r3_trk_index_ready(index: *mut c_void) -> bool;
 

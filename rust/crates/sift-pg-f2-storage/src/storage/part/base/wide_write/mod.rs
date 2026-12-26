@@ -459,7 +459,7 @@ fn insert_wide_sec(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_wide_should_write(
+pub unsafe fn sift_wide_should_write(
     _rel: *mut c_void,
     pin_ptr: *const CPartIn,
     secs: *const CSecInput,

@@ -292,7 +292,7 @@ unsafe fn resolve_off64(
 ///
 /// # Safety
 /// `m`, `slice`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_l0_cube_off(
+pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
     m: *const SiftScopeMetaC,
     slice_id: u32,
     slice: *const SiftScopeL0SliceEntryC,
@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_l0_cube_off(
 ///
 /// # Safety
 /// `m`, `n`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_l1_base(
+pub unsafe fn sift_rs_f2a_scope_l1_base(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     out: *mut u64,
@@ -660,7 +660,7 @@ unsafe fn topk_unpack(
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_meta_trim(
+pub unsafe fn sift_rs_f2a_scope_meta_trim(
     m: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -677,7 +677,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_meta_trim(
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_meta_close(
+pub unsafe fn sift_rs_f2a_scope_meta_close(
     m: *mut SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -78,7 +78,7 @@ pub(crate) unsafe fn scan_emit_impl(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_bound_excludes`.
-pub unsafe extern "C" fn sift_f2_bound_excludes(
+pub unsafe fn sift_f2_bound_excludes(
     b: *const CF2Bound,
     z: *const SiftZone,
     exceptions: bool,
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_f2_bound_excludes(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_active_rows`.
-pub unsafe extern "C" fn sift_f2_scan_active_rows(
+pub unsafe fn sift_f2_scan_active_rows(
     active: *const u64,
     live: u32,
     n: c_int,
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_f2_scan_active_rows(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_bitmap_answers`.
-pub unsafe extern "C" fn sift_f2_scan_bitmap_answers(
+pub unsafe fn sift_f2_scan_bitmap_answers(
     s: *const c_void,
     decided: *const bool,
     pend_hit: bool,

@@ -172,7 +172,7 @@ pub(crate) unsafe fn rb_ctx_create_pair(
     first_name: &core::ffi::CStr,
     second_name: &core::ffi::CStr,
     second_under_first: bool,
-    on_err_first: unsafe extern "C" fn(*mut c_void),
+    on_err_first: impl FnOnce(*mut c_void),
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
     // SAFETY: creates first PG memory context under `parent`.
     let first = unsafe { rb_ctx_create_named(parent, first_name)? };
@@ -181,8 +181,7 @@ pub(crate) unsafe fn rb_ctx_create_pair(
     match unsafe { rb_ctx_create_named(p2, second_name) } {
         Ok(second) => Ok((first, second)),
         Err(e) => {
-            // SAFETY: deletes `first` context on allocation failure.
-            unsafe { on_err_first(first) };
+            on_err_first(first);
             Err(e)
         }
     }
@@ -365,7 +364,7 @@ pub unsafe extern "C" fn sift_shared_codecs_free(sc: *mut CBuildSharedCodecs) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_shared_codecs_serialize(
+pub unsafe fn sift_r3_shared_codecs_serialize(
     sc: *const CBuildSharedCodecs,
     out_ptr: *mut *mut c_void,
     out_len: *mut usize,
@@ -385,7 +384,7 @@ pub unsafe extern "C" fn sift_r3_shared_codecs_serialize(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_shared_codecs_deserialize(
+pub unsafe fn sift_r3_shared_codecs_deserialize(
     f: *const CF2Rel,
     blob: *const c_void,
     len: usize,
@@ -403,7 +402,7 @@ pub unsafe extern "C" fn sift_r3_shared_codecs_deserialize(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_shared_dict_code(
+pub unsafe fn sift_r3_shared_dict_code(
     sc: *const CBuildSharedCodecs,
     col: c_int,
     s: *const c_char,

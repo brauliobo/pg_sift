@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
 ) -> SiftStatus {
     let storage = unsafe { &*storage_ptr.cast::<CSiftScopeStorage>() };
     let rel = storage.summaries;
-    let pub_cost = storage.rest[1];
+    let pub_cost = storage.publication_cost;
     let cost = unsafe { sift_pg_part_write_cost(rel, 0, 1) } + pub_cost;
     if !unsafe { sift_pg_maint_can_write_since(cost, true, started) } {
         unsafe { ptr::write_bytes(ref_out.cast::<CSiftManifestScopeRef>(), 0, 1) };

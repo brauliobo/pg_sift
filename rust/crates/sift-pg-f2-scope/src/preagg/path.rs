@@ -117,7 +117,7 @@ pub unsafe fn sift_preagg_find_group(base: *const SiftColSchema, name: *const c_
 ///
 /// # Safety
 /// `d` must be valid.
-pub unsafe extern "C" fn sift_preagg_dimension_kind(d: *const SiftColDef) -> u32 {
+pub unsafe fn sift_preagg_dimension_kind(d: *const SiftColDef) -> u32 {
     // SAFETY: `d` is null or valid per caller contract.
     let Some(dr) = (unsafe { d.as_ref() }) else {
         return 0;

@@ -42,7 +42,7 @@ pub(crate) unsafe fn day_entry_as_cube(
 ///
 /// # Safety
 /// `months` and `days` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_smonth_from_days(
+pub unsafe fn sift_rs_f2a_smonth_from_days(
     months: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     days: *const SiftScopeDayTableC,
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_rs_f2a_smonth_from_days(
 ///
 /// # Safety
 /// `y` and `months` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_syear_from_months(
+pub unsafe fn sift_rs_f2a_syear_from_months(
     y: *mut SiftScopeYearTableC,
     shape: SiftScopeShapeC,
     months: *const SiftScopeMonthTableC,
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_f2a_syear_from_months(
 
 /// # Safety
 /// `y` must be valid.
-pub unsafe extern "C" fn sift_syear_free(y: *mut SiftScopeYearTableC) {
+pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
     // SAFETY: `y` is valid.
     let yr = unsafe { &mut *y };
     for i in 0..yr.n {
@@ -185,7 +185,7 @@ pub(crate) fn sday_write_cube_vec(
 ///
 /// # Safety
 /// `t` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sday_write_cube(
+pub unsafe fn sift_rs_f2a_sday_write_cube(
     t: *const SiftScopeDayTableC,
     idx: u32,
     out: *mut c_void,
@@ -295,7 +295,7 @@ pub(crate) fn dayblock_pack_month_vec(
 /// # Safety
 /// `dt`, `out`, and `entry` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_dayblock_pack_month(
+pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     key_ord: u32,
     month_id: i32,
     dt: *const SiftScopeDayTableC,

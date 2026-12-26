@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_part_view_section(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_section_prefix`.
-pub unsafe extern "C" fn sift_part_read_section_prefix(
+pub unsafe fn sift_part_read_section_prefix(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_part_open_desc(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_move_tail_guarded`.
-pub unsafe extern "C" fn sift_part_move_tail_guarded(
+pub unsafe fn sift_part_move_tail_guarded(
     rel: *mut c_void,
     part: *const c_void,
     cut: u32,
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn sift_part_move_tail_guarded(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_move_tail`.
-pub unsafe extern "C" fn sift_part_move_tail(
+pub unsafe fn sift_part_move_tail(
     rel: *mut c_void,
     part: *const c_void,
     cut: u32,

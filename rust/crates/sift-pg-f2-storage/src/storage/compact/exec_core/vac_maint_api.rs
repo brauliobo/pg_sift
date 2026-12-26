@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut c_void) -> bool {
 
 /// # Safety
 /// `rel` and `mr` must be valid.
-pub unsafe extern "C" fn sift_f2_maint_queue_rewrites(
+pub unsafe fn sift_f2_maint_queue_rewrites(
     rel: *mut c_void,
     mr: *const CSiftManifestRead,
     backpressure: bool,

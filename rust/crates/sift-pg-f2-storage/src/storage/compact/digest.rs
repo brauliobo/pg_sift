@@ -198,7 +198,7 @@ unsafe fn digest_one_col(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_lineage_write_allowed`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_lineage_write_allowed`.
-pub unsafe extern "C" fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> bool {
+pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> boo
     }
 }
 
-pub unsafe extern "C" fn sift_rs_col_lineage_write_allowed(
+pub unsafe fn sift_rs_col_lineage_write_allowed(
     rel: *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_rs_col_lineage_write_allowed(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_digest_cols`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_cols`.
-pub unsafe extern "C" fn sift_col_digest_cols(
+pub unsafe fn sift_col_digest_cols(
     p_0: *mut c_void,
     p_1: *const u8,
     p_2: c_int,
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_col_digest_cols(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_col_digest_cols(
+pub unsafe fn sift_rs_col_digest_cols(
     rel: *mut c_void,
     cols: *const u8,
     ncols: c_int,
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_rs_col_digest_cols(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_digest_rowbuf`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_rowbuf`.
-pub unsafe extern "C" fn sift_col_digest_rowbuf(
+pub unsafe fn sift_col_digest_rowbuf(
     p_0: *mut c_void,
     p_1: *mut c_void,
     p_2: *const c_void,
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_col_digest_rowbuf(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_col_digest_rowbuf(
+pub unsafe fn sift_rs_col_digest_rowbuf(
     rel: *mut c_void,
     rb: *mut c_void,
     spec: *const c_void,
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_rs_col_digest_rowbuf(
 
 /// # Safety
 /// `hx`, `items`, and `out` are valid pointers.
-pub unsafe extern "C" fn sift_hybrid_match_col_lineage(
+pub unsafe fn sift_hybrid_match_col_lineage(
     hx: *const c_void,
     items: *const u8,
     total: u32,
@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_hybrid_match_col_lineage(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_xform_build_folded_gs(
+pub unsafe fn sift_rs_xform_build_folded_gs(
     ev: *const c_void,
     nsrcs: u32,
     srcs: *const u8,

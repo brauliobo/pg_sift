@@ -3,7 +3,7 @@ use super::*;
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_skip_query`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_skip_query(
+pub unsafe fn sift_rs_skip_query(
     r: *const CSkipReader,
     def: *const c_void,
     p: *const CColPred,
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_rs_skip_query(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_skip_probe_kind`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_skip_probe_kind(
+pub unsafe fn sift_rs_skip_probe_kind(
     rel: *mut c_void,
     part: *const c_void,
     r: *mut CSkipReader,

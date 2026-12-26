@@ -3,12 +3,7 @@ use super::*;
 
 /// # Safety
 /// `c`, `mn`, and `mx` must be valid.
-pub unsafe extern "C" fn sift_opt_get_extrema(
-    c: *mut WireCurC,
-    mn: *mut i64,
-    mx: *mut i64,
-    float_bits: bool,
-) {
+pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: *mut i64, mx: *mut i64, float_bits: bool) {
     // SAFETY: `c` is valid.
     let cr = unsafe { &mut *c };
     if float_bits {
@@ -34,7 +29,7 @@ pub unsafe extern "C" fn sift_opt_get_extrema(
 
 /// # Safety
 /// `c` and `a` must be valid.
-pub unsafe extern "C" fn sift_opt_get_dim_head(
+pub unsafe fn sift_opt_get_dim_head(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     i: u32,
@@ -123,7 +118,7 @@ pub unsafe extern "C" fn sift_opt_get_dim_head(
 
 /// # Safety
 /// `c`, `a`, and `d` must be valid.
-pub unsafe extern "C" fn sift_opt_get_dim_meas_tail(
+pub unsafe fn sift_opt_get_dim_meas_tail(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     d: *mut SiftScopeDimC,
@@ -209,7 +204,7 @@ pub unsafe extern "C" fn sift_opt_get_dim_meas_tail(
 
 /// # Safety
 /// `c` and `a` must be valid.
-pub unsafe extern "C" fn sift_opt_get_dim_sparse(
+pub unsafe fn sift_opt_get_dim_sparse(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     i: u32,
@@ -283,7 +278,7 @@ pub(crate) fn put_group_frame_vec(
 
 /// # Safety
 /// `p` (for `len` bytes) and `a` must be valid.
-pub unsafe extern "C" fn sift_opt_get_group_frame(
+pub unsafe fn sift_opt_get_group_frame(
     p: *const c_char,
     len: u32,
     a: *mut SiftScopeCubeAccC,
@@ -529,7 +524,7 @@ unsafe fn rebind_one_opt_frame(
 ///
 /// # Safety
 /// `out` and `sec` must be valid; `src` and `dst_opt` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_opt_rebind_cube(
+pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     out: *mut c_void,
     src: *const c_void,
     sec: *const c_void,
@@ -550,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_f2a_opt_rebind_cube(
 /// # Safety
 /// `sec`, `blk`, and `mdir_rel_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_opt_rebind_months(
+pub unsafe fn sift_rs_f2a_opt_rebind_months(
     src: *const c_void,
     sec: *const c_void,
     dir_abs: u64,

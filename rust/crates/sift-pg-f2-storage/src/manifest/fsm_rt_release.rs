@@ -324,8 +324,7 @@ pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(
 ///
 /// # Safety
 /// `rel` may be null; `ext` and `n` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsm_release_unpublished_quiet(
+pub unsafe fn sift_fsm_release_unpublished_quiet(
     rel: *mut c_void,
     ext: *mut CSiftExtent,
     n: *mut c_int,

@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
 
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_f2_track_defer_seal(index: *mut c_void, witness: u32, reindex: bool) {
+pub unsafe fn sift_f2_track_defer_seal(index: *mut c_void, witness: u32, reindex: bool) {
     let oid = unsafe { sift_f2s3_meta_rel_id(index) };
     let need_reg = PENDING_SEALS.with(|c| {
         let mut st = c.borrow_mut();

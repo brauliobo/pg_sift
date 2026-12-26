@@ -5,7 +5,6 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
 
 use crate::c_host::sift_host_free;
@@ -107,43 +106,29 @@ unsafe fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool 
 ///
 /// # Safety
 /// `ds` must point to writable `CVmDirtySet` storage.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_rs_vm_dirty_init(ds, nheap_blocks, eb)
-        });
-    }
-}
-
-/// Initializes a `SiftVmDirtySet`.
-///
-/// # Safety
-/// `ds` must point to writable `CVmDirtySet` storage.
-pub unsafe extern "C" fn sift_rs_vm_dirty_init(
-    ds: *mut CVmDirtySet,
-    nheap_blocks: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nwords = vm_words(u64::from(nheap_blocks));
-        let ne_words = vm_words(nwords as u64);
-        let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
-        let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
-        // SAFETY: `ds` is valid writable storage per caller contract.
-        unsafe {
-            ds.write(CVmDirtySet {
-                nheap_blocks,
-                _pad0: 0,
-                blocks,
-                nonempty,
-                all_dirty: false,
-                _pad1: [0; 7],
-            });
-        }
-        Ok(())
-    })
+pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
+    let init = |err| {
+        ffi_guard!(err, {
+            let nwords = vm_words(u64::from(nheap_blocks));
+            let ne_words = vm_words(nwords as u64);
+            let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
+            let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
+            // SAFETY: `ds` is valid writable storage per caller contract.
+            unsafe {
+                ds.write(CVmDirtySet {
+                    nheap_blocks,
+                    _pad0: 0,
+                    blocks,
+                    nonempty,
+                    all_dirty: false,
+                    _pad1: [0; 7],
+                });
+            }
+            Ok(())
+        })
+    };
+    // SAFETY: allocation failures are raised after the initializer returns.
+    unsafe { crate::storage::common::pg_rs_call(ptr::null_mut(), init) };
 }
 
 /// Marks every block in `[from_blk, ds.nheap_blocks)` as dirty when VM pages are absent.
@@ -166,8 +151,7 @@ pub(crate) unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32
 ///
 /// # Safety
 /// `ds` must be initialized; `words` must hold `nwords` readable `u64`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vm_dirty_scan_words(
+pub unsafe fn sift_vm_dirty_scan_words(
     ds: *mut CVmDirtySet,
     base: u32,
     words: *const u64,

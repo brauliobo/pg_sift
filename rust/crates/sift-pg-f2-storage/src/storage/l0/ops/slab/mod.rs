@@ -318,7 +318,7 @@ fn hot_result_to_append(hot: u32) -> Option<c_int> {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows: *mut u32) {
+pub unsafe fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows: *mut u32) {
     // SAFETY: reads `l0_slab_flush_rows` limit via `sift_host_limit_get`.
     let lim = unsafe {
         sift_host_limit_get(
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_page_batch_at`.
-pub unsafe extern "C" fn sift_l0_page_batch_at(
+pub unsafe fn sift_l0_page_batch_at(
     p_0: *mut c_void,
     p_1: u32,
     p_2: c_int,
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_l0_page_batch_at(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_l0_page_batch_at(
+pub unsafe fn sift_r3_l0_page_batch_at(
     _rel: *mut c_void,
     blk: u32,
     i: c_int,
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut c_void, p_1: u64, p_2: u32)
     }
 }
 
-pub unsafe extern "C" fn sift_r3_l0_slab_rows(
+pub unsafe fn sift_r3_l0_slab_rows(
     rel: *mut c_void,
     part_id: u64,
     head: u32,
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_l0_slab_stamp(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_stamp(
+pub unsafe fn sift_r3_l0_slab_stamp(
     rel: *mut c_void,
     part_id: u64,
     head: u32,
@@ -602,7 +602,7 @@ unsafe extern "C" fn tb_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u3
     }
 }
 
-pub unsafe extern "C" fn sift_r3_l0_slab_tid_bounds(
+pub unsafe fn sift_r3_l0_slab_tid_bounds(
     rel: *mut c_void,
     part_id: u64,
     head: u32,

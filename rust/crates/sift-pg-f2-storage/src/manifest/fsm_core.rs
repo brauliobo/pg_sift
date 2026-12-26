@@ -20,7 +20,7 @@ use crate::ffi_guard;
 use super::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse, page_mut, page_ref};
 
 /// Direct C-ABI export replacing `sift_fsm_class_floor` (`src/core/f2/fsm/fsm.c`).
-pub extern "C" fn sift_fsm_class_floor(nblocks: u64) -> i32 {
+pub fn sift_fsm_class_floor(nblocks: u64) -> i32 {
     class_floor(nblocks.max(1)) as i32
 }
 
@@ -84,7 +84,7 @@ pub unsafe fn sift_fsm_slab_insert(
 ///
 /// # Safety
 /// `s` must point to a valid `SiftFsmSlab`.
-pub unsafe extern "C" fn sift_fsm_slab_used(s: *const SiftFsmSlab) -> u32 {
+pub unsafe fn sift_fsm_slab_used(s: *const SiftFsmSlab) -> u32 {
     // SAFETY: caller passes a valid `SiftFsmSlab` (or null).
     match unsafe { s.as_ref() } {
         Some(slab) => slab_used_count(slab),
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_fsm_slab_used(s: *const SiftFsmSlab) -> u32 {
 ///
 /// # Safety
 /// `v2` must point to a writable `SiftFsmRootV2`.
-pub unsafe extern "C" fn sift_fsm_quarantine_note(v2: *mut SiftFsmRootV2, xid: u64) {
+pub unsafe fn sift_fsm_quarantine_note(v2: *mut SiftFsmRootV2, xid: u64) {
     // SAFETY: caller passes a valid writable `SiftFsmRootV2`.
     if let Some(root_v2) = unsafe { v2.as_mut() } {
         quarantine_note(root_v2, xid);

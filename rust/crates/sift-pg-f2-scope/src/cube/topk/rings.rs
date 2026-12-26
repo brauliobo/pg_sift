@@ -8,7 +8,7 @@ use super::*;
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_monthmap_granules(
+pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     month: i32,
@@ -481,7 +481,7 @@ unsafe fn latest_ring_raw(
 /// # Safety
 /// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_latest(
+pub unsafe fn sift_rs_f2a_scope_latest(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     n: u32,
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_latest(
 /// # Safety
 /// Pointers must be valid (`tie_at_cut` may be null).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_latest_ring(
+pub unsafe fn sift_rs_f2a_scope_latest_ring(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     ring: u32,
@@ -581,7 +581,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_latest_ring(
 /// # Safety
 /// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_ring_ties(
+pub unsafe fn sift_rs_f2a_scope_ring_ties(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     ring: u32,

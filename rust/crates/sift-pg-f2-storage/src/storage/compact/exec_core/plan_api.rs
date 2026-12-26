@@ -235,11 +235,7 @@ pub unsafe extern "C" fn sift_compact_plan_all_cut(
 
 /// # Safety
 /// `hx` and `in_part` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_lookup_open(
-    hx: *mut CSiftHybridCtx,
-    in_part: *mut CSiftHybridIn,
-) {
+pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSiftHybridIn) {
     // SAFETY: opens derived list part and reads `SEC_DERIVED_LIST`.
     unsafe {
         let h = &*hx;
@@ -270,8 +266,7 @@ pub unsafe extern "C" fn sift_hybrid_lookup_open(
 
 /// # Safety
 /// `hx`, `cols`, and `og` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_lookup_encode(
+pub unsafe fn sift_hybrid_lookup_encode(
     hx: *const CSiftHybridCtx,
     cols: *const CColIn,
     og: *mut CSiftHybridOutGran,
@@ -298,8 +293,7 @@ pub unsafe extern "C" fn sift_hybrid_lookup_encode(
 
 /// # Safety
 /// `hx`, `grans`, and `len` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_lookup_splice(
+pub unsafe fn sift_hybrid_lookup_splice(
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     ng: u32,

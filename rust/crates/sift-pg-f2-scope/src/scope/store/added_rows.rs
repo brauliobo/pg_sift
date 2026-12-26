@@ -49,7 +49,7 @@ use super::query_rt::{
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2b_added_keyset(
+pub unsafe fn sift_rs_f2b_added_keyset(
     p: *mut c_void,
     mr: *const c_void,
     f: *const c_void,
@@ -236,7 +236,7 @@ fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
 ///
 /// # Safety
 /// `sc`, `has_null_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_added_null_time(
+pub unsafe fn sift_rs_f2b_added_null_time(
     sc: *mut c_void,
     key: i64,
     has_null_out: *mut bool,
@@ -319,7 +319,7 @@ fn read_added_keys_info(p: *const c_void) -> (u32, usize, *const u8, u32, *const
 ///
 /// # Safety
 /// `sc`, `keys`, `n_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_added_keys(
+pub unsafe fn sift_rs_f2b_added_keys(
     sc: *const c_void,
     keys: *mut *mut i64,
     n_out: *mut u32,
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn sift_rs_f2b_added_keys(
 /// # Safety
 /// `sc`, `out`, `count_out`, and `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2b_added_top_ring(
+pub unsafe fn sift_rs_f2b_added_top_ring(
     sc: *const c_void,
     key: i64,
     ring: i32,
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn sift_rs_f2b_added_top_ring(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2b_added_cells(
+pub unsafe fn sift_rs_f2b_added_cells(
     sc: *mut c_void,
     rows: *const CSiftF2ScopeAdded,
     nrows: i32,

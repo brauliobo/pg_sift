@@ -256,7 +256,7 @@ fn add_granule_rows(
             c"sift granule rows",
             c"sift granule column",
             true,
-            sift_r3_rb_ctx_delete,
+            |cx| sift_r3_rb_ctx_delete(cx),
         )?
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -458,7 +458,6 @@ pub unsafe extern "C" fn sift_rowbuf_cell(rb: *const CRowBuf, c: c_int, idx: c_i
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
     // SAFETY: caller passes valid rowbuf and row index.
     let rb = unsafe { &mut *rb };
@@ -604,7 +603,7 @@ pub unsafe extern "C" fn sift_r3_rowbuf_new_named(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_rowbuf_reserve_child(
+pub unsafe fn sift_r3_rowbuf_reserve_child(
     rb: *mut CRowBuf,
     c: c_int,
     extra: u32,
@@ -623,7 +622,7 @@ pub unsafe extern "C" fn sift_r3_rowbuf_reserve_child(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_rowbuf_add(
+pub unsafe fn sift_r3_rowbuf_add(
     rb: *mut CRowBuf,
     tid: u64,
     xmin: u32,
@@ -676,7 +675,7 @@ pub unsafe extern "C" fn sift_r3_rowbuf_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_rowbuf_copy_row(
+pub unsafe fn sift_r3_rowbuf_copy_row(
     dst: *mut CRowBuf,
     src: *const CRowBuf,
     r: c_int,
@@ -759,7 +758,7 @@ pub unsafe extern "C" fn sift_r3_row_key(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_rowbuf_add_granule_ex(
+pub unsafe fn sift_r3_rowbuf_add_granule_ex(
     rb: *mut CRowBuf,
     v: *const CGranuleView,
     vers: *const CRowVer,

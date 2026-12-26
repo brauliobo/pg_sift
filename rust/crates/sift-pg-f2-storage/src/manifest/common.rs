@@ -366,10 +366,7 @@ pub(crate) use super::fm_leaf::{
     sift_r3_top_xact_mcxt,
 };
 
-unsafe extern "C" {
-    pub(crate) fn sift_r3_mcxt_reset(cx: *mut HostMemCtx);
-    pub(crate) fn sift_r3_mcxt_delete(cx: *mut HostMemCtx);
-}
+pub(crate) use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 
 #[inline]
 pub(crate) unsafe fn r3_alloc(

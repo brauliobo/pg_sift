@@ -30,7 +30,7 @@ unsafe fn sub_months_dsets_exact(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_sub_dsets_exact(
+pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
     st_in: *mut SiftKeySubStateC,
     gone: *const SiftDsetGoneC,
     part_id: u64,
@@ -119,7 +119,7 @@ struct PartSubCtx {
 ///
 /// # Safety
 /// `old`, `p`, `l2`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_psub_begin(
+pub unsafe fn sift_rs_f2a_psub_begin(
     old: *const SiftScopeMetaC,
     p: *const SiftCubeKeyPlanC,
     ord: u32,
@@ -336,7 +336,7 @@ unsafe fn psub_with_entry(
 ///
 /// # Safety
 /// `ctx_v` (or null), `grans`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_psub_sub_many(
+pub unsafe fn sift_rs_f2a_psub_sub_many(
     ctx_v: *mut c_void,
     pid: u64,
     grans: *const SiftKeySubStateC,
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_rs_f2a_psub_sub_many(
 ///
 /// # Safety
 /// `ctx_v`, `g`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_psub_sub(
+pub unsafe fn sift_rs_f2a_psub_sub(
     ctx_v: *mut c_void,
     pid: u64,
     g: *const SiftKeySubStateC,
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_f2a_psub_sub(
 ///
 /// # Safety
 /// `dst` and `g` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_add_gran_into(
+pub unsafe fn sift_rs_f2a_scope_add_gran_into(
     dst: *mut SiftKeySubStateC,
     g: *const SiftKeySubStateC,
     err: *mut SiftErrBuf,
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_add_gran_into(
 ///
 /// # Safety
 /// `ctx_v`, `adds`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_psub_add_many(
+pub unsafe fn sift_rs_f2a_psub_add_many(
     ctx_v: *mut c_void,
     pid: u64,
     adds: *const SiftKeySubStateC,
@@ -460,7 +460,7 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
 ///
 /// # Safety
 /// `ctx_v` (or null), `l2`, `p`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_psub_finish(
+pub unsafe fn sift_rs_f2a_psub_finish(
     ctx_v: *mut c_void,
     gone: *const SiftDsetGoneC,
     l2: *const SiftKeySubStateC,
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_rs_f2a_psub_finish(
 ///
 /// # Safety
 /// `ctx_v` must be null or a pointer returned by `sift_rs_f2a_psub_begin`.
-pub unsafe extern "C" fn sift_psub_free(ctx_v: *mut c_void) {
+pub unsafe fn sift_psub_free(ctx_v: *mut c_void) {
     if ctx_v.is_null() {
         return;
     }

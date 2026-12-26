@@ -156,7 +156,7 @@ unsafe fn cache_room(cx: *mut c_void, need: usize, budget: usize) -> bool {
 unsafe fn str_make(cx: *mut c_void, p: *const c_char, len: u32, hash: u32) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let s = MemoryContextAlloc(cx, str_size(len)).cast::<u8>();
+        let s = MemoryContextAlloc(cx.cast(), str_size(len)).cast::<u8>();
         *s.cast::<u32>() = len;
         *s.add(4).cast::<u32>() = hash;
         if len > 0 {
@@ -168,7 +168,7 @@ unsafe fn str_make(cx: *mut c_void, p: *const c_char, len: u32, hash: u32) -> *m
 }
 
 /// Interns a string into the bounded pool or `fallback_cx` (`sift_rs_lookup_str_intern`).
-pub unsafe extern "C" fn sift_rs_lookup_str_intern(
+pub unsafe fn sift_rs_lookup_str_intern(
     c: *mut c_void,
     p: *const c_char,
     len: u32,
@@ -210,11 +210,7 @@ pub unsafe extern "C" fn sift_rs_lookup_str_intern(
 }
 
 /// Inserts an entity attribute into the Rust entity cache (`sift_rs_lookup_entity_cache_put`).
-pub unsafe extern "C" fn sift_rs_lookup_entity_cache_put(
-    c: *mut c_void,
-    key: i64,
-    attr: *const c_void,
-) {
+pub unsafe fn sift_rs_lookup_entity_cache_put(c: *mut c_void, key: i64, attr: *const c_void) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let allow_grow = validation_room(c, cache_charge(4096));
@@ -226,7 +222,7 @@ pub unsafe extern "C" fn sift_rs_lookup_entity_cache_put(
 }
 
 /// Erases a key from the Rust entity cache (`sift_rs_lookup_entity_cache_erase`).
-pub unsafe extern "C" fn sift_rs_lookup_entity_cache_erase(c: *mut c_void, key: i64) {
+pub unsafe fn sift_rs_lookup_entity_cache_erase(c: *mut c_void, key: i64) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
@@ -403,7 +399,7 @@ pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut c_void) {
 pub(crate) unsafe extern "C" fn sift_derived_lookup_cache_init(_c: *mut c_void) {}
 
 /// Looks up a key in the Rust lookup LRU (`sift_rs_lookup_find_entry`).
-pub unsafe extern "C" fn sift_rs_lookup_find_entry(
+pub unsafe fn sift_rs_lookup_find_entry(
     c: *mut c_void,
     key: *const CDerivedLookupKey,
 ) -> *mut CDerivedLookupEntry {
@@ -432,7 +428,7 @@ pub unsafe extern "C" fn sift_rs_lookup_find_entry(
 }
 
 /// Allocates, copies, and inserts an entry into the lookup LRU (`sift_rs_lookup_cache_key_insert`).
-pub unsafe extern "C" fn sift_rs_lookup_cache_key_insert(
+pub unsafe fn sift_rs_lookup_cache_key_insert(
     c: *mut c_void,
     key: *const CDerivedLookupKey,
     value: *const CDerivedLookupEntry,
@@ -502,7 +498,7 @@ pub unsafe extern "C" fn sift_rs_lookup_cache_key_insert(
             return ptr::null_mut();
         }
 
-        let e = MemoryContextAlloc(lookup_cx, need).cast::<CDerivedLookupEntry>();
+        let e = MemoryContextAlloc(lookup_cx.cast(), need).cast::<CDerivedLookupEntry>();
         *e = *val;
         (*e).charge = charge;
         let mut data = e

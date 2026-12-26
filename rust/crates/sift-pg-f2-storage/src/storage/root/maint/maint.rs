@@ -109,7 +109,7 @@ unsafe fn read_granule_hdr_buf(
     Ok(Some((buf, ng, nchunks, hdrlen, part_gen)))
 }
 
-pub unsafe extern "C" fn sift_f2_part_chunk_refs(
+pub unsafe fn sift_f2_part_chunk_refs(
     index: *mut c_void,
     part: *const CSiftPart,
     cb: unsafe extern "C" fn(c_int, *const c_void, *mut c_void),
@@ -277,7 +277,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut c_void) -> Result<usize, SiftError> {
     Ok(0)
 }
 
-pub unsafe extern "C" fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut c_void) -> usize {
+pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut c_void) -> usize {
     if fn_id == SIFT_SQL_SECTIONS {
         return unsafe { sift_f2_sections(fcinfo) };
     }

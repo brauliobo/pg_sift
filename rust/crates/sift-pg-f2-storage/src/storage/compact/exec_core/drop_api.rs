@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_wide_extents`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_drop_wide_extents(
+pub unsafe fn sift_drop_wide_extents(
     rel: *mut c_void,
     store: *mut CSiftF2Store,
     part_id: u32,
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn sift_drop_wide_extents(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_clear_vm`.
-pub unsafe extern "C" fn sift_drop_clear_vm(
+pub unsafe fn sift_drop_clear_vm(
     rel: *mut c_void,
     parts: *const CSiftPartDesc,
     np: c_int,

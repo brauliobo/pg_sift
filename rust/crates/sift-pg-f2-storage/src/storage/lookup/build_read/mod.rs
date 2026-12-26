@@ -423,11 +423,7 @@ use derive::{dict_intern, refs_init, remember_ref};
 ///
 /// # Safety
 /// `b` and `pp` must be valid when `b` is non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_list_use_cubes(
-    b: *mut SiftDerivedListBuild,
-    pp: *const CPreaggPart,
-) {
+pub unsafe fn sift_derived_list_use_cubes(b: *mut SiftDerivedListBuild, pp: *const CPreaggPart) {
     if b.is_null() {
         return;
     }

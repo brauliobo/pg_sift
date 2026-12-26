@@ -61,7 +61,7 @@ fn pin_retire_dv(pin: CPinPtr) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_f2_pin_take_desc(pin_p: *mut c_void, d: *const CPartDesc) {
+pub unsafe fn sift_f2_pin_take_desc(pin_p: *mut c_void, d: *const CPartDesc) {
     let pin = CPinPtr(pin_p.cast());
     // SAFETY: `pin` and `d` are valid `SiftF2PartPin` and `SiftPartDesc` pointers.
     unsafe {
@@ -367,7 +367,7 @@ pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut c_void, p_1: *mut c_void) -> *
     }
 }
 
-pub unsafe extern "C" fn sift_r3_pin_dv(
+pub unsafe fn sift_r3_pin_dv(
     rel: *mut c_void,
     pin_p: *mut c_void,
     out: *mut *const CDv,

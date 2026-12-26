@@ -418,7 +418,7 @@ fn zero_l0_bounds() -> SiftL0Bounds {
 ///
 /// # Safety
 /// `cur` and `add` must point to valid `SiftL0Bounds` (or be null).
-pub unsafe extern "C" fn sift_l0_bounds_widen(
+pub unsafe fn sift_l0_bounds_widen(
     has_existing: bool,
     cur: *const SiftL0Bounds,
     add: *const SiftL0Bounds,
@@ -455,10 +455,7 @@ pub unsafe extern "C" fn sift_l0_bounds_widen(
 ///
 /// # Safety
 /// `cur` and `add` must point to valid `SiftL0Bounds`.
-pub unsafe extern "C" fn sift_l0_bounds_contains(
-    cur: *const SiftL0Bounds,
-    add: *const SiftL0Bounds,
-) -> bool {
+pub unsafe fn sift_l0_bounds_contains(cur: *const SiftL0Bounds, add: *const SiftL0Bounds) -> bool {
     // SAFETY: caller passes valid `SiftL0Bounds` pointers (or null).
     match unsafe { (cur.as_ref(), add.as_ref()) } {
         (Some(c), Some(a)) => l0_bounds_contains(c, a),

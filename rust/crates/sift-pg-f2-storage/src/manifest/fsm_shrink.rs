@@ -114,7 +114,7 @@ unsafe fn try_lock_truncate_inner(
 ///
 /// # Safety
 /// `rel` and `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_tail_lock(
+pub unsafe fn sift_rs_fsm_tail_lock(
     rel: *mut c_void,
     retry_worker: bool,
     out: *mut CSiftTailShrinkResult,
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_rs_fsm_tail_lock(
 ///
 /// # Safety
 /// `rel` and `out_blocks` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_tail_pending_meta_blocks(
+pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
     rel: *mut c_void,
     end: u32,
     out_blocks: *mut u64,
@@ -205,7 +205,7 @@ unsafe fn preview_horizon(standby: u64) -> u64 {
 ///
 /// # Safety
 /// `rel`, `matured`, `out_blocks` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_suffix_blocks(
+pub unsafe fn sift_rs_fsm_suffix_blocks(
     rel: *mut c_void,
     nblocks: u32,
     matured: *mut u64,
@@ -331,7 +331,7 @@ unsafe fn tail_shrink_pass(
 ///
 /// # Safety
 /// `rel` and `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_tail_shrink(
+pub unsafe fn sift_rs_fsm_tail_shrink(
     rel: *mut c_void,
     relocated: bool,
     out: *mut CSiftTailShrinkResult,

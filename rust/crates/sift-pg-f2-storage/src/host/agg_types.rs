@@ -199,7 +199,7 @@ pub struct CMaintDiag {
 
 /// C-ABI mirror of `SiftAdaptiveFilter` (`src/agg/filter_adapt.h`).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftAdaptiveFilter {
     pub n: c_int,
     pub io_cold: bool,

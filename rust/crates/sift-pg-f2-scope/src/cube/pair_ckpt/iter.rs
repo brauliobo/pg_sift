@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `s`, `keys` (for `max`), and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_lookup(
+pub unsafe fn sift_rs_f2a_pck2_lookup(
     s: *const SiftScopeSectionC,
     member: i64,
     keys: *mut i64,
@@ -342,7 +342,7 @@ unsafe fn pck2_iter_open_opt(
 ///
 /// # Safety
 /// `s` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_open(
+pub unsafe fn sift_rs_f2a_pck2_iter_open(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_open(
 ///
 /// # Safety
 /// `s` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_open_from(
+pub unsafe fn sift_rs_f2a_pck2_iter_open_from(
     s: *const SiftScopeSectionC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_iter_close(arg: *mut c_void) {
 ///
 /// # Safety
 /// `pm` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_spm_iter_open(
+pub unsafe fn sift_rs_f2a_spm_iter_open(
     pm: *const SiftScopePairMapC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_iter_open(
 ///
 /// # Safety
 /// `pm` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_spm_iter_open_from(
+pub unsafe fn sift_rs_f2a_spm_iter_open_from(
     pm: *const SiftScopePairMapC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,

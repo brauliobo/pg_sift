@@ -204,7 +204,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
             c"sift f2 p1 merge",
             c"sift f2 shared codecs",
             false,
-            sift_r3_p1_mem_delete_release,
+            |cx| sift_r3_p1_mem_delete_release(cx),
         )?
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -530,7 +530,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_p1_build_shared_codecs(
+pub unsafe fn sift_r3_p1_build_shared_codecs(
     f: *const CF2Rel,
     tier: c_int,
     local_sums: *const *const CP1WorkerSummary,

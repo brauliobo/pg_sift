@@ -36,7 +36,7 @@ thread_local! {
     static PLAN_SNAP_MEMO: RefCell<PlanCycleMemo<usize>> = RefCell::new(PlanCycleMemo::new());
 }
 
-pub extern "C" fn sift_f2rs_plan_snap_memo_get(
+pub fn sift_f2rs_plan_snap_memo_get(
     epoch: u64,
     spc_oid: u32,
     db_oid: u32,
@@ -56,7 +56,7 @@ pub extern "C" fn sift_f2rs_plan_snap_memo_get(
     out
 }
 
-pub extern "C" fn sift_f2rs_plan_snap_memo_put(
+pub fn sift_f2rs_plan_snap_memo_put(
     epoch: u64,
     spc_oid: u32,
     db_oid: u32,
@@ -194,7 +194,7 @@ impl From<&F2RsAutoCandSummaryC> for AutoCandSummary {
 
 // ---- cache.c / cache_views.c ----
 
-pub extern "C" fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
+pub fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
     let mut out = 32u32;
     let _ = crate::ffi_guard!(ptr::null_mut(), {
         out = part_id_table_len(n.max(0) as usize) as u32;
@@ -205,7 +205,7 @@ pub extern "C" fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
 
 /// # Safety
 /// `part_ids` must cover `n` entries and `ht` must cover `ht_len` writable entries.
-pub unsafe extern "C" fn sift_f2rs_build_part_id_table(
+pub unsafe fn sift_f2rs_build_part_id_table(
     part_ids: *const u64,
     n: i32,
     ht: *mut u32,
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_f2rs_build_part_id_table(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2rs_match_reused_partlists(
+pub unsafe fn sift_f2rs_match_reused_partlists(
     src_pids: *const u64,
     src_gens: *const u64,
     src_n: i32,
@@ -268,7 +268,7 @@ pub unsafe extern "C" fn sift_f2rs_match_reused_partlists(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2rs_should_keep_card_view(
+pub unsafe fn sift_f2rs_should_keep_card_view(
     meta: *const F2RsCardKeepMetaC,
     reused: *const bool,
     reused_n: i32,
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_f2rs_should_keep_card_view(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2rs_match_next_scope_maps(
+pub unsafe fn sift_f2rs_match_next_scope_maps(
     old_loaded: *const bool,
     old_ords: *const u16,
     old_gens: *const u64,
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_f2rs_match_next_scope_maps(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2rs_fingerprint_plan_parts(
+pub unsafe fn sift_f2rs_fingerprint_plan_parts(
     part_ids: *const u64,
     nparts_per: *const u32,
     npartitions: i32,
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn sift_f2rs_fingerprint_plan_parts(
 /// # Safety
 /// `nparts_per` must cover `npartitions` entries when non-null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2rs_admit_directory_bytes(
+pub unsafe fn sift_f2rs_admit_directory_bytes(
     npartitions: i32,
     nscopes: i32,
     nparts_per: *const u32,
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_f2rs_admit_directory_bytes(
 
 /// # Safety
 /// `scopes` must cover `nscopes` entries ascending by `scope_ord`; `steps_out` may be null.
-pub unsafe extern "C" fn sift_f2rs_scope_ord_position(
+pub unsafe fn sift_f2rs_scope_ord_position(
     scopes: *const SiftManifestScopeRef,
     nscopes: i32,
     ord: i32,
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_f2rs_scope_ord_position(
 
 /// # Safety
 /// `entries` must cover `n` elements and `out` must be writable when non-null.
-pub unsafe extern "C" fn sift_f2rs_aggregate_plan_part_stats(
+pub unsafe fn sift_f2rs_aggregate_plan_part_stats(
     entries: *const F2RsPlanPartStatInC,
     n: i32,
     out: *mut F2RsPlanPartStatsOutC,
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_f2rs_aggregate_plan_part_stats(
 
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
-pub unsafe extern "C" fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
+pub unsafe fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
     let mut ok = false;
     let _ = crate::ffi_guard!(ptr::null_mut(), {
         if !name.is_null() {
@@ -509,7 +509,7 @@ pub unsafe extern "C" fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
 /// # Safety
 /// `start_out` and `len_out` must be writable when non-null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2rs_sample_range_blocks(
+pub unsafe fn sift_f2rs_sample_range_blocks(
     i: u32,
     ranges: u32,
     pages: u32,
@@ -536,7 +536,7 @@ pub unsafe extern "C" fn sift_f2rs_sample_range_blocks(
 
 /// # Safety
 /// `cands` covers `n` entries; `entity_out` and `time_out` must be writable when non-null.
-pub unsafe extern "C" fn sift_f2rs_auto_order_pick(
+pub unsafe fn sift_f2rs_auto_order_pick(
     cands: *const F2RsAutoCandSummaryC,
     n: i32,
     rows: u32,
@@ -562,7 +562,7 @@ pub unsafe extern "C" fn sift_f2rs_auto_order_pick(
     });
 }
 
-pub extern "C" fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
+pub fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
     const LABELS: [&CStr; 27] = [
         c"unknown",
         c"tid_delta",
@@ -596,13 +596,13 @@ pub extern "C" fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
     LABELS.get(idx).copied().unwrap_or(c"unknown").as_ptr()
 }
 
-pub extern "C" fn sift_f2rs_tier_of_level(level: u8) -> u32 {
+pub fn sift_f2rs_tier_of_level(level: u8) -> u32 {
     tier_of_level(level)
 }
 
 /// # Safety
 /// `counts` covers `ncounts`; `enc_out` and `cnt_out` cover `k`.
-pub unsafe extern "C" fn sift_f2rs_top_k_encodings(
+pub unsafe fn sift_f2rs_top_k_encodings(
     counts: *const u64,
     ncounts: i32,
     k: i32,
@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_f2rs_top_k_encodings(
 
 // ---- par.c / pin_win.c ----
 
-pub extern "C" fn sift_f2rs_plan_window_bytes(
+pub fn sift_f2rs_plan_window_bytes(
     partdir_max_level: usize,
     blcksz: usize,
     stream_fixed: usize,
@@ -644,7 +644,7 @@ pub extern "C" fn sift_f2rs_par_part_flags(
 
 /// # Safety
 /// `zones_ok`, `zmin`, and `zmax` must be valid writable pointers.
-pub unsafe extern "C" fn sift_f2rs_pin_win_note_zone(
+pub unsafe fn sift_f2rs_pin_win_note_zone(
     has_zone: bool,
     min_v: i64,
     max_v: i64,
@@ -674,6 +674,6 @@ pub unsafe extern "C" fn sift_f2rs_pin_win_note_zone(
     job_ok
 }
 
-pub extern "C" fn sift_f2rs_pin_win_slab_cap(cur_cap: usize, need: usize) -> usize {
+pub fn sift_f2rs_pin_win_slab_cap(cur_cap: usize, need: usize) -> usize {
     pin_win_next_slab_cap(cur_cap, need)
 }

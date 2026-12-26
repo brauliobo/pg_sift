@@ -401,7 +401,7 @@ pub(crate) unsafe fn alloc_in(
 
 use self::load::build_snap;
 
-pub unsafe extern "C" fn sift_plan_card_replace(s: *mut CSiftPlanSnapshot, card_cx: *mut c_void) {
+pub unsafe fn sift_plan_card_replace(s: *mut CSiftPlanSnapshot, card_cx: *mut c_void) {
     let id = unsafe { ensure_lifecycle(s) };
     let mut acts = empty_actions();
     let mut st: CPlanViewState = unsafe { zeroed() };
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut c_void) -> CShmIndexMet
     }
 }
 
-pub unsafe extern "C" fn sift_f2_manifest_meta_plan(rel: *mut c_void) -> CShmIndexMeta {
+pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut c_void) -> CShmIndexMeta {
     unsafe {
         pg_rs_call_out(rel, CShmIndexMeta::default(), |out, eb| {
             run_ffi(eb, || {
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_f2_manifest_meta_plan(rel: *mut c_void) -> CShmInd
     }
 }
 
-pub unsafe extern "C" fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftManifestRead {
+pub unsafe fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftManifestRead {
     unsafe {
         pg_rs_call_out(rel, zeroed(), |out, eb| {
             run_ffi(eb, || {
@@ -557,7 +557,7 @@ pub unsafe extern "C" fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftMan
     }
 }
 
-pub unsafe extern "C" fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: *mut u32) -> u64 {
+pub unsafe fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: *mut u32) -> u64 {
     let mut meta = unsafe { sift_f2_manifest_meta(rel) };
     if meta.l0_count_plus_one == 0 {
         let mr = unsafe { sift_plan_cache_directory(rel) };
@@ -627,7 +627,7 @@ pub unsafe extern "C" fn sift_plan_cache_peek_route(
     true
 }
 
-pub unsafe extern "C" fn sift_plan_cache_nparts(
+pub unsafe fn sift_plan_cache_nparts(
     rel: *mut c_void,
     version: u64,
     out: *mut CPlanPartStats,
@@ -761,7 +761,7 @@ pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut c_void) -> *const CS
     snap
 }
 
-pub unsafe extern "C" fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
+pub unsafe fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
     let id = unsafe { ensure_lifecycle(s) };
     let cx = unsafe { (*s).cx };
     let sz = unsafe { sift_f2s3_tail_mcxt_bytes(cx, true) };

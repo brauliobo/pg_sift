@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_proj_cursor_on(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_proj_cursor_on(
+pub unsafe fn sift_rs_proj_cursor_on(
     read: *mut c_void,
     spec: *const c_void,
     dead_only: bool,
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_rs_proj_cursor_on(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_proj_cursor_open(
+pub unsafe fn sift_rs_proj_cursor_open(
     rel: *mut c_void,
     d: *const c_void,
     part_id: u32,
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_proj_cursor_seek(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_proj_cursor_seek(
+pub unsafe fn sift_rs_proj_cursor_seek(
     c: *mut R3ProjCursor,
     ks: *const c_void,
     plan: *const c_void,
@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_proj_cursor_next(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_proj_cursor_next(
+pub unsafe fn sift_rs_proj_cursor_next(
     c: *mut R3ProjCursor,
     rows_out: *mut *const c_void,
     r_out: *mut c_int,
@@ -410,11 +410,7 @@ pub unsafe extern "C" fn sift_rs_proj_cursor_next(
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe extern "C" fn sift_proj_cursor_stats(
-    c: *const R3ProjCursor,
-    skipped: *mut u32,
-    read: *mut u32,
-) {
+pub unsafe fn sift_proj_cursor_stats(c: *const R3ProjCursor, skipped: *mut u32, read: *mut u32) {
     // SAFETY: pointers are null-checked.
     unsafe {
         let Some(cur) = c.as_ref() else {
@@ -427,7 +423,7 @@ pub unsafe extern "C" fn sift_proj_cursor_stats(
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe extern "C" fn sift_proj_cursor_window(c: *mut R3ProjCursor, lo: i64, hi: i64) {
+pub unsafe fn sift_proj_cursor_window(c: *mut R3ProjCursor, lo: i64, hi: i64) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.state.set_window(lo, hi);
@@ -436,7 +432,7 @@ pub unsafe extern "C" fn sift_proj_cursor_window(c: *mut R3ProjCursor, lo: i64, 
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe extern "C" fn sift_proj_cursor_reverse(c: *mut R3ProjCursor) {
+pub unsafe fn sift_proj_cursor_reverse(c: *mut R3ProjCursor) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.state.set_reverse();
@@ -445,7 +441,7 @@ pub unsafe extern "C" fn sift_proj_cursor_reverse(c: *mut R3ProjCursor) {
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe extern "C" fn sift_proj_cursor_columns(c: *mut R3ProjCursor, want: *const bool) {
+pub unsafe fn sift_proj_cursor_columns(c: *mut R3ProjCursor, want: *const bool) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.want = want;
@@ -454,7 +450,7 @@ pub unsafe extern "C" fn sift_proj_cursor_columns(c: *mut R3ProjCursor, want: *c
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe extern "C" fn sift_proj_cursor_remap(c: *mut R3ProjCursor, remap: *const c_void) {
+pub unsafe fn sift_proj_cursor_remap(c: *mut R3ProjCursor, remap: *const c_void) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.remap = remap;

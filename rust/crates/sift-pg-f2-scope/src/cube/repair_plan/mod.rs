@@ -445,7 +445,7 @@ unsafe extern "C" fn dirty_has_cb(
 ///
 /// # Safety
 /// `dirty` must remain valid for the lifetime of the returned `SiftDsetGoneC`.
-pub unsafe extern "C" fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGoneC {
+pub unsafe fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGoneC {
     SiftDsetGoneC {
         fn_ptr: dirty_has_cb,
         arg: dirty.cast::<c_void>(),

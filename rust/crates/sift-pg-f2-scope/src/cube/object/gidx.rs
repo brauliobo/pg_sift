@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `m`, `part_gen`, `granule_id`, and `found_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_gidx_part(
+pub unsafe fn sift_rs_f2a_scope_gidx_part(
     m: *const SiftScopeMetaC,
     gidx: u32,
     part_gen: *mut u64,
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_gidx_part(
 ///
 /// # Safety
 /// `m`, `n`, `out`, and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_node_refs(
+pub unsafe fn sift_rs_f2a_scope_node_refs(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     out: *mut SiftScopeGranRefC,
@@ -210,7 +210,7 @@ unsafe fn read_month_cube_from(
 ///
 /// # Safety
 /// `m`, `r`, and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_refs(
+pub unsafe fn sift_rs_f2a_scope_key_refs(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: *mut SiftScopeGranRefC,
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_key_refs(
 }
 
 /// C-ABI export for `sift_bloom_blocks`.
-pub extern "C" fn sift_bloom_blocks(members: u32) -> u32 {
+pub fn sift_bloom_blocks(members: u32) -> u32 {
     ((members.wrapping_mul(10).wrapping_add(255)) / 256).max(1)
 }
 
@@ -271,7 +271,7 @@ pub extern "C" fn sift_bloom_blocks(members: u32) -> u32 {
 ///
 /// # Safety
 /// `bits` must point to at least `nblocks * 32` writable bytes aligned to 4.
-pub unsafe extern "C" fn sift_bloom_add(bits: *mut c_char, nblocks: u32, member: i64) {
+pub unsafe fn sift_bloom_add(bits: *mut c_char, nblocks: u32, member: i64) {
     // SAFETY: hashes member via PG `hash_bytes_uint32_extended`.
     let h = unsafe { sift_f2a_member_hash(member) };
     let blk_off = ((h >> 32) % u64::from(nblocks)) * 32;
@@ -342,7 +342,7 @@ unsafe fn sorted_list_has(
 ///
 /// # Safety
 /// `m`, `n`, and `has_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_node_has_member(
+pub unsafe fn sift_rs_f2a_scope_node_has_member(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     member: i64,
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_node_has_member(
 ///
 /// # Safety
 /// `m`, `n`, `sorted` (for `nm`), and `hit_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_node_hits_any(
+pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     sorted: *const i64,
@@ -513,7 +513,7 @@ unsafe fn month_cell(
 ///
 /// # Safety
 /// `m`, `r`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_cube_mask_stored(
+pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     month: i32,
@@ -613,7 +613,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_key_cube_mask_stored(
 ///
 /// # Safety
 /// `m`, `r`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_key_cube(
+pub unsafe fn sift_rs_f2a_scope_key_cube(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     month: i32,
@@ -629,7 +629,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_key_cube(
 ///
 /// # Safety
 /// `m`, `n`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_node_cube_needs_stored(
+pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     month: i32,

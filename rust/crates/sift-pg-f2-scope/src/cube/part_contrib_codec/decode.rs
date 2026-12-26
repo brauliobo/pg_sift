@@ -179,7 +179,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
 /// # Safety
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_fold_blob(
+pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     bytes: *const c_char,
     len: u32,
     shape: SiftScopeShapeC,
@@ -231,7 +231,7 @@ pub(crate) unsafe fn pcontrib_read_hdr_inner(
 ///
 /// # Safety
 /// `hdr` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_read_hdr(
+pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
     sec: *const c_void,
     hdr: *mut SiftScopePartContribHdrC,
     ok_out: *mut bool,
@@ -288,7 +288,7 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_key_range(
+pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     sec: *const c_void,
     hdr: *const SiftScopePartContribHdrC,
     key_ord: u32,
@@ -603,7 +603,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_load_cold(
+pub unsafe fn sift_rs_f2a_pcontrib_load_cold(
     old: *const c_void,
     r: *const SiftScopeL2RootC,
     old_ord: u32,

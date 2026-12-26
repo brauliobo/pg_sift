@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_put(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_plan_preagg_get`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_plan_preagg_get(
+pub unsafe fn sift_plan_preagg_get(
     snap: *const CSiftPlanSnapshot,
     part_gen: u64,
     header_blk: u32,
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_plan_preagg_get(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_plan_preagg_put`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_plan_preagg_put(
+pub unsafe fn sift_plan_preagg_put(
     snap: *const CSiftPlanSnapshot,
     part_gen: u64,
     header_blk: u32,
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn sift_plan_preagg_put(
 
 /// # Safety
 /// `snap` must be valid.
-pub unsafe extern "C" fn sift_plan_preagg_set_cov(
+pub unsafe fn sift_plan_preagg_set_cov(
     snap: *const CSiftPlanSnapshot,
     part_gen: u64,
     header_blk: u32,

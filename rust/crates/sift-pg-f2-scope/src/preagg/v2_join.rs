@@ -31,8 +31,7 @@ const fn join_sec_within(base: u64, off: u64, len: u64, slen: u64) -> bool {
 ///
 /// # Safety
 /// `a` and `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_same_cube(
+pub unsafe fn sift_preagg_same_cube(
     a: *const SiftPreaggCubeDesc,
     b: *const SiftPreaggCubeDesc,
 ) -> bool {

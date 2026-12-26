@@ -19,7 +19,7 @@ pub(crate) use crate::f2::scope::exec::run::r3_compat::*;
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_scope_read_months(
+pub unsafe fn sift_rs_scope_read_months(
     sc: *mut c_void,
     sp: *const c_void,
     grain: u32,
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_scope_read_months(
 ///
 /// # Safety
 /// All pointers must be valid (`keys` may be null when scanning all keys).
-pub unsafe extern "C" fn sift_rs_scope_read_merged(
+pub unsafe fn sift_rs_scope_read_merged(
     sc: *mut c_void,
     sp: *const c_void,
     keys: *const i64,

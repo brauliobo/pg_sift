@@ -1,12 +1,5 @@
 use sift_pg_f2_storage::host::AggHost;
 pub(super) const AGG_HOST: AggHost = AggHost {
-    sift_rs_own: crate::agg_pwt_ffi::sift_externs::sift_rs_own,
-    sift_host_alloc_huge: crate::agg_core::exec::sift_host_alloc_huge,
-    sift_host_mcxt_register_cb: crate::r3_aex_ffi::sift_host_mcxt_register_cb,
-    sift_f2_bridge_granule_excluded:
-        crate::agg_core::exec::f2_bridge_stream::sift_f2_bridge_granule_excluded,
-    sift_f2_tid_range_excludes: crate::agg_core::exec::f2_bridge_stream::sift_f2_tid_range_excludes,
-    sift_gpu_dead_count: crate::agg_core::exec::gpu::sift_gpu_dead_count,
     sift_rs_card_estimate: crate::agg_plan_ffi::cost::sift_rs_card_estimate,
     sift_agg_spec_count_only: crate::r3_apv_ffi::group_ffi::sift_agg_spec_count_only,
     sift_index_quarantined: crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_index_quarantined,

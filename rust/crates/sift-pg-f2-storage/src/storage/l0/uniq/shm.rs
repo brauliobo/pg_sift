@@ -325,7 +325,7 @@ fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_uniq_key_begin(
+pub unsafe fn sift_uniq_key_begin(
     k: *mut CUniqKey,
     locator: *const CRelFileLocator,
     hash: u32,
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_uniq_key_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_uniq_key_add(
+pub unsafe fn sift_uniq_key_add(
     k_ptr: *mut CUniqKey,
     value: usize,
     isnull: bool,
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_uniq_key_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_uniq_shm_release(locator: *const CRelFileLocator) {
+pub unsafe fn sift_uniq_shm_release(locator: *const CRelFileLocator) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let loc = unsafe { *locator };
     owned_release_where(0, |o| o.locator == loc);
@@ -590,7 +590,7 @@ pub(crate) fn uniq_shm_reserve_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_uniq_shm_probe(
+pub unsafe fn sift_r3_uniq_shm_probe(
     k: *const CUniqKey,
     hits: *mut CUniqHits,
     err: *mut SiftErrBuf,
@@ -603,7 +603,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_probe(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_uniq_shm_reserve(
+pub unsafe fn sift_r3_uniq_shm_reserve(
     k: *const CUniqKey,
     xid: u32,
     tid: *const CItemPointerData,

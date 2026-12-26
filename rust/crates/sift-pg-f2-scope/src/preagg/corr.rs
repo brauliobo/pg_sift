@@ -555,7 +555,7 @@ pub(crate) unsafe fn sift_rs_preagg_synopsis_to_family_meta(
 ///
 /// # Safety
 /// `fm`, `syn`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_synopsis_from_family_meta(
+pub unsafe fn sift_rs_preagg_synopsis_from_family_meta(
     fm: *const SiftPreaggFamilyMeta,
     is_global: bool,
     syn: *mut SiftPreaggCostSynopsisC,

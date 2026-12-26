@@ -376,7 +376,7 @@ pub(super) fn write_rows_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64) -> u64 {
+pub unsafe fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64) -> u64 {
     let nc = rows_ncols(rows) as usize;
     let nr = rows_nrows(rows) as u64;
     let cols = rows_cols(rows);
@@ -424,12 +424,7 @@ pub unsafe extern "C" fn sift_granule_xid_bounds(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_exc_classify_col(
-    c: *const CColIn,
-    nv: c_int,
-    n_entries: *mut u32,
-) -> u16 {
+pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: *mut u32) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let col = unsafe { &*c };
     let mut cf = 0u16;

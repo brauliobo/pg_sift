@@ -103,7 +103,7 @@ unsafe fn exc_seek(er: &mut CExcReader, row: u32) -> *const CVariantExcEntry {
 
 /// # Safety
 /// `er` is a valid `SiftExcReader*`.
-pub unsafe extern "C" fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u8 {
+pub unsafe fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u8 {
     if er.is_null() {
         return 0;
     }
@@ -119,7 +119,6 @@ pub unsafe extern "C" fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u
 
 /// # Safety
 /// `er` is a valid `SiftExcReader*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_exc_reader_close(er: *mut CExcReader) {
     if er.is_null() {
         return;

@@ -162,8 +162,7 @@ unsafe extern "C" fn mc_inval_db(db: u32) {
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mf_combine_init() {
+pub unsafe fn sift_mf_combine_init() {
     crate::host::sift_shm_manifest_register_invalidator(Some(mc_inval_rel), Some(mc_inval_db));
 }
 

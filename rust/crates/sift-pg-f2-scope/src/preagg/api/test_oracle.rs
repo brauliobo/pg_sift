@@ -650,7 +650,7 @@ unsafe fn dist_matches(
 }
 
 /// Computes cell mismatch count against the reference oracle (`sift_rs_test_preagg_cube_diff`).
-pub unsafe extern "C" fn sift_rs_test_preagg_cube_diff(
+pub unsafe fn sift_rs_test_preagg_cube_diff(
     rel: *mut c_void,
     pp: *const CPreaggPart,
     k: c_int,

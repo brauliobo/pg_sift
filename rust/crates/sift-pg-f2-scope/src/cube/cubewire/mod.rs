@@ -460,7 +460,7 @@ pub(crate) unsafe fn scube_write_ex_vec(
 ///
 /// # Safety
 /// `out` and `a` must be valid; `opt` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scube_write_ex(
+pub unsafe fn sift_rs_f2a_scube_write_ex(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scube_write_ex(
 ///
 /// # Safety
 /// `out` and `a` must be valid; `opt` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scube_write_opt(
+pub unsafe fn sift_rs_f2a_scube_write_opt(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scube_write_opt(
 ///
 /// # Safety
 /// `out` and `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scube_write(
+pub unsafe fn sift_rs_f2a_scube_write(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,

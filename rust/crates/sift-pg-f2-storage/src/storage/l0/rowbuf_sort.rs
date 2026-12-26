@@ -158,13 +158,7 @@ unsafe fn row_cmp_ord(
 
 /// # Safety
 /// `rb` must be a valid `SiftRowBuf` with `0 <= c < rb.ncols` and `0 <= r1, r2 < rb.n`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowbuf_cmp_val(
-    rb: *const SiftRowBuf,
-    c: c_int,
-    r1: c_int,
-    r2: c_int,
-) -> c_int {
+pub unsafe fn sift_rowbuf_cmp_val(rb: *const SiftRowBuf, c: c_int, r1: c_int, r2: c_int) -> c_int {
     if rb.is_null() || c < 0 || r1 < 0 || r2 < 0 {
         return 0;
     }

@@ -279,7 +279,7 @@ fn join_children(dir: &mut SiftQueueDirectory, left: &CFsmQueueTree, right: &CFs
 ///
 /// # Safety
 /// `forest` and `p` must be valid writable pointers; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_queue_push(
+pub unsafe fn sift_rs_fsm_queue_push(
     forest: *mut CFsmQueueForest,
     blk: u32,
     p: *mut u8,
@@ -413,7 +413,7 @@ unsafe fn queue_load_inner(
 ///
 /// # Safety
 /// `rel` and `forest` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_queue_load(
+pub unsafe fn sift_rs_fsm_queue_load(
     rel: *mut c_void,
     head: u32,
     forest: *mut CFsmQueueForest,

@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_preagg_global_merge(
+pub unsafe fn sift_preagg_global_merge(
     index: *mut c_void,
     spec: *const c_void,
     build: *mut SiftDerivedBuildPrefix,

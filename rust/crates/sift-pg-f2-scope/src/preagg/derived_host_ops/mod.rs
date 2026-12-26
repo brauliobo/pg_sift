@@ -146,11 +146,8 @@ struct CollectBaseCtx {
     pids: *mut u32,
 }
 
-unsafe extern "C" {
+use sift_pg_agg_exec::abi::pg_sys::pstrdup;
 
-    fn pstrdup(s: *const c_char) -> *mut c_char;
-
-}
 use crate::pg::externs::{ReadNextFullTransactionId, bms_free};
 
 #[inline]
@@ -608,7 +605,7 @@ pub(crate) unsafe fn sift_host_derived_bsort_begin(budget: usize) -> *mut c_void
             -1,
             false,
             false,
-            crate::host::host().sift_bsort_bytes_cmp,
+            crate::host::sift_bsort_bytes_cmp,
             ptr::null_mut(),
         )
     }

@@ -64,7 +64,7 @@ use crate::f2::cube::emit::bytes_fit;
 ///
 /// # Safety
 /// `eo` and `out` must be valid; `budget` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_em_out_init_budget(
+pub unsafe fn sift_rs_f2a_em_out_init_budget(
     eo: *mut EmOutC,
     out: *mut c_void,
     mut pool_limit: u64,
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_out_init_budget(
 ///
 /// # Safety
 /// `eo` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_out_init(
+pub unsafe fn sift_rs_f2a_em_out_init(
     eo: *mut EmOutC,
     out: *mut c_void,
     err: *mut SiftErrBuf,
@@ -161,10 +161,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_out_init(
 ///
 /// # Safety
 /// `eo` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_out_free(
-    eo: *mut EmOutC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `eo` is valid.
     let eor = unsafe { &mut *eo };
     // SAFETY: frees scratch and `part_ids`.
@@ -230,7 +227,7 @@ unsafe fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
 ///
 /// # Safety
 /// `eo` and `k` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_out_push(
+pub unsafe fn sift_rs_f2a_em_out_push(
     eo: *mut EmOutC,
     k: *const EmKeyC,
     cube_off: u64,
@@ -281,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_out_push(
 ///
 /// # Safety
 /// `eo`, `k`, and `cube` must be valid; `dm` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_em_out_emit_cube(
+pub unsafe fn sift_rs_f2a_em_out_emit_cube(
     eo: *mut EmOutC,
     k: *const EmKeyC,
     cube: *const SiftScopeCubeAccC,
@@ -333,10 +330,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_out_emit_cube(
 ///
 /// # Safety
 /// `eo` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_out_finish(
-    eo: *mut EmOutC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `eo` is valid.
     let eor = unsafe { &mut *eo };
     // SAFETY: pads output to 8 bytes.
@@ -385,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_out_finish(
 ///
 /// # Safety
 /// `sec`, `hdr`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_open_sec_hdr(
+pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
     sec: *const SiftScopeSectionC,
     hdr: *mut SiftScopeEntityMonthHeaderC,
     ok_out: *mut bool,
@@ -430,7 +424,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_open_sec_hdr(
 ///
 /// # Safety
 /// `sec` and `has_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_has_parts(
+pub unsafe fn sift_rs_f2a_em_has_parts(
     sec: *const SiftScopeSectionC,
     has_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -448,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_has_parts(
 ///
 /// # Safety
 /// `sec` and `has_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_has_unowned(
+pub unsafe fn sift_rs_f2a_em_has_unowned(
     sec: *const SiftScopeSectionC,
     has_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -492,7 +486,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_has_unowned(
 ///
 /// # Safety
 /// `sec` and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_nentries(
+pub unsafe fn sift_rs_f2a_em_nentries(
     sec: *const SiftScopeSectionC,
     n_out: *mut u32,
     err: *mut SiftErrBuf,
@@ -510,7 +504,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_nentries(
 ///
 /// # Safety
 /// `sec`, `hdr`, and `pos_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_find_entity(
+pub unsafe fn sift_rs_f2a_em_find_entity(
     sec: *const SiftScopeSectionC,
     hdr: *const SiftScopeEntityMonthHeaderC,
     entity_id: i64,

@@ -640,7 +640,7 @@ fn count_dim_distinct(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_scope_map_dim_emit(
+pub unsafe fn sift_rs_scope_map_dim_emit(
     sp: *const c_void,
     sc: *mut c_void,
     dx: *const c_void,

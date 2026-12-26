@@ -4,7 +4,7 @@ use super::*;
 /// Called via `SIFT_RS_CALL` trampoline for `sift_point_dir_open`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_point_dir_open`.
-pub unsafe extern "C" fn sift_point_dir_open(
+pub unsafe fn sift_point_dir_open(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: *mut HostMemCtx,
@@ -17,7 +17,7 @@ pub unsafe extern "C" fn sift_point_dir_open(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_point_dir_open(
+pub unsafe fn sift_rs_point_dir_open(
     rel: *mut c_void,
     part: *const c_void,
     cx: *mut HostMemCtx,
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_point_dir_cands(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_point_dir_cands(
+pub unsafe fn sift_rs_point_dir_cands(
     rel: *mut c_void,
     part: *const c_void,
     pd: *const CPointDir,
@@ -445,7 +445,7 @@ fn first_at(refs: &[u32], g: u32) -> usize {
 
 /// # Safety
 /// `pc` is readable; `rows` holds `cap` writable u16s.
-pub unsafe extern "C" fn sift_point_cands_rows(
+pub unsafe fn sift_point_cands_rows(
     pc: *const CPointCands,
     g: u32,
     rows: *mut u16,
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_point_cands_rows(
 
 /// # Safety
 /// `pc` is readable.
-pub unsafe extern "C" fn sift_point_cands_next(pc: *const CPointCands, g: u32) -> u32 {
+pub unsafe fn sift_point_cands_next(pc: *const CPointCands, g: u32) -> u32 {
     // SAFETY: `pc` is readable.
     let pcr = unsafe { &*pc };
     let refs = if pcr.n == 0 || pcr.rref.is_null() {
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_point_cands_next(pc: *const CPointCands, g: u32) -
 /// Called via `SIFT_RS_CALL` trampoline for `sift_point_cands_verify`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_point_cands_verify`.
-pub unsafe extern "C" fn sift_point_cands_verify(
+pub unsafe fn sift_point_cands_verify(
     p_0: *const CPointCands,
     p_1: *const c_void,
     p_2: *mut u16,
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_point_cands_verify(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_point_cands_verify(
+pub unsafe fn sift_rs_point_cands_verify(
     pc: *const CPointCands,
     v: *const c_void,
     rows: *mut u16,

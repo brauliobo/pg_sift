@@ -542,7 +542,7 @@ pub(super) unsafe fn read_group_leaf_hdr(
 ///
 /// # Safety
 /// `p` must be a valid group-replace patch; `fn_ptr` valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_cdi_walk_group(
+pub unsafe fn sift_rs_cdi_walk_group(
     p: *const CSiftColDeltaPatch,
     fn_ptr: SiftCdGroupCellFn,
     ctx: *mut c_void,

@@ -423,7 +423,7 @@ impl StreamOuterBatchState {
 ///
 /// # Safety
 /// `p` must be a valid `StreamOuterPlan *`.
-pub unsafe extern "C" fn sift_two_stream_outer_size(p: *const c_void) -> usize {
+pub unsafe fn sift_two_stream_outer_size(p: *const c_void) -> usize {
     let mut meta = COuterPlanMeta::default();
     let mut kmap = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
     let mut cword = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
@@ -449,10 +449,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_size(p: *const c_void) -> usize {
 ///
 /// # Safety
 /// `p` must be a valid `StreamOuterPlan *`.
-pub unsafe extern "C" fn sift_two_stream_outer_new(
-    p: *const c_void,
-    seg_budget: u64,
-) -> *mut c_void {
+pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *mut c_void {
     let mut meta = COuterPlanMeta::default();
     let mut key_map = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
     let mut const_word = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
@@ -507,7 +504,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_new(
 ///
 /// # Safety
 /// `b` must be null or returned by `sift_two_stream_outer_new`.
-pub unsafe extern "C" fn sift_two_stream_outer_free(b: *mut c_void) {
+pub unsafe fn sift_two_stream_outer_free(b: *mut c_void) {
     if b.is_null() {
         return;
     }
@@ -521,7 +518,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_free(b: *mut c_void) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_two_stream_outer_reset(b: *mut c_void) {
+pub unsafe fn sift_two_stream_outer_reset(b: *mut c_void) {
     if b.is_null() {
         return;
     }
@@ -537,7 +534,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_reset(b: *mut c_void) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_two_stream_outer_can_fit(b: *const c_void, est_cells: u32) -> bool {
+pub unsafe fn sift_two_stream_outer_can_fit(b: *const c_void, est_cells: u32) -> bool {
     // SAFETY: `b` is a live `StreamOuterBatchState`.
     let st = unsafe { &*b.cast::<StreamOuterBatchState>() };
     if st.groups.is_empty() {
@@ -559,7 +556,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_can_fit(b: *const c_void, est_cel
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_two_stream_outer_full(b: *const c_void) -> bool {
+pub unsafe fn sift_two_stream_outer_full(b: *const c_void) -> bool {
     // SAFETY: `b` is a live `StreamOuterBatchState`.
     unsafe { (*b.cast::<StreamOuterBatchState>()).full }
 }
@@ -568,7 +565,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_full(b: *const c_void) -> bool {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_two_stream_outer_begin_fact(b: *mut c_void, est_cells: u32) {
+pub unsafe fn sift_two_stream_outer_begin_fact(b: *mut c_void, est_cells: u32) {
     // SAFETY: `b` is a live `StreamOuterBatchState`.
     let st = unsafe { &mut *b.cast::<StreamOuterBatchState>() };
     if st.full || st.meta.disjoint == 0 || st.groups.is_empty() {
@@ -583,7 +580,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_begin_fact(b: *mut c_void, est_ce
 ///
 /// # Safety
 /// `b`, `words`, and `row` must be valid.
-pub unsafe extern "C" fn sift_two_stream_outer_add(
+pub unsafe fn sift_two_stream_outer_add(
     b: *mut c_void,
     words: *const *mut CSiftVec,
     row: *const CStreamParResult,
@@ -609,7 +606,7 @@ pub unsafe extern "C" fn sift_two_stream_outer_add(
 ///
 /// # Safety
 /// `b` and `row` must be valid.
-pub unsafe extern "C" fn sift_two_stream_outer_add_words(
+pub unsafe fn sift_two_stream_outer_add_words(
     b: *mut c_void,
     row: *const CStreamParContResult,
     fact: u16,
@@ -704,7 +701,7 @@ pub unsafe fn sift_rs_two_stream_outer_plan(
 ///
 /// # Safety
 /// `fold`, `b`, `ok_out`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_two_stream_outer_emit(
+pub unsafe fn sift_rs_two_stream_outer_emit(
     fold: *mut c_void,
     b: *const c_void,
     codes: *const c_void,
@@ -749,7 +746,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_outer_emit(
 ///
 /// # Safety
 /// `u` and `b` must be valid pointers.
-pub unsafe extern "C" fn sift_f2_unnest_apply_two_cov_mask(
+pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
     u: *mut c_void,
     b: *const c_void,
     words: i32,

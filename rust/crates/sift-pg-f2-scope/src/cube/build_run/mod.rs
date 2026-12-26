@@ -169,10 +169,7 @@ unsafe fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_state_begin(
-    b: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_state_begin(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: reads view and spec.
     let (v, sp) = unsafe {
         let v = bld_view(b);
@@ -288,7 +285,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_state_begin(
 ///
 /// # Safety
 /// `b` may be null or a valid `SiftScopeBuild`.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_em_live(b: *const c_void) -> bool {
+pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const c_void) -> bool {
     if b.is_null() {
         return false;
     }
@@ -303,10 +300,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_em_live(b: *const c_void) -> bo
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_run_begin(
-    b: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_run_begin(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: reads view and switches into `acc_cx`.
     let v = unsafe { bld_view(b) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -372,7 +366,7 @@ unsafe fn keys_grow(v: &SiftBuildViewC) {
 ///
 /// # Safety
 /// `b` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_key_new(
+pub unsafe fn sift_rs_f2a_sbld_key_new(
     b: *const c_void,
     ord: u32,
     out: *mut *mut KeyAccC,
@@ -438,7 +432,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_key_new(
 ///
 /// # Safety
 /// `b` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_key_acc(
+pub unsafe fn sift_rs_f2a_sbld_key_acc(
     b: *mut c_void,
     ord: u32,
     out: *mut *mut KeyAccC,
@@ -485,11 +479,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_key_acc(
 ///
 /// # Safety
 /// `spec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_ring_depth(
-    spec: *const c_void,
-    nkeys: u32,
-    ring: u32,
-) -> u32 {
+pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: *const c_void, nkeys: u32, ring: u32) -> u32 {
     let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
     // SAFETY: snapshots `spec`.
     let sp = unsafe {
@@ -513,7 +503,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ring_depth(
 }
 
 /// FFI entrypoint for `sift_scope_inline_pool_cap`.
-pub extern "C" fn sift_rs_f2a_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
+pub fn sift_rs_f2a_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
     // SAFETY: reads `scope_pool_inline` limit and `temp_file_limit`.
     let (lim, tfl) = unsafe {
         (
@@ -536,7 +526,7 @@ pub extern "C" fn sift_rs_f2a_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
 }
 
 /// FFI entrypoint for `sift_scope_build_key_bytes`.
-pub extern "C" fn sift_rs_f2a_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
+pub fn sift_rs_f2a_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
     let leaves = size_of::<SiftScopeLeafAggC>() * usize::from(shape.nmeas);
     size_of::<KeyAccC>()
         + 2 * leaves
@@ -551,10 +541,7 @@ pub extern "C" fn sift_rs_f2a_scope_build_key_bytes(shape: SiftScopeShapeC, time
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_build_reports_granule(
-    b: *const c_void,
-    gidx: u32,
-) -> bool {
+pub unsafe fn sift_rs_f2a_scope_build_reports_granule(b: *const c_void, gidx: u32) -> bool {
     // SAFETY: reads spec snapshot.
     let sp = unsafe {
         let v = bld_view(b.cast_mut());
@@ -567,10 +554,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_reports_granule(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_cut_if_full(
-    b: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_cut_if_full(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: reads view and spec.
     let (v, sp) = unsafe {
         let v = bld_view(b);
@@ -612,7 +596,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_cut_if_full(
 ///
 /// # Safety
 /// `b` may be ignored.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_runs_allowed(_b: *const c_void) -> bool {
+pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: *const c_void) -> bool {
     // SAFETY: checks `temp_file_limit`.
     unsafe { sift_f2a_temp_file_limit() != 0 }
 }

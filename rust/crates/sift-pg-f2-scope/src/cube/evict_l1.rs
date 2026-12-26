@@ -26,7 +26,7 @@ use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_l1_push_rows(
+pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     b: *mut c_void,
     k: *mut KeyAccC,
     rows: *const SiftScopeRowsC,

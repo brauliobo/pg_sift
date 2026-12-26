@@ -135,7 +135,7 @@ unsafe fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `chain`, `ops`, `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_cd_remap_build(
+pub unsafe fn sift_rs_cd_remap_build(
     chain: *const CSiftColDeltaChain,
     ops: *const c_void,
     out: *mut *mut CSiftCdRemapMap,

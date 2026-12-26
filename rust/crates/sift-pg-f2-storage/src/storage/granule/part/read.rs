@@ -759,7 +759,7 @@ pub(super) fn read_granule_into_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_part_granule_fits(
+pub unsafe fn sift_part_granule_fits(
     part: *const c_void,
     gs: *const c_void,
     gd: *const CGranuleDesc,
@@ -778,7 +778,7 @@ pub unsafe extern "C" fn sift_part_granule_fits(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_part_granule_head_ok(
+pub unsafe fn sift_part_granule_head_ok(
     part: *const c_void,
     rec: *const c_char,
     gd: *const CGranuleDesc,

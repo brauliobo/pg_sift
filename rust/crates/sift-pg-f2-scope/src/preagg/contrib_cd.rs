@@ -139,7 +139,7 @@ fn kb_to_c(k: &ContribKeyBound) -> SiftPreaggKeyBoundC {
 ///
 /// # Safety
 /// `src_gens`, `derived_gens` cover `n` elements; `out_hash` and `err` are valid.
-pub unsafe extern "C" fn sift_rs_preagg_contrib_children_hash(
+pub unsafe fn sift_rs_preagg_contrib_children_hash(
     src_gens: *const u64,
     derived_gens: *const u64,
     n: c_int,
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_preagg_contrib_children_hash(
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_contrib_serialize(
+pub unsafe fn sift_rs_preagg_contrib_serialize(
     level: u32,
     logical_id: u64,
     derived_gen: u64,
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_rs_preagg_contrib_serialize(
 ///
 /// # Safety
 /// `raw[..raw_len]`, `out_children[..16]`, `out_n`, `out_ok`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_contrib_decode_children(
+pub unsafe fn sift_rs_preagg_contrib_decode_children(
     raw: *const u8,
     raw_len: u64,
     out_children: *mut SiftPreaggContribChildC,
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_rs_preagg_contrib_decode_children(
 /// # Safety
 /// Input arrays cover `nprior`/`ncur` entries; `out_plan` and `err` are valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_contrib_diff_children(
+pub unsafe fn sift_rs_preagg_contrib_diff_children(
     prior_ids: *const u64,
     prior_gens: *const u64,
     nprior: c_int,
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_preagg_contrib_diff_children(
 /// # Safety
 /// Input arrays cover `ncur`/`nprev` items; `out_buckets` covers `cap` items.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_contrib_plan_buckets(
+pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
     cur_lo: *const u64,
     cur_hi: *const u64,
     ncur: c_int,
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_rs_preagg_contrib_plan_buckets(
 /// # Safety
 /// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_contrib_prev_matches(
+pub unsafe fn sift_rs_preagg_contrib_prev_matches(
     prev_nchildren: u32,
     prev_lo: u64,
     prev_hi: u64,
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_rs_preagg_contrib_prev_matches(
 ///
 /// # Safety
 /// `child_nbytes` covers `n` items; `out_ok` and `err` are valid.
-pub unsafe extern "C" fn sift_rs_preagg_contrib_budget_ok(
+pub unsafe fn sift_rs_preagg_contrib_budget_ok(
     budget: u64,
     child_nbytes: *const u64,
     n: c_int,
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_rs_preagg_contrib_budget_ok(
 ///
 /// # Safety
 /// `out_ok` and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_record_mergeable(
+pub unsafe fn sift_rs_preagg_record_mergeable(
     derived_gen: u64,
     flags: u32,
     out_ok: *mut bool,
@@ -487,7 +487,7 @@ pub unsafe extern "C" fn sift_rs_preagg_record_mergeable(
 ///
 /// # Safety
 /// `raw[..raw_len]`, `out_sec`, `out_ok`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_cd_upgrade_legacy(
+pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
     raw: *const u8,
     raw_len: u64,
     out_sec: *mut *mut c_void,
@@ -555,7 +555,7 @@ pub unsafe extern "C" fn sift_rs_preagg_cd_upgrade_legacy(
 /// # Safety
 /// Optional `digests`/`dv_ndead` cover `ng` elements; `out_entries` covers `ng` elements.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_cd_build_entries(
+pub unsafe fn sift_rs_preagg_cd_build_entries(
     digests: *const SiftPreaggCdDigestC,
     dv_ndead: *const u32,
     dv_gen: u64,
@@ -616,7 +616,7 @@ pub unsafe extern "C" fn sift_rs_preagg_cd_build_entries(
 /// # Safety
 /// `out_verdict` and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_cd_folded_header_check(
+pub unsafe fn sift_rs_preagg_cd_folded_header_check(
     payload_id: u64,
     rec_flags: u32,
     rec_is_slice: bool,
@@ -668,7 +668,7 @@ pub unsafe extern "C" fn sift_rs_preagg_cd_folded_header_check(
 /// # Safety
 /// `out_ok` and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_cd_folded_gran_matches(
+pub unsafe fn sift_rs_preagg_cd_folded_gran_matches(
     f_has: bool,
     f_flags: u16,
     f_delta_cut: u64,
@@ -706,7 +706,7 @@ pub unsafe extern "C" fn sift_rs_preagg_cd_folded_gran_matches(
 ///
 /// # Safety
 /// `stored` and `base` may be null; if non-null must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_same_dictionary(
+pub unsafe fn sift_rs_preagg_same_dictionary(
     stored: *const SiftPartDictC,
     base: *const SiftDictEnc,
     out_same: *mut bool,
@@ -763,7 +763,7 @@ pub unsafe extern "C" fn sift_rs_preagg_same_dictionary(
 ///
 /// # Safety
 /// Slices cover `nold` and `ncur` items; `out_ok` and `err` are valid.
-pub unsafe extern "C" fn sift_rs_preagg_sorted_u16_subset(
+pub unsafe fn sift_rs_preagg_sorted_u16_subset(
     old_rows: *const u16,
     nold: c_int,
     cur_rows: *const u16,

@@ -56,14 +56,7 @@ pub(crate) struct CHandoffAffPart {
     pub _pad2: [u8; 12],
 }
 
-/// Exact C ABI mirror of `SiftScopeBuildSpec` (2688 bytes).
-#[repr(C)]
-pub(crate) struct CScopeBuildSpec {
-    pub shape: crate::f2::cube::abi::SiftScopeShapeC,
-    pub _pad0: [u8; 2228],
-    pub dim_desc: [CScopeDimDesc; 8],
-    pub _pad1: [u8; 196],
-}
+pub(crate) use super::w6_structs::CScopeBuildSpec;
 
 const _: () = {
     assert!(size_of::<CScopeBuildSpec>() == 2688);
@@ -100,9 +93,9 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
     let ev = unsafe { &*ev_ptr.cast::<CSiftLineageEvent>() };
     let gm = unsafe { &*gm_ptr };
     let ab = absorbed_ptr.cast::<SiftScopeAbsorbedC>();
-    let old_fold = ev.extra_fields[0] as *const u64;
-    let folded_att_bloom = ev.extra_fields[1];
-    let has_folded_bloom = (ev.extra_fields[2] & 0xff) != 0;
+    let old_fold = ev.old_fold;
+    let folded_att_bloom = ev.folded_att_bloom;
+    let has_folded_bloom = ev.has_folded_bloom;
     let di = (ev.hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0
         && has_folded_bloom
         && read_bloom != 0
@@ -315,7 +308,7 @@ pub(crate) unsafe fn sift_f2b_hook_dims_finalize_apply(
             nflag_codes: cd.nflag_codes,
             wide_dict: cd.wide_dict,
             flag_codes: cd.flag_codes,
-            _pad: cd.pad,
+            pad2: cd.pad,
         };
         cfg.dim_leaf[d] = i32::from(dd.leaf);
         cfg.dim_desc[d] = dd;

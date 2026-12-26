@@ -665,7 +665,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
 ///
 /// # Safety
 /// `out` and `arg` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_par_stitch_members(
+pub unsafe fn sift_rs_f2a_par_stitch_members(
     out: *mut SiftScopeWriteC,
     arg: *mut c_void,
     err: *mut SiftErrBuf,

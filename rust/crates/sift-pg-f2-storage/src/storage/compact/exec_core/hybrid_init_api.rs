@@ -556,26 +556,15 @@ pub(crate) unsafe fn init_inputs(
             }
             h.has_preagg = true;
             let extrema = pg_try(move || sift_col_meta_preagg_extrema(rel))?;
-            sift_f2c_hyb_copy_preagg_plan(h.pa_plan.as_mut_ptr(), pp0, sp.preagg_decl, nc, extrema);
+            sift_f2c_hyb_copy_preagg_plan(
+                (&raw mut h.pa_plan).cast(),
+                pp0,
+                sp.preagg_decl,
+                nc,
+                extrema,
+            );
         }
         Ok(true)
-    }
-}
-
-#[cfg(feature = "testing")]
-/// # Safety
-/// Test entrypoint wrapping `init_inputs` for unit tests.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_init_inputs(
-    hx: *mut CSiftHybridCtx,
-    at: *const *const CSiftPartDesc,
-    parts_in: *const *mut CSiftPart,
-    deads: *const CSiftCompactDead,
-) -> bool {
-    // SAFETY: delegates to `init_inputs` and reports any error to PostgreSQL.
-    unsafe {
-        let rel = (*hx).rel;
-        super::pg_try::run_pg_call_out(rel, false, || init_inputs(hx, at, parts_in, deads))
     }
 }
 

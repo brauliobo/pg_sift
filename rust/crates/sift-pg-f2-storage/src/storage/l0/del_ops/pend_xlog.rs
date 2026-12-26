@@ -53,7 +53,7 @@ fn run_pairs(recs: *const CPendDelRec, n: c_int, max: c_int) -> c_int {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_pd_encode(
+pub unsafe fn sift_pd_encode(
     recs: *const CPendDelRec,
     n: c_int,
     room: c_int,
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_pd_encode(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_pd_range_meta(recs: *const CPendDelRec, rec: *mut CXlPdAppend) {
+pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, rec: *mut CXlPdAppend) {
     // SAFETY: `rec` points to a valid `SiftXlPdAppend`, `recs` has `rec.take` entries.
     let r = unsafe { &mut *rec };
     r.min_xid = 0;
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_pd_range_meta(recs: *const CPendDelRec, rec: *mut 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_pd_apply(
+pub unsafe fn sift_r3_pd_apply(
     page: *mut u8,
     rec: *const CXlPdAppend,
     enc: *const CPendDelRec,

@@ -99,7 +99,7 @@ pub unsafe extern "C" fn sift_f2_granule_spans(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_granule_spans(
+pub unsafe fn sift_rs_f2_granule_spans(
     rel: *mut c_void,
     part: *const c_void,
     f: *const c_void,

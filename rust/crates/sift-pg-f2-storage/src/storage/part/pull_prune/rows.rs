@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_f2_pull_prune_rows(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_rows(
+pub unsafe fn sift_rs_f2_pull_prune_rows(
     pr: *const c_void,
     lg: *mut c_void,
     v: *const c_void,
@@ -322,7 +322,7 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_rows(
 
 /// # Safety
 /// `lay`, `rows`, `runs`, `nruns` are valid pointers.
-pub unsafe extern "C" fn sift_f2_pull_elem_runs(
+pub unsafe fn sift_f2_pull_elem_runs(
     lay: *const c_void,
     rows: *const u64,
     n: u32,
@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_f2_pull_elem_runs(
     k == 1 && unsafe { (*out)[0] == 0 && (*out)[1] == n_elems }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_pred_all(
+pub unsafe fn sift_rs_f2_pull_prune_pred_all(
     pr: *const c_void,
     g: u32,
     k: c_int,
@@ -426,7 +426,7 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_pred_all(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_all(
+pub unsafe fn sift_rs_f2_pull_prune_all(
     pr: *const c_void,
     g: u32,
     all_out: *mut bool,
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_all(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_elems(
+pub unsafe fn sift_rs_f2_pull_prune_elems(
     pr: *const c_void,
     v: *const c_void,
     g: u32,

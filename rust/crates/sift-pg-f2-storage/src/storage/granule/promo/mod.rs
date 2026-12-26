@@ -669,7 +669,6 @@ pub unsafe extern "C" fn sift_promo_zone(
 
 /// # Safety
 /// `s` holds `len` readable bytes; `v` is writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_promo_literal(
     zone_flags: u32,
     s: *const c_char,

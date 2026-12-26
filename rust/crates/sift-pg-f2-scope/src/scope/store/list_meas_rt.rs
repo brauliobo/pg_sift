@@ -58,22 +58,7 @@ pub(crate) use crate::f2::scope::store::store_structs::CScopeCursor;
 /// Exact C ABI prefix of `SiftScopeInput`.
 pub(crate) use crate::f2::scope::store::store_structs::CScopeInput;
 
-/// Exact C ABI mirror of `SiftScopeLeafStats` (64 bytes).
-#[repr(C)]
-pub struct CScopeLeafStats {
-    pub nrows: u64,
-    pub nnull: u64,
-    pub _shape_rest: [u8; 24],
-    pub min: i64,
-    pub max: i64,
-    pub _pad0: [u8; 2],
-    pub range: bool,
-    pub _pad1: u8,
-    pub inexact: bool,
-    pub present: bool,
-    pub absent: bool,
-    pub _pad2: u8,
-}
+pub(crate) use super::w6_structs::CScopeLeafStats;
 
 const _: () = {
     assert!(size_of::<CScopeRows>() == 2392);

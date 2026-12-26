@@ -4,7 +4,7 @@ use super::*;
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_extents(
+pub unsafe fn sift_r3_dv_extents(
     rel: *mut c_void,
     d: *const CPartDesc,
     out: *mut *mut CExtent,
@@ -19,17 +19,7 @@ pub unsafe extern "C" fn sift_r3_dv_extents(
     })
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dv_release`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_release(p_0: *mut c_void, p_1: *const CPartDesc) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_r3_dv_release(p_0, p_1, eb)) };
-}
-
-pub unsafe extern "C" fn sift_r3_dv_release(
+pub unsafe fn sift_r3_dv_release(
     rel: *mut c_void,
     d: *const CPartDesc,
     err: *mut SiftErrBuf,
@@ -53,7 +43,7 @@ pub unsafe extern "C" fn sift_r3_dv_release(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_extents_push(
+pub unsafe fn sift_r3_dv_extents_push(
     rel: *mut c_void,
     d: *const CPartDesc,
     v: *mut *mut CExtent,
@@ -80,7 +70,7 @@ pub unsafe extern "C" fn sift_r3_dv_extents_push(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_settle_part(
+pub unsafe fn sift_r3_dv_settle_part(
     rel: *mut c_void,
     part_id: u32,
     d: *mut CPartDesc,
@@ -101,7 +91,7 @@ pub unsafe extern "C" fn sift_r3_dv_settle_part(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_read_stream(
+pub unsafe fn sift_r3_dv_read_stream(
     rel: *mut c_void,
     desc: *const CPartDesc,
     granule_rows: *const u16,
@@ -119,7 +109,7 @@ pub unsafe extern "C" fn sift_r3_dv_read_stream(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_gran_bits(
+pub unsafe fn sift_r3_dv_gran_bits(
     g: *const CDvGran,
     out: *mut *mut u64,
     err: *mut SiftErrBuf,
@@ -143,7 +133,7 @@ pub unsafe extern "C" fn sift_r3_dv_gran_bits(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_walk_begin(
+pub unsafe fn sift_r3_dv_walk_begin(
     w: *mut CDvWalk,
     rel: *mut c_void,
     desc: *const CPartDesc,
@@ -158,7 +148,7 @@ pub unsafe extern "C" fn sift_r3_dv_walk_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_walk_next(
+pub unsafe fn sift_r3_dv_walk_next(
     w: *mut CDvWalk,
     g: *mut CDvGran,
     out_more: *mut bool,
@@ -175,7 +165,7 @@ pub unsafe extern "C" fn sift_r3_dv_walk_next(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_read_masks(
+pub unsafe fn sift_r3_dv_read_masks(
     rel: *mut c_void,
     desc: *const CPartDesc,
     dir: *const CGranuleDesc,
@@ -270,7 +260,7 @@ pub unsafe extern "C" fn sift_r3_dv_read_masks(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_image_read(
+pub unsafe fn sift_r3_dv_image_read(
     rel: *mut c_void,
     desc: *const CPartDesc,
     granule_rows: *const u16,
@@ -349,7 +339,7 @@ pub unsafe extern "C" fn sift_r3_dv_image_read(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_image_merge(
+pub unsafe fn sift_r3_dv_image_merge(
     img: *const CDvImage,
     marks: *const CDvMark,
     n: c_int,

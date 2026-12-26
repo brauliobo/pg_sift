@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_vec_cursor_close(cur: *mut CGranVecCursor) {
 
 /// # Safety
 /// `v`, `dict_sv`, `out` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_granule_dict_materialize_range(
+pub unsafe fn sift_granule_dict_materialize_range(
     v: *mut CSiftVec,
     mut lo: u32,
     mut hi: u32,
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_granule_dict_materialize_range(
 
 /// # Safety
 /// `lay`, `mask`, `runs` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_array_layout_runs(
+pub unsafe fn sift_array_layout_runs(
     lay: *const CArrayLayout,
     mask: *const u64,
     off: c_int,

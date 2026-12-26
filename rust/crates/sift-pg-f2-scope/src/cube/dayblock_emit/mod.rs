@@ -346,7 +346,7 @@ unsafe fn copy_year_from_meta(
 /// # Safety
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_emit_years_key(
+pub unsafe fn sift_rs_f2a_emit_years_key(
     key_ord: u32,
     r: *const SiftKeyRecC,
     out: *mut c_void,

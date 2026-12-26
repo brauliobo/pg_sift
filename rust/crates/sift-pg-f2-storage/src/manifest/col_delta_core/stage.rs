@@ -127,7 +127,7 @@ unsafe fn stage_book_inner(
 ///
 /// # Safety
 /// `st` and `it` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_stage_book(
+pub unsafe fn sift_rs_col_delta_stage_book(
     st: *mut CSiftColDeltaStage,
     it: *const CSiftStageColDelta,
     bytes: i64,
@@ -282,7 +282,7 @@ unsafe fn stage_add_inner(
 ///
 /// # Safety
 /// All pointers must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_stage_add(
+pub unsafe fn sift_rs_col_delta_stage_add(
     st: *mut CSiftColDeltaStage,
     part_id: u64,
     key_lo: *const u8,
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_stage_release(
 ///
 /// # Safety
 /// `st` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_stage_drop_sub(
+pub unsafe fn sift_rs_col_delta_stage_drop_sub(
     st: *mut CSiftColDeltaStage,
     sub: u32,
     err: *mut SiftErrBuf,
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_stage_by_part(
 ///
 /// # Safety
 /// `st` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_stage_compact(
+pub unsafe fn sift_rs_col_delta_stage_compact(
     st: *mut CSiftColDeltaStage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

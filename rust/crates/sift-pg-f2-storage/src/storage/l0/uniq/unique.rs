@@ -93,14 +93,14 @@ fn spill(index: *mut c_void) -> Result<(), SiftError> {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_f2_unique_key_exact(typid: u32, collation: u32) -> bool {
+pub unsafe fn sift_f2_unique_key_exact(typid: u32, collation: u32) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_uniq_key_exact(typid, collation) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_unique_order_matches(
+pub unsafe fn sift_r3_f2_unique_order_matches(
     index: *mut c_void,
     f: *const c_void,
     out: *mut bool,
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_r3_f2_unique_order_matches(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_unique_order_begin(
+pub unsafe fn sift_r3_f2_unique_order_begin(
     heap: *mut c_void,
     index: *mut c_void,
     f: *const c_void,
@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_r3_f2_unique_order_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_unique_order_visit(
+pub unsafe fn sift_r3_f2_unique_order_visit(
     u_ptr: *mut CUniqueOrdered,
     cur: *mut c_void,
     err: *mut SiftErrBuf,
@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_r3_f2_unique_lookup(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_f2_unique_insert(
+pub unsafe fn sift_r3_f2_unique_insert(
     index: *mut c_void,
     heap: *mut c_void,
     values: *const usize,
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_r3_f2_unique_insert(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_unique_build_begin(
+pub unsafe fn sift_r3_f2_unique_build_begin(
     heap: *mut c_void,
     index: *mut c_void,
     npart: c_int,
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_r3_f2_unique_build_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_unique_build_add(
+pub unsafe fn sift_r3_f2_unique_build_add(
     u: *mut c_void,
     values: *const usize,
     isnull: *const bool,
@@ -519,7 +519,7 @@ pub unsafe extern "C" fn sift_r3_f2_unique_build_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_f2_unique_build_end(
+pub unsafe fn sift_r3_f2_unique_build_end(
     u: *mut c_void,
     partial: bool,
     err: *mut SiftErrBuf,

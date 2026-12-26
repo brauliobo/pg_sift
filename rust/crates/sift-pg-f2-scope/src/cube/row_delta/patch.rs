@@ -708,7 +708,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_membership(
 ///
 /// # Safety
 /// `p` must be valid.
-pub unsafe extern "C" fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
+pub unsafe fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_row_delta(9) };
     // SAFETY: `p` is valid.
@@ -729,7 +729,7 @@ pub unsafe extern "C" fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
 ///
 /// # Safety
 /// `plans` must be valid for `nplans` entries.
-pub unsafe extern "C" fn sift_scope_slice_swaps(
+pub unsafe fn sift_scope_slice_swaps(
     plans: *const SiftCubeKeyPlanC,
     nplans: u32,
     nl0: u32,

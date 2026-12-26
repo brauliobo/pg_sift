@@ -57,7 +57,7 @@ impl PairMapSource for FfiPairMapSrc<'_> {
 ///
 /// # Safety
 /// `pm` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_owners(
+pub unsafe fn sift_rs_f2a_spm_owners(
     pm: *const SiftScopePairMapC,
     member: i64,
     out: *mut SiftScopeOwnersC,
@@ -108,7 +108,7 @@ pub(crate) unsafe fn spm_next_res(
 ///
 /// # Safety
 /// `it`, `ord`, and `has_out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_next(
+pub unsafe fn sift_rs_f2a_spm_next(
     it: *mut SiftScopeOwnersC,
     ord: *mut u32,
     has_out: *mut bool,
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_next(
 ///
 /// # Safety
 /// `pm`, `lo`, `hi`, and `found_out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_find(
+pub unsafe fn sift_rs_f2a_spm_find(
     pm: *mut SiftScopePairMapC,
     member: i64,
     lo: *mut u64,
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_find(
 ///
 /// # Safety
 /// `pm` and `owns_out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_owns_key(
+pub unsafe fn sift_rs_f2a_spm_owns_key(
     pm: *const SiftScopePairMapC,
     member: i64,
     key: i64,
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_owns_key(
 ///
 /// # Safety
 /// `pm` and `hit_out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_range_hits(
+pub unsafe fn sift_rs_f2a_spm_range_hits(
     pm: *const SiftScopePairMapC,
     lo: i64,
     hi: i64,
@@ -251,7 +251,7 @@ pub(crate) unsafe extern "C" fn sift_spm_first_multi(
 ///
 /// # Safety
 /// `pm` and `key_out` must be valid; `multi` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_spm_primary_key(
+pub unsafe fn sift_rs_f2a_spm_primary_key(
     pm: *mut SiftScopePairMapC,
     member: i64,
     multi: *mut bool,
@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_spm_single_pct(pm: *const SiftScopePairMapC) -> u32 {
 
 /// # Safety
 /// `pm` must be valid.
-pub unsafe extern "C" fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
+pub unsafe fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
     // SAFETY: `pm` is valid.
     unsafe {
         let pmr = &*pm;
@@ -346,7 +346,7 @@ unsafe fn diff_ffi_pairmaps(
 ///
 /// # Safety
 /// `a`, `b`, `dirty_out`, and `n_out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_spm_diff(
+pub unsafe fn sift_rs_f2a_spm_diff(
     a: *const SiftScopePairMapC,
     b: *const SiftScopePairMapC,
     dirty_out: *mut *mut SiftScopeDirtyC,

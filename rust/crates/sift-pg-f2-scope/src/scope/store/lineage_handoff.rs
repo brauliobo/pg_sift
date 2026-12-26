@@ -175,8 +175,8 @@ unsafe fn build_event_inputs(
             }
             (gms, holds)
         };
-        let has_folded_bloom = (ev.extra_fields[2] & 0xff) != 0;
-        let folded_att_bloom = ev.extra_fields[1];
+        let has_folded_bloom = ev.has_folded_bloom;
+        let folded_att_bloom = ev.folded_att_bloom;
         out.push(HandoffEventInput {
             part_id: ev.hdr.part_id,
             flags: ev.hdr.flags,

@@ -46,7 +46,7 @@ unsafe fn mix_bytes(h0: &mut u64, h1: &mut u64, data: &[u8]) {
 
 /// # Safety
 /// `h0`, `h1`, and `p` are valid pointers.
-pub unsafe extern "C" fn sift_granule_state_digest_patch(
+pub unsafe fn sift_granule_state_digest_patch(
     h0: *mut u64,
     h1: *mut u64,
     p: *const CColDeltaPatch,
@@ -106,7 +106,6 @@ pub unsafe extern "C" fn sift_granule_state_digest_patch(
 
 /// # Safety
 /// `cols`, `ncols`, `cap`, and `p` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_state_digest_col_patch(
     cols: *mut *mut GranuleColDigest,
     ncols: *mut u32,
@@ -166,7 +165,6 @@ pub unsafe extern "C" fn sift_granule_state_digest_col_patch(
 
 /// # Safety
 /// `h0` and `h1` are valid writable pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64) {
     if h0.is_null() || h1.is_null() {
         return;
@@ -185,7 +183,7 @@ pub unsafe extern "C" fn sift_granule_state_digest_finish(any: bool, h0: *mut u6
 
 /// # Safety
 /// `sec`, `st`, `h0_out`, and `h1_out` are valid pointers (first two nullable).
-pub unsafe extern "C" fn sift_granule_state_project_digest(
+pub unsafe fn sift_granule_state_project_digest(
     sec: *const GranuleStateHeader,
     st: *const GranuleState,
     att_bloom: u64,
@@ -270,7 +268,7 @@ pub unsafe extern "C" fn sift_granule_state_find(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_granule_state_serialize_cols`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_granule_state_serialize_cols(
+pub unsafe fn sift_rs_granule_state_serialize_cols(
     entries: *const GranuleState,
     count: u32,
     cols: *const GranuleColDigest,
@@ -342,7 +340,7 @@ pub unsafe extern "C" fn sift_rs_granule_state_serialize_cols(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_granule_state_read`.
-pub unsafe extern "C" fn sift_rs_granule_state_read(
+pub unsafe fn sift_rs_granule_state_read(
     rel: *mut c_void,
     part: *const c_void,
     out_ptr: *mut *mut c_void,
@@ -451,7 +449,7 @@ pub unsafe extern "C" fn sift_rs_granule_state_read(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_granule_state_ensure_compat`.
-pub unsafe extern "C" fn sift_rs_granule_state_ensure_compat(
+pub unsafe fn sift_rs_granule_state_ensure_compat(
     rel: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

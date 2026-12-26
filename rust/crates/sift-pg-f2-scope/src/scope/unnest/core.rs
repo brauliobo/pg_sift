@@ -33,7 +33,7 @@ pub struct SiftTwoBinPredC {
 ///
 /// # Safety
 /// `cut`, `bp`, and `mask_out` must be valid pointers.
-pub unsafe extern "C" fn sift_f2_unnest_bin_mask(
+pub unsafe fn sift_f2_unnest_bin_mask(
     cut: *const f64,
     bp: *const SiftTwoBinPredC,
     keep: u8,
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_f2_unnest_bin_mask(
 
 /// # Safety
 /// All bitmask arrays must have at least `n.div_ceil(64)` words.
-pub unsafe extern "C" fn sift_rs_unnest_drop_failed_mask(
+pub unsafe fn sift_rs_unnest_drop_failed_mask(
     held: *mut u64,
     failed: *const u64,
     raised: *const u64,
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_rs_unnest_drop_failed_mask(
 
 /// # Safety
 /// `mask` must have at least `n.div_ceil(64)` words.
-pub unsafe extern "C" fn sift_rs_unnest_count_active(mask: *const u64, n: i32) -> u16 {
+pub unsafe fn sift_rs_unnest_count_active(mask: *const u64, n: i32) -> u16 {
     if mask.is_null() || n <= 0 {
         return 0;
     }
@@ -104,11 +104,7 @@ pub unsafe extern "C" fn sift_rs_unnest_count_active(mask: *const u64, n: i32) -
 
 /// # Safety
 /// `dst` and `keep` must have at least `words` entries.
-pub unsafe extern "C" fn sift_rs_unnest_mask_and_any(
-    dst: *mut u64,
-    keep: *const u64,
-    words: i32,
-) -> bool {
+pub unsafe fn sift_rs_unnest_mask_and_any(dst: *mut u64, keep: *const u64, words: i32) -> bool {
     if dst.is_null() || keep.is_null() || words <= 0 {
         return false;
     }
@@ -125,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_unnest_mask_and_any(
 
 /// # Safety
 /// `bs_mask`, `heap_in`, and `heap_out` must have at least `n.div_ceil(64)` words.
-pub unsafe extern "C" fn sift_rs_unnest_split_heap_mask(
+pub unsafe fn sift_rs_unnest_split_heap_mask(
     bs_mask: *mut u64,
     heap_in: *const u64,
     heap_out: *mut u64,
@@ -149,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_unnest_split_heap_mask(
 
 /// # Safety
 /// `bs_mask` and `heap_in` must have at least `n.div_ceil(64)` words.
-pub unsafe extern "C" fn sift_rs_unnest_merge_heap_mask(
+pub unsafe fn sift_rs_unnest_merge_heap_mask(
     bs_mask: *mut u64,
     heap_in: *const u64,
     n: i32,
@@ -171,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_unnest_merge_heap_mask(
 
 /// # Safety
 /// `lo_out` and `hi_out` must be valid writable pointers.
-pub unsafe extern "C" fn sift_rs_two_stream_date_bounds(
+pub unsafe fn sift_rs_two_stream_date_bounds(
     month_day_min: i64,
     month_day_max: i64,
     iv_month: i32,
@@ -197,7 +193,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_date_bounds(
 
 /// # Safety
 /// `name` must be valid for `len` bytes when `len > 0`.
-pub unsafe extern "C" fn sift_rs_two_stream_trunc_unit_ok(name: *const u8, len: usize) -> bool {
+pub unsafe fn sift_rs_two_stream_trunc_unit_ok(name: *const u8, len: usize) -> bool {
     if name.is_null() || len == 0 {
         return false;
     }
@@ -207,7 +203,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_trunc_unit_ok(name: *const u8, len: 
 
 /// # Safety
 /// `codes` and `valid` must be valid for indices `< hi`; `at_out` must be writable.
-pub unsafe extern "C" fn sift_rs_unnest_find_map_dict(
+pub unsafe fn sift_rs_unnest_find_map_dict(
     codes: *const u32,
     valid: *const u64,
     lo: u32,
@@ -245,7 +241,7 @@ pub unsafe extern "C" fn sift_rs_unnest_find_map_dict(
 
 /// # Safety
 /// `held` (`ceil(n_parents/64)` words), optional `doc_valid`, `offsets` (`n_parents + 1`), `lo_out`, `hi_out` must be valid.
-pub unsafe extern "C" fn sift_rs_unnest_active_elem_range(
+pub unsafe fn sift_rs_unnest_active_elem_range(
     held: *const u64,
     doc_valid: *const u64,
     offsets: *const u32,
@@ -282,13 +278,13 @@ pub unsafe extern "C" fn sift_rs_unnest_active_elem_range(
 
 // ---- Rust-owned `XTestEngine` (`unnest/xtest.c`) ----
 
-pub extern "C" fn sift_rs_xtest_new(ntests: i32) -> *mut c_void {
+pub fn sift_rs_xtest_new(ntests: i32) -> *mut c_void {
     Box::into_raw(Box::new(XTestEngine::new(ntests.max(0) as usize))).cast()
 }
 
 /// # Safety
 /// `ptr` must be null or returned by `sift_rs_xtest_new`.
-pub unsafe extern "C" fn sift_rs_xtest_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_xtest_drop(ptr: *mut c_void) {
     if !ptr.is_null() {
         // SAFETY: `ptr` came from `Box::into_raw`.
         drop(unsafe { Box::from_raw(ptr.cast::<XTestEngine>()) });
@@ -297,12 +293,7 @@ pub unsafe extern "C" fn sift_rs_xtest_drop(ptr: *mut c_void) {
 
 /// # Safety
 /// `ptr` must be a valid `XTestEngine`.
-pub unsafe extern "C" fn sift_rs_xtest_item_begin(
-    ptr: *mut c_void,
-    k: i32,
-    stream: i32,
-    nparts: i32,
-) {
+pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut c_void, k: i32, stream: i32, nparts: i32) {
     if ptr.is_null() || k < 0 || stream < 0 || nparts <= 0 {
         return;
     }
@@ -321,7 +312,7 @@ pub unsafe extern "C" fn sift_rs_xtest_item_begin(
 /// # Safety
 /// `ptr` must be a valid `XTestEngine`; `str_val` must hold `str_len` bytes when `is_text && str_len > 0`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_xtest_add_conj(
+pub unsafe fn sift_rs_xtest_add_conj(
     ptr: *mut c_void,
     k: i32,
     part_idx: i32,
@@ -365,7 +356,7 @@ pub unsafe extern "C" fn sift_rs_xtest_add_conj(
 
 /// # Safety
 /// `ptr` must be a valid `XTestEngine`.
-pub unsafe extern "C" fn sift_rs_xtest_item_commit(ptr: *mut c_void, k: i32, active: bool) {
+pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut c_void, k: i32, active: bool) {
     if ptr.is_null() || k < 0 {
         return;
     }
@@ -386,7 +377,7 @@ pub unsafe extern "C" fn sift_rs_xtest_item_commit(ptr: *mut c_void, k: i32, act
 
 /// # Safety
 /// `ptr` must be a valid `XTestEngine`.
-pub unsafe extern "C" fn sift_rs_xtest_nactive(ptr: *const c_void) -> i32 {
+pub unsafe fn sift_rs_xtest_nactive(ptr: *const c_void) -> i32 {
     if ptr.is_null() {
         return 0;
     }
@@ -472,7 +463,7 @@ unsafe fn eval_conj_chunk_ffi(
 /// # Safety
 /// All pointers must be valid for their declared sizes.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_xtest_eval_item(
+pub unsafe fn sift_rs_xtest_eval_item(
     ptr: *mut c_void,
     k: i32,
     ev: *const CSiftVec,

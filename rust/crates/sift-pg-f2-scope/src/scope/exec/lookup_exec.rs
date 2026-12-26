@@ -548,7 +548,7 @@ impl LookupAccum {
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_scope_lookup_emit(
+pub unsafe fn sift_rs_scope_lookup_emit(
     sp: *const c_void,
     sc: *mut c_void,
     dx: *const c_void,
@@ -659,7 +659,7 @@ unsafe extern "C" fn member_lookup_trampoline(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_scope_lookup_read_member(
+pub unsafe fn sift_rs_scope_lookup_read_member(
     sc: *mut c_void,
     sp: *const c_void,
     dx: *const c_void,

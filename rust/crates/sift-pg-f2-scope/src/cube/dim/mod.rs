@@ -62,7 +62,7 @@ unsafe fn key_hash(key: *const i64, nk: u32) -> u32 {
 
 /// # Safety
 /// `s`, `d`, `key`, and `found` must be valid pointers.
-pub unsafe extern "C" fn sift_sdim_search(
+pub unsafe fn sift_sdim_search(
     s: *const SiftScopeShapeC,
     d: *const SiftScopeDimC,
     key: *const i64,
@@ -148,7 +148,7 @@ unsafe fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: *const i64) -> *m
 
 /// # Safety
 /// `d` must be valid.
-pub unsafe extern "C" fn sift_sdim_release(d: *mut SiftScopeDimC) {
+pub unsafe fn sift_sdim_release(d: *mut SiftScopeDimC) {
     if d.is_null() {
         return;
     }
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_sdim_release(d: *mut SiftScopeDimC) {
 
 /// # Safety
 /// `s` and `d` must be valid.
-pub unsafe extern "C" fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
+pub unsafe fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
     // SAFETY: `s` and `d` are valid.
     let (sr, dr) = unsafe { (&*s, &mut *d) };
     if !dr.unsorted {
@@ -213,7 +213,7 @@ unsafe fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) {
 
 /// # Safety
 /// `d` must be valid.
-pub unsafe extern "C" fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
+pub unsafe fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
     // SAFETY: releases buffers and sets overflow flag.
     unsafe {
         sift_sdim_release(d);
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
 
 /// # Safety
 /// `s`, `d`, and `key` must be valid pointers.
-pub unsafe extern "C" fn sift_sdim_group_for(
+pub unsafe fn sift_sdim_group_for(
     s: *const SiftScopeShapeC,
     d: *mut SiftScopeDimC,
     key: *const i64,
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_sdim_group_for(
 
 /// # Safety
 /// `a`, `dd`, and `sd` must be valid pointers.
-pub unsafe extern "C" fn sift_sdim_merge(
+pub unsafe fn sift_sdim_merge(
     a: *const SiftScopeCubeAccC,
     dd: *mut SiftScopeDimC,
     sd: *mut SiftScopeDimC,

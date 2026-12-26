@@ -96,7 +96,7 @@ pub(crate) fn stage_del_index_reset_impl(st: *mut c_void) -> Result<(), SiftErro
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_stage_del_index_add(st: *mut c_void, i: c_int) {
+pub unsafe fn sift_stage_del_index_add(st: *mut c_void, i: c_int) {
     // SAFETY: `st` has valid `del_htab` and `dels` containing index `i`.
     unsafe {
         let cap = *st_del_htab_cap_mut(st) as usize;
@@ -108,7 +108,6 @@ pub unsafe extern "C" fn sift_stage_del_index_add(st: *mut c_void, i: c_int) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_find_delete(
     rel: *mut c_void,
     tid: u64,
@@ -135,7 +134,6 @@ pub unsafe extern "C" fn sift_stage_find_delete(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_delete_sub(st: *const c_void, tid: u64) -> u32 {
     let i = del_row(st, tid);
     if i < 0 {
@@ -150,16 +148,13 @@ pub unsafe extern "C" fn sift_stage_delete_sub(st: *const c_void, tid: u64) -> u
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_del_index_reset(
-    st: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_stage_del_index_reset(st: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, { stage_del_index_reset_impl(st) })
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_del_end_sub(
+pub unsafe fn sift_r3_stage_del_end_sub(
     st: *mut c_void,
     sub: u32,
     parent: u32,
@@ -221,7 +216,7 @@ pub unsafe extern "C" fn sift_r3_stage_del_end_sub(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_del_stream(
+pub unsafe fn sift_r3_stage_del_stream(
     st: *mut c_void,
     snap: *mut c_void,
     emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),

@@ -369,7 +369,7 @@ unsafe fn em_slot_to_cube(
 ///
 /// # Safety
 /// `a`, `slot`, and `r` must be valid; `map` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_em_slot_add_row(
+pub unsafe fn sift_rs_f2a_em_slot_add_row(
     a: *mut SiftEntityMonthAccC,
     slot: *mut c_char,
     r: *const SiftScopeRowsC,

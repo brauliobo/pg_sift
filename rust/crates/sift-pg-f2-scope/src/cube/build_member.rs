@@ -84,7 +84,7 @@ unsafe fn member_write(m: &mut SiftMembershipsC, err: *mut SiftErrBuf) -> SiftSt
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_sbld_run_uid(m: *mut SiftMembershipsC, member: i64) -> u32 {
+pub unsafe fn sift_sbld_run_uid(m: *mut SiftMembershipsC, member: i64) -> u32 {
     // SAFETY: `m` is valid.
     let mr = unsafe { &mut *m };
     if mr.no_uid || mr.nuniq > 64 {
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_sbld_run_uid(m: *mut SiftMembershipsC, member: i64
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_sbld_run_put(
+pub unsafe fn sift_sbld_run_put(
     m: *mut SiftMembershipsC,
     start: u32,
     len: u32,
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_sbld_run_put(
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_member_put(
+pub unsafe fn sift_rs_f2a_sbld_member_put(
     m: *mut SiftMembershipsC,
     ord: u32,
     run_idx: u32,
@@ -324,7 +324,7 @@ unsafe fn member_merge(
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_member_next(
+pub unsafe fn sift_rs_f2a_sbld_member_next(
     m: *mut SiftMembershipsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_member_next(
 ///
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sbld_member_sort(
+pub unsafe fn sift_rs_f2a_sbld_member_sort(
     m: *mut SiftMembershipsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

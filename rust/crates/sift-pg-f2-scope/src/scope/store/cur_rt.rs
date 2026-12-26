@@ -438,7 +438,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_delta_only(
         base,
         summaries: index,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     unsafe {

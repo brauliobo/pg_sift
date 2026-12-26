@@ -9,18 +9,18 @@ use sift_f2_agg::unnest::two_stream_exec::{
 use sift_vec::VEC_WORDS;
 
 /// Direct live C-ABI export of `sift_two_stream_outer_int_type` (`two_stream_spine.c`).
-pub extern "C" fn sift_two_stream_outer_int_type(t: u32) -> bool {
+pub fn sift_two_stream_outer_int_type(t: u32) -> bool {
     is_outer_int_type(t)
 }
 
 /// Direct live C-ABI export of `sift_two_stream_outer_fixed_type` (`two_stream_spine.c`).
-pub extern "C" fn sift_two_stream_outer_fixed_type(t: u32) -> bool {
+pub fn sift_two_stream_outer_fixed_type(t: u32) -> bool {
     is_outer_fixed_type(t)
 }
 
 /// # Safety
 /// `ht` must hold `ht_mask + 1` entries; `jk` must hold `nskeys` entries.
-pub unsafe extern "C" fn sift_rs_two_stream_spine_ht_insert(
+pub unsafe fn sift_rs_two_stream_spine_ht_insert(
     ht: *mut u32,
     ht_mask: u32,
     jk: *const i64,
@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_spine_ht_insert(
 /// # Safety
 /// All pointers must match their declared lengths.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_two_stream_spine_ht_probe(
+pub unsafe fn sift_rs_two_stream_spine_ht_probe(
     ht: *const u32,
     ht_mask: u32,
     join_keys: *const i64,
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_spine_ht_probe(
 /// # Safety
 /// All arrays must hold `narms` (`<= 32`) entries; `nroots_out` and `nchildren_out` must be writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_two_stream_build_rollup_dag(
+pub unsafe fn sift_rs_two_stream_build_rollup_dag(
     key_masks: *const u32,
     notnulls: *const u32,
     narms: i32,
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_build_rollup_dag(
 
 /// # Safety
 /// All slices must match their declared bounds.
-pub unsafe extern "C" fn sift_rs_unnest_dict_scatter_keep(
+pub unsafe fn sift_rs_unnest_dict_scatter_keep(
     codes: *const u32,
     valid0: *const u64,
     dict_n: u32,
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_unnest_dict_scatter_keep(
 /// # Safety
 /// All pointers must satisfy their documented lengths.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_unnest_dict_resolve_todo(
+pub unsafe fn sift_rs_unnest_dict_resolve_todo(
     eidx: *const u32,
     m: u32,
     codes: *const u32,
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_rs_unnest_dict_resolve_todo(
 /// # Safety
 /// All pointers must match their declared lengths (`width * (dict_n + 1)` and `width * m`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_unnest_dict_gather_fixed(
+pub unsafe fn sift_rs_unnest_dict_gather_fixed(
     dict_data: *const u8,
     dict_valid: *const u64,
     dict_n: u32,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_rs_unnest_dict_gather_fixed(
 
 /// # Safety
 /// `mask` must point to `VEC_WORDS` writable `u64`s.
-pub unsafe extern "C" fn sift_rs_unnest_fill_dense_mask(mask: *mut u64, m: u32) {
+pub unsafe fn sift_rs_unnest_fill_dense_mask(mask: *mut u64, m: u32) {
     if mask.is_null() {
         return;
     }

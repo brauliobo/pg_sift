@@ -256,7 +256,8 @@ fn scope_storage(base: *mut c_void, summaries: *mut c_void) -> crate::host::CSif
         base,
         summaries,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     }
 }
 

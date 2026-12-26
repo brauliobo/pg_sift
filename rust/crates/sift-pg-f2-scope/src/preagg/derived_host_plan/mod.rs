@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_derived_sources(
             -1,
             false,
             false,
-            crate::host::host().sift_bsort_bytes_cmp,
+            crate::host::sift_bsort_bytes_cmp,
             ptr::null_mut(),
         );
         let mut vis = [0u64; 73];

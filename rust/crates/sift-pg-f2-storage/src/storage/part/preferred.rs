@@ -52,13 +52,13 @@ fn rel_matches(rel: *mut c_void, st: &PreferredState) -> bool {
 
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_part_preferred_of(rel: *mut c_void) -> bool {
+pub unsafe fn sift_part_preferred_of(rel: *mut c_void) -> bool {
     PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
 }
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_prefer_extents`.
-pub unsafe extern "C" fn sift_rs_part_prefer_extents(
+pub unsafe fn sift_rs_part_prefer_extents(
     rel: *mut c_void,
     ext: *const CExtent,
     n: c_int,
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_rs_part_prefer_extents(
 
 /// # Safety
 /// `locator` must point to a readable `RelFileLocator`.
-pub unsafe extern "C" fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
+pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
     if locator.is_null() {
         return;
     }
@@ -128,10 +128,7 @@ pub unsafe extern "C" fn sift_part_discard_preferred(locator: *const CRelFileLoc
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_release_preferred`.
-pub unsafe extern "C" fn sift_rs_part_release_preferred(
-    rel: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_part_release_preferred(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let held = PREFERRED.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -159,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_part_release_preferred(
 
 /// # Safety
 /// `want` and `out` are valid writable pointers (`out` has space for all taken extents).
-pub unsafe extern "C" fn sift_part_take_preferred(
+pub unsafe fn sift_part_take_preferred(
     rel: *mut c_void,
     want: *mut u64,
     chunk: u64,

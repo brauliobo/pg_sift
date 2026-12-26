@@ -267,7 +267,7 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
 
 /// # Safety
 /// `hx`, `gd`, and `res` must be valid.
-pub unsafe extern "C" fn sift_hybrid_pass_freeze_gd(
+pub unsafe fn sift_hybrid_pass_freeze_gd(
     hx: *const CSiftHybridCtx,
     gd: *mut CGranuleDesc,
     res: *mut CSiftCompactResult,
@@ -377,7 +377,7 @@ pub(super) unsafe fn part_key_bounds(
 
 /// # Safety
 /// `hx`, `in_part`, `lo`, and `hi` must be valid.
-pub unsafe extern "C" fn sift_hybrid_granule_key_bounds(
+pub unsafe fn sift_hybrid_granule_key_bounds(
     hx: *const CSiftHybridCtx,
     in_part: *const CSiftHybridIn,
     g: u32,

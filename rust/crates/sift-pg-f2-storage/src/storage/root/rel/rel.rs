@@ -111,14 +111,12 @@ use super::prims::{
     sift_f2s3_rel_val_info,
 };
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_def_kind(d: *const c_void) -> i32 {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
     def_kind(info.store)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_def_hint(d: *const c_void) -> u8 {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
@@ -184,7 +182,6 @@ pub unsafe extern "C" fn sift_f2_def_top_key(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_def_map_key(d: *const c_void) -> bool {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };

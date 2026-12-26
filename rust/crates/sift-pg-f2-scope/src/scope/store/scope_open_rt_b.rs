@@ -418,7 +418,8 @@ pub(crate) unsafe extern "C" fn sift_f2_scope_layout(
         base: rel,
         summaries: rel,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     unsafe { sift_f2_scope_layout_storage(&st, ord, out) }
 }
@@ -485,7 +486,8 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
         base: rel,
         summaries: summary,
         summary_gen,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     let sc = unsafe {
         sift_f2_scope_open_storage(

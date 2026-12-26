@@ -25,7 +25,7 @@ unsafe fn advance_secheap(
 ///
 /// # Safety
 /// `job`, `cuts` (for `np`), and `n_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_split(
+pub unsafe fn sift_rs_f2a_em_split(
     job: *const c_void,
     cuts: *mut i64,
     np: u32,
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_split(
 ///
 /// # Safety
 /// `eo` and `sec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_stitch(
+pub unsafe fn sift_rs_f2a_em_stitch(
     eo: *mut EmOutC,
     sec: *const SiftScopeSectionC,
     err: *mut SiftErrBuf,
@@ -458,7 +458,7 @@ unsafe fn em_merge_sections_impl(
 ///
 /// # Safety
 /// `secs` (for `nsecs`) and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_merge_sections(
+pub unsafe fn sift_rs_f2a_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     out: *mut c_void,
@@ -567,7 +567,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_em_merge_filtered_parts(
 ///
 /// # Safety
 /// `extras` (for `nextras`) and `out` must be valid; other pointers may be null.
-pub unsafe extern "C" fn sift_rs_f2a_em_merge_filtered(
+pub unsafe fn sift_rs_f2a_em_merge_filtered(
     old_sec: *const SiftScopeSectionC,
     drop_ents: *const i64,
     ndrop: u32,

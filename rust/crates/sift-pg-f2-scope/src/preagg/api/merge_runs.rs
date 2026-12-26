@@ -130,7 +130,7 @@ use sift_pg_core::sys::runtime::spool::sift_spool_read;
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_merge_gran_dv_clean(
+pub unsafe fn sift_merge_gran_dv_clean(
     r: *const SiftDerivedRecord,
     gmap: *const CSiftCompactLineageGran,
     out_gran: u32,
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_merge_gran_dv_clean(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_merge_gran_clean(
+pub unsafe fn sift_merge_gran_clean(
     index: *mut c_void,
     r: *const SiftDerivedRecord,
     src: *const SiftCompactLineageSrcC,
@@ -204,7 +204,7 @@ pub unsafe extern "C" fn sift_merge_gran_clean(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_merge_sources_sliced(
+pub unsafe fn sift_merge_sources_sliced(
     lin: *const CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
 ) -> bool {
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_merge_sources_sliced(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_merge_build_gran_runs(
+pub unsafe fn sift_merge_build_gran_runs(
     index: *mut c_void,
     spec: *const c_void,
     lin: *const CSiftCompactLineageView,
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_merge_build_gran_runs(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_merge_emit_carried_run(
+pub unsafe fn sift_merge_emit_carried_run(
     base_rel: *mut c_void,
     base_part: *const c_void,
     desc: *const SiftPartDesc,
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_merge_emit_carried_run(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_merge_try_col_lineage_carry(
+pub unsafe fn sift_merge_try_col_lineage_carry(
     spec: *const c_void,
     desc: *const SiftPartDesc,
     lin: *const CSiftCompactLineageView,
@@ -525,7 +525,7 @@ pub unsafe extern "C" fn sift_merge_try_col_lineage_carry(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_merge_lookup_plan_begin(
+pub unsafe fn sift_merge_lookup_plan_begin(
     p: *mut CMergeLookupPlan,
     index: *mut c_void,
     spec: *const c_void,
@@ -550,7 +550,7 @@ pub unsafe extern "C" fn sift_merge_lookup_plan_begin(
 ///
 /// # Safety
 /// `p` may be null.
-pub unsafe extern "C" fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
+pub unsafe fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
     if p.is_null() {
         return;
     }
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_merge_lookup_check_slot(
+pub unsafe fn sift_merge_lookup_check_slot(
     p: *mut CMergeLookupPlan,
     r: *const SiftDerivedRecord,
     pslot: u32,
@@ -672,7 +672,7 @@ pub unsafe extern "C" fn sift_merge_lookup_check_slot(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_merge_lineage_gmap(
+pub unsafe fn sift_merge_lineage_gmap(
     lin: *const CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
     ng: u32,
@@ -774,7 +774,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
 ///
 /// # Safety
 /// `a` and `b` must be valid.
-pub unsafe extern "C" fn sift_merge_lookup_headers_match(
+pub unsafe fn sift_merge_lookup_headers_match(
     a: *const SiftDerivedListPart,
     b: *const SiftDerivedListPart,
 ) -> bool {

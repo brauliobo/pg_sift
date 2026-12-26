@@ -55,7 +55,7 @@ unsafe fn order_view<'a>(order: *const SiftTopKOrderC) -> Option<TopKOrderView<'
 
 /// # Safety
 /// `h` must be valid; `size` must point to an array of at least `cap` `usize` values.
-pub unsafe extern "C" fn sift_mheap_init(h: *mut SiftMaxHeapC, cap: u32, size: *const usize) {
+pub unsafe fn sift_mheap_init(h: *mut SiftMaxHeapC, cap: u32, size: *const usize) {
     if h.is_null() {
         return;
     }
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_mheap_init(h: *mut SiftMaxHeapC, cap: u32, size: *
 
 /// # Safety
 /// `h` must be initialized; `size` must be valid for `cap` entries.
-pub unsafe extern "C" fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *const usize) {
+pub unsafe fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *const usize) {
     if h.is_null() {
         return;
     }
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *
 
 /// # Safety
 /// `h` must be initialized.
-pub unsafe extern "C" fn sift_mheap_free(h: *mut SiftMaxHeapC) {
+pub unsafe fn sift_mheap_free(h: *mut SiftMaxHeapC) {
     if h.is_null() {
         return;
     }
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_mheap_free(h: *mut SiftMaxHeapC) {
 
 /// # Safety
 /// `h` must be initialized and `k < h.cap`.
-pub unsafe extern "C" fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
+pub unsafe fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
     if h.is_null() {
         return;
     }
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
 
 /// # Safety
 /// `h` must be initialized and `k < h.cap`.
-pub unsafe extern "C" fn sift_mheap_remove(h: *mut SiftMaxHeapC, k: u32) {
+pub unsafe fn sift_mheap_remove(h: *mut SiftMaxHeapC, k: u32) {
     if h.is_null() {
         return;
     }
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_mheap_remove(h: *mut SiftMaxHeapC, k: u32) {
 
 /// # Safety
 /// `h` must be valid.
-pub unsafe extern "C" fn sift_mheap_top(h: *const SiftMaxHeapC) -> u32 {
+pub unsafe fn sift_mheap_top(h: *const SiftMaxHeapC) -> u32 {
     if h.is_null() {
         return u32::MAX;
     }
@@ -183,10 +183,7 @@ pub unsafe extern "C" fn sift_mheap_top(h: *const SiftMaxHeapC) -> u32 {
 
 /// # Safety
 /// `a` and `b` must be valid pointers to `SiftScopeNewestC`.
-pub unsafe extern "C" fn sift_newest_cmp(
-    a: *const SiftScopeNewestC,
-    b: *const SiftScopeNewestC,
-) -> i32 {
+pub unsafe fn sift_newest_cmp(a: *const SiftScopeNewestC, b: *const SiftScopeNewestC) -> i32 {
     // SAFETY: caller passes valid pointers.
     let (ar, br) = unsafe { (&*a, &*b) };
     newest_cmp(&ar.as_newest(), &br.as_newest())
@@ -196,7 +193,7 @@ pub unsafe extern "C" fn sift_newest_cmp(
 ///
 /// # Safety
 /// `o` must be valid; `cx` must be null or a valid `MemoryContext`.
-pub unsafe extern "C" fn sift_rs_f2a_topk_order_add(
+pub unsafe fn sift_rs_f2a_topk_order_add(
     o: *mut SiftTopKOrderC,
     cx: *mut HostMemCtx,
     base: u32,
@@ -229,7 +226,7 @@ pub unsafe extern "C" fn sift_rs_f2a_topk_order_add(
 
 /// # Safety
 /// `h` must be valid.
-pub unsafe extern "C" fn sift_topk_truncated(h: *const SiftTopKHeapC) -> bool {
+pub unsafe fn sift_topk_truncated(h: *const SiftTopKHeapC) -> bool {
     // SAFETY: `h` is valid.
     let hr = unsafe { &*h };
     topk_truncated(hr.invalid, hr.dropped, hr.depth)
@@ -237,7 +234,7 @@ pub unsafe extern "C" fn sift_topk_truncated(h: *const SiftTopKHeapC) -> bool {
 
 /// # Safety
 /// `h` must be valid.
-pub unsafe extern "C" fn sift_topk_invalidate(h: *mut SiftTopKHeapC) {
+pub unsafe fn sift_topk_invalidate(h: *mut SiftTopKHeapC) {
     // SAFETY: `h` is valid.
     let hr = unsafe { &mut *h };
     hr.n = 0;
@@ -248,7 +245,7 @@ pub unsafe extern "C" fn sift_topk_invalidate(h: *mut SiftTopKHeapC) {
 
 /// # Safety
 /// `h` must be valid.
-pub unsafe extern "C" fn sift_topk_wants(h: *mut SiftTopKHeapC, time: i64) -> bool {
+pub unsafe fn sift_topk_wants(h: *mut SiftTopKHeapC, time: i64) -> bool {
     // SAFETY: `h` is valid; when `n > 0`, `hr.e` points to the root element.
     let (hr, root_time) = unsafe {
         let hr = &mut *h;
@@ -264,7 +261,7 @@ pub unsafe extern "C" fn sift_topk_wants(h: *mut SiftTopKHeapC, time: i64) -> bo
 
 /// # Safety
 /// `h` must be valid.
-pub unsafe extern "C" fn sift_topk_offer_excl(
+pub unsafe fn sift_topk_offer_excl(
     h: *mut SiftTopKHeapC,
     time: i64,
     gidx: u32,
@@ -307,7 +304,7 @@ pub unsafe extern "C" fn sift_topk_offer_excl(
 
 /// # Safety
 /// `h` must be valid.
-pub unsafe extern "C" fn sift_topk_release(h: *mut SiftTopKHeapC) {
+pub unsafe fn sift_topk_release(h: *mut SiftTopKHeapC) {
     if h.is_null() {
         return;
     }
@@ -324,7 +321,7 @@ pub unsafe extern "C" fn sift_topk_release(h: *mut SiftTopKHeapC) {
 
 /// # Safety
 /// `h` must be valid.
-pub unsafe extern "C" fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
+pub unsafe fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
     // SAFETY: `h` is valid; `hr.e` spans `hr.n` entries when non-empty.
     let (entries, excl_bits, ord) = unsafe {
         let hr = &*h;
@@ -342,7 +339,7 @@ pub unsafe extern "C" fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
 ///
 /// # Safety
 /// `h`, `out`, and `n_out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_topk_write(
+pub unsafe fn sift_rs_f2a_topk_write(
     h: *const SiftTopKHeapC,
     wide: bool,
     out: *mut c_void,

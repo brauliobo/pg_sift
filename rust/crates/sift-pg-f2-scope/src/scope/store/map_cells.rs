@@ -68,7 +68,7 @@ pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 ///
 /// # Safety
 /// `p`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_map_strings(
+pub unsafe fn sift_rs_f2b_map_strings(
     p: *mut c_void,
     out: *mut *const CMapDispatch,
     err: *mut SiftErrBuf,
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_rs_f2b_map_strings(
 ///
 /// # Safety
 /// `p`, `s`, `m`, `code_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_map_part_code(
+pub unsafe fn sift_rs_f2b_map_part_code(
     p: *mut c_void,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_rs_f2b_map_part_code(
 ///
 /// # Safety
 /// `local`, `d`, and `proj` must be valid pointers.
-pub unsafe extern "C" fn sift_f2s_map_local_codes(
+pub unsafe fn sift_f2s_map_local_codes(
     local: *mut CMapDispatch,
     d: *const CSiftGranuleDict,
     proj: *mut CSiftMapProjection,
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_f2s_map_local_codes(
 ///
 /// # Safety
 /// `rel`, `pp`, `counts`, `inexact`, `covered_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2b_map_accum_cells(
+pub unsafe fn sift_rs_f2b_map_accum_cells(
     rel: *mut c_void,
     pp: *const c_void,
     cube: i32,
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_f2b_map_accum_cells(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2b_granule_cells(
+pub unsafe fn sift_rs_f2b_granule_cells(
     p: *mut c_void,
     s: *mut c_void,
     g: u32,
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_rs_f2b_granule_cells(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2b_scope_cells(
+pub unsafe fn sift_rs_f2b_scope_cells(
     sc: *mut c_void,
     rows: *const CSiftScopeNewest,
     nrows: i32,

@@ -237,7 +237,7 @@ unsafe fn write_block_vec(
 ///
 /// # Safety
 /// `out`, `recs`, and `flags_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_topk_write(
+pub unsafe fn sift_rs_f2a_scope_topk_write(
     out: *mut c_void,
     recs: *mut SiftKeyRecC,
     nrecs: u32,

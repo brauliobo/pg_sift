@@ -61,7 +61,7 @@ fn encode_member_grans(
 ///
 /// # Safety
 /// `w`, `out_pool`, and `out_sec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_mw_serialize(
+pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
     w: *mut SiftMpostWriterC,
     out_pool: *mut c_void,
     out_sec: *mut SiftScopeSectionC,
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_f2a_mpost_mw_serialize(
 ///
 /// # Safety
 /// `w` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_mw_close(
+pub unsafe fn sift_rs_f2a_mpost_mw_close(
     w: *mut SiftMpostWriterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -574,7 +574,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_mpost_finish_ver(
 ///
 /// # Safety
 /// All non-null pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_finish(
+pub unsafe fn sift_rs_f2a_mpost_finish(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
@@ -640,7 +640,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_mpost_finish_source(
 ///
 /// # Safety
 /// `cur` must be valid.
-pub unsafe extern "C" fn sift_f2a_mpost_skip_gran_list(cur: *mut WireCurC, is_v2: bool) -> bool {
+pub unsafe fn sift_f2a_mpost_skip_gran_list(cur: *mut WireCurC, is_v2: bool) -> bool {
     // SAFETY: `cur` is valid.
     let cr = unsafe { &mut *cur };
     let tag = cr.get_var();

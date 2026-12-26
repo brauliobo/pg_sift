@@ -282,7 +282,6 @@ fn cell_alone(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
     let gb = CGbufPtr(gb_p.cast());
     // SAFETY: updates refcount and holds cache LRU slot when transitioning 1 -> 2.
@@ -298,7 +297,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
     let gb = CGbufPtr(gb_p.cast_mut().cast());
     // SAFETY: queries allocated bytes for `gb.cx()`.
@@ -307,7 +305,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
     let gb = CGbufPtr(gb_p.cast());
     // SAFETY: decrements refcount and fires idle/delete hooks on transitions to 1 or 0.
@@ -401,7 +398,7 @@ pub unsafe extern "C" fn sift_r3_pin_tidx(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_tids`.
-pub unsafe extern "C" fn sift_f2_gbuf_tids(p_0: *mut c_void) -> *const u64 {
+pub unsafe fn sift_f2_gbuf_tids(p_0: *mut c_void) -> *const u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(
@@ -429,7 +426,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_tids(
 ///
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_row_next`.
-pub unsafe extern "C" fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -> c_int {
+pub unsafe fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), -1, |r, eb| {
@@ -442,7 +439,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, afte
 ///
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_row_of`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int {
     // SAFETY: delegates to `sift_f2_gbuf_row_next` with `after = -1`.
     unsafe { sift_f2_gbuf_row_next(gb_p, tid, -1) }
@@ -450,7 +446,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_i
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_gbuf_row_next(
+pub unsafe fn sift_r3_gbuf_row_next(
     gb_p: *mut c_void,
     tid: u64,
     after: c_int,
@@ -469,7 +465,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_row_next(
 ///
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_decode`.
-pub unsafe extern "C" fn sift_f2_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int) {
+pub unsafe fn sift_f2_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {

@@ -14,7 +14,7 @@ use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey, CUniqLookup};
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_uniq_shm_reserve`.
-pub unsafe extern "C" fn sift_uniq_shm_reserve(
+pub unsafe fn sift_uniq_shm_reserve(
     k: *const CUniqKey,
     xid: u32,
     tid: *const CItemPointerData,
@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_f2_unique_order_matches(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_order_begin`.
-pub unsafe extern "C" fn sift_f2_unique_order_begin(
+pub unsafe fn sift_f2_unique_order_begin(
     heap: *mut c_void,
     index: *mut c_void,
     f: *const c_void,
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_f2_unique_build_end(u: *mut c_void, partial: bool)
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_lookup`.
-pub unsafe extern "C" fn sift_f2_unique_lookup(
+pub unsafe fn sift_f2_unique_lookup(
     scan: *mut c_void,
     cx: *mut c_void,
     out: *mut CUniqLookup,

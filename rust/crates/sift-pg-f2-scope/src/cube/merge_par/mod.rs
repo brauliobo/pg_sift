@@ -170,7 +170,7 @@ unsafe fn key_weight(
 ///
 /// # Safety
 /// `plan` and `ok_out` must be valid; `job` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scope_par_merge_plan(
+pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     job: *const SiftScopeMergeJobC,
     np: i32,
     plan: *mut SiftScopeParMergePlanC,

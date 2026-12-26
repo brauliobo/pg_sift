@@ -118,7 +118,7 @@ thread_local! {
 
 /// # Safety
 /// Returns a pointer to thread-local blocked section stats (single-backend PG model).
-pub unsafe extern "C" fn sift_blocked_sec_stats() -> *const CBlockedSecStats {
+pub unsafe fn sift_blocked_sec_stats() -> *const CBlockedSecStats {
     let snap = CBlockedSecStats {
         dir_opens: STAT_DIR_OPENS.load(Ordering::Relaxed),
         blocks_decoded: STAT_BLOCKS_DECODED.load(Ordering::Relaxed),
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_blocked_sec_stats() -> *const CBlockedSecStats {
 }
 
 /// Resets blocked-section test counters.
-pub extern "C" fn sift_blocked_sec_stats_reset() {
+pub fn sift_blocked_sec_stats_reset() {
     STAT_DIR_OPENS.store(0, Ordering::Relaxed);
     STAT_BLOCKS_DECODED.store(0, Ordering::Relaxed);
     STAT_CACHE_HITS.store(0, Ordering::Relaxed);
@@ -643,7 +643,7 @@ unsafe fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
 
 /// # Safety
 /// `dir` is a valid `SiftSecBlockDir*`.
-pub unsafe extern "C" fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
+pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
     if dir.is_null() {
         0
     } else {

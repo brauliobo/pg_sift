@@ -288,7 +288,7 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
 ///
 /// # Safety
 /// `sec` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_scope_absorbed_read(
+pub unsafe fn sift_rs_f2a_scope_absorbed_read(
     sec: *const c_void,
     out: *mut SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_absorbed_read(
 ///
 /// # Safety
 /// `out` and `a` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_scope_absorbed_write(
+pub unsafe fn sift_rs_f2a_scope_absorbed_write(
     out: *mut c_void,
     a: *const SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
@@ -523,7 +523,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
 ///
 /// # Safety
 /// `a` and `keep` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_absorbed_keep(
+pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
     a: *mut SiftScopeAbsorbedC,
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_absorbed_keep(
 
 /// # Safety
 /// `a` may be null or valid.
-pub unsafe extern "C" fn sift_scope_absorbed_delta(
+pub unsafe fn sift_scope_absorbed_delta(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
 ) -> *const SiftScopeAbsorbedDeltaC {

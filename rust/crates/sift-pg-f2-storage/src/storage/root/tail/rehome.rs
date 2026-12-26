@@ -480,11 +480,7 @@ pub(super) unsafe fn run_rehome_impl(rel: *mut c_void) -> Result<(bool, bool), S
 
 /// # Safety
 /// `rel` and `meta` must be valid.
-pub unsafe extern "C" fn sift_f2_reclaimable_blocks(
-    rel: *mut c_void,
-    meta: *const c_void,
-    top: u32,
-) -> u64 {
+pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut c_void, meta: *const c_void, top: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, 0u64, |out, eb| {
@@ -501,7 +497,7 @@ pub unsafe extern "C" fn sift_f2_reclaimable_blocks(
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_f2_tail_rehome_settled(rel: *mut c_void) -> bool {
+pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut c_void) -> bool {
     // SAFETY: `sift_rehome_stats.reason` is null or a static C string.
     let reason = unsafe { (*sift_f2s3_tail_stats_ptr()).reason };
     if reason.is_null() {

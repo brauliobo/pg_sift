@@ -314,17 +314,8 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
 }
 
 /// # Safety
-/// `del` must point to a valid `SiftCompactDeletes`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_deletes_reserve(del: *mut CSiftCompactDeletes, more: i64) {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
-    unsafe { run_pg_call(ptr::null_mut(), || reserve_deletes_inner(del, more)) };
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_meanwhile`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_collect_meanwhile(
+pub unsafe fn sift_compact_collect_meanwhile(
     rel: *mut c_void,
     part_id: u32,
     d: *const CSiftPartDesc,
@@ -408,7 +399,7 @@ pub unsafe extern "C" fn sift_compact_collect_meanwhile(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_settled_dead`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_collect_settled_dead(
+pub unsafe fn sift_compact_collect_settled_dead(
     rel: *mut c_void,
     part_id: u64,
     d: *const CSiftPartDesc,
@@ -462,7 +453,7 @@ pub unsafe extern "C" fn sift_compact_collect_settled_dead(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_unsettled_dead`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_collect_unsettled_dead(
+pub unsafe fn sift_compact_collect_unsettled_dead(
     rel: *mut c_void,
     part_id: u64,
     d: *const CSiftPartDesc,
@@ -554,8 +545,7 @@ pub unsafe extern "C" fn sift_compact_collect_unsettled_dead(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_adopt_deletes`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_adopt_deletes(
+pub unsafe fn sift_compact_adopt_deletes(
     rel: *mut c_void,
     part_id: u64,
     del: *const CSiftCompactDeletes,
@@ -764,7 +754,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
 #[cfg(feature = "testing")]
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_meanwhile`.
-pub unsafe extern "C" fn sift_compact_test_delete_meanwhile(
+pub unsafe fn sift_compact_test_delete_meanwhile(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,

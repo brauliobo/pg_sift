@@ -370,7 +370,7 @@ unsafe fn mpost_validate_part(
 ///
 /// # Safety
 /// `s` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mpost_check(
+pub unsafe fn sift_rs_f2a_mpost_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,

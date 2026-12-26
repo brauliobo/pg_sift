@@ -158,7 +158,7 @@ pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) 
 
 // ---- 1. Compressed-Chunk Filter Pushdown ----
 
-pub unsafe extern "C" fn sift_cf_cc_filter_live(
+pub unsafe fn sift_cf_cc_filter_live(
     cc: *const c_void,
     t: *const SiftCfTest,
     live: *const u64,
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_dyn_builder_end_row(b: *mut c_void) {
     }
 }
 
-pub unsafe extern "C" fn sift_dyn_builder_put_null(b: *mut c_void, key: *const c_char, klen: u32) {
+pub unsafe fn sift_dyn_builder_put_null(b: *mut c_void, key: *const c_char, klen: u32) {
     if !b.is_null() {
         unsafe { sift_rs_dyn_builder_put_null(handle_rs(b), key, klen) };
     }
@@ -376,7 +376,7 @@ pub unsafe extern "C" fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats 
     unsafe { sift_rs_dyn_part_stats(handle_rs(p)) }
 }
 
-pub unsafe extern "C" fn sift_dyn_part_attno(p: *const c_void) -> i16 {
+pub unsafe fn sift_dyn_part_attno(p: *const c_void) -> i16 {
     unsafe { sift_rs_dyn_part_attno(handle_rs(p)) }
 }
 

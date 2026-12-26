@@ -445,8 +445,7 @@ pub unsafe extern "C" fn sift_key_marks_finish(
 
 /// # Safety
 /// `blob` must be readable for `len` bytes; `spec` and `km` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_key_marks_open(
+pub unsafe fn sift_key_marks_open(
     blob: *const c_void,
     len: u64,
     spec: *const SiftKeySpec,

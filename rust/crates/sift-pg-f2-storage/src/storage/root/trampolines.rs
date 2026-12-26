@@ -37,8 +37,7 @@ use crate::f2::storage::part::skip_probe::{
     sift_rs_skip_query,
 };
 use crate::f2::storage::part::tid::{
-    CTidHashHit, CTidHashMatchFn, CTidHashProbe, sift_rs_tid_hash_check, sift_rs_tid_hash_find,
-    sift_rs_tid_hash_probe,
+    CTidHashHit, CTidHashMatchFn, CTidHashProbe, sift_rs_tid_hash_find, sift_rs_tid_hash_probe,
 };
 use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_try_seal};
 
@@ -64,7 +63,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_join(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_granule_state_serialize_cols`.
-pub unsafe extern "C" fn sift_granule_state_serialize_cols(
+pub unsafe fn sift_granule_state_serialize_cols(
     entries: *const GranuleState,
     count: u32,
     cols: *const GranuleColDigest,
@@ -112,7 +111,7 @@ pub unsafe extern "C" fn sift_granule_state_read(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_granule_state_ensure_compat`.
-pub unsafe extern "C" fn sift_granule_state_ensure_compat(rel: *mut c_void) {
+pub unsafe fn sift_granule_state_ensure_compat(rel: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_rs_call(rel, |eb| sift_rs_granule_state_ensure_compat(rel, eb)) };
 }
@@ -201,7 +200,7 @@ pub unsafe extern "C" fn sift_f2_scan_pin(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_exc_blocks_part_pred`.
-pub unsafe extern "C" fn sift_f2_exc_blocks_part_pred(
+pub unsafe fn sift_f2_exc_blocks_part_pred(
     rel: *mut c_void,
     part: *const c_void,
     def: *const CColDef,
@@ -220,7 +219,7 @@ pub unsafe extern "C" fn sift_f2_exc_blocks_part_pred(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_exc_has_wide_blob`.
-pub unsafe extern "C" fn sift_f2_exc_has_wide_blob(rel: *mut c_void, part: *const c_void) -> bool {
+pub unsafe fn sift_f2_exc_has_wide_blob(rel: *mut c_void, part: *const c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
@@ -353,7 +352,7 @@ pub unsafe extern "C" fn sift_part_blocked_decompress_all(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_decoded_size`.
-pub unsafe extern "C" fn sift_part_decoded_size(
+pub unsafe fn sift_part_decoded_size(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -421,17 +420,8 @@ pub unsafe extern "C" fn sift_part_publish_caps(
 }
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tid_hash_check`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tid_hash_check(rel: *mut c_void, part: *const c_void, nrows: u64) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_tid_hash_check(rel, part, nrows, eb)) };
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tid_hash_find`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tid_hash_find(
+pub unsafe fn sift_tid_hash_find(
     rel: *mut c_void,
     part: *const c_void,
     nrows: u64,
@@ -449,8 +439,7 @@ pub unsafe extern "C" fn sift_tid_hash_find(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_tid_hash_probe`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tid_hash_probe(
+pub unsafe fn sift_tid_hash_probe(
     rel: *mut c_void,
     part: *const c_void,
     dir: *const CGranuleDesc,
@@ -528,7 +517,7 @@ pub unsafe extern "C" fn sift_skip_query(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_skip_probe_kind`.
-pub unsafe extern "C" fn sift_skip_probe_kind(
+pub unsafe fn sift_skip_probe_kind(
     rel: *mut c_void,
     part: *const c_void,
     r: *mut CSkipReader,

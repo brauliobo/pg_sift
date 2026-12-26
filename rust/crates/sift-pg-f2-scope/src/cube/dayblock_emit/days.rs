@@ -174,7 +174,7 @@ unsafe fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
 /// # Safety
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_emit_dayblocks_key(
+pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     key_ord: u32,
     r: *const SiftKeyRecC,
     out: *mut c_void,

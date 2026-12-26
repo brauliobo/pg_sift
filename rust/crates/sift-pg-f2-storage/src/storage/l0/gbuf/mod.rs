@@ -81,7 +81,7 @@ pub use self::{
 /// # Safety
 /// `parent`, `name`, and `err` must be valid PG pointers.
 #[inline]
-pub unsafe extern "C" fn sift_r3_gb_cache_create_cx_in(
+pub unsafe fn sift_r3_gb_cache_create_cx_in(
     parent: *mut c_void,
     name: *const c_char,
     err: *mut SiftErrBuf,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_r3_gb_cache_create_cx_in(
 /// # Safety
 /// `rel`, `part`, `dst`, and `err` must uphold `sift_r3_part_read_bytes` invariants.
 #[inline]
-pub unsafe extern "C" fn sift_r3_gb_part_read_bytes_no_page_try(
+pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
     rel: *mut c_void,
     part: *const c_void,
     off: u64,
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_r3_gb_part_read_bytes_no_page_try(
 /// # Safety
 /// `rel`, `part`, `ranges`, `dst`, and `err` must uphold `sift_r3_part_read_ranges` invariants.
 #[inline]
-pub unsafe extern "C" fn sift_r3_gb_part_read_ranges_no_page_try(
+pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     rel: *mut c_void,
     part: *const c_void,
     ranges: *const CByteRange,
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn sift_r3_gb_part_read_ranges_no_page_try(
 /// # Safety
 /// Caller upholds `sift_rs_granule_open_part` C-ABI preconditions.
 #[inline]
-pub unsafe extern "C" fn sift_r3_gb_granule_open_part_try(
+pub unsafe fn sift_r3_gb_granule_open_part_try(
     rel: *mut c_void,
     part: *const c_void,
     rec: *const c_char,

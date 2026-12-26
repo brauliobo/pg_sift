@@ -191,7 +191,6 @@ pub unsafe extern "C" fn sift_pin_win_refused(w: *const c_void) -> u32 {
     unsafe { (*w.cast::<PinWin>()).refused }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_rows(w: *const c_void) -> u64 {
     unsafe { (*w.cast::<PinWin>()).rows }
 }
@@ -202,12 +201,10 @@ pub unsafe extern "C" fn sift_pin_win_slot(w: *const c_void, item: u32) -> *cons
     (&raw const wr.slots[(item % wr.nslots) as usize]).cast()
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_slot_nrows(sl: *const c_void) -> u32 {
     unsafe { u32::from((*sl.cast::<CPinSlot>()).nrows) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_slot_job(sl: *const c_void) -> u32 {
     unsafe { (*sl.cast::<CPinSlot>()).job }
 }
@@ -221,17 +218,14 @@ pub unsafe extern "C" fn sift_pin_memo_new(a: *mut c_void) -> *mut c_void {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_serial_head(w: *mut c_void, n: u32) {
     unsafe { (*w.cast::<PinWin>()).head = n };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_track_zone(w: *mut c_void, leaf: c_int) {
     unsafe { (*w.cast::<PinWin>()).zone_leaf = leaf };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_job_zone(
     w: *const c_void,
     job: u32,
@@ -249,7 +243,6 @@ pub unsafe extern "C" fn sift_pin_win_job_zone(
     j.zone_ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_zone_range(
     w: *const c_void,
     min: *mut i64,

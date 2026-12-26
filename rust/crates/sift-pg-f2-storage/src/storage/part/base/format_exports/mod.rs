@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_part_build_desc(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_part_write_header_page(
+pub unsafe fn sift_r3_part_write_header_page(
     rel: *mut c_void,
     hdr_blk: u32,
     hdr_ver: u16,
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_part_write_version(p_0: *mut c_void, p_1: u32) -> 
     }
 }
 
-pub unsafe extern "C" fn sift_r3_part_write_version(
+pub unsafe fn sift_r3_part_write_version(
     rel: *mut c_void,
     fmt21_flags: u32,
     out: *mut u16,
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_part_write_cost(p_0: *mut c_void, p_1: u64, p_2: u
     }
 }
 
-pub unsafe extern "C" fn sift_r3_part_write_cost(
+pub unsafe fn sift_r3_part_write_cost(
     rel: *mut c_void,
     pages: u64,
     ninline: u32,
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_r3_part_write_cost(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_admission_accept(
+pub unsafe fn sift_r3_part_admission_accept(
     rel: *mut c_void,
     adm: *const CPartAdmission,
     bytes: u64,
@@ -250,8 +250,7 @@ pub unsafe extern "C" fn sift_r3_part_admission_accept(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_r3_part_write(
+pub unsafe fn sift_r3_part_write(
     rel: *mut c_void,
     input: *const CPartIn,
     out: *mut CPartDesc,

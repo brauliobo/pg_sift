@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_batch_add(
 ///
 /// # Safety
 /// `b` and `head` must be valid writable pointers; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_batch_split(
+pub unsafe fn sift_rs_col_delta_batch_split(
     b: *mut CSiftColDeltaBatch,
     room: u32,
     next: u64,
@@ -385,7 +385,7 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(b: *const CSiftColDeltaBatch) ->
 ///
 /// # Safety
 /// All pointers must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_chain_append(
+pub unsafe fn sift_rs_col_delta_chain_append(
     w: *const c_void,
     a: *mut SiftColDeltaAnchor,
     b: *mut CSiftColDeltaBatch,
@@ -589,7 +589,7 @@ pub unsafe extern "C" fn sift_col_delta_check_link(
 ///
 /// # Safety
 /// `anchor`, `reader`, `out`, `out_why` must be valid; `prune` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_chain_read_pruned(
+pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     anchor: *const SiftColDeltaAnchor,
     reader: *const c_void,
     prune: *const c_void,
@@ -720,7 +720,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
 ///
 /// # Safety
 /// `last`, `ops`, `out` must be valid; `loc` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_judge(
+pub unsafe fn sift_rs_col_delta_judge(
     loc: *const c_void,
     tid: u64,
     cid: u32,

@@ -416,7 +416,7 @@ pub unsafe extern "C" fn sift_rs_fsm_eval_meta_batch_take(
 ///
 /// # Safety
 /// `out` holds `out_cap` writable `u32`s; `out_n` and `err` are writable.
-pub unsafe extern "C" fn sift_rs_fsm_expand_pool_window(
+pub unsafe fn sift_rs_fsm_expand_pool_window(
     lo: u32,
     mask: u32,
     pool_span: u32,
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_rs_fsm_slab_set_in_page(
 ///
 /// # Safety
 /// `loc` must be null or point to a valid `CRsRelLocator`.
-pub unsafe extern "C" fn sift_rs_fsm_meta_pool_forget(loc: *const CRsRelLocator) {
+pub unsafe fn sift_rs_fsm_meta_pool_forget(loc: *const CRsRelLocator) {
     // SAFETY: caller passes a valid `CRsRelLocator` pointer (or null).
     if let Some(l) = unsafe { loc.as_ref() } {
         DRY_POOLS.with(|cell| cell.borrow_mut().forget((*l).into()));
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_rs_fsm_meta_pool_forget(loc: *const CRsRelLocator)
 ///
 /// # Safety
 /// `loc` must point to a valid `CRsRelLocator`.
-pub unsafe extern "C" fn sift_rs_fsm_meta_pool_should_refill(
+pub unsafe fn sift_rs_fsm_meta_pool_should_refill(
     loc: *const CRsRelLocator,
     retry_every: u32,
 ) -> bool {
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn sift_rs_fsm_meta_pool_should_refill(
 ///
 /// # Safety
 /// `loc` must point to a valid `CRsRelLocator`.
-pub unsafe extern "C" fn sift_rs_fsm_meta_pool_set_dry(loc: *const CRsRelLocator, dry: bool) {
+pub unsafe fn sift_rs_fsm_meta_pool_set_dry(loc: *const CRsRelLocator, dry: bool) {
     // SAFETY: caller passes a valid `CRsRelLocator` pointer (or null).
     if let Some(l) = unsafe { loc.as_ref() } {
         DRY_POOLS.with(|cell| cell.borrow_mut().set_dry((*l).into(), dry));
@@ -501,7 +501,7 @@ pub unsafe extern "C" fn sift_rs_fsm_meta_pool_set_dry(loc: *const CRsRelLocator
 ///
 /// # Safety
 /// `loc` must point to a valid `CRsRelLocator`.
-pub unsafe extern "C" fn sift_rs_fsm_alloc_touch_track(loc: *const CRsRelLocator, subid: u32) {
+pub unsafe fn sift_rs_fsm_alloc_touch_track(loc: *const CRsRelLocator, subid: u32) {
     // SAFETY: caller passes a valid `CRsRelLocator` pointer.
     if let Some(l) = unsafe { loc.as_ref() } {
         ALLOC_TOUCHED.with(|cell| cell.borrow_mut().track((*l).into(), subid));
@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_fsm_alloc_touch_track(loc: *const CRsRelLocator
 ///
 /// # Safety
 /// `on_loc` must be a valid C callback or null.
-pub unsafe extern "C" fn sift_rs_fsm_alloc_touch_drain(
+pub unsafe fn sift_rs_fsm_alloc_touch_drain(
     clear_only: bool,
     on_loc: Option<unsafe extern "C" fn(*const CRsRelLocator)>,
 ) {
@@ -534,7 +534,7 @@ pub unsafe extern "C" fn sift_rs_fsm_alloc_touch_drain(
 ///
 /// # Safety
 /// `on_abort` must be a valid C callback or null.
-pub unsafe extern "C" fn sift_rs_fsm_alloc_touch_subxact(
+pub unsafe fn sift_rs_fsm_alloc_touch_subxact(
     is_abort: bool,
     subid: u32,
     parent_subid: u32,
@@ -570,7 +570,7 @@ pub(crate) unsafe fn sift_fsm_chain_memo_forget(loc: *const CRsRelLocator) {
 ///
 /// # Safety
 /// `loc` and `out_owner` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_fsm_chain_memo_find(
+pub unsafe fn sift_rs_fsm_chain_memo_find(
     loc: *const CRsRelLocator,
     head: u32,
     stamp: u64,
@@ -595,7 +595,7 @@ pub unsafe extern "C" fn sift_rs_fsm_chain_memo_find(
 ///
 /// # Safety
 /// `loc` is valid; `starts`, `ends`, `owners` hold `n` readable `u32`s.
-pub unsafe extern "C" fn sift_rs_fsm_chain_memo_put(
+pub unsafe fn sift_rs_fsm_chain_memo_put(
     loc: *const CRsRelLocator,
     head: u32,
     stamp: u64,
@@ -632,7 +632,7 @@ pub unsafe extern "C" fn sift_rs_fsm_chain_memo_put(
 ///
 /// # Safety
 /// `loc` must be a valid pointer.
-pub unsafe extern "C" fn sift_rs_fsm_chain_memo_with_free(
+pub unsafe fn sift_rs_fsm_chain_memo_with_free(
     loc: *const CRsRelLocator,
     head: u32,
     stamp: u64,
@@ -652,7 +652,7 @@ pub unsafe extern "C" fn sift_rs_fsm_chain_memo_with_free(
 ///
 /// # Safety
 /// `loc` must be a valid pointer.
-pub unsafe extern "C" fn sift_rs_fsm_chain_memo_set_free(
+pub unsafe fn sift_rs_fsm_chain_memo_set_free(
     loc: *const CRsRelLocator,
     head: u32,
     stamp: u64,

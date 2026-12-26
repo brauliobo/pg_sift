@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_r3_stage_row_source(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_part_get(
+pub unsafe fn sift_r3_stage_part_get(
     rel: *mut c_void,
     st: *mut c_void,
     key: *const u8,
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn sift_r3_stage_part_get(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_part_trim_tail(
+pub unsafe fn sift_r3_stage_part_trim_tail(
     st: *mut c_void,
     p_ptr: *mut CStagePart,
     err: *mut SiftErrBuf,
@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_r3_stage_part_trim_tail(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_part_mark_dropped(
+pub unsafe fn sift_r3_stage_part_mark_dropped(
     st: *mut c_void,
     p_ptr: *mut CStagePart,
     row_idx: u32,
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_r3_stage_part_mark_dropped(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_renew_part(
+pub unsafe fn sift_r3_stage_renew_part(
     st: *mut c_void,
     p_ptr: *mut CStagePart,
     err: *mut SiftErrBuf,
@@ -438,7 +438,7 @@ pub unsafe extern "C" fn sift_r3_stage_renew_part(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_forget_prefix(
+pub unsafe fn sift_r3_stage_forget_prefix(
     st: *mut c_void,
     p_ptr: *mut CStagePart,
     mut n: c_int,
@@ -472,10 +472,7 @@ pub unsafe extern "C" fn sift_r3_stage_forget_prefix(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_cancel_staged(
-    st: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_stage_cancel_staged(st: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let ndels = unsafe { *st_ndels_mut(st) } as usize;
@@ -548,7 +545,7 @@ pub unsafe extern "C" fn sift_r3_stage_cancel_staged(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_queue_update(
+pub unsafe fn sift_r3_stage_queue_update(
     st: *mut c_void,
     pool: *mut c_void,
     mut tid: u64,
@@ -617,7 +614,7 @@ pub unsafe extern "C" fn sift_r3_stage_queue_update(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_take_update(
+pub unsafe fn sift_r3_stage_take_update(
     st: *mut c_void,
     mut tid: u64,
     by: *mut CStageBy,
@@ -635,7 +632,7 @@ pub unsafe extern "C" fn sift_r3_stage_take_update(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_pop_update(
+pub unsafe fn sift_r3_stage_pop_update(
     st: *mut c_void,
     tid: *mut u64,
     by: *mut CStageBy,
@@ -657,7 +654,7 @@ pub unsafe extern "C" fn sift_r3_stage_pop_update(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_drain_updates(
+pub unsafe fn sift_r3_stage_drain_updates(
     rel: *mut c_void,
     st: *mut c_void,
     err: *mut SiftErrBuf,

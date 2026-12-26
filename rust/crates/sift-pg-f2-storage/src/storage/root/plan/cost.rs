@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
 
 /// # Safety
 /// `d` must point to a valid `SiftColDef`.
-pub unsafe extern "C" fn sift_f2_integer_leaf(d: *const c_void) -> bool {
+pub unsafe fn sift_f2_integer_leaf(d: *const c_void) -> bool {
     let mut col_type = 0u8;
     let mut path_empty = false;
     let mut lane = 0u8;

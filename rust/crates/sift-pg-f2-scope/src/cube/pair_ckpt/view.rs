@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
 ///
 /// # Safety
 /// `s` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_ent_route_iter_open(
+pub unsafe fn sift_rs_f2a_ent_route_iter_open(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_rs_f2a_ent_route_iter_open(
 ///
 /// # Safety
 /// `m` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_member_iter_open(
+pub unsafe fn sift_rs_f2a_scope_member_iter_open(
     m: *const SiftScopeMetaC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_member_iter_open(
 ///
 /// # Safety
 /// `cb` must be valid; iterators and counters may be null.
-pub unsafe extern "C" fn sift_rs_f2a_pair_iter_diff(
+pub unsafe fn sift_rs_f2a_pair_iter_diff(
     old_it: *mut SiftPairIterC,
     new_it: *mut SiftPairIterC,
     cb: *const c_void,
@@ -367,7 +367,7 @@ impl Pck2ProbeState {
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_lower_bound(
+pub unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
     arg: *mut c_void,
     member: i64,
     out: *mut u32,
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_lower_bound(
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_member_at(
+pub unsafe fn sift_rs_f2a_pck2_probe_member_at(
     arg: *mut c_void,
     pos: u32,
     out: *mut SiftScopeMemberSpanC,
@@ -438,7 +438,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_member_at(
 ///
 /// # Safety
 /// `arg` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_ordinal_at(
+pub unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
     arg: *mut c_void,
     pos: u64,
     out: *mut u32,
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_ordinal_at(
 ///
 /// # Safety
 /// `arg` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_key_at(arg: *mut c_void, pos: u32) -> i64 {
+pub unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut c_void, pos: u32) -> i64 {
     // SAFETY: records phase visit and borrows state.
     let p = unsafe {
         sift_f2a_phase_visit_pck2(19);
@@ -475,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_key_at(arg: *mut c_void, pos: u3
 ///
 /// # Safety
 /// `arg` must be a `Box<Pck2ProbeState>` pointer.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_close(arg: *mut c_void) {
+pub unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut c_void) {
     // SAFETY: records phase visit and drops boxed state.
     unsafe {
         sift_f2a_phase_visit_pck2(20);
@@ -487,7 +487,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_probe_close(arg: *mut c_void) {
 ///
 /// # Safety
 /// `s` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pck2_pairmap(
+pub unsafe fn sift_rs_f2a_pck2_pairmap(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,

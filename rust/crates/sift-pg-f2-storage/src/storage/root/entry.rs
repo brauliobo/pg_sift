@@ -197,7 +197,6 @@ pub(crate) unsafe fn sift_dv_join_keeps_sketch(
 
 /* ---- 2. batch.c ---- */
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int {
     if published {
         SIFT_BATCH_STAGED_PUBLISHED
@@ -210,7 +209,6 @@ pub extern "C" fn sift_batch_route(nslots: c_int, published: bool, row_triggers:
     }
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32 {
     // SAFETY: reads F2 granule row target.
     let granule = unsafe { sift_f2d_granule_rows() };
@@ -222,12 +220,10 @@ pub extern "C" fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u3
     rows.max(floor).min(8 * granule) as u32
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_batch_row_bytes(ncols: c_int, nstr: c_int, string_bytes: u32) -> u64 {
     60 + (ncols as u64) * 18 + (nstr as u64) * (u64::from(string_bytes) + 1)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64 {
     let blocks = nrows.div_ceil(SIFT_BATCH_VBLOCK_ROWS);
     blocks.div_ceil(unit) * unit
@@ -235,8 +231,7 @@ pub extern "C" fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64 {
 
 /// # Safety
 /// `a` is writable; `cx` is a valid PostgreSQL `MemoryContext`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_str_arena_init(a: *mut CStrArena, cx: *mut HostMemCtx) {
+pub unsafe fn sift_str_arena_init(a: *mut CStrArena, cx: *mut HostMemCtx) {
     // SAFETY: `a` is writable.
     unsafe {
         *a = CStrArena {
@@ -380,8 +375,7 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const c_void) -> u32 {
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_part_key_sig`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_part_key_sig`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_part_key_sig(p_0: *mut c_void, p_1: *const c_void) -> u32 {
+pub unsafe fn sift_f2_part_key_sig(p_0: *mut c_void, p_1: *const c_void) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
@@ -390,7 +384,7 @@ pub unsafe extern "C" fn sift_f2_part_key_sig(p_0: *mut c_void, p_1: *const c_vo
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_part_key_sig(
+pub unsafe fn sift_rs_f2_part_key_sig(
     rel: *mut c_void,
     part: *const c_void,
     sig_out: *mut u32,
@@ -492,7 +486,7 @@ pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut c_void, p_1: u32) -> 
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_key_trusted_gen(
+pub unsafe fn sift_rs_f2_key_trusted_gen(
     rel: *mut c_void,
     sig: u32,
     gen_out: *mut u64,
@@ -571,7 +565,7 @@ unsafe fn collect_unsorted_pending_dead(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_pending_dead_head`.
-pub unsafe extern "C" fn sift_f2_pending_dead_head(
+pub unsafe fn sift_f2_pending_dead_head(
     p_0: *mut c_void,
     p_1: u64,
     p_2: u32,
@@ -586,7 +580,7 @@ pub unsafe extern "C" fn sift_f2_pending_dead_head(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pending_dead_head(
+pub unsafe fn sift_rs_f2_pending_dead_head(
     rel: *mut c_void,
     part_id: u64,
     pd_head: u32,
@@ -626,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_f2_pending_dead_head(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pending_dead(
+pub unsafe fn sift_rs_f2_pending_dead(
     rel: *mut c_void,
     entry: *const c_void,
     snap: *const c_void,
@@ -695,7 +689,7 @@ pub unsafe extern "C" fn sift_f2_pending_index_head(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pending_index_head(
+pub unsafe fn sift_rs_f2_pending_index_head(
     rel: *mut c_void,
     part_id: u64,
     pd_head: u32,
@@ -725,7 +719,7 @@ pub unsafe extern "C" fn sift_rs_f2_pending_index_head(
 
 /* ---- 5. check_objects.c ---- */
 
-pub unsafe extern "C" fn sift_rs_f2_check_section_sums(
+pub unsafe fn sift_rs_f2_check_section_sums(
     rel: *mut c_void,
     part: *const c_void,
     err: *mut SiftErrBuf,
@@ -797,7 +791,7 @@ pub unsafe extern "C" fn sift_rs_f2_check_section_sums(
     })
 }
 
-pub unsafe extern "C" fn sift_rs_f2_check_l0(
+pub unsafe fn sift_rs_f2_check_l0(
     rel: *mut c_void,
     spec: *const c_void,
     entry: *const c_void,
@@ -807,10 +801,7 @@ pub unsafe extern "C" fn sift_rs_f2_check_l0(
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry, eb)) }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_check_objects(
-    rel: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2_check_objects(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: runs scope object checks under SIFT_HOST_TRY.
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_objects_try(rel, eb)) }
 }
@@ -831,11 +822,7 @@ pub unsafe extern "C" fn sift_walk_grow(w: *mut CWalk, blk: u32) {
     unsafe { crate::f2::storage::common::pg_rs_call(rel, |eb| sift_rs_walk_grow(w, blk, eb)) };
 }
 
-pub unsafe extern "C" fn sift_rs_walk_grow(
-    w: *mut CWalk,
-    blk: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `w` is valid.
         let wr = unsafe { &mut *w };
@@ -875,7 +862,7 @@ pub unsafe extern "C" fn sift_mf_write_image(rel: *mut c_void, blk: u32, image: 
     };
 }
 
-pub unsafe extern "C" fn sift_rs_mf_write_image(
+pub unsafe fn sift_rs_mf_write_image(
     rel: *mut c_void,
     blk: u32,
     image: *const c_char,

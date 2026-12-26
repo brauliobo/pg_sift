@@ -144,7 +144,7 @@ unsafe fn opt_c_bytes<'a>(p: *const c_char, len: u32) -> Option<&'a [u8]> {
 
 /// # Safety
 /// Non-null `p0`/`p1`/`p2` must hold `len0`/`len1`/`len2` readable bytes; `dst` must hold `dst_cap` writable bytes.
-pub unsafe extern "C" fn sift_rdep_encode_composite(
+pub unsafe fn sift_rdep_encode_composite(
     p0: *const c_char,
     len0: u32,
     p1: *const c_char,

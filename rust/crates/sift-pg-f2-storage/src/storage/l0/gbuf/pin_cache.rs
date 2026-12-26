@@ -175,14 +175,13 @@ pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
 
 /// # Safety
 /// Replaces `sift_f2_pin_cache_off`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_cache_off(off: bool) {
     PIN_CACHE.with(|c| c.borrow_mut().cache_off = off);
 }
 
 /// # Safety
 /// Replaces `sift_f2_pin_mark_scan`.
-pub unsafe extern "C" fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
+pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
     if pin_p.is_null() {
         return;
     }
@@ -199,7 +198,7 @@ pub unsafe extern "C" fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
 
 /// # Safety
 /// Replaces `sift_f2_pin_is_cached`.
-pub unsafe extern "C" fn sift_f2_pin_is_cached(
+pub unsafe fn sift_f2_pin_is_cached(
     rel: *mut c_void,
     store: *const c_void,
     d: *const CPartDesc,
@@ -253,7 +252,7 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
 
 /// # Safety
 /// Replaces `sift_f2_gbuf_forget`.
-pub unsafe extern "C" fn sift_f2_gbuf_forget(rel: *mut c_void) {
+pub unsafe fn sift_f2_gbuf_forget(rel: *mut c_void) {
     let (mut spc, mut db, mut rnum, mut relid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
     // SAFETY: `rel` is a valid `Relation`; null `store` leaves `shash = 0`.
     unsafe {
@@ -389,25 +388,6 @@ pub unsafe extern "C" fn sift_f2_pin_open(
     }
 }
 
-/// Direct C-ABI entrypoint replacing `sift_f2_pin_open_uncached`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_open_uncached`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pin_open_uncached(
-    rel: *mut c_void,
-    store: *mut c_void,
-    d: *const CPartDesc,
-    part_id: u32,
-) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, ptr::null_mut(), |pin, eb| {
-            sift_r3_pin_open(rel, store, d, part_id, true, pin, eb)
-        })
-    }
-}
-
 /// Replaces `sift_f2_pin_open` and `sift_f2_pin_open_uncached`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_pin_open(
@@ -499,7 +479,7 @@ pub unsafe extern "C" fn sift_r3_pin_open(
 
 /// Replaces `sift_f2_gbuf_single_row` (`src/col/f2/gbuf/pg.c`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_gbuf_single_row(
+pub unsafe fn sift_r3_gbuf_single_row(
     rel: *mut c_void,
     e: *const c_void,
     l0_head: u32,

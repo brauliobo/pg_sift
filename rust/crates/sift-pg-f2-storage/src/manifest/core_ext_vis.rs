@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_rs_extlist_decode_page(
 ///
 /// # Safety
 /// `rel`, `ext`, `out_head` must be valid; `guard` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_extlist_write_guarded(
+pub unsafe fn sift_rs_extlist_write_guarded(
     rel: *mut c_void,
     part_gen: u64,
     part_id: u32,
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_rs_extlist_write_guarded(
 ///
 /// # Safety
 /// `rel` and `out_ext` must be valid; `pages`, `npages`, `err` valid or null.
-pub unsafe extern "C" fn sift_rs_extlist_read(
+pub unsafe fn sift_rs_extlist_read(
     rel: *mut c_void,
     head: u32,
     part_gen: u64,
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_vis_f2_begin(
 ///
 /// # Safety
 /// `g`, `e`, `d` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_vis_f2_part(
+pub unsafe fn sift_rs_vis_f2_part(
     g: *mut CSiftVisF2Guard,
     e: *const c_void,
     d: *const c_void,
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_rs_vis_f2_part(
 ///
 /// # Safety
 /// `index` and `out_ver` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_vis_f2_manifest_now(
+pub unsafe fn sift_rs_vis_f2_manifest_now(
     index: *mut c_void,
     out_ver: *mut u64,
     err: *mut SiftErrBuf,
@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_rs_vis_f2_manifest_now(
 ///
 /// # Safety
 /// `g` must be valid; `d` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_vis_f2_desc(
+pub unsafe fn sift_rs_vis_f2_desc(
     g: *mut CSiftVisF2Guard,
     d: *const c_void,
     err: *mut SiftErrBuf,
@@ -381,7 +381,7 @@ unsafe fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftErro
 ///
 /// # Safety
 /// `g` and `out_cur` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_vis_f2_current(
+pub unsafe fn sift_rs_vis_f2_current(
     g: *mut CSiftVisF2Guard,
     out_cur: *mut bool,
     err: *mut SiftErrBuf,
@@ -455,7 +455,7 @@ unsafe fn filter_run(
 ///
 /// # Safety
 /// `v`, `g`, `tids`, `sel`, `out_left` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_vis_f2_granule_filter(
+pub unsafe fn sift_rs_vis_f2_granule_filter(
     v: *mut c_void,
     g: *mut CSiftVisF2Guard,
     tid_min: u64,

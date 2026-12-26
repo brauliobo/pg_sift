@@ -482,18 +482,14 @@ fn emit_row_from_snap(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_corr_row_init`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_corr_row_init`.
-pub unsafe extern "C" fn sift_corr_row_init(
-    p_0: *mut CCorrRowBuf,
-    p_1: *mut c_void,
-    p_2: *mut HostMemCtx,
-) {
+pub unsafe fn sift_corr_row_init(p_0: *mut CCorrRowBuf, p_1: *mut c_void, p_2: *mut HostMemCtx) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(p_1, |eb| sift_rs_corr_row_init(p_0, p_1, p_2, eb))
     };
 }
 
-pub unsafe extern "C" fn sift_rs_corr_row_init(
+pub unsafe fn sift_rs_corr_row_init(
     buf: *mut CCorrRowBuf,
     rel: *mut c_void,
     cx: *mut HostMemCtx,
@@ -524,7 +520,7 @@ pub unsafe extern "C" fn sift_rs_corr_row_init(
 
 /// # Safety
 /// `buf`, `one`, and `dead` are nullable/valid pointers.
-pub unsafe extern "C" fn sift_corr_row_capture_dead(
+pub unsafe fn sift_corr_row_capture_dead(
     buf: *mut CCorrRowBuf,
     one: *const c_void,
     src_gen: u64,
@@ -563,7 +559,7 @@ pub unsafe extern "C" fn sift_corr_row_capture_dead(
 
 /// # Safety
 /// `buf`, `one`, and `fold` are nullable/valid pointers.
-pub unsafe extern "C" fn sift_corr_row_snapshot_before_fold(
+pub unsafe fn sift_corr_row_snapshot_before_fold(
     buf: *const CCorrRowBuf,
     one: *const c_void,
     src_gen: u64,
@@ -809,7 +805,7 @@ unsafe fn row_changed(snap: &CorrSnap, after: *const c_void, r: usize) -> bool {
 
 /// # Safety
 /// `snap` was returned by `sift_corr_row_snapshot_before_fold` (or null).
-pub unsafe extern "C" fn sift_corr_row_diff_after_fold(
+pub unsafe fn sift_corr_row_diff_after_fold(
     buf: *mut CCorrRowBuf,
     snap: *mut CorrSnap,
     after: *const c_void,
@@ -867,8 +863,7 @@ pub unsafe extern "C" fn sift_corr_row_diff_after_fold(
 
 /// # Safety
 /// `d` points to `SiftTransformDraft`; `buf` points to `CCorrRowBuf`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
+pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
     if d.is_null() || buf.is_null() {
         return;
     }

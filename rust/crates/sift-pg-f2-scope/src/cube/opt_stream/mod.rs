@@ -173,7 +173,7 @@ unsafe fn writer_close_one(
 
 /// # Safety
 /// `w` must be valid.
-pub unsafe extern "C" fn sift_opt_writers_init(
+pub unsafe fn sift_opt_writers_init(
     w: *mut SiftOptWritersC,
     mcxt: *mut HostMemCtx,
     limit: u64,
@@ -212,7 +212,7 @@ unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut c_voi
 
 /// # Safety
 /// `w` must be valid.
-pub unsafe extern "C" fn sift_opt_writers_set_budget(w: *mut SiftOptWritersC, budget: *mut c_void) {
+pub unsafe fn sift_opt_writers_set_budget(w: *mut SiftOptWritersC, budget: *mut c_void) {
     // SAFETY: `w` is valid.
     unsafe {
         writer_set_budget_one(&mut (*w).dset, budget);
@@ -403,7 +403,7 @@ unsafe fn pool_append_bytes(
 ///
 /// # Safety
 /// `w` and `old` may be null or valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_opt_writers_seed(
+pub unsafe fn sift_rs_f2a_opt_writers_seed(
     w: *mut SiftOptWritersC,
     old: *const c_void,
     err: *mut SiftErrBuf,
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_f2a_opt_writers_seed(
 ///
 /// # Safety
 /// `w` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_opt_writers_close(
+pub unsafe fn sift_rs_f2a_opt_writers_close(
     w: *mut SiftOptWritersC,
     unwind: bool,
     err: *mut SiftErrBuf,
@@ -500,7 +500,7 @@ pub(crate) unsafe fn opt_stream_append_inner(
 ///
 /// # Safety
 /// `w`, `out`, `dir`, and `nsec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_opt_stream_emit(
+pub unsafe fn sift_rs_f2a_opt_stream_emit(
     w: *mut SiftOptStreamWriterC,
     out: *mut c_void,
     dir: *mut c_void,

@@ -3,7 +3,7 @@ use super::*;
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_find`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tid_hash_find(
+pub unsafe fn sift_rs_tid_hash_find(
     rel: *mut c_void,
     part: *const c_void,
     nrows: u64,
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_tid_hash_find(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_probe`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tid_hash_probe(
+pub unsafe fn sift_rs_tid_hash_probe(
     rel: *mut c_void,
     part: *const c_void,
     dir: *const CGranuleDesc,
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_tid_hash_probe(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_tid_dir_granules`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_tid_dir_granules(
+pub unsafe fn sift_rs_f2_tid_dir_granules(
     rel: *mut c_void,
     pin: *mut c_void,
     tid: u64,

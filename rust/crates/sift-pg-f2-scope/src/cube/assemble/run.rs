@@ -4,7 +4,7 @@ use super::*;
 ///
 /// # Safety
 /// `job` and `src` must be valid; `out` and `stats` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_refresh_run(
+pub unsafe fn sift_rs_f2a_refresh_run(
     job: *mut c_void,
     src: *const c_void,
     out: *mut StringInfoDataC,

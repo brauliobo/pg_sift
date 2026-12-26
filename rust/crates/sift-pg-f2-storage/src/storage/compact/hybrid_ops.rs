@@ -115,7 +115,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_choose_splits(
 ///
 /// # Safety
 /// `at` holds `ngens` pointers to `SiftPartDesc`.
-pub unsafe extern "C" fn sift_compact_hybrid_parts_disjoint(
+pub unsafe fn sift_compact_hybrid_parts_disjoint(
     at: *const *const CSiftPartDesc,
     ngens: c_int,
 ) -> bool {

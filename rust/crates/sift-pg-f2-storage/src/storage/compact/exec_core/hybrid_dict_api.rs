@@ -312,7 +312,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_hybrid_encode_col_dcodes`.
-pub unsafe extern "C" fn sift_hybrid_encode_col_dcodes(
+pub unsafe fn sift_hybrid_encode_col_dcodes(
     d: *const crate::f2::storage::abi::base::CDictEnc,
     sl: *const CColIn,
     nv: c_int,
@@ -327,8 +327,7 @@ pub unsafe extern "C" fn sift_hybrid_encode_col_dcodes(
 
 /// # Safety
 /// `hx` must be valid; `p < ngens`, `c < ncols`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_union_code(
+pub unsafe fn sift_hybrid_union_code(
     hx: *const CSiftHybridCtx,
     p: c_int,
     c: c_int,
@@ -360,8 +359,7 @@ pub unsafe extern "C" fn sift_hybrid_union_code(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_build_dict_plan`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_build_dict_plan(
+pub unsafe fn sift_hybrid_build_dict_plan(
     hx: *mut CSiftHybridCtx,
     he: *const c_void,
     dom_has_pass: bool,
@@ -379,10 +377,6 @@ pub unsafe extern "C" fn sift_hybrid_build_dict_plan(
                 &mut der_ncubes,
             );
         }
-        let pa_base = h.pa_plan.as_ptr();
-        let pa_ncubes = *pa_base.add(4).cast::<c_int>();
-        let pa_cubes = pa_base.add(32).cast();
-        let pa_sketches = pa_base.add(7328).cast();
         pg_rs_call_out(h.rel, false, |ok, eb| {
             sift_rs_hyb_build_dict_plan_full(
                 h.rel,
@@ -394,9 +388,9 @@ pub unsafe extern "C" fn sift_hybrid_build_dict_plan(
                 dom_has_pass,
                 part_has_pass,
                 h.has_preagg,
-                pa_cubes,
-                pa_sketches,
-                pa_ncubes,
+                h.pa_plan.cube.as_ptr().cast(),
+                h.pa_plan.sketches.as_ptr().cast(),
+                h.pa_plan.ncubes,
                 der_cubes.cast(),
                 der_sketches.cast(),
                 der_ncubes,
@@ -409,8 +403,7 @@ pub unsafe extern "C" fn sift_hybrid_build_dict_plan(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_remap_pass_granule`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_remap_pass_granule(
+pub unsafe fn sift_hybrid_remap_pass_granule(
     hx: *const CSiftHybridCtx,
     p: c_int,
     g: u32,

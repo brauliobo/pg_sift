@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_agg_totals_validate(
 
 /// # Safety
 /// `sec`, `hdr`, and `col` are valid pointers into a validated `SEC_AGG_TOTALS` section.
-pub unsafe extern "C" fn sift_agg_totals_col_sums(
+pub unsafe fn sift_agg_totals_col_sums(
     sec: *const c_void,
     len: u64,
     hdr: *const AggTotalsHdr,
@@ -530,7 +530,7 @@ pub unsafe extern "C" fn sift_agg_totals_find(
 /// # Safety
 /// `src` holds `n` valid `SiftPart*` pointers; `len_out`, `out_ptr`, `err` are writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_part_agg_totals_join(
+pub unsafe fn sift_rs_part_agg_totals_join(
     rel: *mut c_void,
     src: *const *mut c_void,
     n: c_int,

@@ -37,7 +37,7 @@ fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
 ///
 /// # Safety
 /// `dm` (may be null), `out`, and `len_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_em_dm_encode(
+pub unsafe fn sift_rs_f2a_em_dm_encode(
     dm: *const SiftEmDayMasksC,
     nmeas: u32,
     out: *mut c_void,
@@ -152,7 +152,7 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
 
 /// # Safety
 /// `bytes` (for `len` bytes) and `out` must be valid.
-pub unsafe extern "C" fn sift_em_dm_decode(
+pub unsafe fn sift_em_dm_decode(
     bytes: *const c_char,
     len: u32,
     wide: bool,
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_em_dm_decode(
 
 /// # Safety
 /// `dst` must be valid; `src` may be null.
-pub unsafe extern "C" fn sift_em_dm_merge(dst: *mut SiftEmDayMasksC, src: *const SiftEmDayMasksC) {
+pub unsafe fn sift_em_dm_merge(dst: *mut SiftEmDayMasksC, src: *const SiftEmDayMasksC) {
     // SAFETY: `dst` is valid.
     let dr = unsafe { &mut *dst };
     if !dr.valid || src.is_null() {
@@ -278,7 +278,7 @@ fn em_dm_day_bit(h: &mut EmSlotHdrC, day: i32) -> Option<u32> {
 
 /// # Safety
 /// `h`, `dm`, `sh`, and `valid` must be valid.
-pub unsafe extern "C" fn sift_em_dm_add_row(
+pub unsafe fn sift_em_dm_add_row(
     h: *mut EmSlotHdrC,
     dm: *mut u32,
     sh: *const SiftScopeShapeC,
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_em_dm_add_row(
 
 /// # Safety
 /// `h`, `dm`, `sh`, and `src` must be valid.
-pub unsafe extern "C" fn sift_em_dm_add_cube(
+pub unsafe fn sift_em_dm_add_cube(
     h: *mut EmSlotHdrC,
     dm: *mut u32,
     sh: *const SiftScopeShapeC,
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sift_em_dm_add_cube(
 
 /// # Safety
 /// `dh`, `ddm`, `sh`, and `sdm` must be valid.
-pub unsafe extern "C" fn sift_em_dm_merge_slot(
+pub unsafe fn sift_em_dm_merge_slot(
     dh: *mut EmSlotHdrC,
     ddm: *mut u32,
     sh: *const EmSlotHdrC,
@@ -362,7 +362,7 @@ pub unsafe extern "C" fn sift_em_dm_merge_slot(
 
 /// # Safety
 /// `h`, `dm`, and `out` must be valid.
-pub unsafe extern "C" fn sift_em_dm_from_slot(
+pub unsafe fn sift_em_dm_from_slot(
     h: *const EmSlotHdrC,
     dm: *const u32,
     nmeas: u32,
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_em_dm_from_slot(
 /// # Safety
 /// All output pointers and `m` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_entity_month_day_presence(
+pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
     m: *const c_void,
     entity_id: i64,
     day_lo: i32,

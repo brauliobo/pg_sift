@@ -171,15 +171,9 @@ pub(crate) unsafe fn pod_cast<A, B>(v: A) -> B {
     unsafe { ptr::read(ptr::from_ref(&*md).cast::<B>()) }
 }
 
-#[allow(dead_code, clashing_extern_declarations)]
+pub use crate::pg::server::{MemoryContextAlloc, MemoryContextAllocZero, bms_add_member};
 unsafe extern "C" {
-    pub fn MemoryContextAlloc(a0: *mut core::ffi::c_void, a1: usize) -> *mut core::ffi::c_void;
     pub fn MemoryContextAllocHuge(a0: *mut core::ffi::c_void, a1: usize) -> *mut core::ffi::c_void;
-    pub fn MemoryContextAllocZero(a0: *mut core::ffi::c_void, a1: usize) -> *mut core::ffi::c_void;
-    pub fn bms_add_member(
-        a0: *mut core::ffi::c_void,
-        a1: core::ffi::c_int,
-    ) -> *mut core::ffi::c_void;
     pub fn sift_manifest_read_parts(
         a0: *mut core::ffi::c_void,
         a1: *const core::ffi::c_void,

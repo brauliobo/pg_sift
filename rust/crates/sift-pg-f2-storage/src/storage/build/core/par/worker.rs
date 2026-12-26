@@ -68,7 +68,7 @@ pub(super) unsafe fn leader_end(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_f2_build_workers(
+pub unsafe fn sift_r3_f2_build_workers(
     heap: *mut c_void,
     info: *mut c_void,
     out: *mut c_int,
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_workers(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_f2_build_par(
+pub unsafe fn sift_r3_f2_build_par(
     heap: *mut c_void,
     index: *mut c_void,
     info: *mut c_void,
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_f2_build_worker(p_0: *mut c_void, p_1: *mut c_v
     };
 }
 
-pub unsafe extern "C" fn sift_r3_f2_build_worker(
+pub unsafe fn sift_r3_f2_build_worker(
     seg: *mut c_void,
     toc: *mut c_void,
     err: *mut SiftErrBuf,

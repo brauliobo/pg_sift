@@ -34,7 +34,7 @@ use crate::f2::consts::SIFT_BUDGET_MAINT_MEM;
 ///
 /// # Safety
 /// `spec` must be a valid `SiftScopeBuildSpec` pointer.
-pub unsafe extern "C" fn sift_refresh_pool_inline(spec: *const c_void) -> u64 {
+pub unsafe fn sift_refresh_pool_inline(spec: *const c_void) -> u64 {
     let mut pool_limit = 0u64;
     let mut pool_budget: *mut c_void = ptr::null_mut();
     // SAFETY: reads `pool_limit` and `pool_budget` from `spec`.
@@ -53,7 +53,7 @@ pub unsafe extern "C" fn sift_refresh_pool_inline(spec: *const c_void) -> u64 {
 ///
 /// # Safety
 /// `job` and `spec` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_init(
+pub unsafe fn sift_rs_f2a_refresh_kept_init(
     job: *mut c_void,
     spec: *const c_void,
     err: *mut SiftErrBuf,
@@ -99,7 +99,7 @@ pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe extern "C" f
 ///
 /// # Safety
 /// `p` must be a valid `SiftCubeKeyPlanC` pointer.
-pub unsafe extern "C" fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
+pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
     // SAFETY: `p` is valid.
     let pr = unsafe { &mut *p };
     // SAFETY: frees kept cube, month, and day tables.
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
 ///
 /// # Safety
 /// `job` and `p` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_spool(
+pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     job: *mut c_void,
     p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_spool(
 ///
 /// # Safety
 /// `job` and `p` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_load(
+pub unsafe fn sift_rs_f2a_refresh_kept_load(
     job: *const c_void,
     p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
@@ -390,10 +390,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_load(
 ///
 /// # Safety
 /// `job` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_refresh_free_plans(
-    job: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_refresh_free_plans(job: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let mut kept_pool: *mut c_void = ptr::null_mut();
     let mut shape = SiftScopeShapeC::default();
     let mut plans: *mut SiftCubeKeyPlanC = ptr::null_mut();

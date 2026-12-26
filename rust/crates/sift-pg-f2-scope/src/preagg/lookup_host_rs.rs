@@ -268,13 +268,13 @@ pub unsafe extern "C" fn sift_host_lookup_cache_reset_scratch(cache: *mut c_void
 }
 
 /// Checks whether entity index is open on `cache` (`sift_host_lookup_cache_has_entity_idx`).
-pub unsafe extern "C" fn sift_host_lookup_cache_has_entity_idx(cache: *const c_void) -> bool {
+pub unsafe fn sift_host_lookup_cache_has_entity_idx(cache: *const c_void) -> bool {
     // SAFETY: `cache` may be null.
     !cache.is_null() && unsafe { !(*cache.cast::<CDerivedListCache>()).entity_idx.is_null() }
 }
 
 /// Checks if `keys` contains `v` (`sift_host_lookup_conn_has`).
-pub unsafe extern "C" fn sift_host_lookup_conn_has(
+pub unsafe fn sift_host_lookup_conn_has(
     keys: *const super::lookup_deps::SiftConnKeys,
     v: i64,
 ) -> bool {

@@ -46,7 +46,7 @@ const fn spill_room(limit: u64) -> u64 {
 }
 
 /// C-ABI export for `sift_scpool_read_slots`.
-pub extern "C" fn sift_scpool_read_slots(limit: u64, blk: u32) -> u32 {
+pub fn sift_scpool_read_slots(limit: u64, blk: u32) -> u32 {
     let blks = spill_room(limit) / u64::from(blk);
     let usable = blks.saturating_sub(1);
     u64::from(SIFT_SCOPE_SPILL_SLOTS).min(usable) as u32
@@ -165,7 +165,7 @@ unsafe fn pool_write(
 ///
 /// # Safety
 /// `p` and `mcxt` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_init_blk(
+pub unsafe fn sift_rs_f2a_scpool_init_blk(
     p: *mut SiftScopePoolC,
     mcxt: *mut HostMemCtx,
     limit: u64,
@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scpool_init_blk(
 ///
 /// # Safety
 /// `p` and `mcxt` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_init(
+pub unsafe fn sift_rs_f2a_scpool_init(
     p: *mut SiftScopePoolC,
     mcxt: *mut HostMemCtx,
     limit: u64,
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scpool_init(
 ///
 /// # Safety
 /// `p` and `parent` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_init_entries(
+pub unsafe fn sift_rs_f2a_scpool_init_entries(
     p: *mut SiftScopePoolC,
     parent: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -291,7 +291,7 @@ pub(crate) unsafe extern "C" fn sift_scpool_attach_budget(
 ///
 /// # Safety
 /// `p` and `data` (for `len` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_append(
+pub unsafe fn sift_rs_f2a_scpool_append(
     p: *mut SiftScopePoolC,
     data: *const c_void,
     len: u64,
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scpool_append(
 ///
 /// # Safety
 /// `p`, `src`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_copy_blocks(
+pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
     p: *mut SiftScopePoolC,
     src: *mut SiftScopeSpillC,
     mut off: u64,
@@ -622,7 +622,7 @@ fn bytes_check(s: &SiftScopeSectionC, off: u64, len: u64, err: *mut SiftErrBuf) 
 ///
 /// # Safety
 /// `arg`, `s`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_borrow(
+pub unsafe fn sift_rs_f2a_scpool_borrow(
     arg: *mut c_void,
     s: *const SiftScopeSectionC,
     mut off: u64,

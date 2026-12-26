@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_window_from_days(
 ///
 /// # Safety
 /// All non-null pointers must satisfy their documented sizes and lifetimes.
-pub unsafe extern "C" fn sift_rs_two_scope_collect_dim_groups(
+pub unsafe fn sift_rs_two_scope_collect_dim_groups(
     cube: *const SiftScopeCubeAccC,
     sd: *const SiftScopeDimC,
     nk: u32,
@@ -430,7 +430,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_collect_dim_groups(
 ///
 /// # Safety
 /// All pointers must be valid for their declared lengths.
-pub unsafe extern "C" fn sift_rs_two_scope_ent_month_match(
+pub unsafe fn sift_rs_two_scope_ent_month_match(
     handle: *mut c_void,
     ec: *const SiftScopeCubeAccC,
     esd: *const SiftScopeDimC,
@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_ent_month_match(
 ///
 /// # Safety
 /// `ptr` must be null or a pointer returned by `sift_rs_two_scope_collect_dim_groups`.
-pub unsafe extern "C" fn sift_rs_two_scope_collector_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_two_scope_collector_drop(ptr: *mut c_void) {
     if !ptr.is_null() {
         // SAFETY: `ptr` came from `Box::into_raw`.
         drop(unsafe { Box::from_raw(ptr.cast::<TwoScopeCollectorHandle>()) });
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_build_group_acc(
 ///
 /// # Safety
 /// `v` must be a valid `CSiftVec` with `data` and `valid` sized for at least `n` rows.
-pub unsafe extern "C" fn sift_rs_two_scope_replicate_key_row0(v: *mut CSiftVec, n: u32) {
+pub unsafe fn sift_rs_two_scope_replicate_key_row0(v: *mut CSiftVec, n: u32) {
     if v.is_null() || n == 0 {
         return;
     }
@@ -612,7 +612,7 @@ unsafe fn splat_first<T: Copy>(data: *mut c_void, count: usize) {
 ///
 /// # Safety
 /// `cube` and `desc` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_two_scope_cube_slots_exact(
+pub unsafe fn sift_rs_two_scope_cube_slots_exact(
     cube: *const SiftScopeCubeAccC,
     desc: *const TwoScopeCollectDescC,
 ) -> bool {
@@ -663,7 +663,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_cube_slots_exact(
 ///
 /// # Safety
 /// `cube`, `desc`, and `out_group` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_two_scope_build_flat_group(
+pub unsafe fn sift_rs_two_scope_build_flat_group(
     cube: *const SiftScopeCubeAccC,
     desc: *const TwoScopeCollectDescC,
     need_dist_ent: bool,
@@ -747,7 +747,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_build_flat_group(
 }
 
 /// Validates whether a `SiftColOp` is supported for a DICT or INT scope dim filter.
-pub extern "C" fn sift_rs_two_scope_dim_op_ok(op: u32, is_dict: bool, text_bytes_eq: bool) -> bool {
+pub fn sift_rs_two_scope_dim_op_ok(op: u32, is_dict: bool, text_bytes_eq: bool) -> bool {
     use sift_f2_agg::two_scope::{
         COLOP_EQ, COLOP_GE, COLOP_GT, COLOP_IN, COLOP_ISNULL, COLOP_LE, COLOP_LT, COLOP_NOTNULL,
     };

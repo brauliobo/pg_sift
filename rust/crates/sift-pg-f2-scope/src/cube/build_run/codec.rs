@@ -46,7 +46,7 @@ unsafe fn put_cube(
 ///
 /// # Safety
 /// `out`, `all`, `months`, and `days` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_key_tables_put(
+pub unsafe fn sift_rs_f2a_key_tables_put(
     out: *mut StringInfoDataC,
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
@@ -330,7 +330,7 @@ unsafe fn fold_tables(
 ///
 /// # Safety
 /// `p`, `end`, `all`, `months`, `days`, and `next_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_key_tables_fold(
+pub unsafe fn sift_rs_f2a_key_tables_fold(
     p: *const c_char,
     end: *const c_char,
     shape: SiftScopeShapeC,

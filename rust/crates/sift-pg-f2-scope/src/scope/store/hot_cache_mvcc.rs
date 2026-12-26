@@ -170,10 +170,11 @@ type CopyInFn = unsafe fn(
     *mut SiftErrBuf,
 ) -> SiftStatus;
 
+type SameFn = unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool;
+
 trait MvccPutSlot: Sized {
     type Key: Copy;
-    const COPY_IN: CopyInFn;
-    const SAME: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool;
+    fn callbacks() -> (CopyInFn, SameFn);
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache;
     fn key_meta(k: &Self::Key) -> (CRelFileLocator, u32, bool);
     fn head_ptr(p: *mut Self) -> *mut super::hot_cache::HotHead;
@@ -190,8 +191,9 @@ trait MvccPutSlot: Sized {
 
 impl MvccPutSlot for DvSlot {
     type Key = CSiftDvDeltaKey;
-    const COPY_IN: CopyInFn = sift_f2b_hook_dv_delta_copy_in;
-    const SAME: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool = dv_same;
+    fn callbacks() -> (CopyInFn, SameFn) {
+        (sift_f2b_hook_dv_delta_copy_in, dv_same)
+    }
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache {
         &raw mut *st.dv_cache
     }
@@ -222,8 +224,9 @@ impl MvccPutSlot for DvSlot {
 
 impl MvccPutSlot for SlabSlot {
     type Key = CSiftSlabCacheKey;
-    const COPY_IN: CopyInFn = sift_f2b_hook_slab_entry_copy_in;
-    const SAME: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool = slab_same;
+    fn callbacks() -> (CopyInFn, SameFn) {
+        (sift_f2b_hook_slab_entry_copy_in, slab_same)
+    }
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache {
         &raw mut *st.slab_cache
     }
@@ -243,8 +246,9 @@ impl MvccPutSlot for SlabSlot {
 
 impl MvccPutSlot for LiveCubeSlot {
     type Key = CSiftLiveCubeKey;
-    const COPY_IN: CopyInFn = sift_f2b_hook_live_cube_copy_in;
-    const SAME: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool = live_same;
+    fn callbacks() -> (CopyInFn, SameFn) {
+        (sift_f2b_hook_live_cube_copy_in, live_same)
+    }
     fn pool_of(st: &mut super::hot_cache::HotState) -> *mut SiftPinCache {
         &raw mut *st.live_cache
     }
@@ -271,7 +275,8 @@ fn put_mvcc_slot<T: MvccPutSlot>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let Some((cx, copy, mv)) = copy_in_with_vis(T::COPY_IN, val, snap, settled, settled_after)?
+        let (copy_in, same) = T::callbacks();
+        let Some((cx, copy, mv)) = copy_in_with_vis(copy_in, val, snap, settled, settled_after)?
         else {
             return Ok(());
         };
@@ -284,7 +289,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
         let claimed = T::with_probe(&key, mv, |probe| {
             with_hot(|st| {
                 let pool = T::pool_of(st);
-                let e = hot_claim_adopted(pool, T::SAME, probe, cx).cast::<T>();
+                let e = hot_claim_adopted(pool, same, probe, cx).cast::<T>();
                 if e.is_null() {
                     return None;
                 }

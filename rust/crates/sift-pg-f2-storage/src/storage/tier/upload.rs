@@ -441,7 +441,7 @@ fn verify_object(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tier_upload_opts`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tier_upload_opts(
+pub unsafe fn sift_rs_tier_upload_opts(
     be: *mut CTierBackend,
     key: *const c_char,
     part: *const c_void,
@@ -579,7 +579,7 @@ pub unsafe extern "C" fn sift_rs_tier_upload_opts(
 }
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tier_check_object`.
-pub unsafe extern "C" fn sift_rs_tier_check_object(
+pub unsafe fn sift_rs_tier_check_object(
     be: *mut CTierBackend,
     key: *const c_char,
     rref: *const SiftTierPartRefC,

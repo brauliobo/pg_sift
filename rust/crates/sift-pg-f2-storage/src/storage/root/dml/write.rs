@@ -341,7 +341,7 @@ unsafe fn try_settled_manifest_impl(
     Ok(true)
 }
 
-pub unsafe extern "C" fn sift_f2_try_settled_manifest(
+pub unsafe fn sift_f2_try_settled_manifest(
     rel: *mut c_void,
     spec: *const c_void,
     budget: u64,
@@ -357,11 +357,7 @@ pub unsafe extern "C" fn sift_f2_try_settled_manifest(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_settled_manifest(
-    rel: *mut c_void,
-    spec: *const c_void,
-) -> CSiftManifestRead {
+pub unsafe fn sift_f2_settled_manifest(rel: *mut c_void, spec: *const c_void) -> CSiftManifestRead {
     let mut mr: CSiftManifestRead = unsafe { zeroed() };
     unsafe {
         let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);

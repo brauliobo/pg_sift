@@ -200,7 +200,7 @@ impl CowOverlayState {
 ///
 /// # Safety
 /// `arg`, `first`, `end`, and `found_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_cow_lookup_member(
+pub unsafe fn sift_rs_f2a_cow_lookup_member(
     arg: *mut c_void,
     member: i64,
     first: *mut u64,
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_f2a_cow_lookup_member(
 }
 
 /// Probe callback for `Pck2OverlayProbe.ordinal_at`.
-pub extern "C" fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32 {
+pub fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32 {
     pos as u32
 }
 
@@ -274,7 +274,7 @@ pub extern "C" fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32
 ///
 /// # Safety
 /// `arg` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_cow_key_at(arg: *mut c_void, pos: u32) -> i64 {
+pub unsafe fn sift_rs_f2a_cow_key_at(arg: *mut c_void, pos: u32) -> i64 {
     // SAFETY: `arg` is valid.
     let p = unsafe { &*arg.cast::<CowOverlayState>() };
     p.cur_keys[pos as usize]
@@ -330,7 +330,7 @@ unsafe fn cow_walk_blocks_range(
 ///
 /// # Safety
 /// `arg` and `hit_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_cow_range_hits(
+pub unsafe fn sift_rs_f2a_cow_range_hits(
     arg: *mut c_void,
     lo: i64,
     hi: i64,
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn sift_rs_f2a_cow_range_hits(
 ///
 /// # Safety
 /// `arg` and `cb` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_cow_scan_range(
+pub unsafe fn sift_rs_f2a_cow_scan_range(
     arg: *mut c_void,
     lo: i64,
     hi: i64,

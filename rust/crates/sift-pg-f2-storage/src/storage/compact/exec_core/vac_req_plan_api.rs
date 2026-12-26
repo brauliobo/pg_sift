@@ -357,7 +357,6 @@ pub unsafe extern "C" fn sift_f2_maint_request_settle(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_request_tier(
     rel: *mut c_void,
     kind: c_int,
@@ -506,7 +505,7 @@ unsafe fn plan_with_ranges(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_vac_plan_partition`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_vac_plan_partition(
+pub unsafe fn sift_f2_vac_plan_partition(
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
@@ -694,7 +693,7 @@ pub(crate) unsafe fn sift_f2_vac_mode_runs_group(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_vac_planned_groups`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_vac_planned_groups(
+pub unsafe fn sift_f2_vac_planned_groups(
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,

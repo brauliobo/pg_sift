@@ -121,7 +121,6 @@ pub unsafe extern "C" fn sift_l0_slab_flush(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_l0_slab_is_dir`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_is_dir(rel: *mut c_void, part_id: u64, blk: u32) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -151,7 +150,6 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_l0_lock_range`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_lock_range(
     rel: *mut c_void,
     part_id: u64,
@@ -169,7 +167,7 @@ pub unsafe extern "C" fn sift_l0_lock_range(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_href_rows`.
-pub unsafe extern "C" fn sift_href_rows(
+pub unsafe fn sift_href_rows(
     index: *mut c_void,
     snap: *mut c_void,
     px: *const c_void,

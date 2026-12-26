@@ -105,7 +105,7 @@ use crate::f2::storage::root::stor_pg::{
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_drop_row_wide`.
-pub unsafe extern "C" fn sift_compact_drop_row_wide(
+pub unsafe fn sift_compact_drop_row_wide(
     rel: *mut c_void,
     rb: *const c_void,
     r: c_int,
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_compact_drop_row_wide(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_compact_drop_row_wide(
+pub unsafe fn sift_rs_compact_drop_row_wide(
     rel: *mut c_void,
     rb: *const c_void,
     r: c_int,
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_rs_compact_drop_row_wide(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_drop_cols_wide`.
-pub unsafe extern "C" fn sift_compact_drop_cols_wide(
+pub unsafe fn sift_compact_drop_cols_wide(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: *const c_void,
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_compact_drop_cols_wide(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_compact_drop_cols_wide(
+pub unsafe fn sift_rs_compact_drop_cols_wide(
     rel: *mut c_void,
     v: *const c_void,
     remap: *const c_void,
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_compact_drop_cols_wide(
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_bits_of`.
-pub unsafe extern "C" fn sift_compact_bits_of(
+pub unsafe fn sift_compact_bits_of(
     rel: *mut c_void,
     d: *const c_void,
     ngranules: u32,
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn sift_compact_bits_of(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_compact_bits_of(
+pub unsafe fn sift_rs_compact_bits_of(
     rel: *mut c_void,
     d: *const c_void,
     ngranules: u32,
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_rs_compact_bits_of(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_ranges_begin`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_ranges_begin`.
-pub unsafe extern "C" fn sift_compact_ranges_begin(
+pub unsafe fn sift_compact_ranges_begin(
     p_0: *mut c_void,
     p_1: u32,
     p_2: *const c_void,
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_compact_ranges_begin(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_compact_ranges_begin(
+pub unsafe fn sift_rs_compact_ranges_begin(
     rel: *mut c_void,
     part_id: u32,
     spec: *const c_void,
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_rs_compact_ranges_begin(
 
 /// # Safety
 /// `ranges` is null or created by `sift_compact_ranges_begin`.
-pub unsafe extern "C" fn sift_compact_ranges_end(ranges: *mut c_void) {
+pub unsafe fn sift_compact_ranges_end(ranges: *mut c_void) {
     if !ranges.is_null() {
         // SAFETY: releases range cache memory.
         unsafe { sift_f2d_compact_ranges_end(ranges) };
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_read_inputs`.
-pub unsafe extern "C" fn sift_compact_read_inputs(
+pub unsafe fn sift_compact_read_inputs(
     p_0: *mut c_void,
     p_1: u64,
     p_2: *const u8,
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_compact_read_inputs(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_compact_read_inputs(
+pub unsafe fn sift_rs_compact_read_inputs(
     rel: *mut c_void,
     part_id: u64,
     parts: *const u8,
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn sift_rs_compact_read_inputs(
 
 /// # Safety
 /// `ins` holds `ngens` 416-byte `SiftCompactIn` entries.
-pub unsafe extern "C" fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool {
+pub unsafe fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool {
     let ins_p = ins.cast::<CSiftCompactIn>();
     for i in 0..(ngens.max(0) as usize) {
         // SAFETY: `i < ngens`.

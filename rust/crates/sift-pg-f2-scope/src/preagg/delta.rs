@@ -219,7 +219,7 @@ fn encode_aos_cells(
 ///
 /// # Safety
 /// `cd`, `reads`, `want[..ncols]`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_preagg_v2_subtract_cols(
+pub unsafe fn sift_rs_preagg_v2_subtract_cols(
     cd: *const SiftPreaggCubeDesc,
     reads: *const SiftPreaggReadsC,
     want: *mut bool,
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_rs_preagg_v2_subtract_cols(
 /// # Safety
 /// All pointers/slices must be valid per caller contract; `dist_read` wraps PG I/O in `SIFT_HOST_TRY`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_v2_subtract_exec(
+pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     cd: *const SiftPreaggCubeDesc,
     cells_raw: *mut u8,
     ncells: u32,
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_rs_preagg_v2_subtract_exec(
 /// # Safety
 /// All pointers and slices must be valid per caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_v2_repatch_exec(
+pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     cd: *const SiftPreaggCubeDesc,
     cells_raw: *mut u8,
     ncells: u32,
@@ -434,7 +434,7 @@ pub unsafe extern "C" fn sift_rs_preagg_v2_repatch_exec(
 /// # Safety
 /// Slices match caller counts; `diff_buf` covers `dead_max` entries; outputs writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_preagg_dv_granule_newly_dead(
+pub unsafe fn sift_rs_preagg_dv_granule_newly_dead(
     prior_rows: *const u16,
     nprior: c_int,
     cur_rows: *const u16,
@@ -475,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_preagg_dv_granule_newly_dead(
 ///
 /// # Safety
 /// Slices match caller counts; `remap` is null or covers `ncols` entries.
-pub unsafe extern "C" fn sift_rs_preagg_physical_columns(
+pub unsafe fn sift_rs_preagg_physical_columns(
     want: *const bool,
     ncols: c_int,
     remap: *const i16,

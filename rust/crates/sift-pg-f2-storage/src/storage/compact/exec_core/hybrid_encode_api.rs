@@ -153,7 +153,7 @@ pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {
 
 /// # Safety
 /// `hx`, `rb`, and `out` must be valid.
-pub unsafe extern "C" fn sift_hybrid_row_key_bytes(
+pub unsafe fn sift_hybrid_row_key_bytes(
     hx: *const CSiftHybridCtx,
     rb: *const CSiftRowBuf,
     r: c_int,
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_hybrid_row_key_bytes(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_encode_slice`.
-pub unsafe extern "C" fn sift_hybrid_encode_slice(
+pub unsafe fn sift_hybrid_encode_slice(
     hx: *mut CSiftHybridCtx,
     rb: *mut CSiftRowBuf,
     from: c_int,
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_hybrid_encode_slice(
         if h.has_preagg {
             let mut pab: CSiftPreaggBudget = zeroed();
             pab.slack = h.slack;
-            let pa = sift_preagg_v2_begin(h.pa_plan.as_ptr().cast(), 1, &pab);
+            let pa = sift_preagg_v2_begin((&raw const h.pa_plan).cast(), 1, &pab);
             if !sift_preagg_v2_add_granule(
                 pa,
                 0,

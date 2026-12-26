@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_scpool_same_source(
 ///
 /// # Safety
 /// `p` and `s` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_append_section(
+pub unsafe fn sift_rs_f2a_scpool_append_section(
     p: *mut SiftScopePoolC,
     s: *const SiftScopeSectionC,
     off: u64,
@@ -152,7 +152,7 @@ unsafe fn pool_read_owned(
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_read(
+pub unsafe fn sift_rs_f2a_scpool_read(
     arg: *mut c_void,
     mut off: u64,
     mut len: u64,
@@ -236,10 +236,7 @@ pub(crate) unsafe extern "C" fn sift_scpool_section(p: *const SiftScopePoolC) ->
 ///
 /// # Safety
 /// `p` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scpool_seal(
-    p: *mut SiftScopePoolC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `p` is valid.
     let pr = unsafe { &mut *p };
     if pr.spill.file.is_null() {
@@ -335,7 +332,7 @@ pub(crate) unsafe extern "C" fn sift_scpool_close_unwind(p: *mut SiftScopePoolC)
 ///
 /// # Safety
 /// `a`, `b`, and `eq_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_sections_equal(
+pub unsafe fn sift_rs_f2a_scope_sections_equal(
     a: *const SiftScopeSectionC,
     b: *const SiftScopeSectionC,
     eq_out: *mut bool,
@@ -534,7 +531,7 @@ unsafe fn sort_grow(s: &mut SiftScopeSortC) -> bool {
 ///
 /// # Safety
 /// `s` and `record` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scsort_put(
+pub unsafe fn sift_rs_f2a_scsort_put(
     s: *mut SiftScopeSortC,
     record: *const c_void,
     err: *mut SiftErrBuf,
@@ -672,7 +669,7 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC, err: *mut SiftErrBuf) -> SiftStatus
 ///
 /// # Safety
 /// `s` and `sec_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scsort_finish(
+pub unsafe fn sift_rs_f2a_scsort_finish(
     s: *mut SiftScopeSortC,
     sec_out: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
@@ -726,7 +723,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scsort_finish(
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe extern "C" fn sift_scsort_close(s: *mut SiftScopeSortC) {
+pub unsafe fn sift_scsort_close(s: *mut SiftScopeSortC) {
     // SAFETY: `s` is valid.
     let sr = unsafe { &mut *s };
     // SAFETY: frees items buffer.

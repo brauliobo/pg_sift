@@ -533,7 +533,7 @@ pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_f2_concurrent_build_scan(
+pub unsafe fn sift_r3_f2_concurrent_build_scan(
     heap: *mut c_void,
     index: *mut c_void,
     scan: *mut c_void,
@@ -569,7 +569,6 @@ pub unsafe extern "C" fn sift_r3_f2_validation_capture(
 ///
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_validation_heap_blocks`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_validation_heap_blocks(heap: *mut c_void) -> u64 {
     unsafe { sift_r3_f2_validation_heap_blocks(heap) }
 }
@@ -591,7 +590,7 @@ pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut c_void, p_1: *mut 
     };
 }
 
-pub unsafe extern "C" fn sift_r3_f2_validate_worker(
+pub unsafe fn sift_r3_f2_validate_worker(
     seg: *mut c_void,
     toc: *mut c_void,
     err: *mut SiftErrBuf,

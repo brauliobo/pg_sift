@@ -32,11 +32,7 @@ pub unsafe extern "C" fn sift_partdir_build_root(page: *mut u8, tail_backed: boo
 ///
 /// # Safety
 /// `lo`, `hi`, and `key` must each point to `SIFT_BOUND_BYTES` (40) readable bytes.
-pub unsafe extern "C" fn sift_manifest_contains(
-    lo: *const u8,
-    hi: *const u8,
-    key: *const u8,
-) -> bool {
+pub unsafe fn sift_manifest_contains(lo: *const u8, hi: *const u8, key: *const u8) -> bool {
     if lo.is_null() || hi.is_null() || key.is_null() {
         return false;
     }

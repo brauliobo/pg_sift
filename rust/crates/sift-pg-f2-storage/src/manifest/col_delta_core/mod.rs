@@ -317,7 +317,6 @@ pub unsafe extern "C" fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn)
 ///
 /// # Safety
 /// `cols` must point to `ncols` valid `CSiftColDeltaCol` entries when `ncols > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_payload_bytes(
     cols: *const CSiftColDeltaCol,
     ncols: c_int,

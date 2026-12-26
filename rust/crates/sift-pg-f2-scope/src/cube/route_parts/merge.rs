@@ -463,7 +463,7 @@ unsafe fn stream_and_close_one_pool(
 ///
 /// # Safety
 /// `out` must be valid; `old_sec`, `new_sec`, and `retired_gens` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_ent_route_delta_merge(
+pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     out: *mut c_void,
     old_sec: *const SiftScopeSectionC,
     new_sec: *const SiftScopeSectionC,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_f2a_ent_route_delta_merge(
 ///
 /// # Safety
 /// `out` and `secs` (for `nsecs` entries) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_ent_route_union(
+pub unsafe fn sift_rs_f2a_ent_route_union(
     out: *mut c_void,
     secs: *const SiftScopeSectionC,
     nsecs: u32,
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_rs_f2a_ent_route_union(
 ///
 /// # Safety
 /// `out` and `parts` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_ent_route_write_parts(
+pub unsafe fn sift_rs_f2a_ent_route_write_parts(
     out: *mut c_void,
     parts: *const SiftScopeSectionC,
     max_part_gen: u64,

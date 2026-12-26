@@ -195,7 +195,7 @@ pub unsafe extern "C" fn f2t_find_gen(
 
 /// # Safety
 /// `rel` and `p` must be valid.
-pub unsafe extern "C" fn f2t_dir_rows(rel: *mut c_void, p: *const CSiftPart) -> *mut u16 {
+pub unsafe fn f2t_dir_rows(rel: *mut c_void, p: *const CSiftPart) -> *mut u16 {
     // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {

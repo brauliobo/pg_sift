@@ -162,7 +162,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
 ///
 /// # Safety
 /// `p` must be valid.
-pub unsafe extern "C" fn sift_f2s_map_strings(p: *mut c_void) -> *const CMapDispatch {
+pub unsafe fn sift_f2s_map_strings(p: *mut c_void) -> *const CMapDispatch {
     let mut r: *const CMapDispatch = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe { pg_rs_call(parts_rel(p), |eb| sift_rs_f2b_map_strings(p, &mut r, eb)) };
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_f2s_map_strings(p: *mut c_void) -> *const CMapDisp
 ///
 /// # Safety
 /// `p`, `s`, and `m` must be valid.
-pub unsafe extern "C" fn sift_f2s_map_part_code(
+pub unsafe fn sift_f2s_map_part_code(
     p: *mut c_void,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,

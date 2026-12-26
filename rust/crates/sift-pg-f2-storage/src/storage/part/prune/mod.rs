@@ -103,7 +103,7 @@ fn lead_empty(r: &mut LeadRange) {
     r.ints_only = true;
 }
 
-pub extern "C" fn sift_f2_nan_passes(op: i32) -> bool {
+pub fn sift_f2_nan_passes(op: i32) -> bool {
     op == (SIFT_COLOP_GT as i32)
         || op == (SIFT_COLOP_GE as i32)
         || op == (SIFT_COLOP_NOTNULL as i32)
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_f2_key_set(
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_key_set(
+pub unsafe fn sift_rs_f2_key_set(
     rel: *mut c_void,
     f: *const c_void,
     preds: *const CColPred,
@@ -439,7 +439,7 @@ unsafe fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
     }
 }
 
-pub unsafe extern "C" fn sift_rs_f2_row_key_range(
+pub unsafe fn sift_rs_f2_row_key_range(
     spec: *const c_void,
     cells: *const c_void,
     range: *mut CF2KeyRange,
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_rs_f2_row_key_range(
 
 /// # Safety
 /// `entries` holds `n` 192-byte `SiftPartitionEntry`s; `end` is writable.
-pub unsafe extern "C" fn sift_f2_key_partitions(
+pub unsafe fn sift_f2_key_partitions(
     entries: *const c_void,
     n: c_int,
     range: *const CF2KeyRange,
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_f2_key_partitions(
 
 /// # Safety
 /// `d` points to `SiftPartDesc`; `k` points to `CF2KeyRange`.
-pub unsafe extern "C" fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -> bool {
+pub unsafe fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -> bool {
     // SAFETY: `k` is readable; `d.key_lo` @80, `d.key_hi` @120.
     let kr = unsafe { &*k };
     // SAFETY: `SiftPartDesc.key_lo` @80.
@@ -578,7 +578,7 @@ fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
 
 /// # Safety
 /// `f`, `range`, and `plan` are valid pointers.
-pub unsafe extern "C" fn sift_f2_key_range_plan(
+pub unsafe fn sift_f2_key_range_plan(
     f: *const c_void,
     range: *const CF2KeyRange,
     plan: *mut c_void,
@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_f2_key_range_plan(
 
 /// # Safety
 /// `e` points to `SiftPartitionEntry`; `ks` points to `CF2KeySet`.
-pub unsafe extern "C" fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> bool {
+pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> bool {
     // SAFETY: `ks` is readable; `e->key_lo` @8, `e->key_hi` @48.
     let ksr = unsafe { &*ks };
     // SAFETY: verified offsets in `SiftPartitionEntry`.

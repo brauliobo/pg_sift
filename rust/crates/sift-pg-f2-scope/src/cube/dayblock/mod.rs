@@ -86,7 +86,7 @@ const fn day_time_in_range(ts: i64) -> bool {
     ts >= i64::MIN + 40 * SIFT_AGG_USECS_PER_DAY && ts <= i64::MAX - 40 * SIFT_AGG_USECS_PER_DAY
 }
 
-pub extern "C" fn sift_day_time_ok(ts: i64) -> bool {
+pub fn sift_day_time_ok(ts: i64) -> bool {
     day_time_in_range(ts)
 }
 
@@ -103,8 +103,7 @@ pub extern "C" fn sift_scope_month_start(month_id: i32) -> i64 {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_scope_month_end(month_id: i32) -> i64 {
+pub fn sift_scope_month_end(month_id: i32) -> i64 {
     if month_id >= scope_month_of(i64::MAX) {
         i64::MAX
     } else {
@@ -346,7 +345,7 @@ unsafe fn sday_add_leaf_row(
 /// # Safety
 /// `t` and `r` must be valid; `sel`, `map`, and `bin_cut` may be null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_sday_add_rows(
+pub unsafe fn sift_rs_f2a_sday_add_rows(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     r: *const SiftScopeRowsC,
@@ -493,7 +492,7 @@ pub(crate) unsafe fn sday_merge_cube_inner(
 ///
 /// # Safety
 /// `t` and `src` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sday_merge_cube(
+pub unsafe fn sift_rs_f2a_sday_merge_cube(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     day_id: i32,
@@ -509,7 +508,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sday_merge_cube(
 ///
 /// # Safety
 /// `dst` and `src` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sday_merge(
+pub unsafe fn sift_rs_f2a_sday_merge(
     dst: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     src: *const SiftScopeDayTableC,
@@ -560,7 +559,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sday_merge(
 
 /// # Safety
 /// `t` must be valid.
-pub unsafe extern "C" fn sift_sday_bytes(t: *const SiftScopeDayTableC) -> usize {
+pub unsafe fn sift_sday_bytes(t: *const SiftScopeDayTableC) -> usize {
     // SAFETY: `t` is valid.
     let tr = unsafe { &*t };
     tr.bytes + (tr.ht_cap as usize) * size_of::<u32>()

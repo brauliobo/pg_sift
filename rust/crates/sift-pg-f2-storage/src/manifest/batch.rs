@@ -63,7 +63,7 @@ impl ManifestBatchHandle {
 ///
 /// # Safety
 /// `rel`, `before`, and `anchor` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_mf_batch_new(
+pub unsafe fn sift_rs_mf_batch_new(
     rel: *mut c_void,
     before: *const SiftPartitionEntry,
     version: u64,
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_rs_mf_batch_new(
 ///
 /// # Safety
 /// `ptr` is a live `ManifestBatchHandle`.
-pub unsafe extern "C" fn sift_rs_mf_batch_set_owner(ptr: *mut c_void, owned: *mut c_void) {
+pub unsafe fn sift_rs_mf_batch_set_owner(ptr: *mut c_void, owned: *mut c_void) {
     // SAFETY: `ptr` is a live `ManifestBatchHandle`.
     if let Some(h) = unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() } {
         h.owned = owned;
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_rs_mf_batch_flush_final(
 ///
 /// # Safety
 /// `ptr` is a live `ManifestBatchHandle`; non-null output pointers are writable.
-pub unsafe extern "C" fn sift_rs_mf_batch_state(
+pub unsafe fn sift_rs_mf_batch_state(
     ptr: *const c_void,
     out_rel: *mut *mut c_void,
     out_pending: *mut u32,
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
 /// # Safety
 /// All non-null output pointers must be writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_mf_batch_meta(
+pub unsafe fn sift_rs_mf_batch_meta(
     ptr: *const c_void,
     out_before: *mut SiftPartitionEntry,
     out_after: *mut SiftPartitionEntry,
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_rs_mf_batch_meta(
 ///
 /// # Safety
 /// `ptr` and `now` must be valid.
-pub unsafe extern "C" fn sift_rs_mf_batch_entry_current(
+pub unsafe fn sift_rs_mf_batch_entry_current(
     ptr: *const c_void,
     now: *const SiftPartitionEntry,
     version: u64,
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_rs_mf_batch_entry_current(
 ///
 /// # Safety
 /// `ptr`, `out_blk`, `out_len` must be valid.
-pub unsafe extern "C" fn sift_rs_mf_batch_vector_at(
+pub unsafe fn sift_rs_mf_batch_vector_at(
     ptr: *const c_void,
     idx: usize,
     out_blk: *mut u32,

@@ -497,7 +497,8 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         base,
         summaries: sum,
         summary_gen: 0,
-        rest: [0; 2],
+        build: core::ptr::null_mut(),
+        publication_cost: 0,
     };
     let mut sref = CSiftManifestScopeRef::default();
     let mut hdr: SiftDerivedLinkHeader = unsafe { core::mem::zeroed() };

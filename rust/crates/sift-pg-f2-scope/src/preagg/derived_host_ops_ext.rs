@@ -77,7 +77,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
-use crate::shared::CSiftPartitionEntry;
 
 use super::api::abi::{CColMetaPageData, CDerivedBase};
 use super::derived_abi::SiftDerivedLedger;
@@ -112,12 +111,7 @@ const SCOPE_INPUT_ROWS_OFF: usize = 4016;
 const DERIVED_BUILD_AM_STATE_OFF: usize = 320;
 const DERIVED_BUILD_MEM_OFF: usize = 344;
 
-#[repr(C)]
-struct CPlanSnapshotPrefix {
-    _pad0: [u8; 84],
-    npartitions: c_int,
-    partitions: *const CSiftPartitionEntry,
-}
+use sift_pg_f2_storage::storage::col_delta::CPlanSnapshotPrefix;
 const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, npartitions) == 84);
 const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, partitions) == 88);
 
@@ -159,7 +153,7 @@ unsafe fn sift_f2_progress_parts(index: *mut c_void, total: u64, done: c_int) {
 use sift_pg_core::sys::runtime::spool::sift_spool_close;
 
 /// Reclaims pending FSM blocks on `index` (`sift_host_derived_reclaim_pending`).
-pub unsafe extern "C" fn sift_host_derived_reclaim_pending(index: *mut c_void) -> u64 {
+pub unsafe fn sift_host_derived_reclaim_pending(index: *mut c_void) -> u64 {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !sift_maint_standby_streams()
@@ -223,7 +217,7 @@ unsafe extern "C" fn move_tail_catch(arg: *mut c_void) {
 }
 
 /// Runs `sift_rs_derived_move_tail_attempts` with `sift_fsm_meta_move_set` guarded.
-pub unsafe extern "C" fn sift_host_derived_try_move_tail_loop(
+pub unsafe fn sift_host_derived_try_move_tail_loop(
     index: *mut c_void,
     previous: *const SiftDerivedLedger,
     next: *mut SiftDerivedLedger,
@@ -288,7 +282,7 @@ unsafe extern "C" fn ready_tail_catch(arg: *mut c_void) {
 }
 
 /// Attempts ready-state tail relocation (`sift_host_derived_move_ready_tail`).
-pub unsafe extern "C" fn sift_host_derived_move_ready_tail(
+pub unsafe fn sift_host_derived_move_ready_tail(
     index: *mut c_void,
     skip_gen_from: u64,
     has_relocate_out: *mut bool,
@@ -359,7 +353,7 @@ unsafe extern "C" fn rehome_catch(arg: *mut c_void) {
 }
 
 /// Rehomes FSM meta slabs below `cut` (`sift_host_derived_rehome_meta_slabs_pg`).
-pub unsafe extern "C" fn sift_host_derived_rehome_meta_slabs_pg(
+pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
     index: *mut c_void,
     cut: u32,
     _hw: u32,
@@ -403,7 +397,7 @@ pub unsafe extern "C" fn sift_host_derived_rehome_meta_slabs_pg(
 }
 
 /// Prepares projection layout for check (`sift_host_derived_check_proj_begin`).
-pub unsafe extern "C" fn sift_host_derived_check_proj_begin(
+pub unsafe fn sift_host_derived_check_proj_begin(
     heap: *mut c_void,
     index: *mut c_void,
     layout_out: *mut *mut c_void,
@@ -445,7 +439,7 @@ pub unsafe extern "C" fn sift_host_derived_check_proj_begin(
 }
 
 /// Verifies a scope part during check (`sift_host_derived_check_scope_part`).
-pub unsafe extern "C" fn sift_host_derived_check_scope_part(
+pub unsafe fn sift_host_derived_check_scope_part(
     heap: *mut c_void,
     index: *mut c_void,
     part: *mut c_void,
@@ -483,7 +477,7 @@ pub unsafe extern "C" fn sift_host_derived_check_scope_part(
 }
 
 /// Populates inspection metadata (`sift_host_derived_inspect_meta_info`).
-pub unsafe extern "C" fn sift_host_derived_inspect_meta_info(
+pub unsafe fn sift_host_derived_inspect_meta_info(
     index: *mut c_void,
     meta: *const c_void,
     base: *const c_void,
@@ -534,7 +528,7 @@ pub unsafe extern "C" fn sift_host_derived_inspect_meta_info(
 }
 
 /// Begins scope snapshot for a derived build (`sift_host_derived_scope_snapshot_begin`).
-pub unsafe extern "C" fn sift_host_derived_scope_snapshot_begin(
+pub unsafe fn sift_host_derived_scope_snapshot_begin(
     base_rel: *mut c_void,
     index: *mut c_void,
     info: *const c_void,
@@ -582,7 +576,7 @@ pub unsafe extern "C" fn sift_host_derived_scope_snapshot_begin(
 }
 
 /// Records refresh telemetry and finishes bridge pin (`sift_host_derived_refresh_finish_obs`).
-pub unsafe extern "C" fn sift_host_derived_refresh_finish_obs(
+pub unsafe fn sift_host_derived_refresh_finish_obs(
     index: *mut c_void,
     base_rel: *mut c_void,
     _info: *const c_void,
@@ -642,7 +636,7 @@ pub unsafe extern "C" fn sift_host_derived_refresh_finish_obs(
 }
 
 /// Acquires locks for `wants_restart` (`sift_host_derived_wants_restart_open`).
-pub unsafe extern "C" fn sift_host_derived_wants_restart_open(
+pub unsafe fn sift_host_derived_wants_restart_open(
     index: *mut c_void,
     heap_out: *mut *mut c_void,
     locks_out: *mut *mut c_void,
@@ -676,7 +670,7 @@ pub unsafe extern "C" fn sift_host_derived_wants_restart_open(
 }
 
 /// Releases locks from `wants_restart` (`sift_host_derived_wants_restart_close`).
-pub unsafe extern "C" fn sift_host_derived_wants_restart_close(
+pub unsafe fn sift_host_derived_wants_restart_close(
     heap: *mut c_void,
     locks: *mut c_void,
     heapoid: u32,
@@ -690,7 +684,7 @@ pub unsafe extern "C" fn sift_host_derived_wants_restart_close(
 }
 
 /// Closes a maintenance step and records history (`sift_host_derived_step_close`).
-pub unsafe extern "C" fn sift_host_derived_step_close(
+pub unsafe fn sift_host_derived_step_close(
     open: *const CStepOpen,
     base_buf: *mut c_void,
     step: c_int,

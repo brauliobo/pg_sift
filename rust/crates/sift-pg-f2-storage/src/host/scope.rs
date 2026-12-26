@@ -25,7 +25,7 @@ c_unsafe fn sift_f2s_bridge_begin(
 ) -> i32;
 c_unsafe fn sift_f2s_bridge_finish(slot: i32, committed: bool);
 c_unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool;
-c_unsafe fn sift_f2s_bridge_prune(rel: *mut c_void);
+rs_unsafe fn sift_f2s_bridge_prune(rel: *mut c_void);
 c_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
 c_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
 rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut c_void, part: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
@@ -122,7 +122,7 @@ rs_unsafe fn sift_rs_f2b_lineage_read(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> i32;
+rs_unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> i32;
 c_unsafe fn sift_f2_scope_refresh_merged(rel: *mut c_void) -> i32;
 rs_unsafe fn sift_f2_scope_build_member_router_storage(
     storage_ptr: *const CSiftScopeStorage,

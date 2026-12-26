@@ -28,7 +28,7 @@ use crate::f2::consts::{PART_LOCK_CHANGE, PART_LOCK_FLUSH};
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_bounds_set_keys(
+pub unsafe fn sift_l0_bounds_set_keys(
     b_ptr: *mut CL0Bounds,
     key_sig: u32,
     lo: *const u8,
@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_l0_bounds_set_keys(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_bounds_empty_known(spec: *const c_void) -> CL0Bounds {
+pub unsafe fn sift_l0_bounds_empty_known(spec: *const c_void) -> CL0Bounds {
     let mut b = CL0Bounds::default();
     if spec.is_null() {
         return b;
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_l0_bounds_empty_known(spec: *const c_void) -> CL0B
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_l0_bounds_from_cells(
+pub unsafe fn sift_l0_bounds_from_cells(
     spec: *const c_void,
     key: *const u8,
     cells: *const u8,
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_l0_bounds_from_cells(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_flush_available(
+pub unsafe fn sift_r3_l0_slab_flush_available(
     rel: *mut c_void,
     entry: *const c_void,
     out: *mut bool,
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_flush_available(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_flush_cold(
+pub unsafe fn sift_r3_l0_slab_flush_cold(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
@@ -203,7 +203,7 @@ pub(super) fn read_part_tail(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_flush_at(
+pub unsafe fn sift_r3_l0_slab_flush_at(
     rel: *mut c_void,
     mut part_id: u64,
     mut key_lo: *const u8,

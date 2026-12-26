@@ -48,7 +48,7 @@ pub use crate::f2::storage::l0::ops::pg_stage::{
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_sf_layout_uncommitted(rel: *mut c_void) -> bool {
+pub unsafe fn sift_r3_sf_layout_uncommitted(rel: *mut c_void) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     UNCOMMITTED_LAYOUTS.with(|c| c.borrow().iter().any(|(l, _)| *l == loc))
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_r3_stage_note_uncommitted_layout(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_del_pages(
+pub unsafe fn sift_r3_stage_del_pages(
     st: *const c_void,
     n_out: *mut c_int,
     out: *mut *mut u32,
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_r3_stage_del_pages(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_conflict_in(
+pub unsafe fn sift_r3_stage_conflict_in(
     rel: *mut c_void,
     pages: *mut u32,
     n: c_int,
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_r3_stage_conflict_in(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_flush_deletes(
+pub unsafe fn sift_r3_stage_flush_deletes(
     rel: *mut c_void,
     st: *mut c_void,
     at_end: bool,
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_r3_stage_flush_deletes(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_bulk_check(
+pub unsafe fn sift_r3_stage_bulk_check(
     rel: *mut c_void,
     st: *mut c_void,
     p: *mut CStagePart,
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn sift_r3_stage_bulk_check(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_flush_rows(
+pub unsafe fn sift_r3_stage_flush_rows(
     rel: *mut c_void,
     st: *mut c_void,
     at_end: bool,

@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(feature = "host-pg")]
 use core::ptr;
 use sift_cost::card_stats::{CardMcv, ColCardStatsSource};
 #[cfg(feature = "host-pg")]

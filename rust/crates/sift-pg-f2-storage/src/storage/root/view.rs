@@ -23,8 +23,7 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::abi::structs::{CColView, CSiftRowBuf};
 use crate::f2::storage::meta::rel_view::{
-    sift_f2rs_collect_exc_rows, sift_f2rs_expand_keyp_mask, sift_f2rs_scatter_bool,
-    sift_f2rs_scatter_f64, sift_f2rs_scatter_i64, sift_f2rs_scatter_u32,
+    scatter, sift_f2rs_collect_exc_rows, sift_f2rs_expand_keyp_mask,
 };
 
 use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
@@ -338,7 +337,7 @@ unsafe fn sparse_codes(
         if !sift_granule_point_str_codes(v, c, rows, nrows as u16, sc, sn, d) {
             return false;
         }
-        sift_f2rs_scatter_u32(rows, sc, nrows, dc, n);
+        scatter(rows, sc, nrows, dc, n);
         (*cv).dcode = dc.cast_const();
         (*cv).dict = d.cast();
         true
@@ -355,7 +354,6 @@ unsafe fn sparse_scalar_view<T: Copy>(
     nrows: c_int,
     sn: *mut bool,
     point_fn: unsafe extern "C" fn(*const c_void, c_int, *const u16, u16, *mut T, *mut bool),
-    scatter_fn: unsafe extern "C" fn(*const u16, *const T, c_int, *mut T, c_int),
 ) -> *const T {
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
@@ -370,7 +368,7 @@ unsafe fn sparse_scalar_view<T: Copy>(
         let dst = sift_alloc(nu * size_of::<T>() + SIFT_VEC_PAD).cast::<T>();
         ptr::write_bytes(dst.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
         point_fn(v, c, rows, nrows as u16, sv, sn);
-        scatter_fn(rows, sv, nrows, dst, n);
+        scatter(rows, sv, nrows, dst, n);
         dst.cast_const()
     }
 }
@@ -399,27 +397,9 @@ unsafe fn sparse_view(
         };
         let kind = (*cv).kind;
         if kind == SIFT_CELL_INT {
-            (*cv).i = sparse_scalar_view(
-                v,
-                c,
-                n,
-                rows,
-                nrows,
-                sn,
-                sift_granule_point_ints,
-                sift_f2rs_scatter_i64,
-            );
+            (*cv).i = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_ints);
         } else if kind == SIFT_CELL_F8 {
-            (*cv).f = sparse_scalar_view(
-                v,
-                c,
-                n,
-                rows,
-                nrows,
-                sn,
-                sift_granule_point_f8,
-                sift_f2rs_scatter_f64,
-            );
+            (*cv).f = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_f8);
         } else if !codes || !sparse_codes(v, c, n, rows, nrows, sn, cv) {
             #[cfg(feature = "testing")]
             {
@@ -443,7 +423,7 @@ unsafe fn sparse_view(
             (*cv).slen = sl.cast_const();
         }
         if !nl.is_null() {
-            sift_f2rs_scatter_bool(rows, sn, nrows, nl, n);
+            scatter(rows, sn, nrows, nl, n);
         }
     }
 }
@@ -578,7 +558,7 @@ pub unsafe extern "C" fn sift_f2_decode_view(
 ///
 /// # Safety
 /// All pointers must be valid per C contract.
-pub unsafe extern "C" fn sift_f2_decode_elem_view(
+pub unsafe fn sift_f2_decode_elem_view(
     d: *const CSiftColDefView,
     v: *const c_void,
     c: c_int,
@@ -619,11 +599,11 @@ pub unsafe extern "C" fn sift_f2_decode_elem_view(
         if (*cv).kind == SIFT_CELL_INT {
             let sv = sift_alloc(neu * size_of::<i64>()).cast::<i64>();
             sift_granule_point_ints(v, c, elems, nelems as u16, sv, sn);
-            sift_f2rs_scatter_i64(elems, sv, nelems, (*cv).i.cast_mut(), n);
+            scatter(elems, sv, nelems, (*cv).i.cast_mut(), n);
         } else if (*cv).kind == SIFT_CELL_F8 {
             let sv = sift_alloc(neu * size_of::<f64>()).cast::<f64>();
             sift_granule_point_f8(v, c, elems, nelems as u16, sv, sn);
-            sift_f2rs_scatter_f64(elems, sv, nelems, (*cv).f.cast_mut(), n);
+            scatter(elems, sv, nelems, (*cv).f.cast_mut(), n);
         } else {
             let sv = sift_alloc(neu * size_of::<CStrCell>()).cast::<CStrCell>();
             let sp = (*cv).s.cast_mut();
@@ -637,7 +617,7 @@ pub unsafe extern "C" fn sift_f2_decode_elem_view(
                 *sn.add(j) = cell.isnull;
             }
         }
-        sift_f2rs_scatter_bool(elems, sn, nelems, nl, n);
+        scatter(elems, sn, nelems, nl, n);
         if col_def_has_path(def) {
             let mut er: CExcReader = MaybeUninit::zeroed().assume_init();
             let mut xp = (*cv).xpay.cast_mut();

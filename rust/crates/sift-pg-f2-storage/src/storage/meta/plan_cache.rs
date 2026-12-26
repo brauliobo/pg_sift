@@ -160,7 +160,7 @@ unsafe fn apply_state_op(
 ///
 /// # Safety
 /// `snap_cx` must be a non-null host context handle (or null, which returns `0`).
-pub unsafe extern "C" fn sift_rs_plan_cache_register(snap_cx: *mut c_void) -> u64 {
+pub unsafe fn sift_rs_plan_cache_register(snap_cx: *mut c_void) -> u64 {
     let Some(cx_id) = ptr_to_ctx(snap_cx) else {
         return 0;
     };
@@ -171,10 +171,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_register(snap_cx: *mut c_void) -> u6
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-pub unsafe extern "C" fn sift_rs_plan_cache_pin(
-    snap_id: u64,
-    state_out: *mut CPlanViewState,
-) -> bool {
+pub unsafe fn sift_rs_plan_cache_pin(snap_id: u64, state_out: *mut CPlanViewState) -> bool {
     // SAFETY: `state_out` validity is guaranteed by caller precondition.
     unsafe { apply_state_op(state_out, |lc| lc.pin(SnapId(snap_id))) }
 }
@@ -183,7 +180,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_pin(
 ///
 /// # Safety
 /// Pointer outputs must be null or valid writable pointers; `acts` must hold `cap` elements.
-pub unsafe extern "C" fn sift_rs_plan_cache_unpin(
+pub unsafe fn sift_rs_plan_cache_unpin(
     snap_id: u64,
     deleted_out: *mut bool,
     became_unpinned_live_out: *mut bool,
@@ -206,10 +203,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_unpin(
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-pub unsafe extern "C" fn sift_rs_plan_cache_mark_live(
-    snap_id: u64,
-    state_out: *mut CPlanViewState,
-) -> bool {
+pub unsafe fn sift_rs_plan_cache_mark_live(snap_id: u64, state_out: *mut CPlanViewState) -> bool {
     // SAFETY: `state_out` validity is guaranteed by caller precondition.
     unsafe { apply_state_op(state_out, |lc| lc.mark_live(SnapId(snap_id))) }
 }
@@ -218,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_mark_live(
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-pub unsafe extern "C" fn sift_rs_plan_cache_unlink_for_refresh(
+pub unsafe fn sift_rs_plan_cache_unlink_for_refresh(
     snap_id: u64,
     state_out: *mut CPlanViewState,
 ) -> bool {
@@ -230,7 +224,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_unlink_for_refresh(
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-pub unsafe extern "C" fn sift_rs_plan_cache_mark_private(
+pub unsafe fn sift_rs_plan_cache_mark_private(
     snap_id: u64,
     drop_temp_pin: bool,
     state_out: *mut CPlanViewState,
@@ -247,7 +241,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_mark_private(
 ///
 /// # Safety
 /// Pointer outputs must be null or valid writable pointers; `acts` must hold `cap` elements.
-pub unsafe extern "C" fn sift_rs_plan_cache_retire(
+pub unsafe fn sift_rs_plan_cache_retire(
     snap_id: u64,
     deleted_out: *mut bool,
     still_pinned_out: *mut bool,
@@ -270,7 +264,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_retire(
 ///
 /// # Safety
 /// `state_out`, `acts`, and `more_out` must be null or valid writable pointers.
-pub unsafe extern "C" fn sift_rs_plan_cache_replace_card(
+pub unsafe fn sift_rs_plan_cache_replace_card(
     snap_id: u64,
     new_card_cx: *mut c_void,
     state_out: *mut CPlanViewState,
@@ -293,7 +287,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_replace_card(
 ///
 /// # Safety
 /// `to_state_out`, `acts`, and `more_out` must be null or valid writable pointers.
-pub unsafe extern "C" fn sift_rs_plan_cache_share_card(
+pub unsafe fn sift_rs_plan_cache_share_card(
     from_snap_id: u64,
     to_snap_id: u64,
     shared_parent: *mut c_void,
@@ -324,7 +318,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_share_card(
 ///
 /// # Safety
 /// `acts` must be null or point to `cap` writable elements; `more_out` must be null or writable.
-pub unsafe extern "C" fn sift_rs_plan_cache_on_context_deleted(
+pub unsafe fn sift_rs_plan_cache_on_context_deleted(
     snap_id: u64,
     acts: *mut CPlanCtxAction,
     cap: usize,
@@ -339,7 +333,7 @@ pub unsafe extern "C" fn sift_rs_plan_cache_on_context_deleted(
 ///
 /// # Safety
 /// `acts` must be null or point to `cap` writable elements; `more_out` must be null or writable.
-pub unsafe extern "C" fn sift_rs_plan_cache_drain_actions(
+pub unsafe fn sift_rs_plan_cache_drain_actions(
     acts: *mut CPlanCtxAction,
     cap: usize,
     more_out: *mut bool,
@@ -374,11 +368,11 @@ pub unsafe extern "C" fn sift_rs_plan_cache_drain_actions(
 }
 
 /// Returns `true` if `snap_id` currently has `pins > 0`.
-pub extern "C" fn sift_rs_plan_cache_is_pinned(snap_id: u64) -> bool {
+pub fn sift_rs_plan_cache_is_pinned(snap_id: u64) -> bool {
     PLAN_LIFECYCLE.with(|cell| cell.borrow().is_pinned(SnapId(snap_id)))
 }
 
 /// Returns `true` if `snap_id` is retired (or no longer tracked).
-pub extern "C" fn sift_rs_plan_cache_is_retired(snap_id: u64) -> bool {
+pub fn sift_rs_plan_cache_is_retired(snap_id: u64) -> bool {
     PLAN_LIFECYCLE.with(|cell| cell.borrow().is_retired(SnapId(snap_id)))
 }

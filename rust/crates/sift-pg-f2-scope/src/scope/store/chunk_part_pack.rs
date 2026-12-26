@@ -55,7 +55,7 @@ use super::pg_leaf::{
 ///
 /// # Safety
 /// `to` and `from` must cover `len` bytes; `spans` must hold `nspans` entries.
-pub unsafe extern "C" fn sift_scope_l1_exact_delta(
+pub unsafe fn sift_scope_l1_exact_delta(
     to: *mut u8,
     from: *const u8,
     off: u64,
@@ -506,7 +506,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
 ///
 /// # Safety
 /// `obj`, `old`, and `segs` (`SIFT_SCOPE_CTREE_MAX_CHUNKS` cap) must be valid.
-pub unsafe extern "C" fn sift_scope_preserve_stream_direct(
+pub unsafe fn sift_scope_preserve_stream_direct(
     obj: *const CSiftScopeSection,
     old: *const c_void,
     hot: bool,

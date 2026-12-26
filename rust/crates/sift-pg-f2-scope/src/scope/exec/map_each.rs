@@ -49,7 +49,7 @@ pub(crate) use crate::f2::scope::exec::run::r3_compat::*;
 ///
 /// # Safety
 /// `sp`, `slot_grp`, and `grp_rep` must be valid pointers.
-pub unsafe extern "C" fn sift_f2_scope_build_slot_groups(
+pub unsafe fn sift_f2_scope_build_slot_groups(
     sp: *const c_void,
     slot_grp: *mut i32,
     grp_rep: *mut i32,
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_f2_scope_build_slot_groups(
 ///
 /// # Safety
 /// `sp` and `ec` must be valid pointers.
-pub unsafe extern "C" fn sift_f2_scope_ent_dim_view(
+pub unsafe fn sift_f2_scope_ent_dim_view(
     sp: *const c_void,
     ec: *const SiftScopeCubeAccC,
 ) -> *const SiftScopeDimC {
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_f2_scope_ent_dim_view(
 ///
 /// # Safety
 /// All pointers must be valid (`ext` may be null).
-pub unsafe extern "C" fn sift_f2_scope_dim_setup(
+pub unsafe fn sift_f2_scope_dim_setup(
     sp: *const c_void,
     ext: *const c_void,
     cube: *const SiftScopeCubeAccC,
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_f2_scope_dim_setup(
 ///
 /// # Safety
 /// All pointers must be valid (`ext`, `ge`, `gb` may be null when unused).
-pub unsafe extern "C" fn sift_f2_scope_map_dim_acc(
+pub unsafe fn sift_f2_scope_map_dim_acc(
     sp: *const c_void,
     sc: *const c_void,
     dx: *const c_void,
@@ -425,7 +425,7 @@ fn accumulate_presence_dist(
 ///
 /// # Safety
 /// All pointers must be valid (`w` may be null).
-pub unsafe extern "C" fn sift_rs_scope_can_ent_month_dist(
+pub unsafe fn sift_rs_scope_can_ent_month_dist(
     sp: *const c_void,
     sc: *mut c_void,
     w: *const ScopeMonthWindowC,
@@ -691,7 +691,7 @@ fn compute_map_each_dist(
 ///
 /// # Safety
 /// All pointers must be valid (`kr_vals`/`kr_nulls` may be null).
-pub unsafe extern "C" fn sift_rs_scope_map_each_emit(
+pub unsafe fn sift_rs_scope_map_each_emit(
     sc: *mut c_void,
     sp: *const c_void,
     w: *const ScopeMonthWindowC,

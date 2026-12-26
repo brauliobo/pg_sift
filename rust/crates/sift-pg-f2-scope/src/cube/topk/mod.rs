@@ -163,7 +163,7 @@ pub(crate) unsafe extern "C" fn sift_hdr_rings(hdr: *const SiftScopeMetaHeaderC)
 
 /// # Safety
 /// `r` must be valid.
-pub unsafe extern "C" fn sift_ring_count(r: *const SiftScopeL2RootC, ring: u32) -> u32 {
+pub unsafe fn sift_ring_count(r: *const SiftScopeL2RootC, ring: u32) -> u32 {
     // SAFETY: `r` is valid.
     let rr = unsafe { &*r };
     if ring == 0 {
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_ring_count(r: *const SiftScopeL2RootC, ring: u32) 
 
 /// # Safety
 /// `r` must be valid.
-pub unsafe extern "C" fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
+pub unsafe fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
     let mut n = 0u32;
     for j in 0..ring {
         // SAFETY: `r` is valid.
@@ -186,11 +186,7 @@ pub unsafe extern "C" fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, 
 
 /// # Safety
 /// `r` must be valid.
-pub unsafe extern "C" fn sift_rings_bytes(
-    r: *const SiftScopeL2RootC,
-    nrings: u32,
-    wide: bool,
-) -> u32 {
+pub unsafe fn sift_rings_bytes(r: *const SiftScopeL2RootC, nrings: u32, wide: bool) -> u32 {
     // SAFETY: delegates to `sift_ring_start`.
     unsafe { sift_ring_start(r, nrings, wide) }
 }
@@ -199,7 +195,7 @@ pub unsafe extern "C" fn sift_rings_bytes(
 ///
 /// # Safety
 /// `rings`, `out`, and `root` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_rings_write(
+pub unsafe fn sift_rs_f2a_rings_write(
     rings: *const SiftTopKHeapC,
     nrings: u32,
     mut partial: u32,
@@ -259,11 +255,7 @@ pub unsafe extern "C" fn sift_rs_f2a_rings_write(
 
 /// # Safety
 /// `rings` (for `nrings`) and `masks` (for `SIFT_SCOPE_TOPK_RINGS_CAP`) must be valid.
-pub unsafe extern "C" fn sift_rings_excl_masks(
-    rings: *const SiftTopKHeapC,
-    nrings: u32,
-    masks: *mut u64,
-) {
+pub unsafe fn sift_rings_excl_masks(rings: *const SiftTopKHeapC, nrings: u32, masks: *mut u64) {
     for r in 0..SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
         let m = if r < nrings {
             // SAFETY: `r < nrings`.
@@ -556,7 +548,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_topk_get_ring(
+pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     ring: u32,
@@ -570,7 +562,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_topk_get_ring(
 
 /// # Safety
 /// `m` must be valid.
-pub unsafe extern "C" fn sift_scope_ring_nulls_last(m: *const c_void, ring: u32) -> bool {
+pub unsafe fn sift_scope_ring_nulls_last(m: *const c_void, ring: u32) -> bool {
     // SAFETY: queries topk metadata.
     let info = unsafe { meta_topk_info(m) };
     if ring >= info.ntopk_rings {
@@ -612,7 +604,7 @@ pub(crate) unsafe fn sift_scope_ring_serves(
 ///
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_mmap_add(
+pub unsafe fn sift_rs_f2a_mmap_add(
     a: *mut SiftMonthMapAccC,
     month_id: i32,
     ordinal: u32,
@@ -730,7 +722,7 @@ pub unsafe extern "C" fn sift_rs_f2a_mmap_add(
 
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
+pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
     if a.is_null() {
         return;
     }

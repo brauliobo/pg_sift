@@ -9,7 +9,7 @@ const fn id_hash(id: i32) -> u32 {
 ///
 /// # Safety
 /// `ht`, `cap`, and `base` (when `n > 0`) must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_idix_rebuild(
+pub unsafe fn sift_rs_f2a_idix_rebuild(
     ht: *mut *mut u32,
     cap: *mut u32,
     base: *const c_void,
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_rs_f2a_idix_rebuild(
 
 /// # Safety
 /// `ht` and `base` must be valid; `cap` must be a power of two.
-pub unsafe extern "C" fn sift_idix_note(
+pub unsafe fn sift_idix_note(
     ht: *mut u32,
     cap: u32,
     base: *const c_void,
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_idix_note(
 
 /// # Safety
 /// `ht` and `base` must be valid; `cap` must be a power of two.
-pub unsafe extern "C" fn sift_idix_find(
+pub unsafe fn sift_idix_find(
     ht: *const u32,
     cap: u32,
     base: *const c_void,
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_idix_find(
 
 /// # Safety
 /// `base` (when `n > 0`) and `found` must be valid pointers.
-pub unsafe extern "C" fn sift_idix_search(
+pub unsafe fn sift_idix_search(
     base: *const c_void,
     stride: usize,
     n: u32,
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_idix_search(
 
 /// # Safety
 /// `s`, `rec`, `r`, and `valid` must be valid; `bin_cut` may be null.
-pub unsafe extern "C" fn sift_scube_shape_dim_note(
+pub unsafe fn sift_scube_shape_dim_note(
     s: *const SiftScopeShapeC,
     rec: *mut c_char,
     nk: u32,
@@ -213,10 +213,7 @@ pub unsafe extern "C" fn sift_scube_shape_dim_note(
 
 /// # Safety
 /// `s` and `dims` (length `ndims + nrollups`) must be valid.
-pub unsafe extern "C" fn sift_scube_dim_init_arr(
-    s: *const SiftScopeShapeC,
-    dims: *mut SiftScopeDimC,
-) {
+pub unsafe fn sift_scube_dim_init_arr(s: *const SiftScopeShapeC, dims: *mut SiftScopeDimC) {
     // SAFETY: `s` is valid.
     let sr = unsafe { &*s };
     let nd = usize::from(sr.ndims);
@@ -240,7 +237,7 @@ fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
 /// # Safety
 /// `s`, `dims`, `r`, `valid` must be valid; `map`, `bin_cut`, `bytes_io` may be null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_scube_dim_add_row(
+pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     s: *const SiftScopeShapeC,
     dims: *mut SiftScopeDimC,
     r: *const SiftScopeRowsC,
@@ -287,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scube_dim_add_row(
 
 /// # Safety
 /// `a` must be valid.
-pub unsafe extern "C" fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
+pub unsafe fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
     // SAFETY: `a` is valid.
     let ar = unsafe { &mut *a };
     let old_sh = ar.shape;
@@ -447,7 +444,7 @@ pub(crate) unsafe fn scube_widen_inner(
 ///
 /// # Safety
 /// `a` and `to` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_f2a_scube_widen(
+pub unsafe fn sift_rs_f2a_scube_widen(
     a: *mut SiftScopeCubeAccC,
     to: *const SiftScopeShapeC,
     err: *mut SiftErrBuf,
@@ -460,7 +457,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scube_widen(
 ///
 /// # Safety
 /// `s`, `dst_dims`, and `src` must be valid; `map` and `bytes_io` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_scube_dim_merge_dims(
+pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     s: *const SiftScopeShapeC,
     dst_dims: *mut SiftScopeDimC,
     src: *const SiftScopeCubeAccC,

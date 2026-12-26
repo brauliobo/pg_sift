@@ -410,7 +410,7 @@ unsafe fn alloc_u32_triples(np: usize) -> [*mut u32; 3] {
     }
 }
 
-pub unsafe extern "C" fn sift_rs_derived_move_tail_attempts(
+pub unsafe fn sift_rs_derived_move_tail_attempts(
     index: *mut c_void,
     previous: *const SiftDerivedLedger,
     next: *mut SiftDerivedLedger,

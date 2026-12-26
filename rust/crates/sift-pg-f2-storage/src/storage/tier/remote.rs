@@ -771,7 +771,7 @@ pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tier_remote_open`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tier_remote_open(
+pub unsafe fn sift_rs_tier_remote_open(
     via: *const CTierVia,
     key: *const c_char,
     rref: *const SiftTierPartRefC,
@@ -828,7 +828,7 @@ pub unsafe extern "C" fn sift_rs_tier_remote_open(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tier_remote_read`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tier_remote_read(
+pub unsafe fn sift_rs_tier_remote_read(
     via: *const CTierVia,
     r: *mut CTierRemote,
     off: u64,

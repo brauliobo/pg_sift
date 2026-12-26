@@ -31,7 +31,7 @@ use sift_abi::agg::SVEC_F64;
 /// # Safety
 /// All pointers must be valid (`outer_plan` may be null).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_two_stream_par_new(
+pub unsafe fn sift_rs_two_stream_par_new(
     plan: *const c_void,
     codes: *mut c_void,
     coded: u32,
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_par_new(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_two_stream_par_batch(
+pub unsafe fn sift_rs_two_stream_par_batch(
     par: *mut c_void,
     bs: *const c_void,
     keys: *const *mut CSiftVec,
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_par_batch(
 ///
 /// # Safety
 /// `par` may be null or a valid `StreamParState *`.
-pub unsafe extern "C" fn sift_rs_two_stream_par_flush(
+pub unsafe fn sift_rs_two_stream_par_flush(
     par: *mut c_void,
     finish: bool,
     err: *mut SiftErrBuf,
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_par_flush(
 ///
 /// # Safety
 /// `par` must be null or returned by `sift_rs_two_stream_par_new`.
-pub unsafe extern "C" fn sift_two_stream_par_close(par: *mut c_void) {
+pub unsafe fn sift_two_stream_par_close(par: *mut c_void) {
     if par.is_null() {
         return;
     }
@@ -499,7 +499,7 @@ pub unsafe extern "C" fn sift_two_stream_par_close(par: *mut c_void) {
 ///
 /// # Safety
 /// `par` must be null or a valid `StreamParState *`.
-pub unsafe extern "C" fn sift_two_stream_par_batches(par: *const c_void) -> u64 {
+pub unsafe fn sift_two_stream_par_batches(par: *const c_void) -> u64 {
     if par.is_null() {
         return 0;
     }

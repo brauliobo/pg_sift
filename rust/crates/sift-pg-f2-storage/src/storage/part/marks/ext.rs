@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
     unsafe { sift_f2d_col_stats_finish(b, ng, len) }
 }
 
-pub unsafe extern "C" fn sift_rs_part_col_stats(
+pub unsafe fn sift_rs_part_col_stats(
     rel: *mut c_void,
     part: *const c_void,
     cs: *mut c_void,
@@ -416,28 +416,7 @@ pub unsafe extern "C" fn sift_rs_part_col_stats(
     })
 }
 
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_marks_join`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_marks_join`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_marks_join(
-    p_0: *mut c_void,
-    p_1: *const *mut c_void,
-    p_2: c_int,
-    p_3: *mut CCrcSecInput,
-    p_4: *mut c_int,
-    p_5: *mut u8,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_f2_marks_join(p_0, p_1, p_2, p_3, p_4, p_5, eb)
-        })
-    };
-}
-
-pub unsafe extern "C" fn sift_rs_f2_marks_join(
+pub unsafe fn sift_rs_f2_marks_join(
     rel: *mut c_void,
     src: *const *mut c_void,
     n: c_int,
@@ -575,7 +554,7 @@ pub unsafe extern "C" fn sift_rs_f2_marks_join(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_seed_filter`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_seed_filter`.
-pub unsafe extern "C" fn sift_f2_seed_filter(
+pub unsafe fn sift_f2_seed_filter(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: *const c_void,
@@ -591,7 +570,7 @@ pub unsafe extern "C" fn sift_f2_seed_filter(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_f2_seed_filter(
+pub unsafe fn sift_rs_f2_seed_filter(
     rel: *mut c_void,
     part: *const c_void,
     d: *const c_void,

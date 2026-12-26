@@ -136,7 +136,7 @@ unsafe fn pcontrib_ensure_excl(
 
 /// # Safety
 /// `ex` must be valid.
-pub unsafe extern "C" fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
+pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
     if ex.is_null() {
         return;
     }
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
 ///
 /// # Safety
 /// `m` and `out` must be valid; `r` may be null.
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_single_part_id(
+pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     out: *mut u64,
@@ -228,7 +228,7 @@ unsafe fn pcontrib_init_kept(
 /// # Safety
 /// `out` must be a valid `StringInfo`; cube/table pointers may be null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_encode(
+pub unsafe fn sift_rs_f2a_pcontrib_encode(
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pcontrib_encode(
 ///
 /// # Safety
 /// `all`, `months`, `excl`, and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_encode_state(
+pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     excl: *mut *mut SiftKeyExclC,
@@ -433,7 +433,7 @@ pub(super) unsafe fn meta_pcontrib_info(m: *const c_void) -> MetaPcontribInfo {
 ///
 /// # Safety
 /// `m`, `r`, `out`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_pcontrib_encode_l2(
+pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
     m: *const c_void,
     r: *const SiftScopeL2RootC,
     ord: u32,

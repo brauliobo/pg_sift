@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_f2_exc_has(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_scan_pin`.
-pub unsafe extern "C" fn sift_rs_f2_scan_pin(
+pub unsafe fn sift_rs_f2_scan_pin(
     rel: *mut c_void,
     d: *const CPartDesc,
     part_id: u32,
@@ -197,7 +197,6 @@ pub unsafe extern "C" fn sift_rs_f2_scan_pin(
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_f2_exc_blocks_pred`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
     rel: *mut c_void,
     pin: *mut c_void,
@@ -217,7 +216,7 @@ pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_exc_blocks_pred(
+pub unsafe fn sift_rs_f2_exc_blocks_pred(
     rel: *mut c_void,
     pin: *mut c_void,
     part: *const c_void,
@@ -340,7 +339,7 @@ pub unsafe extern "C" fn sift_rs_f2_exc_blocks_pred(
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_exc_blocks_part_pred`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_exc_blocks_part_pred(
+pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     rel: *mut c_void,
     part: *const c_void,
     def: *const CColDef,
@@ -463,7 +462,7 @@ unsafe fn pin_read_optional_sec(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_exc_has_wide_blob`.
-pub unsafe extern "C" fn sift_rs_f2_exc_has_wide_blob(
+pub unsafe fn sift_rs_f2_exc_has_wide_blob(
     rel: *mut c_void,
     part: *const c_void,
     out_has: *mut bool,
@@ -530,7 +529,7 @@ pub unsafe extern "C" fn sift_rs_f2_exc_has_wide_blob(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_exc`.
-pub unsafe extern "C" fn sift_rs_f2_pin_exc(
+pub unsafe fn sift_rs_f2_pin_exc(
     rel: *mut c_void,
     pin: *mut c_void,
     nexc_out: *mut c_int,
@@ -585,7 +584,7 @@ pub(crate) unsafe fn pin_zones(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_zones`.
-pub unsafe extern "C" fn sift_rs_f2_pin_zones(
+pub unsafe fn sift_rs_f2_pin_zones(
     rel: *mut c_void,
     pin: *mut c_void,
     leaf: c_int,
@@ -671,7 +670,7 @@ pub unsafe extern "C" fn sift_rs_f2_pin_zones(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_point`.
-pub unsafe extern "C" fn sift_rs_f2_pin_point(
+pub unsafe fn sift_rs_f2_pin_point(
     rel: *mut c_void,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
@@ -703,7 +702,7 @@ pub unsafe extern "C" fn sift_rs_f2_pin_point(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_range_zone`.
-pub unsafe extern "C" fn sift_rs_f2_pin_range_zone(
+pub unsafe fn sift_rs_f2_pin_range_zone(
     rel: *mut c_void,
     pin: *mut c_void,
     g: u32,
@@ -764,7 +763,7 @@ pub unsafe extern "C" fn sift_rs_f2_pin_range_zone(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_dyn`.
-pub unsafe extern "C" fn sift_rs_f2_pin_dyn(
+pub unsafe fn sift_rs_f2_pin_dyn(
     rel: *mut c_void,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
@@ -804,7 +803,7 @@ pub unsafe extern "C" fn sift_rs_f2_pin_dyn(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_daymask`.
-pub unsafe extern "C" fn sift_rs_f2_pin_daymask(
+pub unsafe fn sift_rs_f2_pin_daymask(
     rel: *mut c_void,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,

@@ -115,7 +115,7 @@ fn ref_blk(r: &CL0HeapRef) -> u32 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> u32 {
+pub unsafe fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> u32 {
     // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
     let slice = unsafe { core::slice::from_raw_parts_mut(refs, n as usize) };
     slice.sort_unstable_by(|a, b| {
@@ -143,11 +143,7 @@ pub unsafe extern "C" fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_href_unique_blocks(
-    refs: *const CL0HeapRef,
-    n: u32,
-    out: *mut u32,
-) -> u32 {
+pub unsafe fn sift_href_unique_blocks(refs: *const CL0HeapRef, n: u32, out: *mut u32) -> u32 {
     let mut k = 0usize;
     for i in 0..n as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -168,7 +164,7 @@ pub unsafe extern "C" fn sift_href_unique_blocks(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_href_prefilter`.
-pub unsafe extern "C" fn sift_href_prefilter(
+pub unsafe fn sift_href_prefilter(
     p_0: *mut CL0HeapRef,
     p_1: u32,
     p_2: *const CHrefVis,
@@ -182,7 +178,7 @@ pub unsafe extern "C" fn sift_href_prefilter(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_href_prefilter(
+pub unsafe fn sift_r3_href_prefilter(
     refs: *mut CL0HeapRef,
     n: u32,
     vis: *const CHrefVis,
@@ -233,7 +229,7 @@ pub unsafe extern "C" fn sift_r3_href_prefilter(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_href_resolve(
+pub unsafe fn sift_r3_href_resolve(
     refs: *const CL0HeapRef,
     n: u32,
     heap: *const CHrefHeap,
@@ -311,7 +307,7 @@ pub unsafe extern "C" fn sift_r3_href_stage_values(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_href_rows(
+pub unsafe fn sift_r3_href_rows(
     index: *mut c_void,
     snap: *mut c_void,
     px: *const c_void,
@@ -362,7 +358,7 @@ fn read_chain_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_href_refs(
+pub unsafe fn sift_r3_l0_href_refs(
     rel: *mut c_void,
     part_id: u64,
     tail: u32,
@@ -379,7 +375,7 @@ pub unsafe extern "C" fn sift_r3_l0_href_refs(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_is_href(
+pub unsafe fn sift_r3_l0_slab_is_href(
     rel: *mut c_void,
     _part_id: u64,
     blk: u32,
@@ -400,7 +396,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_is_href(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_href_chain_rows(
+pub unsafe fn sift_r3_l0_href_chain_rows(
     rel: *mut c_void,
     part_id: u64,
     tail: u32,
@@ -438,7 +434,7 @@ pub unsafe extern "C" fn sift_r3_l0_href_chain_rows(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_l0_href_read(
+pub unsafe fn sift_r3_l0_href_read(
     rel: *mut c_void,
     part_id: u64,
     tail: u32,
@@ -480,7 +476,7 @@ pub unsafe extern "C" fn sift_r3_l0_href_read(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_l0_slab_request_flush_ex(
+pub unsafe fn sift_r3_l0_slab_request_flush_ex(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,

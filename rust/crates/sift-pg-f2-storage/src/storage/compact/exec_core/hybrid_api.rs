@@ -462,7 +462,7 @@ unsafe fn interleave_side(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_hybrid_write`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_hybrid_write(
+pub unsafe fn sift_compact_hybrid_write(
     rel: *mut c_void,
     part_id: u64,
     at: *const *const CSiftPartDesc,
@@ -731,70 +731,6 @@ pub unsafe extern "C" fn sift_compact_hybrid_write(
             *out = made_parts;
             *nout = made_n;
             Ok(true)
-        })
-    }
-}
-
-#[cfg(feature = "testing")]
-/// # Safety
-/// Test entrypoint wrapping `sift_rs_hyb_classify_granules` for unit tests.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_classify_granules(
-    hx: *mut CSiftHybridCtx,
-    items_out: *mut *mut CSiftHybClassItem,
-    total_out: *mut u32,
-) -> u32 {
-    // SAFETY: caller provides valid hybrid context and output pointers.
-    unsafe {
-        let rel = (*hx).rel;
-        run_pg_call_out(rel, 0, || {
-            let h = &*hx;
-            let mut n_pass = 0u32;
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let st = sift_rs_hyb_classify_granules(
-                hx.cast(),
-                h.rel,
-                h.in_parts,
-                h.ngens,
-                h.dp.dominant,
-                h.spec,
-                h.hc,
-                h.km_spec_key_bytes,
-                h.has_tstride,
-                !h.fold.is_null(),
-                items_out,
-                total_out,
-                &mut n_pass,
-                &mut eb,
-            );
-            if st != sift_abi::SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            Ok(n_pass)
-        })
-    }
-}
-
-#[cfg(feature = "testing")]
-/// # Safety
-/// Test entrypoint wrapping `interleave_side` for unit tests.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_hybrid_interleave_side(
-    hx: *mut CSiftHybridCtx,
-    items: *const CSiftHybClassItem,
-    total: u32,
-    rb: *mut CSiftRowBuf,
-    epoch_id: i64,
-    cross_granule: bool,
-    res: *mut CSiftCompactResult,
-    ng_out: *mut u32,
-) -> *mut CSiftHybridOutGran {
-    // SAFETY: delegates to `interleave_side` and reports any error to PostgreSQL.
-    unsafe {
-        let rel = (*hx).rel;
-        run_pg_call_out(rel, ptr::null_mut(), || {
-            interleave_side(hx, items, total, rb, epoch_id, cross_granule, res, ng_out)
         })
     }
 }

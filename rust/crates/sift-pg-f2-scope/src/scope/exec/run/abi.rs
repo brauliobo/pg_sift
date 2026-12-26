@@ -325,16 +325,7 @@ pub struct CSiftScopeListCubeKeyEntry {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftScopeStorage` (`src/col/f2/scope/storage.h`).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftScopeStorage {
-    pub base: *mut c_void,
-    pub summaries: *mut c_void,
-    pub summary_gen: u64,
-    pub build: *mut c_void,
-    pub publication_cost: u64,
-}
+pub use sift_pg_f2_storage::host::CSiftScopeStorage;
 
 pub use sift_pg_f2_storage::host::CSiftScopeMembers;
 

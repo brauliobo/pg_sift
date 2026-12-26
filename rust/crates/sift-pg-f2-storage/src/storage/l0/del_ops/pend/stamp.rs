@@ -52,8 +52,7 @@ pub(crate) fn pend_del_stamp_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
+pub unsafe fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
     if px.is_null() {
         return;
     }
@@ -147,7 +146,7 @@ pub unsafe extern "C" fn sift_pdel_idx_chain(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_pdel_idx_chain(
+pub unsafe fn sift_r3_pdel_idx_chain(
     disk: *const u64,
     ndisk: c_int,
     parent: *const CPendDelIndex,
@@ -177,7 +176,7 @@ pub unsafe extern "C" fn sift_r3_pdel_idx_chain(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_pend_del_unpair(
+pub unsafe fn sift_r3_pend_del_unpair(
     recs: *mut CPendDelRec,
     n: c_int,
     spare: c_int,
@@ -309,7 +308,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_pend_del_trim_settled(
+pub unsafe fn sift_r3_pend_del_trim_settled(
     rel: *mut c_void,
     part_id: u32,
     head: u32,
@@ -326,7 +325,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_trim_settled(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_pend_del_tail_suffix(
+pub unsafe fn sift_r3_pend_del_tail_suffix(
     rel: *mut c_void,
     part_id: u64,
     snap: *const CPendDelSnap,
@@ -444,7 +443,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_tail_suffix(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_pend_del_stamp(
+pub unsafe fn sift_r3_pend_del_stamp(
     rel: *mut c_void,
     part_id: u64,
     head: u32,
@@ -460,7 +459,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_stamp(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_pend_del_settleable(
+pub unsafe fn sift_r3_pend_del_settleable(
     rel: *mut c_void,
     part_id: u64,
     pages: *const u32,

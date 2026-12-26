@@ -358,7 +358,7 @@ unsafe fn note_owners(
 ///
 /// # Safety
 /// `v` must point to `n` elements of `size` bytes each, each starting with `i64`.
-pub unsafe extern "C" fn sift_scope_member_lower(
+pub unsafe fn sift_scope_member_lower(
     v: *const c_void,
     size: usize,
     mut n: u32,
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_scope_member_lower(
 ///
 /// # Safety
 /// `held`, `dirty`, `off`, and `res_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_held_granules(
+pub unsafe fn sift_rs_f2a_scope_held_granules(
     held: *const SiftScopeRowHitsC,
     dirty: *const SiftScopeDirtyC,
     n: u32,

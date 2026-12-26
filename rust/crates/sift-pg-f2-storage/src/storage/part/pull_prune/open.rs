@@ -1,6 +1,6 @@
 use super::*;
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_open(
+pub unsafe fn sift_rs_f2_pull_prune_open(
     pr: *mut c_void,
     index: *mut c_void,
     pin: *mut c_void,
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_open(
 
 /// # Safety
 /// `pr` is writable.
-pub unsafe extern "C" fn sift_f2_pull_prune_range(pr: *mut c_void, lo: u32, hi: u32) {
+pub unsafe fn sift_f2_pull_prune_range(pr: *mut c_void, lo: u32, hi: u32) {
     // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
     let prr = unsafe { &mut *pr.cast::<CSiftF2PullPrune>() };
     let nspans = prr.nspans.max(0) as usize;
@@ -474,7 +474,7 @@ pub(super) unsafe fn zones_rule_out(
     Ok(false)
 }
 
-pub unsafe extern "C" fn sift_rs_f2_pull_prune_next(
+pub unsafe fn sift_rs_f2_pull_prune_next(
     pr: *mut c_void,
     g_out: *mut u32,
     st_ptr: *mut c_void,

@@ -418,7 +418,6 @@ pub unsafe extern "C" fn sift_part_page_block(part: *const c_void, page: u64) ->
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_slice_ranges(
     part: *const c_void,
     sorted: *const CByteRange,
@@ -474,7 +473,7 @@ pub unsafe extern "C" fn sift_part_slice_ranges(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_read_phys_bytes(
+pub unsafe fn sift_r3_part_read_phys_bytes(
     rel: *mut c_void,
     part: *const c_void,
     phys_off: u64,
@@ -489,7 +488,7 @@ pub unsafe extern "C" fn sift_r3_part_read_phys_bytes(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_read_bytes(
+pub unsafe fn sift_r3_part_read_bytes(
     rel: *mut c_void,
     part: *const c_void,
     off: u64,
@@ -614,7 +613,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_section_length(
+pub unsafe fn sift_r3_part_section_length(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -693,7 +692,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_view_section(
+pub unsafe fn sift_r3_part_view_section(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -717,7 +716,7 @@ pub unsafe extern "C" fn sift_r3_part_view_section(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_read_section_prefix(
+pub unsafe fn sift_r3_part_read_section_prefix(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -781,7 +780,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_read_section_kept(
+pub unsafe fn sift_r3_part_read_section_kept(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -811,7 +810,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section_kept(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_blocks(
+pub unsafe fn sift_r3_part_blocks(
     part: *const c_void,
     n_out: *mut c_int,
     out: *mut *mut CExtent,

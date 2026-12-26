@@ -54,7 +54,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
 ///
 /// # Safety
 /// `arg` must be a valid `TopKBlocks`; `dst` must be writable for `len` bytes.
-pub unsafe extern "C" fn sift_rs_f2a_scope_topk_read_blocks(
+pub unsafe fn sift_rs_f2a_scope_topk_read_blocks(
     arg: *mut c_void,
     off: u64,
     len: u64,
@@ -163,7 +163,7 @@ pub(super) unsafe fn meta_topk_get(m: *const c_void) -> MetaTopkGet {
 ///
 /// # Safety
 /// `m` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_topk_open_blocks(
+pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
     m: *mut c_void,
     wide: bool,
     ok_out: *mut bool,
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_topk_open_blocks(
 ///
 /// # Safety
 /// `old` and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_topk_can_append(
+pub unsafe fn sift_rs_f2a_scope_topk_can_append(
     old: *const c_void,
     add_len: u64,
     ok_out: *mut bool,
@@ -410,7 +410,7 @@ unsafe fn topk_copy_all(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_topk_append_blocks(
+pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     old: *const c_void,
     pat_topk: *const SiftScopeSectionC,
     out: *mut c_void,

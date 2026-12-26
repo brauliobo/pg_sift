@@ -427,7 +427,7 @@ pub(crate) unsafe fn hand_off_entries(
 
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_vac_fold_high_cd(
+pub unsafe fn sift_f2_vac_fold_high_cd(
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,

@@ -374,30 +374,26 @@ pub(crate) fn store_granule_answered_impl(
         desc: unsafe { (*p).d.cast() },
         schema: unsafe { (*s.store).schema.cast() },
         g,
-        _pad0: 0,
         gd: unsafe { pin_gdir(pin, g).cast() },
         dead: dv_p,
         snap: o.snap,
         preds: o.preds.cast(),
         psets: s.psets,
         npreds,
-        _pad1: 0,
         decided: s.offer_decided.cast_const(),
         zones: s.offer_zones.cast(),
         exceptions: s.offer_exceptions.cast_const(),
         pend_hit,
-        _pad2: [0; 7],
         patch: patch_p.cast(),
         patch_attno: unsafe { (*s.store).leaf_attno.cast_const() },
         px: unsafe { (*p).px },
         vis: if settled {
-            SIFT_GVIS_SETTLED as i32
+            SIFT_GVIS_SETTLED
         } else {
-            SIFT_GVIS_PER_ROW
+            SIFT_GVIS_PER_ROW as u32
         },
-        _pad3: 0,
         phys: unsafe { (*(*p).r).phys },
-        _pad4: 0,
+        rows_pass: false,
     };
     let mut go = CStorePgOp {
         n0: 24,

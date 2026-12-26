@@ -238,7 +238,7 @@ unsafe fn remap_tids_inner(
 ///
 /// # Safety
 /// `gm`, `tids`, `err` must be valid or null as appropriate.
-pub unsafe extern "C" fn sift_rs_cdi_remap_tids(
+pub unsafe fn sift_rs_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,
     tids: *mut u64,
     n: c_int,
@@ -285,7 +285,7 @@ unsafe fn resize_elem_arr_inner(
 ///
 /// # Safety
 /// `cx` and `out` must be valid; `src` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_cdi_resize_elem_arr(
+pub unsafe fn sift_rs_cdi_resize_elem_arr(
     src: *const c_void,
     esz: usize,
     off: u32,

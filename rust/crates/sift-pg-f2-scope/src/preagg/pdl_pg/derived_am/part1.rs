@@ -159,7 +159,6 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_restore_bases(
     heap: *mut c_void,
     base: *mut c_void,
@@ -479,13 +478,11 @@ pub unsafe extern "C" fn sift_derived_request(index: *mut c_void) {
     pg_call(|| derived_request_rs(index));
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_options_async_refresh(opts: *const c_void) -> bool {
+pub unsafe fn sift_derived_options_async_refresh(opts: *const c_void) -> bool {
     opts.is_null() || unsafe { (*opts.cast::<CPdlDerivedOptions>()).refresh == PDL_DERIVED_ASYNC }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_allows_async_refresh(index: *mut c_void) -> bool {
+pub unsafe fn sift_derived_allows_async_refresh(index: *mut c_void) -> bool {
     pg_call_val(|| derived_allows_async_refresh_rs(index))
 }
 

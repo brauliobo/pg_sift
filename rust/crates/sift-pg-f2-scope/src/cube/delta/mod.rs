@@ -304,7 +304,7 @@ unsafe fn rows_cube(
 ///
 /// # Safety
 /// `acc`, `sub`, `q`, and `ok_out` must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_scope_cube_take_out(
+pub unsafe fn sift_rs_f2a_scope_cube_take_out(
     acc: *mut SiftScopeCubeAccC,
     sub: *const SiftScopeCubeAccC,
     q: *const SiftScopeQueryNeedsC,

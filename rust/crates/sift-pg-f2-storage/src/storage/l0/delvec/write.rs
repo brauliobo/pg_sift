@@ -783,7 +783,7 @@ pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran
     };
 }
 
-pub unsafe extern "C" fn sift_r3_dvb_gran(
+pub unsafe fn sift_r3_dvb_gran(
     b: *mut CDvBuilder,
     g: *const CDvGran,
     err: *mut SiftErrBuf,
@@ -792,7 +792,7 @@ pub unsafe extern "C" fn sift_r3_dvb_gran(
     crate::ffi_guard!(err, { dvb_gran_impl(unsafe { &mut *b }, unsafe { &*g }) })
 }
 
-pub unsafe extern "C" fn sift_r3_dvb_raw(
+pub unsafe fn sift_r3_dvb_raw(
     b: *mut CDvBuilder,
     src: *const CDvGranuleEntry,
     bytes: *const c_char,
@@ -820,7 +820,7 @@ pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder, p_1: *mut u32) ->
     }
 }
 
-pub unsafe extern "C" fn sift_r3_dvb_finish(
+pub unsafe fn sift_r3_dvb_finish(
     b: *mut CDvBuilder,
     len_out: *mut u32,
     out: *mut *mut c_char,
@@ -860,7 +860,7 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     }
 }
 
-pub unsafe extern "C" fn sift_r3_dvd_serialize(
+pub unsafe fn sift_r3_dvd_serialize(
     dv: *const CDv,
     dir: *const CGranuleDesc,
     ops: *const CDvOps,
@@ -902,7 +902,7 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
     };
 }
 
-pub unsafe extern "C" fn sift_r3_dv_write_streams_body(
+pub unsafe fn sift_r3_dv_write_streams_body(
     rel: *mut c_void,
     part_id: u32,
     streams: *const CDvStream,

@@ -756,8 +756,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut c_void, build: ScopeBuilderFn) -> 
 }
 
 /// Replaces `sift_f2_scope_refresh` (`src/col/f2/scope/refresh.c`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scope_refresh(rel: *mut c_void) -> i32 {
+pub unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> i32 {
     unsafe { refresh_scopes(rel, refresh_due) }
 }
 

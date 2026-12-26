@@ -558,7 +558,7 @@ impl SecCursor {
 ///
 /// # Safety
 /// `arg` and `dst` (for `len` bytes) must be valid.
-pub unsafe extern "C" fn sift_rs_f2a_sec_cursor_read(
+pub unsafe fn sift_rs_f2a_sec_cursor_read(
     arg: *mut c_void,
     mut off: u64,
     mut len: u64,
@@ -718,7 +718,7 @@ struct SliceRank {
 ///
 /// # Safety
 /// `arg` must point to a `SliceRank`.
-pub unsafe extern "C" fn sift_rs_f2a_ranked_ref(
+pub unsafe fn sift_rs_f2a_ranked_ref(
     arg: *mut c_void,
     mut rf: SiftScopeGranRefC,
 ) -> SiftScopeGranRefC {
