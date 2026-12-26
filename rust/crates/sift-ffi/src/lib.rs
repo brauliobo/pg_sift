@@ -1,8 +1,4 @@
-//! `sift-ffi`: sole C-ABI `unsafe` boundary compiled to `libsift_rs.a`.
-
-#[cfg(feature = "host-pg")]
-#[macro_use]
-extern crate sift_pg_core;
+//! Static library entry points and host registration.
 
 pub use sift_pg_base::{abi, ffi_catch_or, ffi_guard, pg, try_status};
 pub use sift_pg_core::{bm25_simd, st_try};
@@ -13,13 +9,13 @@ pub use sift_pg_core::{
 pub mod agg;
 
 #[cfg(feature = "host-pg")]
-pub(crate) use agg::exec::compat::agg1_exec_ffi;
+pub(crate) use agg_core::exec::compat::agg1_exec_ffi;
 pub mod agg_core;
 pub use agg::exec as agg_exec_f2_ffi;
 #[cfg(feature = "host-pg")]
-pub(crate) use agg::exec::compat::agg_core_b_ffi;
+pub(crate) use agg_core::exec::compat::agg_core_b_ffi;
 #[cfg(feature = "host-pg")]
-pub(crate) use agg::exec::compat::agg_pwt_ffi;
+pub(crate) use agg_core::exec::compat::agg_pwt_ffi;
 pub mod alloc;
 pub use sift_pg_bm25 as bm25;
 pub use table::compat::am_table as am_table_ffi;
@@ -51,10 +47,9 @@ mod f2_storage_host;
 pub use bm25 as bm25_engine;
 pub use sift_pg_base::c_host;
 pub(crate) use sift_pg_col as col;
-pub use sys::compat::core_runtime;
+pub use sys::exports::core_runtime;
 pub(crate) mod f1;
 mod f1_host_table;
-pub(crate) use f1::compat::f1_dml;
 pub use f1::compat::f1_tbl_dml_ffi;
 pub(crate) mod f2;
 #[cfg(feature = "host-pg")]
@@ -66,15 +61,7 @@ pub use f2::agg::compat::f2_source;
 #[cfg(feature = "host-pg")]
 pub use f2::agg::compat::f2e_f2agg_ffi;
 #[cfg(feature = "host-pg")]
-pub(crate) use f2::cube as f2a_cube_ffi;
-#[cfg(feature = "host-pg")]
 pub use f2::manifest::legacy_fsm as f2_fsm_manifest_ffi;
-#[cfg(feature = "host-pg")]
-pub(crate) use f2::manifest::legacy_r3 as r3_f2_fm_ffi;
-#[cfg(feature = "host-pg")]
-pub(crate) use f2::preagg as f2c_preagg_derived_ffi;
-#[cfg(feature = "host-pg")]
-pub(crate) use f2::scope::legacy_b as f2b_scope_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::scope::legacy_f as f2f_scope_unnest_ffi;
 #[cfg(feature = "host-pg")]
@@ -88,20 +75,14 @@ pub use f2::storage::compat::flip3 as flip3_f2_storage;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::part_l0 as f2_part_l0_ffi;
 pub use f2::storage::compat::storage as f2_storage;
-pub use sys::compat::flip7_core_root;
+pub use sys::exports::flip7_core_root;
 #[cfg(feature = "host-pg")]
 pub use table::compat::f2 as flip4_table_f2;
 pub mod guard;
 pub use agg::exec as r3_agv_ffi;
 #[cfg(feature = "host-pg")]
-pub(crate) use agg::exec::compat::r3_aex_ffi;
+pub(crate) use agg_core::exec::compat::r3_aex_ffi;
 pub use col::compat as r3_col_ffi;
-#[cfg(feature = "host-pg")]
-pub(crate) use f1::compat::r3_f1_bm_ffi;
-#[cfg(feature = "host-pg")]
-pub(crate) use f1::compat::r3_f1_ct_ffi;
-#[cfg(feature = "host-pg")]
-pub(crate) use f1::compat::r3_f1_ws_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::agg::compat::f2_source as r3_f2as_ffi;
 #[cfg(feature = "host-pg")]
@@ -112,20 +93,20 @@ pub use f2::storage::compat::r3_f2_gp_ffi;
 pub(crate) use ile as ile_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_agg_plan::ile;
+pub(crate) use sift_pg_runtime as sys;
+pub(crate) use sift_pg_table as table;
 #[cfg(feature = "host-pg")]
-pub use sys::compat::maint_pg_ffi;
+pub use sys::exports::maint_pg_ffi;
 #[cfg(feature = "host-pg")]
-pub use sys::compat::r3_core_ffi;
+pub use sys::exports::r3_core_ffi;
 #[cfg(feature = "host-pg")]
-pub use sys::compat::r3_csys_ffi;
+pub use sys::exports::r3_csys_ffi;
 pub use sys::hll as hll_ffi;
 pub use sys::simd as simd_ffi;
 #[cfg(feature = "host-pg")]
 pub use table::compat::r3_tbl2 as r3_tbl2_ffi;
-pub(crate) mod sys;
-pub(crate) use sift_pg_table as table;
 mod table_host;
-pub use sys::compat::tbc_rest_ffi;
+pub use sys::exports::tbc_rest_ffi;
 pub use table::compat::table_core;
 #[cfg(feature = "host-pg")]
 pub mod tgv_host;
@@ -137,12 +118,9 @@ pub(crate) use agg::compat::agg_core_plan as flip6_planner;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::compat::agg_core_plan as plan_pg_ffi;
 #[cfg(feature = "host-pg")]
-pub(crate) use agg::compat::agg_core_plan as r3_apc_ffi;
-#[cfg(feature = "host-pg")]
 pub(crate) use agg::compat::agg_plan_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::compat::agg_plan_pl_rest_ffi;
-pub(crate) use agg::compat::planner_ir_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::compat::r3_ajsp_ffi;
 #[cfg(feature = "host-pg")]
@@ -187,16 +165,18 @@ pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBu
     })
 }
 
-/// Updates Rust's SIMD dispatch snapshot whenever `sift.simd` changes.
-///
-/// # Safety
-/// `cpu` must be null or point to a valid `SiftRsCpu`.
+#[cfg(feature = "host-pg")]
+static RUNTIME_HOST: sift_pg_runtime::RuntimeHost = sift_pg_runtime::RuntimeHost {
+    register: sift_rs_register_host,
+    abi_version: sift_rs_abi_version,
+    init: sift_rs_init,
+    install_exec: agg::exec_host::sift_rs_agg_exec_install,
+};
+
+#[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cpu_rebind(cpu: *const SiftRsCpu) {
-    // SAFETY: caller passes a valid `SiftRsCpu` pointer (or null, ignored).
-    if let Some(cpu_ref) = unsafe { cpu.as_ref() } {
-        sift_simd::rebind(cpu_ref);
-        shred::rebind_like_simd();
-        bm25::rebind_bm25_simd();
-    }
+pub unsafe extern "C" fn sift_rs_core_cb(id: u32, a: *mut core::ffi::c_void, b: u64) -> u64 {
+    unsafe { sys::crt::catalog_callbacks::core_callback(&RUNTIME_HOST, id, a, b) }
 }
+
+pub use sys::sift_rs_cpu_rebind;

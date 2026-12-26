@@ -114,9 +114,9 @@ RUST_EMITTER_SPECS = (
      'NOTICE', 'sift_col index "%s": background maintenance is unavailable', '', ''),
     ('rust/crates/sift-pg-f2-storage/src/manifest/prog_vm_rt.rs', 'Chosen from the data: {cs}.',
      'NOTICE', '?', '?', '?'),
-    ('rust/crates/sift-ffi/src/sys/crt/entry_pg_ops_ext.rs', 'is the older name of',
+    ('rust/crates/sift-pg-runtime/src/crt/catalog_callbacks.rs', 'is the older name of',
      'NOTICE', 'reloption "%s" is the older name of "%s"', '', '?'),
-    ('rust/crates/sift-ffi/src/sys/crt/entry_pg_ops_ext.rs', 'is deprecated and ignored',
+    ('rust/crates/sift-pg-runtime/src/crt/catalog_callbacks.rs', 'is deprecated and ignored',
      'NOTICE', 'reloption "%s" is deprecated and ignored', '', '?'),
     ('rust/crates/sift-pg-table/src/pg_leaf/aux.rs', 'upgraded to Format 2.0',
      'NOTICE', 'sift_table "%s" upgraded to Format 2.0 (%lld rows, %s -> %s, %.1f ms)', '', ''),
@@ -217,7 +217,7 @@ RUST_EMITTER_SPECS = (
 def rust_emitters():
     """Rust NOTICE/WARNING/INFO emitters moved out of C during the Rust cutover."""
     out, cache = [], {}
-    prog = 'rust/crates/sift-ffi/src/sys/crt/progress_sql.rs'
+    prog = 'rust/crates/sift-pg-runtime/src/crt/progress_sql.rs'
     if os.path.exists(os.path.join(ROOT, prog)):
         text = read(prog)
         for m in re.finditer(r'format!\(\s*"(sift: [^"]+)"', text):

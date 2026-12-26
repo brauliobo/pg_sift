@@ -218,21 +218,21 @@
 	X(arena_slots, "ARENA_SLOTS", "host_pg/f1_leaf_b3.c", 256, "write buffers", \
 	  "write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots)", \
 	  "a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back", "-", 1) \
-	X(progress_attempts, "PROGRESS_ATTEMPTS", "rust/crates/sift-ffi/src/sys/crt/progress.rs", 3, "attempts", \
+	X(progress_attempts, "PROGRESS_ATTEMPTS", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 3, "attempts", \
 	  "attempts to copy a coherent checkpoint", "report the lost checkpoint in registry health", "-", 0) \
 	X(progress_cells, "PROGRESS_CELLS", "core/progress_internal.h", 5, "resources", \
 	  "declared metrics per participant in a phase", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_depth, "PROGRESS_DEPTH", "rust/crates/sift-ffi/src/sys/crt/progress.rs", 8, "operations", \
+	X(progress_depth, "PROGRESS_DEPTH", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 8, "operations", \
 	  "nested operations reported in a backend", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_history, "PROGRESS_HISTORY", "core/progress_internal.h", 31, "snapshots", \
 	  "phase snapshots of the last operation in a session", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_pages, "PROGRESS_PAGES", "rust/crates/sift-ffi/src/sys/crt/progress.rs", 64, "pages", \
+	X(progress_pages, "PROGRESS_PAGES", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 64, "pages", \
 	  "page deliveries between live checkpoints", "publish all pending counters", "-", 0) \
 	X(progress_participants, "PROGRESS_PARTICIPANTS", "core/progress_internal.h", 5, "processes", \
 	  "leader and worker records per operation", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_summary, "-", "rust/crates/sift-ffi/src/sys/crt/progress.rs", 65536, "bytes", \
+	X(progress_summary, "-", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 65536, "bytes", \
 	  "storage for the last operation of a session", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_total, "PROGRESS_TOTAL", "rust/crates/sift-ffi/src/sys/crt/host/leaf_q.rs", 528384, "bytes", \
+	X(progress_total, "PROGRESS_TOTAL", "rust/crates/sift-pg-runtime/src/crt/host/leaf_q.rs", 528384, "bytes", \
 	  "shared progress segment including its header", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_slots, "PROGRESS_SLOTS", "host_pg/core_rt_pg.c", 256, "jobs", \
 	  "operations that can publish live progress at one time", \

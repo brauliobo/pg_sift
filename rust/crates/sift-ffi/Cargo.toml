@@ -13,20 +13,18 @@ test = false
 
 [features]
 default = ["host-pg"]
-host-pg = ["sift-host/host-pg", "sift-pg-sys/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-col/host-pg", "sift-pg-table/host-pg", "sift-pg-f2-storage/host-pg", "sift-pg-f2-scope/host-pg", "sift-pg-f2-agg/host-pg", "sift-pg-agg-exec/host-pg", "sift-pg-agg-abi/host-pg", "sift-pg-agg-plan/host-pg", "sift-pg-f1/host-pg"]
-host-embed = ["sift-host/host-embed", "sift-pg-sys/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-col/host-embed", "sift-pg-table/host-embed", "sift-pg-f2-storage/host-embed", "sift-pg-f2-scope/host-embed", "sift-pg-f2-agg/host-embed", "sift-pg-agg-exec/host-embed", "sift-pg-agg-abi/host-embed", "sift-pg-agg-plan/host-embed", "sift-pg-f1/host-embed"]
-testing = ["sift-pg-sys/testing", "sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-col/testing", "sift-pg-table/testing", "sift-pg-f2-storage/testing", "sift-pg-f2-scope/testing", "sift-pg-f2-agg/testing", "sift-pg-agg-exec/testing", "sift-pg-agg-abi/testing", "sift-pg-agg-plan/testing", "sift-pg-f1/testing"]
-sb-shift-3 = ["sift-pg-sys/sb-shift-3", "sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-col/sb-shift-3", "sift-pg-table/sb-shift-3", "sift-pg-f2-storage/sb-shift-3", "sift-pg-f2-scope/sb-shift-3", "sift-pg-f2-agg/sb-shift-3", "sift-pg-agg-exec/sb-shift-3", "sift-pg-agg-abi/sb-shift-3", "sift-pg-agg-plan/sb-shift-3", "sift-pg-f1/sb-shift-3"]
-simd-none = ["sift-simd/simd-none", "sift-pg-sys/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-bm25/simd-none", "sift-pg-col/simd-none", "sift-pg-table/simd-none", "sift-pg-f2-storage/simd-none", "sift-pg-f2-scope/simd-none", "sift-pg-f2-agg/simd-none", "sift-pg-agg-exec/simd-none", "sift-pg-agg-abi/simd-none", "sift-pg-agg-plan/simd-none", "sift-pg-f1/simd-none"]
-have-lz4 = ["sift-pg-sys/have-lz4", "sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-bm25/have-lz4", "sift-pg-col/have-lz4", "sift-pg-table/have-lz4", "sift-pg-f2-storage/have-lz4", "sift-pg-f2-scope/have-lz4", "sift-pg-f2-agg/have-lz4", "sift-pg-agg-exec/have-lz4", "sift-pg-agg-abi/have-lz4", "sift-pg-agg-plan/have-lz4", "sift-pg-f1/have-lz4"]
-have-zstd = ["sift-pg-sys/have-zstd", "sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-col/have-zstd", "sift-pg-table/have-zstd", "sift-pg-f2-storage/have-zstd", "sift-pg-f2-scope/have-zstd", "sift-pg-f2-agg/have-zstd", "sift-pg-agg-exec/have-zstd", "sift-pg-agg-abi/have-zstd", "sift-pg-agg-plan/have-zstd", "sift-pg-f1/have-zstd"]
+host-pg = ["sift-pg-runtime/host-pg"]
+host-embed = ["sift-pg-runtime/host-embed"]
+testing = ["sift-pg-runtime/testing"]
+sb-shift-3 = ["sift-pg-runtime/sb-shift-3"]
+simd-none = ["sift-pg-runtime/simd-none"]
+have-lz4 = ["sift-pg-runtime/have-lz4"]
+have-zstd = ["sift-pg-runtime/have-zstd"]
 
 [dependencies]
 sift-pg-agg-plan.workspace = true
 sift-pg-agg-abi.workspace = true
-sift-pg-sys.workspace = true
 sift-abi.workspace = true
-sift-alloc.workspace = true
 sift-simd.workspace = true
 sift-host.workspace = true
 sift-pg-base.workspace = true
@@ -39,47 +37,33 @@ sift-pg-col.workspace = true
 sift-pg-table.workspace = true
 sift-pg-agg-exec.workspace = true
 sift-pg-f1.workspace = true
-sift-sketches.workspace = true
+sift-pg-runtime.workspace = true
 sift-codec.workspace = true
-sift-shred.workspace = true
+sift-agg-vexpr.workspace = true
+sift-f1-store.workspace = true
+sift-f1-col.workspace = true
+sift-table-f2.workspace = true
+sift-table-am.workspace = true
+
+[dev-dependencies]
 sift-bm25.workspace = true
 sift-vec.workspace = true
-sift-ht.workspace = true
-sift-agg-vexpr.workspace = true
-sift-agg-group.workspace = true
 sift-agg-exec.workspace = true
 sift-plan-ir.workspace = true
 sift-cost.workspace = true
 sift-scope-plan.workspace = true
 sift-planner.workspace = true
-sift-f1-store.workspace = true
-sift-keystore.workspace = true
-sift-f1-col.workspace = true
-sift-table-f1.workspace = true
-sift-table-f2.workspace = true
 sift-shm.workspace = true
 sift-quarantine.workspace = true
 sift-maint.workspace = true
-sift-agg-two.workspace = true
 sift-f2-agg.workspace = true
-sift-gpu.workspace = true
-sift-col-api.workspace = true
-sift-col-am.workspace = true
-sift-table-am.workspace = true
 sift-f2-wire.workspace = true
-sift-f2-tier.workspace = true
-sift-f2-cube.workspace = true
 sift-f2-fsm.workspace = true
 sift-f2-manifest.workspace = true
-sift-f2-preagg.workspace = true
 sift-f2-derived.workspace = true
-sift-f2-scope-store.workspace = true
-sift-f2-compact.workspace = true
-sift-granule.workspace = true
 sift-f2-part.workspace = true
 sift-f2-l0.workspace = true
 
-# sift-ffi is the sole C-ABI unsafe boundary (extern "C" exports and host calls).
 [lints.rust]
 unsafe_code = "allow"
 unsafe_op_in_unsafe_fn = "deny"

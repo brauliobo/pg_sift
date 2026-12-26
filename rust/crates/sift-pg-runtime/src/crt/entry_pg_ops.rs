@@ -1,0 +1,865 @@
+//! Rust implementation of core PG entrypoint (`_PG_init`, GUC/reloption registration,
+//! catalog cache, restrict writers, and flip7 leaf adapters) backed by
+//! `sift_pg_core_op` in `src/host_pg/core_entry_pg.c`.
+
+use crate::bm25::analyze::sift_analyze_init;
+use crate::bm25::bitmap_api::sift_init;
+use crate::bm25::bmw128::sift_post_init;
+use crate::bm25::kernels::sift_kernels_init;
+use crate::bm25::segment::sift_seg_init;
+use crate::crt::host::pg_syms::{
+    sift_async_maintenance, sift_catalog_state, sift_format_version, sift_format_write_ceiling,
+    sift_maintenance_work_mem, sift_parallel_scan,
+};
+use crate::csys::vis::sift_vis_init;
+use crate::f1::core::col_kern_scalar::sift_col_kernels_init;
+use crate::f1::store_ops::sift_f1_store_ops_init;
+use crate::hll::sift_hll_simd_init;
+use crate::root::nan_fold::sift_nan_init;
+use crate::runtime::shm_par::sift_radix_simd_init;
+use crate::shred::sift_like_simd_init;
+use crate::sketches::sift_sbbf_init;
+use crate::table::am::vm_recycle::sift_tbl_vm_recycle_init;
+use core::cell::{RefCell, UnsafeCell};
+use core::ffi::{CStr, c_char, c_int, c_long, c_void};
+use core::ptr;
+pub(crate) use sift_pg_agg_abi::sys_crt_entry_pg_ops::ERRCODE_OUT_OF_MEM;
+pub use sift_pg_agg_abi::sys_crt_entry_pg_ops::{PgConfigEnumEntry, SiftCorePgReq};
+use sift_pg_agg_exec::expr_str::sift_vx_str_init;
+use sift_pg_agg_exec::kern::sift_aggk_hash_init;
+use sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse_init;
+use sift_pg_f2_storage::storage::codec::cfilt_simd::sift_cf_simd_init;
+use sift_pg_f2_storage::storage::codec::kern::sift_cc_kernels_init;
+use sift_pg_f2_storage::storage::codec::shred_kern::sift_shred_init;
+use std::ffi::CString;
+
+use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
+
+pub use super::catalog_callbacks::*;
+use super::pg_rs_call;
+pub(crate) use crate::abi::consts::PG_NOTICE;
+use crate::abi::consts::{GUC_UNIT_KB, GUC_UNIT_MS, PGC_SIGHUP, PGC_SUSET, PGC_USERSET};
+pub use crate::abi::sift_types::CSiftCatalog;
+pub use crate::abi::sift_types::CSiftMaintOptions;
+use crate::crt::dispatch::{sift_dispatch_invalidate, sift_syscache_register};
+use crate::crt::worker::sift_worker_define;
+use crate::f1::leaf::leaf_b3::sift_col_rollup_worker_main;
+use crate::f1::maint::b2_mrg_exports::{
+    sift_col_maint_init, sift_col_maint_worker_main, sift_col_read_promote_worker_main,
+    sift_col_track_worker_main,
+};
+use crate::f1::track::b2_drop_worker::sift_col_track_orphans_main;
+pub(crate) use crate::pg::externs::{
+    GetCurrentStatementStartTimestamp, get_rel_name, get_rel_relkind,
+};
+use crate::runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
+
+#[repr(C)]
+#[derive(Copy, Clone, Default, Debug)]
+pub struct CObjectAddress {
+    pub class_id: u32,
+    pub object_id: u32,
+    pub object_sub_id: i32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftOptions {
+    pub maintenance: CSiftMaintOptions,
+    pub k1: f64,
+    pub b: f64,
+    pub stemmer: c_int,
+    pub case_folding: bool,
+    pub accent_folding: bool,
+    pub accent_folding_set: bool,
+    pub _pad0: u8,
+    pub write_buffer_limit: c_int,
+    pub mutable_limit: c_int,
+    pub vacuum_segments: c_int,
+    pub merge_fanin: c_int,
+    pub build_segments: c_int,
+    pub prefix_index: c_int,
+    pub fields: c_int,
+    pub analyzer: c_int,
+    pub positions: bool,
+    pub _pad1: [u8; 3],
+    pub dead_rewrite_pct: c_int,
+    pub vacuum_truncate: bool,
+    pub _pad2: [u8; 3],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub(super) struct PgReloptEnumEltDef {
+    pub(super) string_val: *const c_char,
+    pub(super) symbol_val: c_int,
+}
+unsafe impl Sync for PgReloptEnumEltDef {}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub(super) struct PgReloptParseElt {
+    pub(super) optname: *const c_char,
+    pub(super) opttype: c_int,
+    pub(super) offset: c_int,
+    _rest: [u8; 8],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub(super) struct PgTm {
+    pub(super) tm_sec: c_int,
+    pub(super) tm_min: c_int,
+    pub(super) tm_hour: c_int,
+    pub(super) tm_mday: c_int,
+    pub(super) tm_mon: c_int,
+    pub(super) tm_year: c_int,
+    pub(super) tm_wday: c_int,
+    pub(super) tm_yday: c_int,
+    pub(super) tm_isdst: c_int,
+    pub(super) tm_gmtoff: c_long,
+    pub(super) tm_zone: *const c_char,
+}
+
+pub(super) struct SyncCell<T>(pub(super) UnsafeCell<T>);
+unsafe impl<T> Sync for SyncCell<T> {}
+
+pub(super) static CATALOG_CELL: SyncCell<CSiftCatalog> = SyncCell(UnsafeCell::new(CSiftCatalog {
+    am: 0,
+    col_am: 0,
+    proj_am: 0,
+    preagg_am: 0,
+    scope_am: 0,
+    tbl_am: 0,
+    match_op: 0,
+    match_func: 0,
+    match_idx_func: 0,
+    score_func: 0,
+    max_score_func: 0,
+    json_build_object_func: 0,
+}));
+
+pub(super) static DEFAULT_OPTS: SyncCell<CSiftOptions> = SyncCell(UnsafeCell::new(CSiftOptions {
+    maintenance: CSiftMaintOptions {
+        vl_len: 0,
+        enabled: true,
+        delay: -1,
+        wal_rate: -1,
+    },
+    k1: 1.2,
+    b: 0.75,
+    stemmer: 0,
+    case_folding: true,
+    accent_folding: true,
+    accent_folding_set: false,
+    _pad0: 0,
+    write_buffer_limit: 4096,
+    mutable_limit: 0,
+    vacuum_segments: 2,
+    merge_fanin: 4,
+    build_segments: 0,
+    prefix_index: 0,
+    fields: 0,
+    analyzer: 0,
+    positions: true,
+    _pad1: [0; 3],
+    dead_rewrite_pct: 25,
+    vacuum_truncate: true,
+    _pad2: [0; 3],
+}));
+
+static FORMAT_VERSION_OPTS: [PgConfigEnumEntry; 7] = [
+    PgConfigEnumEntry {
+        name: c"2.0".as_ptr(),
+        val: 0,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: c"2.1".as_ptr(),
+        val: 1,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: c"2.2".as_ptr(),
+        val: 2,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: c"2.3".as_ptr(),
+        val: 3,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: c"2.4".as_ptr(),
+        val: 4,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: c"2.5".as_ptr(),
+        val: 5,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: ptr::null(),
+        val: 0,
+        hidden: false,
+    },
+];
+
+static FORMAT_24_COMPAT_OPTS: [PgConfigEnumEntry; 3] = [
+    PgConfigEnumEntry {
+        name: c"base".as_ptr(),
+        val: 0,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: c"latest".as_ptr(),
+        val: 1,
+        hidden: false,
+    },
+    PgConfigEnumEntry {
+        name: ptr::null(),
+        val: 0,
+        hidden: false,
+    },
+];
+
+thread_local! {
+    pub(super) static RELOPT_SAID: RefCell<(i64, Vec<String>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+pub(crate) use crate::abi::consts::PG_ERROR;
+pub(crate) use crate::abi::consts::PG_LOG;
+pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
+pub(crate) const ERRCODE_INVALID_PARAM_VAL: i32 = 50856066;
+pub(crate) const ERRCODE_INSUFFICIENT_RES: i32 = 197;
+pub(crate) const ERRCODE_CONFIG_LIMIT_EXCEEDED: i32 = 16581;
+pub(crate) const ERRCODE_DISK_FULL_CODE: i32 = 4293;
+const GUC_UNIT_MB: i32 = 67108864;
+
+unsafe extern "C" {
+    pub(crate) fn sift_pg_core_op(
+        op: u32,
+        r: *mut SiftCorePgReq,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    static mut sift_max_expansions: c_int;
+    static mut sift_progress_notices: bool;
+    static mut sift_enable_scan: bool;
+    static mut sift_rls_scores: bool;
+    static mut sift_prefetch: bool;
+    pub(super) static mut sift_vis_page_cache: bool;
+    static mut sift_standby_conflicts: bool;
+    static mut sift_derived_refresh_delay: c_int;
+    static mut sift_derived_refresh_threshold: c_int;
+    static mut sift_derived_refresh_scale_factor: f64;
+    static mut sift_max_derived_workers: c_int;
+    static mut sift_maintenance_naptime: c_int;
+    static mut sift_maintenance_cost_delay: c_int;
+    static mut sift_maintenance_wal_rate: c_int;
+    static mut sift_vacuum_rewrite_limit: c_int;
+    static mut sift_format_24_compat: c_int;
+    static sift_cpu: CSiftCpu;
+
+    pub(super) fn sysconf(name: c_int) -> c_long;
+    pub(super) fn hash_get_num_entries(h: *mut c_void) -> c_long;
+    pub(super) fn pg_get_timezone_offset(tz: *const c_void, gmtoff: *mut c_long) -> bool;
+    pub(super) fn pg_next_dst_boundary(
+        timep: *const i64,
+        before_gmtoff: *mut c_long,
+        before_isdst: *mut c_int,
+        boundary: *mut i64,
+        after_gmtoff: *mut c_long,
+        after_isdst: *mut c_int,
+        tz: *const c_void,
+    ) -> c_int;
+    pub(super) fn j2date(jd: c_int, year: *mut c_int, month: *mut c_int, day: *mut c_int);
+    pub(super) fn DetermineTimeZoneOffset(tm: *mut PgTm, tzp: *mut c_void) -> c_int;
+
+    fn sift_quarantine_plan_init();
+    fn sift_col_init();
+    fn sift_bm25_maint_init();
+    fn sift_tier_define_gucs();
+    fn sift_pushdown_init();
+    fn sift_quarantine_main(arg: usize);
+    fn sift_planner_init();
+    fn sift_hybrid_init();
+    fn sift_agg_cte_init();
+    fn sift_agg_order_init();
+    fn sift_agg_proj_sort_plan_init();
+    fn sift_f2_ord_plan_init();
+    fn sift_agg_define_gucs();
+    fn sift_f2_agg_format_init();
+    fn sift_gpu_agg_init_gucs();
+    fn sift_tbl_init();
+    fn sift_vm_xlog_init();
+    #[cfg(feature = "testing")]
+    fn sift_agg_define_test_gucs();
+    #[cfg(feature = "testing")]
+    pub(super) fn sift_col_test_reloptions(
+        tab: *mut *const PgReloptParseElt,
+        n: *mut c_int,
+    ) -> *const u8;
+    #[cfg(feature = "testing")]
+    pub(super) fn sift_proj_test_reloptions(
+        tab: *mut *const PgReloptParseElt,
+        n: *mut c_int,
+    ) -> *const u8;
+    #[cfg(feature = "testing")]
+    pub(super) fn sift_preagg_test_reloptions(
+        tab: *mut *const PgReloptParseElt,
+        n: *mut c_int,
+    ) -> *const u8;
+    #[cfg(feature = "testing")]
+    pub(super) fn sift_scope_test_reloptions(
+        tab: *mut *const PgReloptParseElt,
+        n: *mut c_int,
+    ) -> *const u8;
+}
+
+pub(super) use crate::bm25::pg_a::ts::sift_analyze_validate_stemmer;
+use crate::bm25::pg_b::exports::{
+    sift_maint_worker_main, sift_read_promote_worker_main, sift_wbuf_init,
+};
+use crate::crt::host::cache_prog::sift_cache_budget_define_gucs;
+use crate::crt::host::misc_host::{sift_build_guard_init, sift_explain_init};
+#[cfg(feature = "testing")]
+use crate::crt::host::misc_host::{sift_limits_init, sift_memcensus_init};
+use crate::crt::host::shm_budget_host::sift_shm_budget_define_gucs;
+use crate::crt::host::worker_par::{
+    sift_dispatch_begin, sift_dispatch_end, sift_ops_init, sift_worker_init,
+};
+#[cfg(feature = "testing")]
+use crate::crt::test_pg::gucs::{sift_handler_test_gucs, sift_memtrack_define_test_gucs};
+#[cfg(feature = "testing")]
+use crate::crt::test_pg::mem_leak::sift_leak_test_init;
+use crate::f1::dml::vac_exec::{sift_tbl_maint_worker_main, sift_tbl_settle_worker_main};
+use crate::maint::runtime::{
+    sift_maint_assign_async, sift_maint_assign_naptime, sift_maint_check_async,
+    sift_maint_set_stepper,
+};
+use crate::maint::runtime_loops::sift_maint_launcher_register;
+use crate::maint::step_drain::sift_maint_step;
+use crate::maint::step_drain_ops::sift_maint_drain_install;
+use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
+pub(super) use sift_pg_f2_agg::common::get_rel_relam;
+pub(super) use sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
+use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
+
+#[inline]
+pub unsafe fn core_op(op: u32, r: &mut SiftCorePgReq) {
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_pg_core_op(op, r, eb)) };
+}
+
+#[inline]
+pub unsafe fn core_op_err(op: u32, r: &mut SiftCorePgReq, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { sift_pg_core_op(op, r, err) }
+}
+
+pub unsafe fn core_ereport(
+    level: i32,
+    code: i32,
+    msg: &CStr,
+    hint: Option<&CStr>,
+    detail: Option<&CStr>,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.i32s[0] = level;
+    r.i32s[1] = code;
+    r.p[0] = msg.as_ptr().cast_mut().cast();
+    r.p[1] = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p[2] = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    unsafe { core_op(15, &mut r) };
+}
+
+pub unsafe fn core_ereport_err(
+    level: i32,
+    code: i32,
+    msg: &CStr,
+    hint: Option<&CStr>,
+    detail: Option<&CStr>,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut r = SiftCorePgReq::default();
+    r.i32s[0] = level;
+    r.i32s[1] = code;
+    r.p[0] = msg.as_ptr().cast_mut().cast();
+    r.p[1] = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p[2] = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    unsafe { core_op_err(15, &mut r, err) }
+}
+
+pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
+    let mut r = SiftCorePgReq::default();
+    let mut eb = SiftErrBuf::zeroed();
+    r.i32s[0] = 5;
+    r.b[0] = free_it;
+    let _ = unsafe { sift_pg_core_op(20, &mut r, &mut eb) };
+    (r.i32s[1], r.p[1])
+}
+
+pub unsafe fn core_limits() -> [i64; 4] {
+    let mut r = SiftCorePgReq::default();
+    let mut eb = SiftErrBuf::zeroed();
+    r.i32s[0] = 6;
+    let _ = unsafe { sift_pg_core_op(20, &mut r, &mut eb) };
+    r.i64s
+}
+
+unsafe extern "C" fn check_maint_mem(
+    kb: *mut c_int,
+    _extra: *mut *mut c_void,
+    _source: c_int,
+) -> bool {
+    unsafe { *kb == -1 || *kb >= 1024 }
+}
+
+unsafe extern "C" fn catalog_invalidate_cb(_arg: usize, _cacheid: i32, _hashvalue: u32) {
+    unsafe { sift_catalog_state = 0 };
+    sift_dispatch_invalidate();
+}
+
+unsafe extern "C" fn rs_cpu_rebind_cb(cpu: *const CSiftCpu) {
+    if let Some(c) = unsafe { cpu.as_ref() } {
+        let r = SiftRsCpu {
+            flags: c.flags,
+            detected: c.detected as u32,
+            active: c.active as u32,
+        };
+        unsafe { crate::sift_rs_cpu_rebind(&r) };
+    }
+}
+
+unsafe fn guc_bool(
+    name: &'static CStr,
+    short: &'static CStr,
+    long: Option<&'static CStr>,
+    var: *mut bool,
+    boot: bool,
+    ctx: i32,
+    check: *mut c_void,
+    assign: *mut c_void,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.p[0] = name.as_ptr().cast_mut().cast();
+    r.p[1] = short.as_ptr().cast_mut().cast();
+    r.p[2] = long.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p[3] = var.cast();
+    r.b[0] = boot;
+    r.i32s[0] = ctx;
+    r.p[4] = check;
+    r.p[5] = assign;
+    unsafe { core_op(0, &mut r) };
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn guc_int(
+    name: &'static CStr,
+    short: &'static CStr,
+    long: Option<&'static CStr>,
+    var: *mut c_int,
+    boot: i32,
+    min: i32,
+    max: i32,
+    ctx: i32,
+    flags: i32,
+    check: *mut c_void,
+    assign: *mut c_void,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.p[0] = name.as_ptr().cast_mut().cast();
+    r.p[1] = short.as_ptr().cast_mut().cast();
+    r.p[2] = long.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p[3] = var.cast();
+    r.i32s = [boot, min, max, ctx, flags, 0];
+    r.p[4] = check;
+    r.p[5] = assign;
+    unsafe { core_op(1, &mut r) };
+}
+
+pub unsafe fn guc_enum(
+    name: &'static CStr,
+    short: &'static CStr,
+    long: Option<&'static CStr>,
+    var: *mut c_int,
+    boot: i32,
+    opts: *const PgConfigEnumEntry,
+    ctx: i32,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.p[0] = name.as_ptr().cast_mut().cast();
+    r.p[1] = short.as_ptr().cast_mut().cast();
+    r.p[2] = long.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p[3] = var.cast();
+    r.i32s[0] = boot;
+    r.p[4] = opts.cast_mut().cast();
+    r.i32s[1] = ctx;
+    unsafe { core_op(3, &mut r) };
+}
+
+unsafe fn define_gucs() {
+    unsafe {
+        sift_pg_agg_plan::plan::quarantine::pg_entry::sift_quarantine_define_gucs();
+        sift_cache_budget_define_gucs();
+        sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_define_gucs();
+        sift_shm_budget_define_gucs();
+        sift_tier_define_gucs();
+        guc_int(
+            c"sift.max_expansions",
+            c"Maximum terms a wildcard, regex or fuzzy leaf may expand to, and a prefix may be scored over.",
+            Some(c"A prefix with more terms matches all of them and scores as the one term prefix_index would index."),
+            &raw mut sift_max_expansions, 512, 1, 1_000_000, PGC_SUSET, 0, ptr::null_mut(), ptr::null_mut(),
+        );
+        let guc_user = |n: &'static CStr, d: &'static CStr, v: *mut bool| {
+            guc_bool(
+                n,
+                d,
+                None,
+                v,
+                true,
+                PGC_USERSET,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
+        };
+        guc_user(
+            c"sift.progress_notices",
+            c"Reports index build and maintenance phase transitions.",
+            &raw mut sift_progress_notices,
+        );
+        guc_user(
+            c"sift.enable_scan",
+            c"Enables the sift custom scan (ranked and unordered).",
+            &raw mut sift_enable_scan,
+        );
+        guc_user(
+            c"sift.parallel_scan",
+            c"Lets the planner use parallel sift scans and counts (they pay off on large, heap-bound scans only).",
+            &raw mut sift_parallel_scan,
+        );
+        guc_bool(
+            c"sift.rls_scores",
+            c"Lets a ranked scan serve a role under a row-level security policy.",
+            Some(c"The scores count the rows the policy hides: document frequencies and field lengths come from the whole index. Off, such a role gets no ranked scan and sift.score() raises an error."),
+            &raw mut sift_rls_scores, false, PGC_SUSET, ptr::null_mut(), ptr::null_mut(),
+        );
+        #[cfg(feature = "testing")]
+        {
+            guc_user(
+                c"sift.prefetch",
+                c"Reads ahead the heap pages an unordered scan is about to visit.",
+                &raw mut sift_prefetch,
+            );
+            guc_user(
+                c"sift.vis_page_cache",
+                c"Keeps, for the rest of a scan, the visibility of the rows of a heap page the scan reads twice.",
+                &raw mut sift_vis_page_cache,
+            );
+        }
+        guc_bool(
+            c"sift.standby_conflicts",
+            c"Logs the reuse of released blocks as a recovery conflict, so a standby without hot_standby_feedback waits for or cancels the queries that may still read them.",
+            Some(c"Off, such a query fails with \"segment recycled during scan, retry\" when the blocks it reads are reused."),
+            &raw mut sift_standby_conflicts, true, PGC_SUSET, ptr::null_mut(), ptr::null_mut(),
+        );
+        guc_bool(
+            c"sift.async_maintenance",
+            c"Promotes and merges segments in a dynamic background worker.",
+            None,
+            &raw mut sift_async_maintenance,
+            true,
+            PGC_SUSET,
+            (sift_maint_check_async as *const ()).cast_mut().cast(),
+            (sift_maint_assign_async as *const ()).cast_mut().cast(),
+        );
+        guc_int(
+            c"sift.derived_refresh_delay",
+            c"Coalesce automatic derived refreshes for this long.",
+            None,
+            &raw mut sift_derived_refresh_delay,
+            30000,
+            0,
+            i32::MAX,
+            PGC_SIGHUP,
+            GUC_UNIT_MS,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        guc_int(
+            c"sift.derived_refresh_threshold",
+            c"Dirty rows before early refresh, plus the scaled live rows.",
+            None,
+            &raw mut sift_derived_refresh_threshold,
+            1000,
+            0,
+            i32::MAX,
+            PGC_SIGHUP,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        let mut rr = SiftCorePgReq::default();
+        rr.p[0] = c"sift.derived_refresh_scale_factor"
+            .as_ptr()
+            .cast_mut()
+            .cast();
+        rr.p[1] = c"Live row fraction added to the refresh threshold."
+            .as_ptr()
+            .cast_mut()
+            .cast();
+        rr.p[3] = (&raw mut sift_derived_refresh_scale_factor).cast();
+        rr.f64s = [0.01, 0.0];
+        rr.i64s[0] = 1;
+        rr.i32s[0] = PGC_SIGHUP;
+        core_op(2, &mut rr);
+        guc_int(
+            c"sift.max_derived_workers",
+            c"Maximum simultaneous automatic derived refreshes.",
+            None,
+            &raw mut sift_max_derived_workers,
+            1,
+            0,
+            256,
+            PGC_SIGHUP,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        guc_int(
+            c"sift.maintenance_work_mem",
+            c"Background maintenance memory in kB (-1 inherits maintenance_work_mem).",
+            None,
+            &raw mut sift_maintenance_work_mem,
+            -1,
+            -1,
+            i32::MAX,
+            PGC_SIGHUP,
+            GUC_UNIT_KB,
+            (check_maint_mem as *const ()).cast_mut().cast(),
+            ptr::null_mut(),
+        );
+        guc_int(c"sift.maintenance_naptime", c"Time between background maintenance workers of an index; a worker stays this long after it starts.", None, &raw mut sift_maintenance_naptime, 2000, 200, 60000, PGC_SIGHUP, GUC_UNIT_MS, ptr::null_mut(), (sift_maint_assign_naptime as *const ()).cast_mut().cast());
+        guc_int(c"sift.maintenance_cost_delay", c"Milliseconds the maintenance worker sleeps after every 16 pages (128 kB) its merges read or write, 0 to run them at full speed.", None, &raw mut sift_maintenance_cost_delay, 0, 0, 100, PGC_SUSET, GUC_UNIT_MS, ptr::null_mut(), ptr::null_mut());
+        guc_int(
+            c"sift.maintenance_wal_rate",
+            c"Kilobytes of WAL per second the merges of the maintenance worker may write, 0 for adaptive ceiling.",
+            Some(c"When 0, the shared adaptive WAL ceiling is 8 MB/s at full pace, 4 MB/s under moderate load and 1 MB/s when throttled, with further standby backoff."),
+            &raw mut sift_maintenance_wal_rate, 0, 0, 1_048_576, PGC_SUSET, GUC_UNIT_KB, ptr::null_mut(), ptr::null_mut(),
+        );
+        guc_int(
+            c"sift.vacuum_rewrite_limit",
+            c"Maximum MB of parts rewritten per non-aggressive background VACUUM pass (0 = unlimited).",
+            Some(c"VACUUM FREEZE, anti-wraparound autovacuum and a VACUUM someone runs are never cut short; a round of the move of the end of the file into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much."),
+            &raw mut sift_vacuum_rewrite_limit, 0, 0, i32::MAX, PGC_SUSET, GUC_UNIT_MB, ptr::null_mut(), ptr::null_mut(),
+        );
+        guc_enum(c"sift.format_version", c"On-disk Format Major 2 version written for new relations (2.4, 2.3, 2.2, 2.1, or 2.0).", Some(c"Existing Format 2.0-2.3 relations preserve their minor on-disk until explicitly upgraded."), &raw mut sift_format_version, 4, FORMAT_VERSION_OPTS.as_ptr(), PGC_USERSET);
+        guc_enum(c"sift.format_write_ceiling", c"Cluster-wide maximum Format Major 2 minor version writers may emit (2.4, 2.3, 2.2, 2.1, or 2.0).", Some(c"Caps new relations and progressive online upgrades during rolling cluster upgrades."), &raw mut sift_format_write_ceiling, 4, FORMAT_VERSION_OPTS.as_ptr(), PGC_SIGHUP);
+        guc_enum(c"sift.format_24_compat", c"Intra-Format 2.4 feature compatibility level (base or latest).", Some(c"Set to base during rolling upgrades from earlier Format 2.4 binaries to suppress post-base capability bits while preserving Format 2.4 pre-aggregate coverage."), &raw mut sift_format_24_compat, 1, FORMAT_24_COMPAT_OPTS.as_ptr(), PGC_SIGHUP);
+        #[cfg(feature = "testing")]
+        sift_handler_test_gucs();
+        sift_pushdown_init();
+        sift_ops_init();
+    }
+}
+
+pub(super) unsafe fn relopt_bool(
+    kind: u32,
+    name: &'static CStr,
+    desc: &'static CStr,
+    def: bool,
+    lock: i32,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.u32s[0] = kind;
+    r.p[0] = name.as_ptr().cast_mut().cast();
+    r.p[1] = desc.as_ptr().cast_mut().cast();
+    r.b[0] = def;
+    r.i32s[0] = lock;
+    unsafe { core_op(6, &mut r) };
+}
+
+pub(super) unsafe fn relopt_int(
+    kind: u32,
+    name: &'static CStr,
+    desc: &'static CStr,
+    def: i32,
+    min: i32,
+    max: i32,
+    lock: i32,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.u32s[0] = kind;
+    r.p[0] = name.as_ptr().cast_mut().cast();
+    r.p[1] = desc.as_ptr().cast_mut().cast();
+    r.i32s = [def, min, max, lock, 0, 0];
+    unsafe { core_op(7, &mut r) };
+}
+
+pub(super) unsafe fn relopt_real(
+    kind: u32,
+    name: &'static CStr,
+    desc: &'static CStr,
+    def: f64,
+    min: f64,
+    max: i64,
+    lock: i32,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.u32s[0] = kind;
+    r.p[0] = name.as_ptr().cast_mut().cast();
+    r.p[1] = desc.as_ptr().cast_mut().cast();
+    r.f64s = [def, min];
+    r.i64s[0] = max;
+    r.i32s[0] = lock;
+    unsafe { core_op(8, &mut r) };
+}
+
+pub(super) unsafe fn relopt_str(
+    kind: u32,
+    name: &'static CStr,
+    desc: &'static CStr,
+    validator: *mut c_void,
+    lock: i32,
+) {
+    let mut r = SiftCorePgReq::default();
+    r.u32s[0] = kind;
+    r.p[0] = name.as_ptr().cast_mut().cast();
+    r.p[1] = desc.as_ptr().cast_mut().cast();
+    r.p[2] = c"".as_ptr().cast_mut().cast();
+    r.p[3] = validator;
+    r.i32s[0] = lock;
+    unsafe { core_op(9, &mut r) };
+}
+
+pub(super) unsafe fn pg_init_core(host: &'static crate::RuntimeHost) {
+    let mut info = SiftCorePgReq::default();
+    unsafe {
+        core_op(13, &mut info);
+        let loaded = info.p[0].cast::<*mut c_void>();
+        let build_id = info.p[1].cast::<c_char>();
+        let preload = info.b[0];
+        if !(*loaded).is_null() {
+            let prev = CStr::from_ptr((*loaded).cast()).to_string_lossy();
+            let cur = CStr::from_ptr(build_id).to_string_lossy();
+            let msg = CString::new(format!(
+                "this session already holds pg_sift build {prev} and cannot load build {cur}"
+            ))
+            .unwrap_or_default();
+            core_ereport(
+                PG_ERROR,
+                ERRCODE_OBJECT_NOT_IN_PREREQ,
+                &msg,
+                Some(c"Reconnect: a session keeps the library it loaded first."),
+                None,
+            );
+        }
+        *loaded = build_id.cast();
+
+        sift_build_guard_init();
+        sift_dispatch_begin();
+        sift_cpu_init();
+        let ver = (host.abi_version)();
+        if ver != SIFT_RS_ABI_VERSION {
+            let msg = CString::new(format!(
+                "sift_rs ABI version mismatch: header {SIFT_RS_ABI_VERSION}, library {ver}"
+            ))
+            .unwrap_or_default();
+            core_ereport(PG_ERROR, 0, &msg, None, None);
+        }
+        let rs_cpu = SiftRsCpu {
+            flags: sift_cpu.flags,
+            detected: sift_cpu.detected as u32,
+            active: sift_cpu.active as u32,
+        };
+        pg_rs_call(ptr::null_mut(), |eb| (host.init)(&rs_cpu, eb));
+        (host.install_exec)();
+        sift_cpu_register(rs_cpu_rebind_cb);
+
+        sift_nan_init();
+        sift_init();
+        sift_cf_simd_init();
+        sift_like_simd_init();
+        sift_vx_str_init();
+        sift_aggk_hash_init();
+        sift_ht_simd_init();
+        sift_hll_simd_init();
+        sift_radix_simd_init();
+        sift_vis_init();
+        sift_quarantine_plan_init();
+        sift_kernels_init();
+        sift_col_kernels_init();
+        sift_sbbf_init();
+        sift_analyze_init();
+        sift_seg_init();
+        sift_wbuf_init();
+        sift_post_init();
+        sift_col_init();
+        sift_bm25_maint_init();
+        sift_col_maint_init();
+        sift_shred_init();
+        sift_cc_kernels_init();
+
+        define_gucs();
+        sift_worker_init();
+        let workers: [(i32, unsafe extern "C" fn(usize)); 10] = [
+            (0, sift_maint_worker_main),
+            (1, sift_read_promote_worker_main),
+            (2, sift_col_maint_worker_main),
+            (3, sift_col_read_promote_worker_main),
+            (4, sift_col_track_worker_main),
+            (5, sift_col_rollup_worker_main),
+            (6, sift_col_track_orphans_main),
+            (7, sift_tbl_maint_worker_main),
+            (8, sift_tbl_settle_worker_main),
+            (9, sift_quarantine_main),
+        ];
+        for (kind, f) in workers {
+            sift_worker_define(kind, Some(f));
+        }
+        sift_maint_set_stepper((sift_maint_step as *const ()).cast());
+        sift_maint_drain_install();
+        if preload {
+            sift_maint_launcher_register();
+        }
+        define_reloptions();
+        sift_planner_init();
+        sift_hybrid_init();
+        sift_agg_cte_init();
+        sift_agg_order_init();
+        sift_agg_proj_sort_plan_init();
+        sift_f2_ord_plan_init();
+        sift_agg_define_gucs();
+        sift_f2_agg_format_init();
+        sift_f1_store_ops_init();
+        sift_gpu_agg_init_gucs();
+        sift_explain_init();
+        sift_agg_refuse_init();
+        sift_tbl_init();
+        sift_mf_combine_init();
+        sift_tbl_vm_recycle_init();
+        sift_vm_xlog_init();
+        sift_dispatch_end();
+        #[cfg(feature = "testing")]
+        {
+            sift_leak_test_init();
+            sift_memcensus_init();
+            sift_memtrack_define_test_gucs();
+            sift_agg_define_test_gucs();
+            sift_limits_init();
+        }
+        let mut mr = SiftCorePgReq::default();
+        mr.p[0] = c"sift".as_ptr().cast_mut().cast();
+        core_op(4, &mut mr);
+        use crate::table::pg_leaf::dispatch::pg_off;
+        for idx in [
+            pg_off::SC_AMOID,
+            pg_off::SC_NAMESPACEOID,
+            pg_off::SC_PROCOID,
+            pg_off::SC_OPEROID,
+        ] {
+            sift_syscache_register(pg_off::get(idx) as i32, Some(catalog_invalidate_cb), 0);
+        }
+    }
+}
+
+pub(crate) use crate::pg::externs::sift_catalog_write_ok;

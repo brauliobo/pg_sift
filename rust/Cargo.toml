@@ -57,6 +57,7 @@ members = [
     "crates/sift-pg-agg-abi",
     "crates/sift-pg-agg-plan",
     "crates/sift-pg-f1",
+    "crates/sift-pg-runtime",
     "crates/sift-ffi",
 ]
 default-members = [
@@ -116,6 +117,7 @@ default-members = [
     "crates/sift-pg-agg-abi",
     "crates/sift-pg-agg-plan",
     "crates/sift-pg-f1",
+    "crates/sift-pg-runtime",
     "crates/sift-ffi",
 ]
 
@@ -204,6 +206,7 @@ sift-pg-agg-exec = { path = "crates/sift-pg-agg-exec" }
 sift-pg-agg-abi = { path = "crates/sift-pg-agg-abi" }
 sift-pg-agg-plan = { path = "crates/sift-pg-agg-plan" }
 sift-pg-f1 = { path = "crates/sift-pg-f1" }
+sift-pg-runtime = { path = "crates/sift-pg-runtime" }
 
 # Fast incremental developer/testing builds (matches PG_CFLAGS -O2 -g1)
 [profile.dev]
