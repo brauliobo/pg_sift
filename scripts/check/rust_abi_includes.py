@@ -12,7 +12,7 @@ def scan_includes(src_dir):
         rel, before = path.relative_to(src_dir).as_posix(), []
         for quoted, angled in C_INCLUDE_RE.findall(path.read_text(encoding="utf-8", errors="ignore")):
             near = path.parent / quoted
-            if quoted and near.is_file(): quoted = Path(os.path.normpath(near)).relative_to(src_dir).as_posix()
+            if quoted and near.is_file(): quoted = Path(os.path.relpath(near, src_dir)).as_posix()
             if quoted: users[quoted].append((rel, tuple(before)))
             before.append(angled or f'"{quoted}"')
     return users

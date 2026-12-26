@@ -21,9 +21,6 @@ use crate::f2::agg::preagg::cost_hdr::CRelFileLocator;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-const OFF_RELOPT_ROWS: usize = 16;
-const OFF_PATH_STARTUP: usize = 56;
-const OFF_PATH_TOTAL: usize = 64;
 const TWO_PREAGG_CTX_SIZE: usize = 123360;
 const OFF_TWO_U: usize = 8;
 const OFF_UNRUN_PS: usize = 43320;
@@ -224,7 +221,7 @@ pub unsafe fn sift_agg_preagg_open_cost(rel: *const c_void, open_cost: f64) -> f
     let rows = if rel.is_null() {
         0.0
     } else {
-        unsafe { rd_off::<f64>(rel, OFF_RELOPT_ROWS) }
+        unsafe { sift_pg_sys::pg_relopt_rows(rel.cast()) }
     };
     let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 {
         open_cost
@@ -290,8 +287,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
         let new_startup = unsafe { sift_agg_preagg_open_cost(rel, open_cost) } + scan_work * scale;
         let new_total = new_startup + emit;
         unsafe {
-            wr_off(path, OFF_PATH_STARTUP, new_startup);
-            wr_off(path, OFF_PATH_TOTAL, new_total);
+            sift_pg_sys::pg_path_set_costs(path.cast(), new_startup, new_total);
         }
         if !scale_out.is_null() {
             // SAFETY: `scale_out` is valid.

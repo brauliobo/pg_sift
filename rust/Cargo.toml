@@ -5,6 +5,7 @@ members = [
     "crates/sift-alloc",
     "crates/sift-simd",
     "crates/sift-host",
+    "crates/sift-pg-sys",
     "crates/sift-pg-base",
     "crates/sift-pg-core",
     "crates/sift-pg-bm25",
@@ -57,6 +58,7 @@ default-members = [
     "crates/sift-alloc",
     "crates/sift-simd",
     "crates/sift-host",
+    "crates/sift-pg-sys",
     "crates/sift-pg-base",
     "crates/sift-pg-core",
     "crates/sift-pg-bm25",
@@ -138,6 +140,7 @@ sift-abi = { path = "crates/sift-abi" }
 sift-alloc = { path = "crates/sift-alloc" }
 sift-simd = { path = "crates/sift-simd" }
 sift-host = { path = "crates/sift-host" }
+sift-pg-sys = { path = "crates/sift-pg-sys" }
 sift-pg-base = { path = "crates/sift-pg-base" }
 sift-pg-core = { path = "crates/sift-pg-core" }
 sift-pg-bm25 = { path = "crates/sift-pg-bm25" }

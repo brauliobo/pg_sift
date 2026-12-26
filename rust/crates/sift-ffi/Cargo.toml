@@ -13,15 +13,16 @@ test = false
 
 [features]
 default = ["host-pg"]
-host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-col/host-pg", "sift-pg-table/host-pg", "sift-pg-agg-exec/host-pg"]
-host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-col/host-embed", "sift-pg-table/host-embed", "sift-pg-agg-exec/host-embed"]
-testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-col/testing", "sift-pg-table/testing", "sift-pg-agg-exec/testing"]
-sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-col/sb-shift-3", "sift-pg-table/sb-shift-3", "sift-pg-agg-exec/sb-shift-3"]
-simd-none = ["sift-simd/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-bm25/simd-none", "sift-pg-col/simd-none", "sift-pg-table/simd-none", "sift-pg-agg-exec/simd-none"]
-have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-bm25/have-lz4", "sift-pg-col/have-lz4", "sift-pg-table/have-lz4", "sift-pg-agg-exec/have-lz4"]
-have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-col/have-zstd", "sift-pg-table/have-zstd", "sift-pg-agg-exec/have-zstd"]
+host-pg = ["sift-host/host-pg", "sift-pg-sys/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-col/host-pg", "sift-pg-table/host-pg", "sift-pg-agg-exec/host-pg"]
+host-embed = ["sift-host/host-embed", "sift-pg-sys/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-col/host-embed", "sift-pg-table/host-embed", "sift-pg-agg-exec/host-embed"]
+testing = ["sift-pg-sys/testing", "sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-col/testing", "sift-pg-table/testing", "sift-pg-agg-exec/testing"]
+sb-shift-3 = ["sift-pg-sys/sb-shift-3", "sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-col/sb-shift-3", "sift-pg-table/sb-shift-3", "sift-pg-agg-exec/sb-shift-3"]
+simd-none = ["sift-simd/simd-none", "sift-pg-sys/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-bm25/simd-none", "sift-pg-col/simd-none", "sift-pg-table/simd-none", "sift-pg-agg-exec/simd-none"]
+have-lz4 = ["sift-pg-sys/have-lz4", "sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-bm25/have-lz4", "sift-pg-col/have-lz4", "sift-pg-table/have-lz4", "sift-pg-agg-exec/have-lz4"]
+have-zstd = ["sift-pg-sys/have-zstd", "sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-col/have-zstd", "sift-pg-table/have-zstd", "sift-pg-agg-exec/have-zstd"]
 
 [dependencies]
+sift-pg-sys.workspace = true
 sift-abi.workspace = true
 sift-alloc.workspace = true
 sift-simd.workspace = true

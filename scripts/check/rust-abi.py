@@ -871,7 +871,7 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
     for i, st in enumerate(rs_structs):
         if st["is_submember"]: continue
         cn = st["c_name"]
-        if not cn and st["crate"] in ("sift-ffi", "sift-pg-agg-exec", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-pg-table", "sift-abi"):
+        if not cn and st["crate"] in ("sift-ffi", "sift-pg-agg-exec", "sift-pg-sys", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-pg-table", "sift-abi"):
             if st["name"].startswith("Sift") and st["name"] in c_st_idx: cn = st["name"]
             elif st["name"].startswith("CSift") and st["name"][1:] in c_st_idx: cn = st["name"][1:]
         if not cn or cn not in c_st_idx: continue

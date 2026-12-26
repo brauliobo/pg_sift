@@ -5,6 +5,7 @@
 use crate::host::sift_maint_busy;
 use crate::host::sift_rel_label;
 use crate::host::{sift_vacuum_rewrite_budget, sift_vacuum_rewrite_cap};
+use crate::pg_leaf::dispatch::pg_off;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::{

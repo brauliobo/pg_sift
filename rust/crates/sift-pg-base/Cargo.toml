@@ -8,15 +8,16 @@ publish.workspace = true
 
 [features]
 default = []
-host-pg = ["sift-host/host-pg"]
-host-embed = ["sift-host/host-embed"]
-testing = []
-sb-shift-3 = []
-simd-none = []
-have-lz4 = []
-have-zstd = []
+host-pg = ["sift-host/host-pg", "sift-pg-sys/host-pg"]
+host-embed = ["sift-host/host-embed", "sift-pg-sys/host-embed"]
+testing = ["sift-pg-sys/testing"]
+sb-shift-3 = ["sift-pg-sys/sb-shift-3"]
+simd-none = ["sift-pg-sys/simd-none"]
+have-lz4 = ["sift-pg-sys/have-lz4"]
+have-zstd = ["sift-pg-sys/have-zstd"]
 
 [dependencies]
+sift-pg-sys.workspace = true
 sift-abi.workspace = true
 sift-alloc.workspace = true
 sift-host.workspace = true

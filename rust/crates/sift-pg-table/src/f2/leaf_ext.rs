@@ -3,6 +3,7 @@
 //! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_ext.c`.
 
 use crate::host::MemoryContextGetParent;
+use crate::pg_leaf::dispatch::pg_off;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::{bms_free, bms_is_member, bms_next_member};

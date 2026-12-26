@@ -315,6 +315,7 @@ dependencies = [
  "sift-pg-bm25",
  "sift-pg-col",
  "sift-pg-core",
+ "sift-pg-sys",
  "sift-pg-table",
  "sift-plan-ir",
  "sift-planner",
@@ -430,6 +431,7 @@ dependencies = [
  "sift-abi",
  "sift-alloc",
  "sift-host",
+ "sift-pg-sys",
 ]
 
 [[package]]
@@ -490,6 +492,10 @@ dependencies = [
  "sift-simd",
  "sift-sketches",
 ]
+
+[[package]]
+name = "sift-pg-sys"
+version = "6.0.0"
 
 [[package]]
 name = "sift-pg-table"
