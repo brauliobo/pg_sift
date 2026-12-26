@@ -36,6 +36,36 @@ unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftSt
     unsafe { sift_crt_leaf_op(op, a, err) }
 }
 
+unsafe fn read_fc_text_arg(
+    fc: *mut c_void,
+    arg_idx: i64,
+    err: *mut SiftErrBuf,
+) -> Result<CStringInfoData, SiftStatus> {
+    let mut buf = CStringInfoData {
+        data: ptr::null_mut(),
+        len: 0,
+        maxlen: 0,
+        cursor: 0,
+        pad: 0,
+    };
+    unsafe {
+        initStringInfo((&raw mut buf).cast());
+        let mut a = SiftCrtLeafArgs::default();
+        a.i[0] = 2;
+        a.i[1] = 3;
+        a.p[0] = (&raw mut buf).cast();
+        a.u[0] = sift_crt_leaf_query(340, fc, ptr::null(), arg_idx);
+        let st = leaf(212, &mut a, err);
+        if st != SiftStatus::Ok {
+            if !buf.data.is_null() {
+                pfree(buf.data.cast());
+            }
+            return Err(st);
+        }
+    }
+    Ok(buf)
+}
+
 unsafe fn append_str(si: &mut CStringInfoData, s: &[u8]) {
     // SAFETY: appends `s` bytes to PG `StringInfo`.
     unsafe {
@@ -649,26 +679,10 @@ pub(crate) unsafe fn dispatch_op_part2(
                         stemmer.as_ptr(),
                     );
                 } else {
-                    let mut sbuf = CStringInfoData {
-                        data: ptr::null_mut(),
-                        len: 0,
-                        maxlen: 0,
-                        cursor: 0,
-                        pad: 0,
+                    let sbuf = match read_fc_text_arg(fc, 2, err) {
+                        Ok(b) => b,
+                        Err(st) => return st,
                     };
-                    initStringInfo((&raw mut sbuf).cast());
-                    let mut sta = SiftCrtLeafArgs::default();
-                    sta.i[0] = 2;
-                    sta.i[1] = 3;
-                    sta.p[0] = (&raw mut sbuf).cast();
-                    sta.u[0] = sift_crt_leaf_query(340, fc, ptr::null(), 2);
-                    let st = leaf(212, &mut sta, err);
-                    if st != SiftStatus::Ok {
-                        if !sbuf.data.is_null() {
-                            pfree(sbuf.data.cast());
-                        }
-                        return st;
-                    }
                     crate::bm25::analyze::sift_analyzer_config_set_stemmer(&mut cfg, sbuf.data);
                     if !sbuf.data.is_null() {
                         pfree(sbuf.data.cast());
@@ -683,26 +697,10 @@ pub(crate) unsafe fn dispatch_op_part2(
                 cr.p[0] = (&raw const cfg).cast_mut().cast();
                 st_try!(leaf(223, &mut cr, err));
                 let an = cr.ret as usize as *mut c_void;
-                let mut buf = CStringInfoData {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    maxlen: 0,
-                    cursor: 0,
-                    pad: 0,
+                let buf = match read_fc_text_arg(fc, 0, err) {
+                    Ok(b) => b,
+                    Err(st) => return st,
                 };
-                initStringInfo((&raw mut buf).cast());
-                let mut ta = SiftCrtLeafArgs::default();
-                ta.i[0] = 2;
-                ta.i[1] = 3;
-                ta.p[0] = (&raw mut buf).cast();
-                ta.u[0] = sift_crt_leaf_query(340, fc, ptr::null(), 0);
-                let st_doc = leaf(212, &mut ta, err);
-                if st_doc != SiftStatus::Ok {
-                    if !buf.data.is_null() {
-                        pfree(buf.data.cast());
-                    }
-                    return st_doc;
-                }
                 let mut toks: *mut crate::bm25::SiftToken = ptr::null_mut();
                 let mut aa = SiftCrtLeafArgs::default();
                 aa.i[0] = 2; // sift_analyze_tokens
