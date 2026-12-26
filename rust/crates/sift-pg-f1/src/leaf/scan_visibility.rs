@@ -80,7 +80,7 @@ pub(crate) use sift_abi::format::SIFT_SEG_IMMUTABLE;
 pub(crate) const B3_TOMB_DELETES: i32 = 1;
 pub(crate) const SIFT_TOMB_UNKNOWN: i32 = 2;
 pub(crate) const SIFT_XID_UNKNOWN: c_int = 0;
-pub(crate) const SIFT_COL_NWORDS_MAX: usize = (SIFT_COL_UNIT_MAX_ROWS as usize).div_ceil(64);
+pub(crate) const SIFT_COL_NWORDS_MAX: usize = (SIFT_COL_UNIT_MAX_ROWS as usize).div_ceil(512) * 8;
 
 #[repr(C)]
 pub(crate) struct ColDvOvC {

@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_dv_settle_new(
         .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
         .collect();
     imm.sort_unstable_by_key(|e| e.seg_gen);
-    let nw = (SIFT_COL_UNIT_MAX_ROWS as usize).div_ceil(64);
+    let nw = crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS);
     let st = Box::new(DvSettleRs {
         index,
         segcx,

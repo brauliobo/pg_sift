@@ -678,6 +678,7 @@ sift_f1a1_op(uint32 op, SiftF1APgReq *r, SiftErrBuf *err)
 				{
 					r->i64[0] = GetCurrentStatementStartTimestamp();
 					r->p[0] = TopMemoryContext;
+					/* check-complexity: allow mem-alloc-hot: a census or a budget check; the call is not per row */
 					r->u64[0] = (uint64) MemoryContextMemAllocated(TopMemoryContext, true);
 				}
 				else if (m == 2)

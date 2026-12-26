@@ -514,7 +514,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_mostly_dead(
                 if live.saturating_mul(2) <= ent.ndocs {
                     true
                 } else {
-                    let mut bits = vec![0u64; (SIFT_COL_UNIT_MAX_ROWS as usize + 63) / 64];
+                    let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
                     let mut scan = 0u64;
                     let nsb = unsafe { (*seg).nsb };
                     for u in 0..nsb {

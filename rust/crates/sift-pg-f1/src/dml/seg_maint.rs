@@ -36,7 +36,7 @@ use crate::table::am::opts_leaf::f1_opt_int_rs;
 use crate::table::common::pg_alloc_in;
 
 use crate::consts::SIFT_MERGE_FANIN;
-const NWORDS_UNIT: usize = (SIFT_COL_UNIT_MAX_ROWS + 63) / 64;
+const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
 
 use crate::dml::load_ring::CDirChange;
 use crate::table::lock::tier1_settle::sift_pg_xid_precedes;

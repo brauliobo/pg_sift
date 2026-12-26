@@ -25,6 +25,7 @@ FILE_KIND_AM = {
     ('host_pg/f2_storage_leaf_pg.c', 'kind'): 'sift_proj',
     ('core_entry_pg_ops_ext.rs', 'k'): 'sift',
     ('entry_pg_ops_ext.rs', 'k'): 'sift',
+    ('catalog_callbacks.rs', 'k'): 'sift',
 }
 APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope']
 DIAGNOSTIC = {'sift(build_segments)'}
