@@ -1,8 +1,9 @@
 //! Rust evaluator driver for `src/agg/expr/pg.h`, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::expr_eval` and `r3_apv_ffi::expr_coal_cache` primitives.
 
-use core::ffi::c_int;
+use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_pg_agg_exec::shared::sys_crt_expr_eval::CSiftAggPgExpr;
 pub(crate) use sift_pg_agg_exec::shared::sys_crt_expr_eval::{
     CSiftAggStep, CSiftCoalesceArg, MAX_COLS,
@@ -18,7 +19,7 @@ use crate::agg_core::exec::expr_str::CSiftVxOut;
 use crate::agg_core::exec::{
     CSiftBatchSel, CSiftVec, SVEC_DATUM, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
-use crate::guard::host_try_uninit;
+use crate::guard::{host_try, host_try_uninit};
 use crate::r3_apv_ffi::expr_coal_cache::{
     sift_rs_coal_can_put_vec, sift_rs_coal_put_vec_native, sift_rs_pgexpr_derive_end,
     sift_rs_val_cache_extract_text, sift_rs_val_cache_finish_insert, sift_rs_val_cache_hash,
@@ -61,57 +62,35 @@ fn put_const_row(
 
 pub(crate) use crate::f2::agg::two::core::abi::CSiftAggPgIn;
 
+unsafe extern "C" {
+    fn sift_pgexpr_eval_mask(
+        x: *mut CSiftAggPgExpr,
+        inputs: *const *const CSiftVec,
+        result: *mut c_void,
+        mask: *const u64,
+        first: c_int,
+        nw: c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
 pub(crate) unsafe fn eval_one_row_pub(
     x: &mut CSiftAggPgExpr,
     inputs: *const *const CSiftVec,
     r: u16,
     rcx: u64,
-    to_cache: bool,
+    _to_cache: bool,
 ) -> Result<(u64, bool), SiftError> {
-    let nin = (x.nin.max(0) as usize).min(MAX_COLS);
-    // SAFETY: caller provides `nin` input vector pointers.
-    let in_slice = unsafe { crate::guard::opt_slice(inputs, nin) };
-    let ec = x.econtext as usize as u64;
-    let slot = x.slot as usize as u64;
-    let pt_cx = s1_exec_q(3, ec, 0, 0, 0, 11)?[0];
-    let old = s1_exec_q(1, pt_cx, 0, 0, 0, 7)?[0];
-    let _ = s1_exec_q(2, slot, 0, 0, 0, 6)?;
-    for (i, &sv) in in_slice.iter().enumerate() {
-        let inp = x.inputs[i];
-        let vd = s1_exec_6(
-            5,
-            [
-                sv as usize as u64,
-                u64::from(r),
-                u64::from(inp.typid),
-                inp.scale as u32 as u64,
-                0,
-                0,
-            ],
-            2,
-            0,
-        )?;
-        let _ = s1_exec_6(2, [slot, i as u64, vd[0], vd[1], 0, 0], 9, 0)?;
-    }
-    let _ = s1_exec_q(2, slot, 0, 0, 0, 7)?;
-    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-    let ev = s1_exec_q(3, x.state as usize as u64, ec, 0, 0, 6)?;
-    let mut res = ev[0];
-    let isnull = ev[1] != 0;
-    if !x.eval_byval && !isnull {
-        let old2 = s1_exec_q(1, rcx, 0, 0, 0, 7)?[0];
-        res = s1_exec_q(3, res, 0, x.eval_typlen as u16 as u64, 0, 8)?[0];
-        let _ = s1_exec_q(1, old2, 0, 0, 0, 7)?;
-    }
-    let _ = s1_exec_q(3, ec, 0, 0, 0, 1)?;
-    let _ = to_cache;
-    Ok((res, isnull))
+    host_try(|eb| {
+        // SAFETY: the single set bit selects only the caller's row and result context.
+        unsafe { sift_pgexpr_eval_mask(x, inputs, rcx as *mut c_void, &1, r.into(), 1, eb) }
+    })?;
+    Ok((x.vals[usize::from(r)] as u64, x.isnull[usize::from(r)]))
 }
 
 struct CExprHost<'a> {
     x: &'a mut CSiftAggPgExpr,
     inputs: &'a [*const CSiftVec],
-    in_ptr: u64,
     bs: *const CSiftBatchSel,
     out: *mut CSiftVxOut,
     res_vec_type: u32,
@@ -169,15 +148,8 @@ impl ExprEvalHost for CExprHost<'_> {
             self.x.result_cx as usize as u64
         };
         // SAFETY: `self.inputs` is valid for `self.x.nin`.
-        let (res, isnull) = unsafe {
-            eval_one_row_pub(
-                self.x,
-                self.in_ptr as usize as *const *const CSiftVec,
-                r,
-                rcx,
-                to_cache,
-            )?
-        };
+        let (res, isnull) =
+            unsafe { eval_one_row_pub(self.x, self.inputs.as_ptr(), r, rcx, to_cache)? };
         let sz = if to_cache && !self.x.eval_byval && !isnull {
             s1_exec_q(3, res, 0, self.x.eval_typlen as u16 as u64, 0, 9)?[0] as usize
         } else {
@@ -186,16 +158,21 @@ impl ExprEvalHost for CExprHost<'_> {
         Ok((res, isnull, sz))
     }
     fn eval_rows_mask(&mut self, mask: &[u64], nw: usize) -> Result<(), SiftError> {
-        for (w, &word) in mask.iter().take(nw).enumerate() {
-            let mut bits = word;
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let r = (w * 64 + bit) as u16;
-                self.eval_one_and_store(r)?;
+        let mask = &mask[..nw];
+        host_try(|eb| {
+            // SAFETY: the mask selects rows in this batch and the inputs cover x.nin columns.
+            unsafe {
+                sift_pgexpr_eval_mask(
+                    self.x,
+                    self.inputs.as_ptr(),
+                    self.x.result_cx.cast(),
+                    mask.as_ptr(),
+                    0,
+                    mask.len() as c_int,
+                    eb,
+                )
             }
-        }
-        Ok(())
+        })
     }
     fn set_eval_row(&mut self, r: u16, val: u64, isnull: bool) {
         let i = usize::from(r);
@@ -616,7 +593,6 @@ pub(crate) unsafe fn expr_eval_dispatch(
     let mut host = CExprHost {
         x: x_ref,
         inputs: in_slice,
-        in_ptr: inputs as usize as u64,
         bs,
         out,
         res_vec_type,

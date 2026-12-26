@@ -742,6 +742,11 @@ static void ca_op_c2(uint32 op, CoreAArgs *a) {
 }
 SiftStatus sift_ca_op(uint32 op, CoreAArgs *a, SiftErrBuf *err) {
 	SiftStatus	st;
+	if ((op == 30 && a->w[0] == 5 && a->s[0] == 3) ||
+		(op == 31 && a->w[0] == 8 && (a->b[1] || a->s[0] == 0 || a->s[0] == 1)) ||
+		(op == 32 && (a->w[0] == 3 || (a->w[0] == 8 && a->s[0] == 2)))) {
+		return ca_op_c1(op, a), SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, st) {
 		op < 20 ? ca_op_a(op, a) : op < 30 ? ca_op_b(op, a) : op < 33 ? ca_op_c1(op, a) : ca_op_c2(op, a);
 	} SIFT_HOST_CATCH();

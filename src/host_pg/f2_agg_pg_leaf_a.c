@@ -439,7 +439,7 @@ leaf_a_ast_sys(uint32 op, F2AggLeafArgs *a)
 		else if (IsA(n, BoolExpr))
 			*a = (F2AggLeafArgs) {.p = {NULL, ((const BoolExpr *) n)->args, list_length(((const BoolExpr *) n)->args) >= 1 ? linitial(((const BoolExpr *) n)->args) : NULL}, .s = {6, (int32) ((const BoolExpr *) n)->boolop, list_length(((const BoolExpr *) n)->args)}};
 		else if (IsA(n, ScalarArrayOpExpr))
-			*a = (F2AggLeafArgs) {.p = {NULL, ((const ScalarArrayOpExpr *) n)->args, list_length(((const ScalarArrayOpExpr *) n)->args) >= 1 ? linitial(((const ScalarArrayOpExpr *) n)->args) : NULL, list_length(((const ScalarArrayOpExpr *) n)->args) >= 2 ? lsecond(((const ScalarArrayOpExpr *) n)->args) : NULL}, .w = {((const ScalarArrayOpExpr *) n)->opno, ((const ScalarArrayOpExpr *) n)->inputcollid, exprInputCollation(n)}, .s = {7, list_length(((const ScalarArrayOpExpr *) n)->args)}, .b = {((const ScalarArrayOpExpr *) n)->useOr}};
+			*a = (F2AggLeafArgs) {.p = {NULL, ((const ScalarArrayOpExpr *) n)->args, list_length(((const ScalarArrayOpExpr *) n)->args) >= 1 ? linitial(((const ScalarArrayOpExpr *) n)->args) : NULL, list_length(((const ScalarArrayOpExpr *) n)->args) >= 2 ? lsecond(((const ScalarArrayOpExpr *) n)->args) : NULL}, .w = {((const ScalarArrayOpExpr *) n)->opno, ((const ScalarArrayOpExpr *) n)->inputcollid, ((const ScalarArrayOpExpr *) n)->inputcollid}, .s = {7, list_length(((const ScalarArrayOpExpr *) n)->args)}, .b = {((const ScalarArrayOpExpr *) n)->useOr}};
 		else if (IsA(n, List))
 			*a = (F2AggLeafArgs) {.p = {NULL, (void *) n, list_length((const List *) n) > 0 ? linitial((const List *) n) : NULL}, .s = {8, list_length((const List *) n)}};
 		else if (IsA(n, Param))
@@ -486,12 +486,28 @@ SiftStatus
 sift_f2agg_leaf_a(uint32 op, F2AggLeafArgs *a, SiftErrBuf *err)
 {
 	SiftStatus	st;
-	SIFT_HOST_TRY(err, st)
+	uint32		w = a->w[0];
+
+	if ((op == 0 && (w == 0 || w == 2)) || (op == 10 && w <= 3) ||
+		(op == 11 && ((w == 0 && a->s[0] >= 0) || w == 4 || w == 5 || w == 6)) ||
+		(op == 12 && (w <= 1 || w == 6)))
+		leaf_a_mem_list(op, a);
+	else if (op == 21 && ((w == 0 && !a->b[0]) || w == 2 || w == 3 || w == 9))
+		leaf_a_rel_env(op, a);
+	else if (op == 31 && (w == 5 || w == 6))
+		leaf_a_type_datum(op, a);
+	else if ((op == 40 && w <= 2) || (op == 41 && w == 5))
+		leaf_a_ast_sys(op, a);
+	else
 	{
-		op < 20 ? leaf_a_mem_list(op, a) : op < 30 ? leaf_a_rel_env(op, a) : op < 40 ? leaf_a_type_datum(op, a) : leaf_a_ast_sys(op, a);
+		SIFT_HOST_TRY(err, st)
+		{
+			op < 20 ? leaf_a_mem_list(op, a) : op < 30 ? leaf_a_rel_env(op, a) : op < 40 ? leaf_a_type_datum(op, a) : leaf_a_ast_sys(op, a);
+		}
+		SIFT_HOST_CATCH();
+		return st;
 	}
-	SIFT_HOST_CATCH();
-	return st;
+	return SIFT_STATUS_OK;
 }
 /* Unit-test & sibling-shard compatibility exports (filter.mk, skip.mk, pred/, r3_f2as_ffi/). */
 void

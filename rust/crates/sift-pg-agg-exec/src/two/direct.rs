@@ -27,7 +27,6 @@ use crate::guard::host_try;
 use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_spine_rows_eq, sift_r3_th_store_slot};
 use crate::pg::externs::MemoryContextReset;
-use crate::shared::externs::sift_agg_pg_host_op;
 use crate::shared::externs::sift_ile_pg_op;
 use crate::shared::plan_consts::TAG_VAR;
 use crate::shared::plan_consts::{TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR};
@@ -38,6 +37,7 @@ use crate::two::fold::{SiftVec, TwoDirectInput, TwoDirectTest, TwoFold, TwoIn};
 use crate::two::hash::CTwoHash;
 use sift_pg_base::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
 
 const F_FLOAT8NE: u32 = 294;
 const F_FLOAT8LT: u32 = 295;
@@ -62,13 +62,6 @@ const BOP_NE: i32 = 7;
 
 // Node tag code returned by `sift_agg_pg_host_op(9, ...)` for SubqueryScan:
 const HTAG_SUBQUERY_SCAN: u64 = 81;
-
-#[inline]
-fn host_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
-    let mut out = 0u64;
-    host_try(|eb| unsafe { sift_agg_pg_host_op(op, a, b, c, &raw mut out, eb) })?;
-    Ok(out)
-}
 
 #[inline]
 fn ile_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {

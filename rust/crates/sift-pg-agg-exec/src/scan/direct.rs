@@ -41,8 +41,8 @@ use crate::pg::externs::MemoryContextReset;
 use crate::pg::externs::bms_free;
 use crate::scan::exec::{SSO_DONE, SSO_SCAN};
 use crate::shared::externs::bms_copy;
-use crate::shared::externs::sift_agg_pg_host_op;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
 
 #[inline]
 unsafe fn css_info(css: *mut c_void) -> [u64; 9] {
@@ -668,17 +668,14 @@ pub fn try_cb_prune_extra(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), S
                 } else {
                     a.i0 = 2;
                     a.p0 = c_try(|| crate::abi::pg_sys::copyObjectImpl(guard))?;
-                    let mut tag_out = [0u64; 4];
-                    let _ = crate::guard::host_try(|eb| {
-                        sift_agg_pg_host_op(9, p_u64(other), 0, 0, tag_out.as_mut_ptr(), eb)
-                    })?;
+                    let tag = host_op(9, p_u64(other), 0, 0)?;
                     #[repr(C)]
                     struct CBoolExpr {
                         _tag: c_int,
                         boolop: c_int,
                         args: *mut c_void,
                     }
-                    let is_and = tag_out[0] == 6 && (*other.cast::<CBoolExpr>()).boolop == 0;
+                    let is_and = tag == 6 && (*other.cast::<CBoolExpr>()).boolop == 0;
                     a.p1 = if is_and {
                         (*other.cast::<CBoolExpr>()).args
                     } else {

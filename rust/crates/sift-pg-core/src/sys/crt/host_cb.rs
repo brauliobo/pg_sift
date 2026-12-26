@@ -53,7 +53,8 @@ impl PgHost {
 }
 
 unsafe extern "C" {
-    pub fn sift_agg_pg_host_op(
+    fn sift_agg_pg_read(op: u32, a: u64, b: u64, c: i64, out: *mut u64) -> bool;
+    fn sift_agg_pg_host_op(
         op: u32,
         a: u64,
         b: u64,
@@ -85,10 +86,14 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 
-/// Calls the shared `SIFT_HOST_TRY`-guarded PG AST/catalog primitive host (`src/agg/inset/host.c`).
+/// Read node fields directly and guard operations that may raise PostgreSQL errors.
 #[inline]
 pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
     let mut out = 0u64;
+    // SAFETY: C accepts only non-throwing selectors and writes one word on success.
+    if unsafe { sift_agg_pg_read(op, a, b, c, &mut out) } {
+        return Ok(out);
+    }
     host_try_uninit(|eb| {
         // SAFETY: `sift_agg_pg_host_op` is `SIFT_HOST_TRY`-guarded and writes to `out`.
         unsafe { sift_agg_pg_host_op(op, a, b, c, &mut out, eb) }

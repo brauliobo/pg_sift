@@ -14,8 +14,6 @@ use sift_abi::SiftErrBuf;
 use sift_abi::SiftStatus;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
-#[cfg(feature = "host-pg")]
-pub use sift_pg_core::sys::crt::host_cb::sift_agg_pg_host_op;
 use sift_pg_core::sys::simd::col_kern::SiftColKernels;
 
 #[cfg(feature = "host-pg")]

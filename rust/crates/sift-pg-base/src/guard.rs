@@ -4,9 +4,7 @@
 //! into PostgreSQL, SQLite, or MariaDB.
 
 use core::any::Any;
-use core::cell::RefCell;
-#[cfg(feature = "host-pg")]
-use core::cell::{Cell, UnsafeCell};
+use core::cell::{Cell, RefCell, UnsafeCell};
 use core::ffi::{CStr, c_char};
 use core::panic::AssertUnwindSafe;
 use std::panic;
@@ -114,7 +112,6 @@ unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) 
 }
 
 /// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`].
-#[cfg(feature = "host-pg")]
 #[inline]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     match st {
@@ -174,29 +171,36 @@ pub fn host_try_uninit(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<
     }
 }
 
-#[cfg(feature = "host-pg")]
-const HOST_ERR_POOL_DEPTH: usize = 4;
+const HOST_ERR_POOL_DEPTH: usize = 16;
 
-#[cfg(feature = "host-pg")]
 struct HostErrPool {
     depth: Cell<usize>,
     bufs: UnsafeCell<[SiftErrBuf; HOST_ERR_POOL_DEPTH]>,
 }
 
-#[cfg(feature = "host-pg")]
-thread_local! {
-    static HOST_ERR_POOL: HostErrPool = const {
-        HostErrPool {
+impl HostErrPool {
+    const fn new() -> Self {
+        Self {
             depth: Cell::new(0),
             bufs: UnsafeCell::new([SiftErrBuf::zeroed(); HOST_ERR_POOL_DEPTH]),
         }
-    };
+    }
 }
 
-#[cfg(feature = "host-pg")]
+#[cfg(all(feature = "host-pg", not(test)))]
+// SAFETY: PostgreSQL runs backend callbacks on its single executor thread.
+unsafe impl Sync for HostErrPool {}
+
+#[cfg(all(feature = "host-pg", not(test)))]
+static HOST_ERR_POOL: HostErrPool = HostErrPool::new();
+
+#[cfg(any(not(feature = "host-pg"), test))]
+thread_local! {
+    static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
+}
+
 struct HostErrDepthGuard<'a>(&'a Cell<usize>);
 
-#[cfg(feature = "host-pg")]
 impl Drop for HostErrDepthGuard<'_> {
     #[inline]
     fn drop(&mut self) {
@@ -204,45 +208,57 @@ impl Drop for HostErrDepthGuard<'_> {
     }
 }
 
-#[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
 fn host_try_err(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     err_from_buf(st, eb)
 }
 
-#[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
 fn host_try_overflow(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    // SAFETY: `host_try` callbacks only write the buffer, whose header and NUL sentinels are initialised.
-    host_try_uninit(|eb| f(unsafe { &mut *eb }))
+    let mut eb = SiftErrBuf::zeroed();
+    invoke_host(&mut eb, f)
 }
 
-/// Runs a fallible `SIFT_HOST_TRY` callback with a reusable thread-local `SiftErrBuf`
-/// (avoiding a 1.3 KB stack zeroing `memset` on every callback).
-#[cfg(feature = "host-pg")]
+#[inline]
+fn invoke_host(
+    eb: &mut SiftErrBuf,
+    f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
+) -> Result<(), SiftError> {
+    let st = f(eb);
+    if st == SiftStatus::Ok {
+        Ok(())
+    } else {
+        Err(host_try_err(st, eb))
+    }
+}
+
+/// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
 pub fn host_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    HOST_ERR_POOL.with(|pool| {
-        let d = pool.depth.get();
+    #[cfg(all(feature = "host-pg", not(test)))]
+    return HOST_ERR_POOL.run(f);
+    #[cfg(any(not(feature = "host-pg"), test))]
+    HOST_ERR_POOL.with(|pool| pool.run(f))
+}
+
+impl HostErrPool {
+    #[inline]
+    fn run(&self, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+        let d = self.depth.get();
         if d < HOST_ERR_POOL_DEPTH {
-            pool.depth.set(d + 1);
-            let _guard = HostErrDepthGuard(&pool.depth);
+            self.depth.set(d + 1);
+            let _guard = HostErrDepthGuard(&self.depth);
             // SAFETY: `d < HOST_ERR_POOL_DEPTH` and `depth` was incremented so slot `d` is
             // exclusively borrowed for the duration of this call; re-entrant calls use `d + 1`.
-            let eb = unsafe { &mut (*pool.bufs.get())[d] };
+            let eb = unsafe { &mut (*self.bufs.get())[d] };
             eb.clear_header();
-            let st = f(eb);
-            if st == SiftStatus::Ok {
-                Ok(())
-            } else {
-                Err(host_try_err(st, eb))
-            }
+            invoke_host(eb, f)
         } else {
             host_try_overflow(f)
         }
-    })
+    }
 }
 
 /// Runs a single `SIFT_HOST_TRY` callback inside `run_ffi`, forwarding errors to `err_out`.

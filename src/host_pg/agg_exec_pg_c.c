@@ -1,7 +1,3 @@
-/*
- * host_pg/agg_exec_pg_c.c - thin SIFT_HOST_TRY PG C-API leaf dispatcher for
- * ILE (inset/SIP, lateral, exists-plan, call-raises, safety, jsonb-exact).
- */
 #include "postgres.h"
 #include "access/heapam.h"
 #include "datatype/timestamp.h"
@@ -87,10 +83,7 @@
 #include "host_pg/ffi_pg.h"
 StaticAssertDecl(sizeof(SiftSipStats) == 32 && sizeof(SiftSipProbeState) == 80 && sizeof(SiftAggBatch) == 48 && sizeof(SiftAggSource) == 48 && sizeof(SiftAggCol) == 44 && sizeof(SiftAggBin) == 32 && sizeof(SiftAggBound) == 32 && sizeof(SiftAggRange) == 264 && sizeof(SiftAggRangeSet) == 24 && sizeof(SiftPageMatch) == 208 && offsetof(SiftAggInSet, has_empty) == 60, "ILE struct ABI");
 StaticAssertDecl(jpiNull == 0 && jpiEqual == 8 && jpiNotEqual == 9 && jpiLess == 10 && jpiGreater == 11 && jpiLessOrEqual == 12 && jpiGreaterOrEqual == 13 && jpiAnyArray == 21 && jpiAnyKey == 22 && jpiAny == 24 && jpiKey == 25 && jpiCurrent == 26 && jpiRoot == 27 && jpiFilter == 29 && jpiExists == 30 && jpiType == 31 && jpiStartsWith == 41 && sizeof(JsonPathItem) <= 64, "JsonPathItem ABI");
-typedef struct SiftRsScanState {
-	CustomScanState css;
-	void	   *rs;
-} SiftRsScanState;
+typedef struct SiftRsScanState { CustomScanState css; void *rs; } SiftRsScanState;
 typedef SiftStatus (*IleMutCb) (void *node, void *ctx, void **res_out, bool *recurse_out, SiftErrBuf *err);
 #define P(T, x) ((T *) (uintptr_t) (x))
 #define U(p) SIFT_U64_PTR(p)
@@ -119,6 +112,7 @@ static inline uint64 ile_stmt(int k, void *p) {
 	return 0;
 }
 static const SiftHybridStore agg_text_store = {.host = SIFT_HYB_HOST_TABLE};
+extern bool sift_agg_pg_read(uint32 op, uint64 a, uint64 b, int64 c, uint64 *out);
 extern SiftStatus sift_agg_pg_host_op(uint32 op, uint64 a, uint64 b, int64 c, uint64 *out, SiftErrBuf *err), sift_agg_pg_host_slice(uint32 op, uint64 a, uint64 b, int64 c, const uint64 *s1, int n1, const uint64 *s2, int n2, uint64 *out, SiftErrBuf *err), sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_const_list, uint64 *out, int cap, int *n_out, SiftErrBuf *err), sift_ile_tree_mutate(void *node, bool is_query, int flags, IleMutCb cb, void *ctx, void **out, SiftErrBuf *err), sift_ile_pg_op(uint32 op, const uint64 *in, uint64 *out, SiftErrBuf *err);
 static int pg_node_tag_code(const Node *n) {
 	static const NodeTag tbl[] = {T_Invalid, T_Var, T_Const, T_Param, T_OpExpr, T_FuncExpr, T_BoolExpr, T_NullTest, T_BooleanTest, T_ScalarArrayOpExpr, T_CaseExpr, T_CoalesceExpr, T_Aggref, T_WindowFunc, T_SubLink, T_RangeTblRef, T_JoinExpr, T_Query, T_RowExpr, T_TargetEntry, T_RestrictInfo, T_SubPlan, T_AlternativeSubPlan, T_GroupingFunc, T_PlaceHolderVar, T_RangeTblEntry, T_RowCompareExpr, T_MinMaxExpr, T_DistinctExpr, T_NullIfExpr, T_CoerceViaIO, T_JsonExpr, T_CoerceToDomain, T_CurrentOfExpr, T_NextValueExpr, T_IntList, T_OidList, T_XidList, T_List, T_SQLValueFunction, T_String, T_SetOperationStmt, T_RelabelType, T_PartitionPruneInfo, T_PartitionedRelPruneInfo, T_PartitionPruneStepOp, T_PartitionPruneStepCombine, T_Bitmapset, T_Integer, T_Float, T_Boolean, T_BitString, T_FieldSelect, T_ArrayExpr, T_SubscriptingRef, T_JsonConstructorExpr, T_JsonIsPredicate, T_XmlExpr, T_TableFunc, T_FromExpr, T_CaseTestExpr, T_IndexPath, T_BitmapHeapPath, T_SubqueryScanPath, T_ProjectionPath, T_SortPath, T_IncrementalSortPath, T_GroupPath, T_AggPath, T_UniquePath, T_LimitPath, T_MaterialPath, T_MemoizePath, T_NestPath, T_HashPath, T_MergePath, T_CustomPath, T_SeqScan, T_IndexScan, T_IndexOnlyScan, T_BitmapHeapScan, T_SubqueryScan, T_Agg, T_Unique, T_Sort, T_Material, T_Limit, T_Hash, T_Append, T_HashJoin, T_MergeJoin, T_NestLoop, T_CaseWhen};
@@ -180,12 +174,18 @@ static uint64 pg_host_op_inner(uint32 op, uint64 a, uint64 b, int64 c) {
 	}
 	return op == 20 ? (c == 0 ? (uint64) P(const SubLink, a)->subLinkType : c == 1 ? U(P(const SubLink, a)->subselect) : U(P(const SubLink, a)->testexpr)) : op == 21 ? (c == 0 ? U(P(const Query, a)->rtable) : c == 1 ? U(P(const Query, a)->targetList) : c == 2 ? (P(const Query, a)->jointree ? U(P(const Query, a)->jointree->fromlist) : 0) : c == 3 ? (P(const Query, a)->jointree ? U(P(const Query, a)->jointree->quals) : 0) : c == 4 ? U(P(const Query, a)->windowClause) : c == 5 ? U(P(const Query, a)->distinctClause) : c == 6 ? U(P(const Query, a)->sortClause) : c == 7 ? U(P(const Query, a)->groupClause) : c == 8 ? U(P(const Query, a)->limitCount) : ((uint64) (P(const Query, a)->commandType == CMD_SELECT) | ((uint64) (P(const Query, a)->jointree != NULL) << 1) | ((uint64) P(const Query, a)->hasWindowFuncs << 2) | ((uint64) P(const Query, a)->hasAggs << 3) | ((uint64) P(const Query, a)->hasSubLinks << 4) | ((uint64) (P(const Query, a)->rowMarks != NIL) << 5) | ((uint64) P(const Query, a)->hasDistinctOn << 6) | ((uint64) P(const Query, a)->hasTargetSRFs << 7) | ((uint64) (P(const Query, a)->limitOption == LIMIT_OPTION_WITH_TIES) << 8) | ((uint64) (P(const Query, a)->setOperations != NULL) << 9) | ((uint64) (P(const Query, a)->groupingSets != NIL) << 10) | ((uint64) P(const Query, a)->hasRecursive << 11) | ((uint64) (P(const Query, a)->cteList != NIL) << 12) | ((uint64) (P(const Query, a)->limitOffset != NULL) << 13) | ((uint64) (P(const Query, a)->havingQual != NULL) << 14) | ((uint64) P(const Query, a)->hasForUpdate << 15))) : op == 22 ? (c == 0 ? U(rt_fetch((Index) b, P(const Query, a)->rtable)) : c == 1 ? ((uint64) P(const RangeTblEntry, a)->rtekind | ((uint64) (uint8) P(const RangeTblEntry, a)->relkind << 8) | ((uint64) P(const RangeTblEntry, a)->inh << 16) | ((uint64) (P(const RangeTblEntry, a)->securityQuals != NIL) << 17) | ((uint64) (P(const RangeTblEntry, a)->tablesample != NULL) << 18) | ((uint64) P(const RangeTblEntry, a)->lateral << 19) | ((uint64) (P(const RangeTblEntry, a)->inh && OidIsValid(P(const RangeTblEntry, a)->relid) && has_subclass(P(const RangeTblEntry, a)->relid)) << 20)) : c == 2 ? P(const RangeTblEntry, a)->relid : U(P(const RangeTblEntry, a)->subquery)) : op == 23 ? (c == 0 ? P(const RangeTblRef, a)->rtindex : c == 1 ? P(const JoinExpr, a)->jointype : c == 2 ? U(P(const JoinExpr, a)->larg) : U(P(const JoinExpr, a)->rarg)) : op == 24 ? (c == 0 ? U(P(const WindowClause, a)->partitionClause) : c == 1 ? U(P(const WindowClause, a)->orderClause) : c == 2 ? (P(const WindowClause, a)->winref | ((uint64) (P(const WindowClause, a)->frameOptions == FRAMEOPTION_DEFAULTS) << 32)) : c == 3 ? U(get_sortgroupclause_expr(P(SortGroupClause, a), P(List, b))) : c == 4 ? (get_sortgroupref_clause_noerr((Index) a, P(List, b)) != NULL) : c == 5 ? P(const SortGroupClause, a)->tleSortGroupRef : c == 6 ? ((uint64) P(const WindowFunc, a)->winfnoid | ((uint64) (P(const WindowFunc, a)->aggfilter != NULL) << 32) | ((uint64) P(const WindowFunc, a)->winref << 33)) : U(P(const WindowFunc, a)->args)) : op == 25 ? (c == 0 ? (get_func_namespace((Oid) a) == PG_CATALOG_NAMESPACE) : c == 3 ? op_strict((Oid) a) : c == 4 ? op_mergejoinable((Oid) a, (Oid) b) : c == 5 ? (uint64) (int64) get_typlen((Oid) a) : c == 6 ? get_array_type((Oid) a) : c == 7 ? ((uint64) type_is_array((Oid) a) | ((uint64) type_is_rowtype((Oid) a) << 1)) : c == 8 ? sift_text_bytes_equal((Oid) a) : c == 9 ? agg_type_equal_image((Oid) a, (Oid) b) : c == 10 ? (uint64) sift_agg_class((Oid) a) : c == 11 ? get_element_type((Oid) a) : c == 12 ? get_commutator((Oid) a) : c == 13 ? get_negator((Oid) a) : c == 14 ? (uint64) get_op_opfamily_strategy((Oid) a, (Oid) b) : (OidIsValid((Oid) a) && get_collation_isdeterministic((Oid) a))) : op == 26 ? (c == 0 ? U(P(const CoalesceExpr, a)->args) : P(const CoalesceExpr, a)->coalescetype) : op == 27 ? (c == 0 ? ((uint64) P(const ScalarArrayOpExpr, a)->opno | ((uint64) P(const ScalarArrayOpExpr, a)->useOr << 32)) : c == 1 ? U(P(const ScalarArrayOpExpr, a)->args) : P(const ScalarArrayOpExpr, a)->inputcollid) : 0;
 }
+bool sift_agg_pg_read(uint32 op, uint64 a, uint64 b, int64 c, uint64 *out) {
+	if (!(op == 1 || op == 2 || op == 5 || (op >= 9 && op <= 24) || op == 26 || op == 27))
+		return false;
+	if ((op == 12 && (c < 0 || c > 2)) || (op == 22 && c == 1) || (op == 24 && c == 3))
+		return false;
+	*out = pg_host_op_inner(op, a, b, c);
+	return true;
+}
 SiftStatus sift_agg_pg_host_op(uint32 op, uint64 a, uint64 b, int64 c, uint64 *out, SiftErrBuf *err) {
 	SiftStatus	st = SIFT_STATUS_OK;
-	uint64 volatile va = a;
-	*out = 0;
 	SIFT_HOST_TRY(err, st) {
-		*out = pg_host_op_inner(op, va, b, c);
+		*out = pg_host_op_inner(op, a, b, c);
 	} SIFT_HOST_CATCH();
 	return st;
 }
