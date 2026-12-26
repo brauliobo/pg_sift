@@ -470,6 +470,10 @@ sift_host_stringinfo_len(const void *si)
 	return si != NULL ? ((const StringInfoData *) si)->len : 0;
 }
 
+#ifdef SIFT_TESTING
+__attribute__((weak)) int64_t sift_limit_eff[SIFT_LIM_COUNT];
+#endif
+
 int64_t
 sift_host_limit_get(const char *name, int64_t def)
 {
