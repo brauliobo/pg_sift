@@ -78,7 +78,7 @@ unsafe fn radix_reserve_local(o: *mut c_void, part: u32, len: u32) -> *mut u8 {
     // SAFETY: `ro` points to a valid initialized `CRadixOut` and `pi < 64`.
     unsafe {
         let fill = u32::from((*ro).fill[pi]);
-        if len > SIFT_RADIX_LINE as u32 - fill as u32 {
+        if len > SIFT_RADIX_LINE as u32 - fill {
             return sift_radix_reserve_flush(ro, part, len).cast::<u8>();
         }
         (*ro).fill[pi] = (fill + len) as u8;

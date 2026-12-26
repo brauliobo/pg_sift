@@ -2,7 +2,7 @@
 //! `sift_gpu_leaf_ok`, `sift_gpu_part_eligible`, `sift_gpu_granule_eligible`,
 //! `sift_gpu_chunk_fill`), backed by `sift-gpu`.
 
-use crate::gran::tramps_b::sift_chunk_validity_len;
+use crate::gran::chunk_api::sift_chunk_validity_len;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};

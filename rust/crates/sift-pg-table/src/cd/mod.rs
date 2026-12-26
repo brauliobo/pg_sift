@@ -3,10 +3,10 @@
 //! scan, trail, watch, and WAL replay FFI bindings.
 
 pub mod api;
-pub mod api_ext;
 pub mod api_io;
 pub mod bridge;
 pub mod compact;
+pub mod delta_events;
 pub mod dir_cov;
 pub mod dir_cov_pg;
 pub mod dir_io;
@@ -32,3 +32,5 @@ pub mod scan;
 pub mod trail;
 pub mod watch;
 pub mod xlog;
+
+pub use delta_events as api_ext;

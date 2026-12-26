@@ -10,8 +10,6 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
 
-use super::host;
-
 host_table! {
 compact CompactHost;
 #[cfg(feature = "host-pg")]

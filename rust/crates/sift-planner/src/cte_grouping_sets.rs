@@ -1,4 +1,4 @@
-//! Flip 6 pure-Rust CTE alternative decision rules, grouping-sets bounded
+//! pure-Rust CTE alternative decision rules, grouping-sets bounded
 //! arithmetic interval prover, index-advice unit mapping, hybrid member retry,
 //! star push clamping, series/semi helpers, and 3-valued unnest truth algebra.
 

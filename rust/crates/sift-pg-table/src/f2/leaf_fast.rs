@@ -123,7 +123,7 @@ fn f1_guc_val(idx: usize, kind: i64) -> u64 {
 }
 
 pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
-    if let Some(v) = crate::f2::leaf_ext::fast_q_ext(op, p0, p1, i0) {
+    if let Some(v) = crate::f2::tuple_ops::fast_q_ext(op, p0, p1, i0) {
         return Some(v);
     }
     unsafe {
@@ -348,7 +348,7 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
     if let Some(res) = crate::host::direct_stor_op(op, a) {
         return Some(res);
     }
-    if let Some(res) = crate::f2::leaf_ext::fast_op_ext(op, a) {
+    if let Some(res) = crate::f2::tuple_ops::fast_op_ext(op, a) {
         return Some(res);
     }
     unsafe {

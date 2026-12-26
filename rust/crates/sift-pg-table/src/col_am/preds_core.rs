@@ -37,7 +37,7 @@ pub const SIFT_COL_ROUND_UP: c_int = 2;
 
 pub use sift_pg_col::host::types::{CColKeys, CScanKeyView};
 
-pub use sift_pg_col::am::host_b2::{
+pub use sift_pg_col::am::predicate_values::{
     sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,
     sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try,
     sift_r3_pred_hash_bytes, sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try,

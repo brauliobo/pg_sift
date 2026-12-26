@@ -15,8 +15,6 @@ use sift_abi::HostMemCtx;
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::CSiftExtent;
 
-use super::host;
-
 host_table! {
 manifest ManifestHost;
 #[cfg(feature = "host-pg")]

@@ -8,12 +8,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::pg_prim::CpgCall;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::SIFT_FMT_KNOWN,
-    am::host_a::cm_col_ops, am::host_a::cm_peek_format, am::host_a::cm_q,
-    am::host_a::sift_cpg_mcxt_current, am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_rel_close,
-    am::host_a::sift_cpg_rel_name, am::host_a::sift_cpg_table_open,
-    am::host_a::sift_r3_lock_conditional_oid_try, am::host_a::sift_r3_lock_rel_name_try,
-    am::host_a::sift_r3_raise_err_try,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::cm_col_ops,
+    am::relation_access::cm_peek_format, am::relation_access::cm_q,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
+    am::relation_access::sift_cpg_rel_close, am::relation_access::sift_cpg_rel_name,
+    am::relation_access::sift_cpg_table_open,
+    am::relation_access::sift_r3_lock_conditional_oid_try,
+    am::relation_access::sift_r3_lock_rel_name_try, am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{pg_rs_call, pg_rs_call_out};
 use crate::{
@@ -209,7 +211,7 @@ pub unsafe fn sift_r3_th_track_ctid(
     let mut oq = CpgCall::default();
     oq.p[0] = ops as *mut c_void;
     unsafe { cm_q(4, &mut oq) };
-    let (rk_p, _) = unsafe { crate::am::host_a::cm_opt_str_raw(index, 21) };
+    let (rk_p, _) = unsafe { crate::am::relation_access::cm_opt_str_raw(index, 21) };
     let rk = if rk_p.is_null() {
         c"auto".as_ptr()
     } else {
@@ -297,8 +299,8 @@ pub unsafe fn sift_r3_th_may_make_heap_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let iinfo = unsafe { crate::am::host_a::cm_rel_info(index) };
-    let hoid = unsafe { crate::am::host_a::sift_cpg_rel_oid(heap) };
+    let iinfo = unsafe { crate::am::relation_access::cm_rel_info(index) };
+    let hoid = unsafe { crate::am::relation_access::sift_cpg_rel_oid(heap) };
     let mut lq = CpgCall::default();
     lq.u[0] = u64::from(hoid);
     lq.i[1] = 6; // ShareRowExclusiveLock
@@ -309,7 +311,7 @@ pub unsafe fn sift_r3_th_may_make_heap_check(
     }
     let mut cc = CpgCall::default().i(0, 10).u(0, u64::from(hoid));
     cc.i[1] = 6; // ShareRowExclusiveLock
-    let st = unsafe { crate::am::host_a::cm_op(12, &mut cc, err) };
+    let st = unsafe { crate::am::relation_access::cm_op(12, &mut cc, err) };
     if st == SiftStatus::Ok {
         unsafe { *ok_out = cc.i[2] == 0 };
     }
@@ -420,7 +422,7 @@ pub unsafe fn sift_r3_th_depend_index(
         }
     }
     if !arr.is_null() {
-        unsafe { crate::am::host_a::sift_cpg_pfree(arr.cast()) };
+        unsafe { crate::am::relation_access::sift_cpg_pfree(arr.cast()) };
     }
     SiftStatus::Ok
 }
@@ -450,7 +452,7 @@ pub unsafe fn sift_r3_th_ric_find_origin(
         return st;
     }
     let res = unsafe { crate::common::rel_index_oids(hrel, err) };
-    unsafe { crate::am::host_a::sift_cpg_table_close(hrel, ACCESS_SHARE_LOCK) };
+    unsafe { crate::am::relation_access::sift_cpg_table_close(hrel, ACCESS_SHARE_LOCK) };
     let (oids, n) = match res {
         Ok(v) => v,
         Err(st) => return st,
@@ -501,7 +503,7 @@ pub unsafe fn sift_r3_th_ric_find_origin(
         origin = oid;
     }
     if !oids.is_null() {
-        unsafe { crate::am::host_a::sift_cpg_pfree(oids.cast()) };
+        unsafe { crate::am::relation_access::sift_cpg_pfree(oids.cast()) };
     }
     if run_st != SiftStatus::Ok {
         return run_st;

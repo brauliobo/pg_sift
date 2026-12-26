@@ -5,7 +5,7 @@
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 use sift_f2_wire::meas_mask::SiftMeasMask;
 
-use crate::scope::exec_ext::merge_minmax;
+use crate::scope::window_membership::merge_minmax;
 
 /// Sentinel constants matching `src/col/f2/cube/record.h`.
 pub const SIFT_SCOPE_DIM_NULL: i64 = i64::MIN;

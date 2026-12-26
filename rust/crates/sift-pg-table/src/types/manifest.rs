@@ -1,15 +1,10 @@
 //! Types the table code shares with the manifest layer of `sift-ffi`.
 
-#[cfg(feature = "host-pg")]
 use crate::types::{CSiftColDeltaGranMap, CSiftXlog};
-#[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
-#[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
-#[cfg(feature = "host-pg")]
 use sift_abi::ffi::CSiftExtent;
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaChain {
@@ -21,7 +16,6 @@ pub struct CSiftColDeltaChain {
     pub nchain: c_int,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaLast {
@@ -30,7 +24,6 @@ pub struct CSiftColDeltaLast {
     pub cid: u32,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaPageData {
@@ -49,10 +42,8 @@ pub struct CSiftColDeltaPageData {
     pub tid_bloom: u64,
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColDeltaPageData>() == 64);
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaPolicyIn {
@@ -67,7 +58,6 @@ pub struct CSiftColDeltaPolicyIn {
     pub staged_pages: u32,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaVerdict {
@@ -77,7 +67,6 @@ pub struct CSiftColDeltaVerdict {
     pub acked: bool,
 }
 
-#[cfg(feature = "host-pg")]
 pub type SiftCdGroupCellFn = unsafe extern "C" fn(
     leaf_idx: u16,
     kind: u32,
@@ -88,7 +77,6 @@ pub type SiftCdGroupCellFn = unsafe extern "C" fn(
     ctx: *mut c_void,
 );
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftColDeltaCollector {
@@ -101,7 +89,6 @@ pub struct CSiftColDeltaCollector {
     pub strs: *mut crate::types::StrChunk,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaPartMap {
@@ -124,7 +111,6 @@ pub struct CSiftColDeltaPartMap {
     pub bytes: usize,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaPatchIter {
@@ -135,7 +121,6 @@ pub struct CSiftColDeltaPatchIter {
         crate::types::SIFT_COL_DELTA_MAP_LAYERS],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct Collected {
@@ -145,10 +130,8 @@ pub struct Collected {
     pub p: sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
 }
 
-#[cfg(feature = "host-pg")]
 pub const SIFT_COL_DELTA_MAP_LAYERS: usize = 4;
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
 pub struct StrChunk {
@@ -157,7 +140,6 @@ pub struct StrChunk {
     pub at: *mut u8,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaBatch {
@@ -177,7 +159,6 @@ pub struct CSiftColDeltaBatch {
     pub tid_bloom: u64,
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::CSiftColDeltaBatch {
     fn default() -> Self {
         // SAFETY: all-zero `SiftColDeltaBatch` is the standard C `{0}` initial state.
@@ -185,7 +166,6 @@ impl Default for crate::types::CSiftColDeltaBatch {
     }
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaCol {
@@ -196,7 +176,6 @@ pub struct CSiftColDeltaCol {
     pub group_replace: bool,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaMove {
@@ -206,7 +185,6 @@ pub struct CSiftColDeltaMove {
     pub row_ordinal: u16,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaRecs {
@@ -230,7 +208,6 @@ pub struct CSiftColDeltaRecs {
     pub buf: [u8; sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_REC_BYTES],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaRun {
@@ -248,7 +225,6 @@ pub struct CSiftColDeltaRun {
     pub single: [u8; sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_REC_BYTES],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaStage {
@@ -267,7 +243,6 @@ pub struct CSiftColDeltaStage {
     pub flushing: bool,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaTarget {
@@ -277,7 +252,6 @@ pub struct CSiftColDeltaTarget {
     pub tid: u64,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStageColDelta {
@@ -289,10 +263,8 @@ pub struct CSiftStageColDelta {
     pub rec: *mut u8,
 }
 
-#[cfg(feature = "host-pg")]
 pub const SIFT_CDCOL_KIND_SHIFT: u8 = 1;
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftFsmStats` (`src/core/f2/fsm/fsm.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -309,7 +281,6 @@ pub struct CSiftFsmStats {
     pub pages: u32,
 }
 
-#[cfg(feature = "host-pg")]
 impl From<sift_f2_fsm::FsmStats> for crate::types::CSiftFsmStats {
     fn from(s: sift_f2_fsm::FsmStats) -> Self {
         Self {
@@ -327,7 +298,6 @@ impl From<sift_f2_fsm::FsmStats> for crate::types::CSiftFsmStats {
     }
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartTailView` (`src/core/f2/manifest/tail.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -354,7 +324,6 @@ pub struct CSiftPartTailView {
     pub cd_mask: u32,
 }
 
-#[cfg(feature = "host-pg")]
 impl crate::types::CSiftPartTailView {
     pub fn none(tail_backed: bool) -> Self {
         Self {
@@ -386,7 +355,6 @@ impl crate::types::CSiftPartTailView {
     }
 }
 
-#[cfg(feature = "host-pg")]
 impl From<sift_f2_manifest::part_tail::PartTailView> for crate::types::CSiftPartTailView {
     fn from(tv: sift_f2_manifest::part_tail::PartTailView) -> Self {
         let mut out = Self::none(tv.tail_backed);
@@ -407,7 +375,6 @@ impl From<sift_f2_manifest::part_tail::PartTailView> for crate::types::CSiftPart
     }
 }
 
-#[cfg(feature = "host-pg")]
 impl From<&crate::types::CSiftPartTailView> for sift_f2_manifest::part_tail::PartTailView {
     fn from(v: &crate::types::CSiftPartTailView) -> Self {
         Self {
@@ -429,12 +396,10 @@ impl From<&crate::types::CSiftPartTailView> for sift_f2_manifest::part_tail::Par
     }
 }
 
-#[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_manifest_publish_unlock(publish: crate::types::CSiftManifestPublish);
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTailShrinkResult {
@@ -444,7 +409,6 @@ pub struct CSiftTailShrinkResult {
     pub _pad: [u8; 6],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestEdit {
@@ -487,7 +451,6 @@ pub struct CSiftManifestEdit {
     pub ndrop_tier: c_int,
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::CSiftManifestEdit {
     fn default() -> Self {
         // SAFETY: zero-initialized C struct matches C `{0}` initializer.
@@ -495,7 +458,6 @@ impl Default for crate::types::CSiftManifestEdit {
     }
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestPublish {
@@ -504,7 +466,6 @@ pub struct CSiftManifestPublish {
     pub _pad: u32,
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::CSiftManifestPublish {
     fn default() -> Self {
         Self {
@@ -515,10 +476,8 @@ impl Default for crate::types::CSiftManifestPublish {
     }
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftManifestPublish>() == 16);
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestWalk {
@@ -533,7 +492,6 @@ pub struct CSiftManifestWalk {
     pub _pad2: u32,
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::CSiftManifestWalk {
     fn default() -> Self {
         Self {
@@ -550,10 +508,8 @@ impl Default for crate::types::CSiftManifestWalk {
     }
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftManifestWalk>() == 48);
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSourceCursor {
@@ -577,7 +533,6 @@ pub struct CSiftSourceCursor {
         sift_f2_manifest::wire::SIFT_PARTLIST_DELTA_MAX_DEPTH + 4],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSourcePage {
@@ -586,7 +541,6 @@ pub struct CSiftSourcePage {
     pub parts: [sift_f2_manifest::wire::SiftPartDesc; 16],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStructRead {
@@ -596,10 +550,8 @@ pub struct CSiftStructRead {
     pub outer: *mut CSiftStructRead,
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftStructRead>() == 24);
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWalk {
@@ -609,13 +561,11 @@ pub struct CSiftWalk {
     pub bound: u64,
 }
 
-#[cfg(feature = "host-pg")]
 #[derive(Debug)]
 pub struct StructReadGuard {
     pub inner: Box<crate::types::CSiftStructRead>,
 }
 
-#[cfg(feature = "host-pg")]
 impl crate::types::StructReadGuard {
     pub fn begin(rel: *mut c_void) -> Result<Self, sift_host::SiftError> {
         let mut inner = Box::new(crate::types::CSiftStructRead {
@@ -642,14 +592,12 @@ impl crate::types::StructReadGuard {
     }
 }
 
-#[cfg(feature = "host-pg")]
 impl Drop for crate::types::StructReadGuard {
     fn drop(&mut self) {
         crate::host::struct_read_end_inner(&self.inner);
     }
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2Counts {
@@ -658,7 +606,6 @@ pub struct CSiftF2Counts {
     pub partitions: c_int,
 }
 
-#[cfg(feature = "host-pg")]
 pub type SiftF2PartitionFn = unsafe extern "C" fn(
     rel: *mut c_void,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
@@ -668,7 +615,6 @@ pub type SiftF2PartitionFn = unsafe extern "C" fn(
     arg: *mut c_void,
 ) -> bool;
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftNewPageLog {
@@ -676,7 +622,6 @@ pub struct CSiftNewPageLog {
     pub x: CSiftXlog,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartTailPageData {
@@ -696,13 +641,11 @@ pub struct CSiftPartTailPageData {
     pub l0_bounds: sift_f2_manifest::wire::SiftL0Bounds,
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(
     core::mem::size_of::<crate::types::CSiftPartTailPageData>()
         == crate::types::SIFT_PART_TAIL_SIZE
 );
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftXlPartTailSet {
@@ -721,8 +664,6 @@ pub struct CSiftXlPartTailSet {
     pub l0_bounds: sift_f2_manifest::wire::SiftL0Bounds,
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftXlPartTailSet>() == 208);
 
-#[cfg(feature = "host-pg")]
 pub const SIFT_PART_TAIL_SIZE: usize = 208;

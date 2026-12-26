@@ -7,8 +7,6 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use super::host;
-
 host_table! {
 f2 F2Host;
 #[cfg(feature = "host-pg")]

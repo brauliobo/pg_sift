@@ -553,7 +553,7 @@ pub unsafe fn sift_col_delta_patch_widened(
     }
 }
 
-/* ---- EPQ / Watch / WalkRev / FoldIdx / Foreign hooks (`cd_api_ext.rs`) ---- */
+/* ---- EPQ / Watch / WalkRev / FoldIdx / Foreign hooks ---- */
 
 pub fn cd_epq_arm_xact() {
     let _ = cd_op(

@@ -8,13 +8,13 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::cd::api::sift_col_delta_sorted_gens;
-use crate::cd::api_ext::{
-    sift_col_delta_fold_idx_gran, sift_col_delta_fold_idx_gran_state, sift_col_delta_fold_idx_new,
-    sift_col_delta_fold_idx_part_digest,
-};
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{
     CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource, CSiftColDeltaRemap,
+};
+use crate::cd::delta_events::{
+    sift_col_delta_fold_idx_gran, sift_col_delta_fold_idx_gran_state, sift_col_delta_fold_idx_new,
+    sift_col_delta_fold_idx_part_digest,
 };
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftExtent};
 use crate::cd::fold_engine::sift_rs_fold_open_scan;

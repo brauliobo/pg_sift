@@ -7,16 +7,19 @@
 //! PostgreSQL headers or direct `standard_planner` calls.
 
 pub mod agg2_core;
+pub mod analytical_plan;
 pub mod cte;
+pub mod cte_grouping_sets;
 pub mod cte_join_order;
 pub mod distinct_du64g;
 pub mod distinct_tiered;
 pub mod distinct_u64;
 pub mod exists_rel_plan;
-pub mod flip6_cte_gsets;
-pub mod flip6_rules;
+pub mod fallible_sort;
 pub mod fuse;
+pub mod fusion_safety;
 pub mod hybrid_rank;
+pub mod hybrid_scan;
 pub mod join;
 pub mod join_asof_exec;
 pub mod join_batch_agg;
@@ -30,13 +33,10 @@ pub mod join_shared_dim;
 pub mod jsonb_safety;
 pub mod plan_rewrites;
 pub mod plan_tail_ops;
-pub mod r3_fuse;
-pub mod r3_hybrid;
-pub mod r3_order;
-pub mod r3_plan_core;
-pub mod r3_runtime;
-pub mod r3_sort_alg;
+pub mod rewrite_rules;
+pub mod runtime_layout;
 pub mod single;
+pub mod sort_layout;
 pub mod star_run_plan;
 pub mod tourn_sched;
 pub mod transforms;
@@ -44,12 +44,12 @@ pub mod unnest;
 pub mod unnest_exec;
 
 pub use cte::*;
-pub use flip6_cte_gsets::*;
-pub use flip6_rules::*;
+pub use cte_grouping_sets::*;
 pub use fuse::*;
 pub use hybrid_rank::*;
 pub use join::*;
 pub use jsonb_safety::*;
+pub use rewrite_rules::*;
 pub use single::*;
 pub use transforms::*;
 pub use unnest::*;
@@ -196,3 +196,10 @@ pub fn plan_query(
     decision.refusals = trace.records().to_vec();
     decision
 }
+
+pub use analytical_plan as r3_plan_core;
+pub use fallible_sort as r3_sort_alg;
+pub use fusion_safety as r3_fuse;
+pub use hybrid_scan as r3_hybrid;
+pub use runtime_layout as r3_runtime;
+pub use sort_layout as r3_order;

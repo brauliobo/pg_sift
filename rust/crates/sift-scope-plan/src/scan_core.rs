@@ -2,7 +2,7 @@
 //! batch selection/decrement/extra-row kernels, cost & fallback decision engine
 //! (`src/agg/scope/scan.c`).
 
-use crate::r3_runtime::scope_parallel_body_cost;
+use crate::scan_routing::scope_parallel_body_cost;
 
 /// `SiftAggKind` ordinals verified against `src/agg/engine.h`.
 pub use sift_abi::agg::{

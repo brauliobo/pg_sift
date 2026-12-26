@@ -14,8 +14,8 @@ use sift_pg_base::pg::externs::{
     sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated, sift_r3_host_now_us,
     sift_r3_host_read_next_fxid, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
+use sift_pg_col::gran::chunk_api::sift_granule_tags;
 use sift_pg_col::gran::tramps::sift_granule_visit_wide;
-use sift_pg_col::gran::tramps_b::sift_granule_tags;
 #[path = "dispatch_cd_ops.rs"]
 mod cd_ops;
 #[path = "dispatch_d_ops.rs"]

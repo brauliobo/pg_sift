@@ -1,5 +1,3 @@
-//! Split submodule of `test_misc_pg`.
-
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -415,7 +413,6 @@ pub(super) fn run_part_op(sub: i64, fcinfo: *mut c_void) -> Result<usize, SiftEr
     }
 }
 
-/// Rust-side dispatcher replacing `sift_cpg_f1t_op` for `test_f1_sql_a.rs` and `test_f1_sql_b.rs`.
 pub fn f1t_op_rs(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     match op {
         1 => {

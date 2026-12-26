@@ -50,7 +50,7 @@ pub struct SiftScopeLegC {
     pub via_pred: *mut c_void,
 }
 
-use crate::scope::host_a::sift_cpg_sd_op;
+use crate::scope::declaration::sift_cpg_sd_op;
 
 const OP_SPECS_META: i32 = 1;
 const OP_CHECK_SCOPE_REL: i32 = 2;

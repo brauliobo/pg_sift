@@ -67,17 +67,20 @@ pub struct CSiftIxScan {
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
 
 use crate::{
-    am::host_a::sift_r3_cache_kind_next, am::host_a::sift_r3_cache_stats_init,
-    am::host_a::sift_r3_cache_stats_put, am::host_a::sift_r3_ix_att_pos_pg,
-    am::host_a::sift_r3_ix_rel_can_ios, am::host_a::sift_r3_ixscan_end_pg,
-    am::host_a::sift_r3_ixscan_fetch_heap, am::host_a::sift_r3_ixscan_index_row,
-    am::host_a::sift_r3_ixscan_next_non_ios, am::host_a::sift_r3_ixscan_next_tid,
-    am::host_a::sift_r3_ixscan_open_and_rescan, am::host_a::sift_r3_ixscan_slot_pair,
-    am::host_a::sift_r3_ixscan_vm_all_visible, am::host_a::sift_r3_proj_filter_served_pg,
-    am::host_a::sift_r3_proj_quote_ident, am::host_a::sift_r3_proj_source_qualname,
-    am::host_a::sift_r3_proj_validate_stmt, am::host_a::sift_r3_require_stats_reader,
-    am::host_a::sift_r3_shm_init_srf, am::host_a::sift_r3_shm_notes_copy,
-    am::host_a::sift_r3_shm_put_row,
+    am::relation_access::sift_r3_cache_kind_next, am::relation_access::sift_r3_cache_stats_init,
+    am::relation_access::sift_r3_cache_stats_put, am::relation_access::sift_r3_ix_att_pos_pg,
+    am::relation_access::sift_r3_ix_rel_can_ios, am::relation_access::sift_r3_ixscan_end_pg,
+    am::relation_access::sift_r3_ixscan_fetch_heap, am::relation_access::sift_r3_ixscan_index_row,
+    am::relation_access::sift_r3_ixscan_next_non_ios, am::relation_access::sift_r3_ixscan_next_tid,
+    am::relation_access::sift_r3_ixscan_open_and_rescan,
+    am::relation_access::sift_r3_ixscan_slot_pair,
+    am::relation_access::sift_r3_ixscan_vm_all_visible,
+    am::relation_access::sift_r3_proj_filter_served_pg,
+    am::relation_access::sift_r3_proj_quote_ident,
+    am::relation_access::sift_r3_proj_source_qualname,
+    am::relation_access::sift_r3_proj_validate_stmt,
+    am::relation_access::sift_r3_require_stats_reader, am::relation_access::sift_r3_shm_init_srf,
+    am::relation_access::sift_r3_shm_notes_copy, am::relation_access::sift_r3_shm_put_row,
 };
 
 // =========================================================================

@@ -9,9 +9,10 @@ use crate::host::f1::sift_rs_ks_finish_layout;
 use crate::host::types::CSiftSegEntry;
 use crate::pg_rs_call;
 use crate::{
-    am::host_a::EXCLUSIVE_LOCK, am::host_a::cm_rel_info, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_pfree, am::host_a::sift_cpg_rel_name,
-    am::host_a::sift_cpg_rel_oid, am::host_a::sift_r3_raise_err_try,
+    am::relation_access::EXCLUSIVE_LOCK, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
+    am::relation_access::sift_cpg_pfree, am::relation_access::sift_cpg_rel_name,
+    am::relation_access::sift_cpg_rel_oid, am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{
     host::types::CDICT_HEADER_U32S, host::types::CDictInfo, host::types::CDirSnapView,
@@ -24,11 +25,11 @@ use crate::{
 use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
 
 pub use crate::{
-    ks_host_b::ks_cat_act, ks_host_b::ks_dep_scan, ks_host_b::sift_keystore_follow_names,
-    ks_host_b::sift_ks_collect_all_drop_heaps_try, ks_host_b::sift_ks_drop_unused_for_heap_try,
-    ks_host_b::sift_ks_ensure_one_try, ks_host_b::sift_ks_find_try,
-    ks_host_b::sift_ks_follow_names_try, ks_host_b::sift_ks_follow_owner_try,
-    ks_host_b::sift_ks_init_store_if_exists_try, ks_host_b::sift_ks_rel_finish_layout_try,
+    ks_catalog::ks_cat_act, ks_catalog::ks_dep_scan, ks_catalog::sift_keystore_follow_names,
+    ks_catalog::sift_ks_collect_all_drop_heaps_try, ks_catalog::sift_ks_drop_unused_for_heap_try,
+    ks_catalog::sift_ks_ensure_one_try, ks_catalog::sift_ks_find_try,
+    ks_catalog::sift_ks_follow_names_try, ks_catalog::sift_ks_follow_owner_try,
+    ks_catalog::sift_ks_init_store_if_exists_try, ks_catalog::sift_ks_rel_finish_layout_try,
 };
 
 pub(super) const SIFT_KEYSTORE_MERGE_LOCK_BLKNO: u32 = 6;

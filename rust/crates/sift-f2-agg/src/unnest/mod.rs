@@ -9,7 +9,7 @@
 pub mod arms;
 pub mod dict_pair;
 pub mod exec;
-pub mod r3_exec;
+pub mod parallel_streams;
 pub mod two_stream_exec;
 
 pub use arms::{
@@ -252,3 +252,5 @@ pub fn pull_unnest_into_group<H: Host>(
     )?;
     Ok(stats)
 }
+
+pub use parallel_streams as r3_exec;

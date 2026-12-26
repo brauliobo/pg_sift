@@ -1,6 +1,9 @@
 use core::ffi::c_char;
+#[cfg(feature = "host-pg")]
 use core::ffi::c_void;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+#[cfg(feature = "host-pg")]
+use sift_abi::SiftStatus;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 
 host_group! { table: TableHost {
     #[cfg(feature = "host-pg")]

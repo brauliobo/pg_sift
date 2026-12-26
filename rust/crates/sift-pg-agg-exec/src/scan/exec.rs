@@ -22,7 +22,7 @@ use crate::unnest::plan::{
 
 use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
 use crate::common::{pg_alloc_in, pg_run_void};
-use crate::vexpr::host_ext::open_scan_run_inner;
+use crate::vexpr::ordered_set_scan::open_scan_run_inner;
 
 // `sift_cb_scan_op` opcodes (1..=6 reserved in shells_ext.rs for open_scan)
 pub const SCAN_OP_TEXT_BEGIN: u32 = 10;

@@ -1,17 +1,16 @@
-//! Split submodule of `am_tramps`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::host::types::CColKeys;
 use crate::pg_prim::CpgCall;
 use crate::scope::journal::SiftConnStampC;
+use crate::{am::index_options::CSiftColIndexMeta, am::index_options::CSiftColRel};
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::cm_col_ops, am::host_a::cm_op, am::host_a::cm_q,
-    am::host_a::cm_rel_info, am::host_a::sift_cpg_index_close, am::host_a::sift_cpg_index_open,
-    am::host_a::sift_cpg_mcxt_create, am::host_a::sift_r3_raise_err_try,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::cm_col_ops,
+    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_index_open,
+    am::relation_access::sift_cpg_mcxt_create, am::relation_access::sift_r3_raise_err_try,
 };
-use crate::{am::host_b::CSiftColIndexMeta, am::host_b::CSiftColRel};
 use crate::{
     host::table::sift_rs_col_build_rel, host::table::sift_rs_col_oid_format,
     host::table::sift_rs_col_plan_cache_memo, host::table::sift_rs_col_plan_end,

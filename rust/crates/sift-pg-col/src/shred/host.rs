@@ -12,24 +12,31 @@ use crate::shred::abi::PayFn;
 use crate::shred::pg::CR3JsonbVal;
 
 #[cfg(feature = "testing")]
-pub use crate::shred::host_b::sift_r3_recheck_init_fmgr;
+pub use crate::shred::jsonb_values::sift_r3_recheck_init_fmgr;
 pub use crate::{
-    shred::host_b::col_shred_create_try, shred::host_b::sift_flip7_jsonb_desc_attr_info,
-    shred::host_b::sift_flip7_jsonb_doc_group_info, shred::host_b::sift_flip7_jsonb_doc_group_key,
-    shred::host_b::sift_flip7_jsonb_doc_pay, shred::host_b::sift_flip7_jsonb_doc_slot,
-    shred::host_b::sift_flip7_jsonb_index_desc, shred::host_b::sift_flip7_jsonb_present_mask,
-    shred::host_b::sift_flip7_jsonb_shred_ensure, shred::host_b::sift_flip7_jsonb_shred_row_fill,
-    shred::host_b::sift_flip7_jsonb_shred_set_pay_fn, shred::host_b::sift_flip7_jsonb_spec_col,
-    shred::host_b::sift_flip7_jsonb_spec_group, shred::host_b::sift_flip7_jsonb_spec_parse,
-    shred::host_b::sift_r3_arr_iter_begin, shred::host_b::sift_r3_arr_iter_end,
-    shred::host_b::sift_r3_arr_iter_next, shred::host_b::sift_r3_int8_out,
-    shred::host_b::sift_r3_recheck_format_type, shred::host_b::sift_r3_recheck_input_call_safe,
-    shred::host_b::sift_r3_recheck_json_null_cast_raises,
-    shred::host_b::sift_r3_recheck_numeric_int8, shred::host_b::sift_r3_recheck_save_error,
-    shred::host_b::sift_r3_recheck_value_text,
+    shred::jsonb_values::col_shred_create_try,
+    shred::jsonb_values::sift_flip7_jsonb_desc_attr_info,
+    shred::jsonb_values::sift_flip7_jsonb_doc_group_info,
+    shred::jsonb_values::sift_flip7_jsonb_doc_group_key,
+    shred::jsonb_values::sift_flip7_jsonb_doc_pay, shred::jsonb_values::sift_flip7_jsonb_doc_slot,
+    shred::jsonb_values::sift_flip7_jsonb_index_desc,
+    shred::jsonb_values::sift_flip7_jsonb_present_mask,
+    shred::jsonb_values::sift_flip7_jsonb_shred_ensure,
+    shred::jsonb_values::sift_flip7_jsonb_shred_row_fill,
+    shred::jsonb_values::sift_flip7_jsonb_shred_set_pay_fn,
+    shred::jsonb_values::sift_flip7_jsonb_spec_col,
+    shred::jsonb_values::sift_flip7_jsonb_spec_group,
+    shred::jsonb_values::sift_flip7_jsonb_spec_parse, shred::jsonb_values::sift_r3_arr_iter_begin,
+    shred::jsonb_values::sift_r3_arr_iter_end, shred::jsonb_values::sift_r3_arr_iter_next,
+    shred::jsonb_values::sift_r3_int8_out, shred::jsonb_values::sift_r3_recheck_format_type,
+    shred::jsonb_values::sift_r3_recheck_input_call_safe,
+    shred::jsonb_values::sift_r3_recheck_json_null_cast_raises,
+    shred::jsonb_values::sift_r3_recheck_numeric_int8,
+    shred::jsonb_values::sift_r3_recheck_save_error,
+    shred::jsonb_values::sift_r3_recheck_value_text,
 };
 
-pub(super) use crate::am::host_b::SIFT_COL_PRESENT_NULLABLE;
+pub(super) use crate::am::index_options::SIFT_COL_PRESENT_NULLABLE;
 pub(super) use crate::{
     shred::abi::SIFT_SHRED_MAP, shred::abi::SIFT_SHRED_NO_KEY, shred::abi::SIFT_SHRED_SKIP,
     shred::abi::SIFT_SHRED_STOP,

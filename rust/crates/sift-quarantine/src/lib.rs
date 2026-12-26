@@ -6,9 +6,9 @@
 //! compile-time lock-ordered [`sift_shm::ShmLock`] at `LEVEL_QUAR_SHM`.
 
 pub mod fsm;
+pub mod inspection;
 pub mod local_cache;
 pub mod orch;
-pub mod r3_sql;
 pub mod registry;
 pub mod shm_ops;
 pub mod types;
@@ -23,3 +23,5 @@ pub use types::{
     OnCorruption, QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_REASON_LEN,
     QUAR_SPILL, QuarDiagnosticRow, QuarEntry, QuarKey, QuarRegistryStats, QuarSkip, QuarSnapshot,
 };
+
+pub use inspection as r3_sql;

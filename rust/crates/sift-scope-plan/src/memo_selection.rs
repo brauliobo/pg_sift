@@ -1,4 +1,4 @@
-//! Flip 6 scope memo ring selection, bin-band histogram validation, marker
+//! scope memo ring selection, bin-band histogram validation, marker
 //! refusal reasons, and shape refusal explanations (`src/col/scope/memo.c`,
 //! `src/agg/scope/{bin_band,shape,candidate,marker}.c`).
 

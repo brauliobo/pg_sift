@@ -1,4 +1,4 @@
-//! Flip 6 pure-Rust IR helpers replacing refusal tracking helpers, TID bound
+//! pure-Rust IR helpers replacing refusal tracking helpers, TID bound
 //! narrowing, aggregate kind classification, calendar step/run algebra, JSONB
 //! float-to-int exactness checks, and text qual operator classification.
 

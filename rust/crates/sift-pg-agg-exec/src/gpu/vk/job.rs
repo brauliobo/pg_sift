@@ -647,7 +647,7 @@ pub unsafe fn batch_build(
             ptr::copy_nonoverlapping(
                 job.ops,
                 ctl_ptr.add(op_w as usize),
-                job.nops as usize * SIFT_VK_OP_WORDS as usize,
+                job.nops as usize * SIFT_VK_OP_WORDS,
             );
         }
         if job.npool > 0 {

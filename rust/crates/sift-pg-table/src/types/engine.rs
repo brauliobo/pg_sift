@@ -1,8 +1,7 @@
 //! Types the table code shares with the engine layer of `sift-ffi`.
 
 #[cfg(feature = "host-pg")]
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 #[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 

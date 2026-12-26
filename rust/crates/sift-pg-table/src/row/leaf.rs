@@ -25,7 +25,7 @@ use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::cd::api_ext::sift_epq_ack_record;
+use crate::cd::delta_events::sift_epq_ack_record;
 use crate::cd::epq::{CSiftColDeltaLast, sift_epq_ack_drop};
 use crate::cd::orch::{sift_col_delta_latest_of, sift_tbl_cd_modify_verdict_into};
 use crate::common::{SIFT_PD_TID_MASK, TM_DELETED, TM_OK};

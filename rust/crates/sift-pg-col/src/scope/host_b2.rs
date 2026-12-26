@@ -1,5 +1,3 @@
-//! Split submodule of `scope_host_b`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,21 +5,24 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use std::ffi::CString;
 use std::format;
 
-use crate::am::host_b::CSiftColRel;
+use crate::am::index_options::CSiftColRel;
 use crate::host::table::sift_rs_col_build_rel;
 use crate::host::table::sift_rs_col_drain_writers;
 use crate::scope::decl::sift_rs_scope_path_index;
 use crate::scope::make::sift_rs_scope_hop_journal;
 use crate::scope::tramps::sift_scope_fact_oid;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::SIFT_FMT_KNOWN,
-    am::host_a::SIFT_FORMAT_MAJOR, am::host_a::SIFT_META_QUARANTINED, am::host_a::cm_op,
-    am::host_a::cm_peek_format, am::host_a::cm_rel_info, am::host_a::sift_cpg_index_close,
-    am::host_a::sift_cpg_index_open, am::host_a::sift_cpg_rel_name, am::host_a::sift_cpg_rel_oid,
-    am::host_a::sift_cpg_table_close, am::host_a::sift_cpg_table_open,
-    am::host_a::sift_r3_lock_conditional_oid_try, am::host_a::sift_r3_lock_rel_name_try,
-    am::host_a::sift_r3_lock_unlock_oid_try, am::host_a::sift_r3_proj_quote_ident,
-    am::host_a::sift_r3_raise_err_try,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::SIFT_FORMAT_MAJOR,
+    am::relation_access::SIFT_META_QUARANTINED, am::relation_access::cm_op,
+    am::relation_access::cm_peek_format, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_index_open,
+    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
+    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
+    am::relation_access::sift_r3_lock_conditional_oid_try,
+    am::relation_access::sift_r3_lock_rel_name_try,
+    am::relation_access::sift_r3_lock_unlock_oid_try,
+    am::relation_access::sift_r3_proj_quote_ident, am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{am::tramps::sift_col_is_index, am::tramps::sift_col_options_row_key};
 use crate::{
@@ -32,13 +33,14 @@ use crate::{
     pg_prim::CpgCall, pg_prim::sift_cpg_dir_free, pg_prim::sift_cpg_dir_read,
     pg_prim::sift_cpg_ereport_msg,
 };
-use crate::{scope::host_a::read_spec, scope::host_a::sc_op};
+use crate::{scope::declaration::read_spec, scope::declaration::sc_op};
 
 use crate::{
-    scope::host_b::ACCESS_EXCLUSIVE_LOCK, scope::host_b::NOTICE_ELEVEL,
-    scope::host_b::SHARE_ROW_EXCLUSIVE_LOCK, scope::host_b::SIFT_SEG_SCOPE,
-    scope::host_b::cstr_lossy, scope::host_b::jstmt_str, scope::host_b::resolve_tagatt_rs,
-    scope::host_b::sc_attnames2, scope::host_b::sc_fwd_8, scope::host_b::sc_memo_op,
+    scope::journal_helpers::ACCESS_EXCLUSIVE_LOCK, scope::journal_helpers::NOTICE_ELEVEL,
+    scope::journal_helpers::SHARE_ROW_EXCLUSIVE_LOCK, scope::journal_helpers::SIFT_SEG_SCOPE,
+    scope::journal_helpers::cstr_lossy, scope::journal_helpers::jstmt_str,
+    scope::journal_helpers::resolve_tagatt_rs, scope::journal_helpers::sc_attnames2,
+    scope::journal_helpers::sc_fwd_8, scope::journal_helpers::sc_memo_op,
 };
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
@@ -195,7 +197,7 @@ pub unsafe extern "C" fn sift_cpg_sj_op(
                     sift_rs_col_build_rel(idx, info.p[5].cast(), &mut rel_p, eb)
                 });
                 let mut q = CpgCall::default().p(0, idx).p(2, rel_p);
-                unsafe { crate::am::host_a::cm_q(21, &mut q) };
+                unsafe { crate::am::relation_access::cm_q(21, &mut q) };
             }
             let nscope = unsafe { (*(rel_p.cast::<CSiftColRel>())).nscope };
             c.i[0] = nscope as i64;

@@ -481,8 +481,7 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
                         return Ok(val.f.to_bits());
                     }
                     if val.avg.ok {
-                        return c_try(|| sift_numavg_datum((&raw const val.avg).cast_mut().cast()))
-                            .map(|d| d as u64);
+                        return c_try(|| sift_numavg_datum((&raw const val.avg).cast_mut().cast()));
                     }
                     let w128 = CWinI128 {
                         lo: val.w.lo,

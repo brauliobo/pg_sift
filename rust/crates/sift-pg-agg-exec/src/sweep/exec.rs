@@ -579,7 +579,7 @@ pub unsafe fn sift_agg_dist_sweep(
                 sift_rs_sweep_dist_agg(
                     spec.cast(),
                     !(*spec).ext.is_null(),
-                    (*spec).par_strategy as i32,
+                    (*spec).par_strategy,
                     any_gen,
                 )
             } else {

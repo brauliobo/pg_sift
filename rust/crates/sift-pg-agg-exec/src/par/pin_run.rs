@@ -481,7 +481,7 @@ pub unsafe fn sift_agg_pin_fold_row(
                 kinds[j] = (*(*spec).agg.add(j)).kind;
             }
             let (n_slots, v_slots, nsum) = if sh.is_null() {
-                (ptr::null(), ptr::null(), SIFT_PAR_GROUP_MAX_SUM as i32)
+                (ptr::null(), ptr::null(), SIFT_PAR_GROUP_MAX_SUM)
             } else {
                 ((*sh).n_slot.as_ptr(), (*sh).v_slot.as_ptr(), (*sh).nsum)
             };

@@ -1,5 +1,7 @@
 use core::ffi::c_char;
+#[cfg(feature = "host-pg")]
 use core::ffi::c_void;
+#[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { sys: SysHost {

@@ -10,13 +10,13 @@ use crate::cd::api::{
     sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan,
     sift_col_delta_sorted_gens,
 };
-use crate::cd::api_ext::sift_col_delta_fold_idx_reset;
 use crate::cd::api_io::sift_tbl_cd_fresh_entry_into;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource,
     sift_col_delta_compact_plan_free,
 };
+use crate::cd::delta_events::sift_col_delta_fold_idx_reset;
 use crate::cd::dir_cov_pg::{CSiftExtent, sift_cddir_page_span};
 use crate::cd::fold::{CFoldDensity, CSiftColDeltaGc};
 use crate::cd::fold_engine::{

@@ -19,7 +19,7 @@ macro_rules! host_call {
         /// The contract of the registered target.
         pub unsafe $($abi)* fn $n($($a: $t),*) -> $r {
             // SAFETY: the caller upholds the contract of the registered target.
-            unsafe { (host().$g.$n)($($a),*) }
+            unsafe { ($crate::host::host().$g.$n)($($a),*) }
         }
     };
     (@safe [$($abi:tt)*] $g:ident $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
@@ -27,7 +27,7 @@ macro_rules! host_call {
         #[inline]
         #[allow(clippy::too_many_arguments)]
         pub $($abi)* fn $n($($a: $t),*) -> $r {
-            (host().$g.$n)($($a),*)
+            ($crate::host::host().$g.$n)($($a),*)
         }
     };
     (c_unsafe $($rest:tt)*) => { host_call!(@unsafe [extern "C"] $($rest)*); };
@@ -53,28 +53,28 @@ macro_rules! host_table {
 }
 
 mod compact;
+mod deletion_count;
+mod delta_staging;
 mod engine;
 mod f2;
 mod l0;
-mod l0_b;
 mod manifest;
-mod manifest_b;
 mod root;
+mod shared_state;
 mod storage;
 mod sys;
-mod sys_b;
 
 pub use compact::*;
+pub use deletion_count::*;
+pub use delta_staging::*;
 pub use engine::*;
 pub use f2::*;
 pub use l0::*;
-pub use l0_b::*;
 pub use manifest::*;
-pub use manifest_b::*;
 pub use root::*;
+pub use shared_state::*;
 pub use storage::*;
 pub use sys::*;
-pub use sys_b::*;
 
 #[derive(Debug)]
 pub struct TableHost {

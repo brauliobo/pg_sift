@@ -7,8 +7,8 @@
 
 pub mod emit;
 pub mod exec;
-pub mod exec_ext;
-pub mod r3_exec;
+pub mod merge_lookup;
+pub mod window_membership;
 
 pub use emit::{
     ScopeBinBandRow, ScopeBucketRow, ScopeMapEachRow, ScopeMerger, ScopeMetric, ScopeMonthWindow,
@@ -115,3 +115,6 @@ pub fn run_scope_monthly_slices(
         Ok(())
     })
 }
+
+pub use merge_lookup as r3_exec;
+pub use window_membership as exec_ext;

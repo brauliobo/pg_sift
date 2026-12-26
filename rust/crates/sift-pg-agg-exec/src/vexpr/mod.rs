@@ -8,11 +8,11 @@ pub mod eval;
 pub mod expr_str;
 #[cfg(feature = "host-pg")]
 pub mod host;
-#[cfg(feature = "host-pg")]
-pub mod host_ext;
 pub mod kern;
 #[cfg(feature = "host-pg")]
 pub mod ops;
+#[cfg(feature = "host-pg")]
+pub mod ordered_set_scan;
 #[cfg(feature = "host-pg")]
 pub mod text;
 #[cfg(feature = "host-pg")]

@@ -13,6 +13,8 @@ pub mod common;
 pub use crate as compat;
 pub mod compress;
 #[cfg(feature = "host-pg")]
+pub mod datum_cache;
+#[cfg(feature = "host-pg")]
 pub mod f2;
 #[cfg(feature = "host-pg")]
 pub mod fold_driver;
@@ -20,9 +22,9 @@ pub mod fold_driver;
 pub mod gran;
 pub mod host;
 #[cfg(feature = "host-pg")]
-pub mod ks_host;
+pub mod ks_catalog;
 #[cfg(feature = "host-pg")]
-pub mod ks_host_b;
+pub mod ks_host;
 #[cfg(feature = "host-pg")]
 pub mod names_driver;
 #[cfg(feature = "host-pg")]
@@ -40,10 +42,11 @@ pub mod test;
 pub mod track;
 #[cfg(feature = "host-pg")]
 pub mod types_host;
-#[cfg(feature = "host-pg")]
-pub mod types_host_b;
 
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::frame::{
     pg_rs_call, pg_rs_call_out, sift_ffi_frame_pop, sift_ffi_frame_push,
 };
+
+#[cfg(feature = "host-pg")]
+pub use ks_catalog as ks_host_b;

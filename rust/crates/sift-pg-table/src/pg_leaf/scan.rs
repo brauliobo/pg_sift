@@ -20,7 +20,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::cd::api_ext::sift_epq_ack_on_mvcc_fetch;
+use crate::cd::delta_events::sift_epq_ack_on_mvcc_fetch;
 use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry;
 use crate::cd::scan::{
     sift_col_delta_scan_part_map, sift_col_delta_scan_reset, sift_col_delta_scan_set_tail,

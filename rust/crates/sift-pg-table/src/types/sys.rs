@@ -1,23 +1,16 @@
 //! Types the table code shares with the sys layer of `sift-ffi`.
 
-#[cfg(feature = "host-pg")]
 use core::ffi::{c_int, c_void};
-#[cfg(feature = "host-pg")]
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64};
 
-#[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CCacheKind;
 
-#[cfg(feature = "host-pg")]
 pub type CSubXactCb = Option<unsafe extern "C" fn(i32, u32, u32, *mut c_void)>;
 
-#[cfg(feature = "host-pg")]
 pub type CXactCb = Option<unsafe extern "C" fn(i32, *mut c_void)>;
 
-#[cfg(feature = "host-pg")]
 pub type PgOnExitCb = unsafe extern "C" fn(c_int, usize);
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CXidCache {
@@ -29,7 +22,6 @@ pub struct CXidCache {
     pub slots: [crate::types::CXidSlot; crate::types::SIFT_XID_CACHE_SIZE],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CXidHorizonCache {
@@ -38,7 +30,6 @@ pub struct CXidHorizonCache {
     pub slots: [crate::types::CXidSlot; crate::types::SIFT_XID_CACHE_SIZE],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CXidSlot {
@@ -46,16 +37,12 @@ pub struct CXidSlot {
     pub status: u8,
 }
 
-#[cfg(feature = "host-pg")]
 pub const SIFT_XID_CACHE_SIZE: usize = 64;
 
-#[cfg(feature = "host-pg")]
 pub type SiftDsmInitFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
 
-#[cfg(feature = "host-pg")]
 pub const RELPERSISTENCE_TEMP: u8 = b't';
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDHashLocal {
@@ -65,22 +52,16 @@ pub struct CDHashLocal {
     pub exit_registered: bool,
 }
 
-#[cfg(feature = "host-pg")]
 pub type MatchFn = unsafe extern "C" fn(*const c_void, *const c_void, *mut c_void) -> bool;
 
-#[cfg(feature = "host-pg")]
 pub type MutateFn = Option<unsafe extern "C" fn(*mut c_void, bool, *mut c_void)>;
 
-#[cfg(feature = "host-pg")]
 pub type VisitFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
 
-#[cfg(feature = "host-pg")]
 pub type InvalidateDbFn = unsafe extern "C" fn(u32);
 
-#[cfg(feature = "host-pg")]
 pub type InvalidateRelFn = unsafe extern "C" fn(*const sift_shm::RelFileLocator);
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CEscModes {
@@ -88,14 +69,12 @@ pub struct CEscModes {
     pub key: i32,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CFastBitmap {
     pub bits: AtomicU64,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
 pub struct CFastIntent {
@@ -106,10 +85,8 @@ pub struct CFastIntent {
     pub seq: AtomicU32,
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CFastIntent>() == 32);
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFastLayoutView {
@@ -128,7 +105,6 @@ pub struct CFastLayoutView {
         [*mut crate::types::CPartEscEntry; sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CFastProc {
@@ -136,7 +112,6 @@ pub struct CFastProc {
     pub used: [AtomicU64; crate::types::FAST_WORDS],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CPartEscEntry {
@@ -152,15 +127,11 @@ pub struct CPartEscEntry {
     pub reserved: [u8; 24],
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CPartEscEntry>() == 64);
 
-#[cfg(feature = "host-pg")]
 pub const FAST_PER_PROC: usize = 128;
 
-#[cfg(feature = "host-pg")]
 pub const FAST_WORDS: usize = crate::types::FAST_PER_PROC / 64;
 
-#[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
 pub static sift_tbl_vm_idle_leases: AtomicI32 = core::sync::atomic::AtomicI32::new(0);

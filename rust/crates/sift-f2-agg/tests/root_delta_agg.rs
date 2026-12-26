@@ -1,5 +1,5 @@
 //! Comprehensive unit tests for safe Rust engines in `sift-f2-agg`:
-//! - `pred_ext`: ASCII case-insensitive prefix/equality, IIN set/dict evaluation, array query growth/match
+//! - `pattern_match`: ASCII case-insensitive prefix/equality, IIN set/dict evaluation, array query growth/match
 //! - `colstat`: eligibility predicates, 1024-slot hashing, leaf dedup, live-mask integer totals
 //! - `preagg::meas_acc`: float/int/dim measure-to-accumulator conversion, UUID/StrView packing
 //! - `f2_root`: plan cache reuse/card-view/fingerprint/bisect/memo, pack survey/grouping/batching/swap,
@@ -50,19 +50,19 @@ use sift_f2_agg::f2_root::par_pin_state::{
     PinWinZoneState, SIFT_PAR_PART_ALL_VISIBLE, SIFT_PAR_PART_HAS_PEND_DEL, coalesce_routed_spans,
     par_part_flags, pin_win_next_slab_cap, plan_window_bytes, stream_charge_check,
 };
-use sift_f2_agg::preagg::{
-    FloatMeasInput, IntMeasInput, MeasAccResult, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF,
-    SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, SIFT_PM_SUM_NEG_ZERO, dim_key_meas_acc,
-    float_sum_overflowed, strview_pack_inline, try_float_meas_acc, try_int_meas_acc, uuid_be_words,
-};
-use sift_f2_agg::pred_ext::{
+use sift_f2_agg::pattern_match::{
     SIFT_ARR_TEXT, SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES, arr_int_hash, arr_match_mark_seen,
     arr_match_next_gen, arr_query_grow_plan, arr_query_insert, arr_query_probe, fnv1a_64,
     has_ascii_upper, iin_dict_eval, iin_hash_insert, iin_hash_probe, iin_len_ok, iin_table_nslots,
     iprefix_test,
 };
+use sift_f2_agg::preagg::{
+    FloatMeasInput, IntMeasInput, MeasAccResult, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF,
+    SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, SIFT_PM_SUM_NEG_ZERO, dim_key_meas_acc,
+    float_sum_overflowed, strview_pack_inline, try_float_meas_acc, try_int_meas_acc, uuid_be_words,
+};
 use sift_f2_agg::scan::{fill_jtype_slice, pull_vec_cell_size};
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SAGG_SUM, ScopeAggAccState, ScopeLeafMergeView, acc_dim_group_exact, acc_leaf_exact,
     merge_slot_leaf_exact, scope_rec_layout, scope_shape_nbins,
 };

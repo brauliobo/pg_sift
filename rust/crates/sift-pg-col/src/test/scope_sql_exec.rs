@@ -17,7 +17,7 @@ use crate::host::f1::sift_rs_scope_fill_expand;
 use crate::host::types::SiftWbufSetStatsC;
 use crate::host::types::agg::SiftSegEntry;
 use crate::scope::decl::sift_rs_scope_legs_find;
-use crate::test::misc_pg_b::f1t_b_leaf_rs;
+use crate::test::scope_ops::f1t_b_leaf_rs;
 use crate::{
     host::f1::sift_conn_keys_free, host::f1::sift_conn_why_name, host::f1::sift_rs_conn_changed,
     host::f1::sift_rs_conn_gen, host::f1::sift_rs_conn_take, host::types::SiftConnGenC,
@@ -60,8 +60,8 @@ use crate::{
     scope::stale::sift_rs_scope_stale_end,
 };
 use crate::{
-    test::f1_sql_a::ACCESS_SHARE, test::f1_sql_a::ROW_EXCL, test::f1_sql_a::f1t_cstr,
-    test::f1_sql_a::f1t_open_col, test::f1_sql_a::f1t_text_datum,
+    test::store_sql::ACCESS_SHARE, test::store_sql::ROW_EXCL, test::store_sql::f1t_cstr,
+    test::store_sql::f1t_open_col, test::store_sql::f1t_text_datum,
 };
 
 use crate::abi::consts::ACCESS_SHARE_LOCK as ACCESS_SHARE_I;

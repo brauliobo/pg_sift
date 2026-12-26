@@ -1,5 +1,3 @@
-//! Split submodule of `am_host_b`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -8,19 +6,23 @@ use crate::host::sys::sift_col_att_leaves;
 use crate::pg_prim::CpgCall;
 use crate::scope::decl::sift_rs_scope_leaves;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::cm_col_ops, am::host_a::cm_op,
-    am::host_a::cm_opt_str_raw, am::host_a::cm_pstrdup, am::host_a::cm_q, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_mcxt_create, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_mcxt_switch, am::host_a::sift_cpg_pfree, am::host_a::sift_cpg_rel_close,
-    am::host_a::sift_cpg_rel_oid, am::host_a::sift_r3_raise_err_try,
+    am::index_options::CSiftColIndexMeta, am::index_options::CSiftColIndexStats,
+    am::index_options::CSiftColRel, am::index_options::SIFT_COL_MAX_LANES,
+    am::index_options::SIFT_COL_PRESENT_ALL, am::index_options::SIFT_COL_PRESENT_NULLABLE,
+    am::index_options::sift_col_building,
 };
 use crate::{
-    am::host_b::CSiftColIndexMeta, am::host_b::CSiftColIndexStats, am::host_b::CSiftColRel,
-    am::host_b::SIFT_COL_MAX_LANES, am::host_b::SIFT_COL_PRESENT_ALL,
-    am::host_b::SIFT_COL_PRESENT_NULLABLE, am::host_b::sift_col_building,
+    am::predicate_values::alloc_arr, am::predicate_values::build_rel_with_rs,
+    am::predicate_values::sift_r3_rel_desc_attname,
 };
 use crate::{
-    am::host_b2::alloc_arr, am::host_b2::build_rel_with_rs, am::host_b2::sift_r3_rel_desc_attname,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::cm_col_ops,
+    am::relation_access::cm_op, am::relation_access::cm_opt_str_raw,
+    am::relation_access::cm_pstrdup, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_mcxt_create, am::relation_access::sift_cpg_mcxt_current,
+    am::relation_access::sift_cpg_mcxt_switch, am::relation_access::sift_cpg_pfree,
+    am::relation_access::sift_cpg_rel_close, am::relation_access::sift_cpg_rel_oid,
+    am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{
     host::agg::sift_rs_col_att_arr_mode, host::agg::sift_rs_col_eval_att_leaves,

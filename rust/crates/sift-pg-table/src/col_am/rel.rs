@@ -88,8 +88,10 @@ thread_local! {
     static PLAN_STATE: RefCell<PlanCacheState> = RefCell::new(PlanCacheState::default());
 }
 
-use sift_pg_col::am::host_b2::{sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try};
-use sift_pg_col::am::host_b3::{
+use sift_pg_col::am::predicate_values::{
+    sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
+};
+use sift_pg_col::am::relation_schema::{
     sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
     sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try,
     sift_r3_rel_rekey_run_try, sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,

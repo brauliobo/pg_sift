@@ -1,12 +1,16 @@
 //! Columnar AM host hooks, SQL entrypoints, and trampolines.
 
-pub mod host_a;
-pub mod host_a2;
-pub mod host_a3;
-pub mod host_b;
-pub mod host_b2;
-pub mod host_b3;
+pub mod connection_api;
+pub mod connection_journal;
+pub mod index_api;
+pub mod index_maintenance;
+pub mod index_options;
+pub mod predicate_values;
+pub mod relation_access;
+pub mod relation_schema;
 pub mod sql;
 pub mod tramps;
-pub mod tramps_b;
-pub mod tramps_c;
+
+pub use connection_api as tramps_c;
+pub use index_api as tramps_b;
+pub use index_options as host_b;

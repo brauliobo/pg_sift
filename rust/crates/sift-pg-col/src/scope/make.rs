@@ -45,7 +45,7 @@ thread_local! {
     };
 }
 
-use crate::scope::host_b::sift_cpg_sm_op;
+use crate::scope::journal_helpers::sift_cpg_sm_op;
 
 const OP_MANAGED_PRECHECK: i32 = 1;
 use crate::{common::OP_CATMEMO_BEGIN, common::OP_CATMEMO_VALID};

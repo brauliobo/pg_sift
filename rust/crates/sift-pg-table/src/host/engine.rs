@@ -6,8 +6,6 @@ use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::CItemPointerData;
 
-use super::host;
-
 host_table! {
 engine EngineHost;
 #[cfg(feature = "host-pg")]

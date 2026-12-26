@@ -1,4 +1,6 @@
+#[cfg(feature = "host-pg")]
 use core::ffi::c_char;
+#[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 host_group! { f2: F2Host {

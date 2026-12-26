@@ -12,7 +12,6 @@ pub mod agg1_exec_ffi {
     pub use crate::group::sets as group_sets;
     pub use crate::group::summary as group_summary;
     pub use crate::par::dsm as par_dsm;
-    pub use crate::par::group_p2 as par_group_p2;
     pub use crate::shared::exec::CSiftAggBudget;
     pub use crate::spill::set as spill_set;
     pub use crate::sweep::state as sweep;
@@ -33,7 +32,7 @@ pub mod agg_core_b_ffi {
     pub use crate::topn::tourn as pg_tourn;
     pub use crate::vexpr::dkey as shells_vexpr;
     pub use crate::vexpr::host as shells;
-    pub use crate::vexpr::host_ext as shells_ext;
+    pub use crate::vexpr::ordered_set_scan as shells_ext;
 }
 
 #[cfg(feature = "host-pg")]
@@ -50,8 +49,6 @@ pub mod agg_pwt_ffi {
     pub use crate::par::node_exec as par_node_exec;
     pub use crate::par::path as par_path;
     pub use crate::par::path_add as par_path_add;
-    pub use crate::par::pin as par_pin;
-    pub use crate::par::pin_run as par_pin_run;
     pub use crate::par::radix as par_radix;
     pub use crate::par::scope as par_scope;
     pub use crate::par::threads_run as par_threads_run;
@@ -59,7 +56,7 @@ pub mod agg_pwt_ffi {
 }
 
 #[cfg(feature = "host-pg")]
-pub mod r3_aex_ffi {
+pub mod execution_kernels {
     pub use crate::abi::bridges as c_bridges;
     pub use crate::abi::entry as c_api;
     pub use crate::abi::handles;
@@ -81,7 +78,6 @@ pub mod r3_aex_ffi {
     pub use crate::group::pct;
     pub use crate::group::topk as group_topk;
     pub use crate::leaf;
-    pub use crate::par::pin_workers as par_pin_ffi;
     pub use crate::pipe::gate as pipe_gate;
     pub use crate::pipe::payload as pipe_payload;
     pub use crate::scan::open as open_scan_ffi;
@@ -95,7 +91,6 @@ pub mod r3_aex_ffi {
     pub use crate::topn::rows as topn_rows;
     pub use crate::topn::topk_run as topn_topk_run;
     pub use crate::two::direct as two_direct;
-    pub use crate::two::fold as two_fold;
     pub use crate::two::hash as two_hash;
     pub use crate::two::plan_bridges as two_plan_ffi;
     pub use crate::unnest::cells as unnest_cells;
@@ -107,3 +102,6 @@ pub mod r3_aex_ffi {
     pub use crate::win::partsort as win_partsort;
     pub use crate::win::plan_exports as win_plan_ffi;
 }
+
+#[cfg(feature = "host-pg")]
+pub use execution_kernels as r3_aex_ffi;

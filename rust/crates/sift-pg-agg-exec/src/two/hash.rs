@@ -98,7 +98,7 @@ pub unsafe fn sift_spill_free(sp: *mut c_void) {
 
 #[inline]
 pub fn two_spill_nparts(expect: u64, budget: u64) -> u32 {
-    let n = sift_spill_nparts(expect, budget).max(SIFT_SPILL_MIN_PARTS as u32);
+    let n = sift_spill_nparts(expect, budget).max(SIFT_SPILL_MIN_PARTS);
     let cap = u64::from(SIFT_SPILL_MIN_PARTS).max(budget / (2 * 8192)) as u32;
     n.min(cap)
 }

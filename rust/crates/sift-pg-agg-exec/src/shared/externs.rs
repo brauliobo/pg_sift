@@ -7,8 +7,6 @@ use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
 use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
-use sift_abi::HostMemCtx;
-#[cfg(feature = "host-pg")]
 use sift_abi::SiftErrBuf;
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftStatus;

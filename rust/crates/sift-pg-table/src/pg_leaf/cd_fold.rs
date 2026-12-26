@@ -4,7 +4,7 @@
 pub use crate::cd::bridge::CPlaced;
 use crate::common::SyncCacheKind;
 use crate::host::sift_f2_pace_pages;
-use sift_pg_col::gran::tramps_b::{sift_part_granule_dir, sift_part_read_tids};
+use sift_pg_col::gran::chunk_api::{sift_part_granule_dir, sift_part_read_tids};
 #[path = "cd_fold_api.rs"]
 mod api;
 pub use api::*;
@@ -25,7 +25,6 @@ use sift_shm::RelFileLocator;
 #[cfg(feature = "testing")]
 use crate::cd::api::sift_col_delta_sorted_gens;
 use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
-use crate::cd::api_ext::sift_tbl_cd_foreign_writers_into;
 use crate::cd::bridge::sift_rs_replace_segment_release_valid;
 use crate::cd::compact::{
     CSiftColDeltaCompactPlan, CSiftColDeltaEntryHdr, CSiftColDeltaHorizon, CSiftColDeltaPageSource,
@@ -34,6 +33,7 @@ use crate::cd::compact::{
 use crate::cd::compact::{
     sift_col_delta_pass_begin, sift_col_delta_pass_class, sift_col_delta_pass_end,
 };
+use crate::cd::delta_events::sift_tbl_cd_foreign_writers_into;
 use crate::cd::dir_cov::{sift_cddir_cov_page_room, sift_cddir_page_is_v2};
 use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader};
 use crate::cd::fold_engine::CPartDensityIn;

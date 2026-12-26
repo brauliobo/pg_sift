@@ -1,4 +1,4 @@
-//! Flip 6 exact analytical cost, pricing, read, and cardinality helpers
+//! exact analytical cost, pricing, read, and cardinality helpers
 //! replacing `src/agg/cost/{spill,preagg,lookup_guess,key_share,cost,price,read,card}.c`.
 
 use sift_abi::SIFT_RS_BLCKSZ;

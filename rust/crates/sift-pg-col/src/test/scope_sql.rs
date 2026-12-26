@@ -1,4 +1,4 @@
-//! Unified Rust dispatcher for `SIFT_TESTING` Format 1 SQL functions (part B: scope,
+//! Unified Rust dispatcher for `SIFT_TESTING` Format 1 SQL functions (scope,
 //! tomblog, connection, and write-buffer test SQL harnesses).
 
 use core::ffi::{c_int, c_void};
@@ -21,18 +21,19 @@ use crate::{
     pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_palloc, pg_prim::sift_cpg_srf_init,
 };
 use crate::{
-    test::f1_sql_a::ACCESS_SHARE, test::f1_sql_a::ROW_EXCL, test::f1_sql_a::f1t_close_idx,
-    test::f1_sql_a::f1t_dir_read, test::f1_sql_a::f1t_op, test::f1_sql_a::f1t_open_col,
+    test::scope_sql_exec::dispatch_scope_test, test::scope_sql_exec::dispatch_tomb_conn_test,
+    test::scope_sql_exec::dispatch_wbuf_misc_test, test::scope_sql_exec::dispatch_wbuf_prepare,
+    test::scope_sql_exec::lock_maint_for_wbuf_del,
+    test::scope_sql_exec::unlock_maint_after_wbuf_del,
 };
 use crate::{
-    test::f1_sql_b_exec::dispatch_scope_test, test::f1_sql_b_exec::dispatch_tomb_conn_test,
-    test::f1_sql_b_exec::dispatch_wbuf_misc_test, test::f1_sql_b_exec::dispatch_wbuf_prepare,
-    test::f1_sql_b_exec::lock_maint_for_wbuf_del, test::f1_sql_b_exec::unlock_maint_after_wbuf_del,
+    test::store_sql::ACCESS_SHARE, test::store_sql::ROW_EXCL, test::store_sql::f1t_close_idx,
+    test::store_sql::f1t_dir_read, test::store_sql::f1t_op, test::store_sql::f1t_open_col,
 };
 
 pub(super) const OP_WBUF_TEST_ENV: i32 = 22;
 
-pub(super) fn dispatch_part_b(
+pub(super) fn dispatch_scope(
     id: i32,
     fcinfo: *mut c_void,
     isnull: &mut bool,

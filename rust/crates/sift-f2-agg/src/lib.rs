@@ -18,9 +18,9 @@ pub mod colstat;
 pub mod f2_root;
 pub mod key_buf;
 pub mod map_preagg;
+pub mod pattern_match;
 pub mod preagg;
 pub mod preagg_pred;
-pub mod pred_ext;
 pub mod proj;
 pub mod scan;
 pub mod scope;
@@ -76,3 +76,5 @@ pub use unnest::{
     UnnestArrayBatch, UnnestElemPred, UnnestStats, pull_unnest_into_group, run_fused_unnest_arms,
     run_two_stream_unnest,
 };
+
+pub use pattern_match as pred_ext;

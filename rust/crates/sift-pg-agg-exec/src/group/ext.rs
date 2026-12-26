@@ -35,7 +35,7 @@ const SIFT_AGG_FSUM_POS_ZERO: u64 = 8;
 const SIFT_AGG_FSUM_FLAG_SHIFT: u32 = 56;
 
 use crate::leaf::sift_agg1_tarena_resize_safe;
-use crate::vexpr::host_ext::osa_accum_fused_val;
+use crate::vexpr::ordered_set_scan::osa_accum_fused_val;
 
 unsafe extern "C" {
     fn fma(x: f64, y: f64, z: f64) -> f64;

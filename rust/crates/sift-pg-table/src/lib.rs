@@ -15,9 +15,9 @@ pub mod col;
 pub mod col_am;
 pub mod col_delta_abi;
 pub mod common;
-pub mod compat;
 #[cfg(feature = "host-pg")]
 pub mod f2;
+pub mod ffi_exports;
 pub mod host_helpers;
 #[cfg(feature = "host-pg")]
 pub mod lock;
@@ -25,3 +25,5 @@ pub mod lock;
 pub mod pg_leaf;
 #[cfg(feature = "host-pg")]
 pub mod row;
+
+pub use ffi_exports as compat;

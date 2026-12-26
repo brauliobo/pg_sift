@@ -1,20 +1,18 @@
-//! Split submodule of `am_host_b`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::am::host_b3::build_rel_with_inner;
+use crate::am::relation_schema::build_rel_with_inner;
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
 use crate::pg_prim::CpgCall;
 use crate::{
-    am::host_a::cm_op, am::host_a::cm_q, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_mcxt_switch, am::host_a::sift_cpg_palloc,
-    am::host_a::sift_r3_raise_err_try,
+    am::index_options::CSiftColRel, am::index_options::SIFT_COL_PRESENT_ALL,
+    am::index_options::SIFT_COL_PRESENT_NULLABLE,
 };
 use crate::{
-    am::host_b::CSiftColRel, am::host_b::SIFT_COL_PRESENT_ALL,
-    am::host_b::SIFT_COL_PRESENT_NULLABLE,
+    am::relation_access::cm_op, am::relation_access::cm_q,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_mcxt_switch,
+    am::relation_access::sift_cpg_palloc, am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{host::agg::sift_rs_col_bpchar_pad_spaces, host::agg::sift_rs_col_bpchar_trimmed_len};
 use sift_abi::pg::{

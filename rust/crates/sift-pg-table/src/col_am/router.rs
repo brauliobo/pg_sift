@@ -22,17 +22,17 @@ use crate::host::{
     sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format,
 };
 
-use sift_pg_col::am::host_a::{
-    sift_r3_col_ambuild_run_try, sift_r3_col_ambuildempty_run_try, sift_r3_col_format1_only_try,
-    sift_r3_col_ops_check_build_try, sift_r3_col_ops_flush_held_try,
-    sift_r3_col_quarantine_skips_try, sift_r3_col_reset_test_workers,
-};
-use sift_pg_col::am::host_a2::{
+use sift_pg_col::am::index_maintenance::{
     sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
     sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try,
     sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try,
     sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
     sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
+};
+use sift_pg_col::am::relation_access::{
+    sift_r3_col_ambuild_run_try, sift_r3_col_ambuildempty_run_try, sift_r3_col_format1_only_try,
+    sift_r3_col_ops_check_build_try, sift_r3_col_ops_flush_held_try,
+    sift_r3_col_quarantine_skips_try, sift_r3_col_reset_test_workers,
 };
 
 unsafe extern "C" {

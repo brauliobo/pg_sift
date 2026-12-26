@@ -1,11 +1,7 @@
-#[cfg(feature = "host-pg")]
 use super::{CChunk, CColPred};
-#[cfg(feature = "host-pg")]
 use crate::abi::sift_types::SiftGranuleDict as CGranuleDict;
-#[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftArena` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -16,7 +12,6 @@ pub struct CArena {
     pub high_water: usize,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftErr` (120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,7 +24,6 @@ pub struct CArenaErr {
     pub msg: [c_char; 96],
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftScope` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,7 +34,6 @@ pub struct CArenaScope {
     pub jmp: *mut c_void,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftArrayLayout` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -52,7 +45,6 @@ pub struct CArrayLayout {
     pub offsets: *const u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftCTest` (144 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -79,7 +71,6 @@ pub struct CCTest {
     pub strset: *const c_void,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftCfiltPred` (192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -98,7 +89,6 @@ pub struct CCfiltPred {
     pub fsst_part: *const CFsstPredCache,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftFsstPredCache` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -117,7 +107,6 @@ pub struct CFsstPredCache {
     pub _pad2: u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftGranVecCursor` (272 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -149,7 +138,6 @@ pub struct CGranVecCursor {
     pub batch_len: *mut u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// Exact C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -170,7 +158,6 @@ pub struct CR3ColDef {
     pub name: *const c_char,
 }
 
-#[cfg(feature = "host-pg")]
 /// Exact C-ABI mirror of `SiftDictEnc` (`src/col/granule/granule.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -184,7 +171,6 @@ pub struct CR3DictEnc {
     pub _pad1: c_int,
 }
 
-#[cfg(feature = "host-pg")]
 /// Exact C-ABI mirror of `SiftDictPredCache` (`src/col/granule/filter.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -203,7 +189,6 @@ pub struct CR3DictPredCache {
     pub maybe_bits: *mut u64,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftVec {
@@ -224,10 +209,8 @@ pub struct SiftVec {
     pub _pad1: u8,
 }
 
-#[cfg(feature = "host-pg")]
 pub use SiftVec as CSiftVec;
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftStrMemo` (336 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -238,7 +221,6 @@ pub struct CStrMemo {
     pub e: [CStrMemoEnt; SIFT_STR_MEMO_MAX],
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftStrOwn` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -246,7 +228,6 @@ pub struct CStrOwn {
     pub a: [*mut c_void; 3],
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for CStrOwn {
     fn default() -> Self {
         Self {
@@ -255,7 +236,6 @@ impl Default for CStrOwn {
     }
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftVariantExcStream` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -268,7 +248,6 @@ pub struct CVariantExcStream {
     pub payload_buf: *const u8,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -279,7 +258,6 @@ pub struct CVariantExcEntry {
     pub payload_off: u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftFsstHashSlot` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -288,7 +266,6 @@ pub struct CFsstHashSlot {
     pub idx: u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftFsstNeedle` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -298,10 +275,8 @@ pub struct CFsstNeedle {
     pub raw: u32,
 }
 
-#[cfg(feature = "host-pg")]
 pub const SIFT_STR_MEMO_MAX: usize = 8;
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftStrMemoEnt` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

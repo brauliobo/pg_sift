@@ -19,10 +19,10 @@ use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 
 use crate::cd::api::{sift_col_delta_disk_append_in_place, sift_col_delta_sorted_gens};
-use crate::cd::api_ext::sift_col_delta_watch_read;
 use crate::cd::api_io::sift_col_delta_stage_event;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
+use crate::cd::delta_events::sift_col_delta_watch_read;
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPrune};
 use crate::cd::flush::sift_rs_col_delta_flush_stage_loop;
 use crate::cd::maint::{

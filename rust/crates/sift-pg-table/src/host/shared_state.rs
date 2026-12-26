@@ -10,8 +10,6 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::CRelFileLocator;
 
-use super::host;
-
 host_table! {
 sys_b SysBHost;
 #[cfg(feature = "host-pg")]

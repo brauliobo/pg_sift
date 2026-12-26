@@ -11,7 +11,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 #[cfg(feature = "host-pg")]
-use crate::am::host_a::cm_op;
+use crate::am::relation_access::cm_op;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use crate::guard::host_try;
 #[cfg(all(feature = "host-pg", feature = "testing"))]

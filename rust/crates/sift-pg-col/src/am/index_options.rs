@@ -1,4 +1,4 @@
-//! Host bridge (part B) for col AM options, predicates, and relation schema building.
+//! Host bridge for col AM options, predicates, and relation schema building.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -19,8 +19,9 @@ use crate::host::types::SiftColSchema;
 use crate::pg_prim::CpgCall;
 use crate::track::swap::sift_rs_col_swap_origin;
 use crate::{
-    am::host_a::cm_op, am::host_a::cm_q, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_pfree, am::host_a::sift_r3_raise_err_try,
+    am::relation_access::cm_op, am::relation_access::cm_q,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
+    am::relation_access::sift_cpg_pfree, am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{host::f1::sift_cpagg_auto_list, host::f1::sift_cpagg_leaf_list};
 use crate::{
@@ -43,23 +44,34 @@ use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
 
 pub use crate::{
-    am::host_b2::sift_r3_pred_coll_deterministic_try, am::host_b2::sift_r3_pred_date_midnight_try,
-    am::host_b2::sift_r3_pred_db_encoding_allows_like,
-    am::host_b2::sift_r3_pred_deconstruct_array_try, am::host_b2::sift_r3_pred_eq_info_try,
-    am::host_b2::sift_r3_pred_extract_scankey_try, am::host_b2::sift_r3_pred_handed_sel_try,
-    am::host_b2::sift_r3_pred_hash_bytes, am::host_b2::sift_r3_pred_key_leaf_try,
-    am::host_b2::sift_r3_pred_key_value_try, am::host_b2::sift_r3_pred_numeric_fits_try,
-    am::host_b2::sift_r3_pred_numeric_key_try, am::host_b2::sift_r3_pred_or_consts_try,
-    am::host_b2::sift_r3_pred_shape_test_try, am::host_b2::sift_r3_pred_text_datum_bytes_try,
-    am::host_b2::sift_r3_pred_ts_to_tz_try, am::host_b2::sift_r3_pred_tz_to_date_try,
-    am::host_b2::sift_r3_rel_desc_attname, am::host_b2::sift_r3_rel_present_layouts_try,
+    am::predicate_values::sift_r3_pred_coll_deterministic_try,
+    am::predicate_values::sift_r3_pred_date_midnight_try,
+    am::predicate_values::sift_r3_pred_db_encoding_allows_like,
+    am::predicate_values::sift_r3_pred_deconstruct_array_try,
+    am::predicate_values::sift_r3_pred_eq_info_try,
+    am::predicate_values::sift_r3_pred_extract_scankey_try,
+    am::predicate_values::sift_r3_pred_handed_sel_try,
+    am::predicate_values::sift_r3_pred_hash_bytes, am::predicate_values::sift_r3_pred_key_leaf_try,
+    am::predicate_values::sift_r3_pred_key_value_try,
+    am::predicate_values::sift_r3_pred_numeric_fits_try,
+    am::predicate_values::sift_r3_pred_numeric_key_try,
+    am::predicate_values::sift_r3_pred_or_consts_try,
+    am::predicate_values::sift_r3_pred_shape_test_try,
+    am::predicate_values::sift_r3_pred_text_datum_bytes_try,
+    am::predicate_values::sift_r3_pred_ts_to_tz_try,
+    am::predicate_values::sift_r3_pred_tz_to_date_try,
+    am::predicate_values::sift_r3_rel_desc_attname,
+    am::predicate_values::sift_r3_rel_present_layouts_try,
 };
 pub use crate::{
-    am::host_b3::sift_r3_rel_build_with_try, am::host_b3::sift_r3_rel_cache_snap_state,
-    am::host_b3::sift_r3_rel_create_cache_memo_try, am::host_b3::sift_r3_rel_create_plan_memo_try,
-    am::host_b3::sift_r3_rel_oid_format_try, am::host_b3::sift_r3_rel_private_try,
-    am::host_b3::sift_r3_rel_rekey_run_try, am::host_b3::sift_r3_rel_set_status_flags,
-    am::host_b3::sift_r3_rel_stored_layout_try,
+    am::relation_schema::sift_r3_rel_build_with_try,
+    am::relation_schema::sift_r3_rel_cache_snap_state,
+    am::relation_schema::sift_r3_rel_create_cache_memo_try,
+    am::relation_schema::sift_r3_rel_create_plan_memo_try,
+    am::relation_schema::sift_r3_rel_oid_format_try, am::relation_schema::sift_r3_rel_private_try,
+    am::relation_schema::sift_r3_rel_rekey_run_try,
+    am::relation_schema::sift_r3_rel_set_status_flags,
+    am::relation_schema::sift_r3_rel_stored_layout_try,
 };
 
 pub(super) use crate::abi::consts::SIFT_COL_MAX_LANES;

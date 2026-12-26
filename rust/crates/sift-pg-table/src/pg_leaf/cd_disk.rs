@@ -26,13 +26,13 @@ use crate::cd::api::{
     sift_cddir_cov_promote_entries, sift_cddir_read_entries, sift_cddir_read_entries_cov,
     sift_cddir_xlog_append, sift_col_delta_xlog_append,
 };
-use crate::cd::api_ext::sift_col_delta_watch_read;
 use crate::cd::api_io::{CSiftColDeltaDiskReader, sift_col_delta_load_chain};
 use crate::cd::bridge::{sift_rs_cd_page_append_room, sift_rs_disk_new_page_data_alloc};
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaEntryHdr,
     CSiftColDeltaPageSource,
 };
+use crate::cd::delta_events::sift_col_delta_watch_read;
 use crate::cd::dir_cov::sift_rs_cddir_cov_can_widen_last;
 use crate::cd::dir_cov_pg::{
     CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,

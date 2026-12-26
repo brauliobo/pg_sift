@@ -11,11 +11,12 @@ use crate::am::tramps::sift_col_is_index;
 use crate::host::f1::sift_conn_integer_type;
 use crate::pg_rs_call;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::cm_op, am::host_a::cm_q,
-    am::host_a::cm_rel_info, am::host_a::sift_cpg_get_attnum, am::host_a::sift_cpg_pfree,
-    am::host_a::sift_cpg_rel_name, am::host_a::sift_cpg_rel_oid, am::host_a::sift_cpg_table_close,
-    am::host_a::sift_cpg_table_open, am::host_a::sift_r3_proj_quote_ident,
-    am::host_a::sift_r3_raise_err_try,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_pfree,
+    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
+    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
+    am::relation_access::sift_r3_proj_quote_ident, am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{
     host::agg::sift_keymap_same_kind, host::agg::sift_keymap_type, host::agg::sift_scope_word_type,
@@ -352,7 +353,11 @@ pub(super) unsafe fn check_select(
     crate::try_status!(unsafe { sift_r3_proj_quote_ident(uc.p[2].cast(), &mut qrole, eb) });
     let mut qtbl = ptr::null_mut();
     crate::try_status!(unsafe {
-        crate::am::host_a::sift_r3_proj_source_qualname(sift_cpg_rel_oid(rel), &mut qtbl, eb)
+        crate::am::relation_access::sift_r3_proj_source_qualname(
+            sift_cpg_rel_oid(rel),
+            &mut qtbl,
+            eb,
+        )
     });
     let kn = unsafe { cstr_lossy(sv.key_name) };
     let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };

@@ -5,7 +5,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-pub use crate::gran::host_ops_b::*;
+pub use crate::gran::write_stream::*;
 use crate::host::types::CZone;
 use crate::{gran::host::gran_op, gran::host::gran_q};
 use crate::{

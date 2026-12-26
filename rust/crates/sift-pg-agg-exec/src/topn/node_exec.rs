@@ -205,7 +205,7 @@ pub unsafe fn sift_agg_topn_explain_fetches(es: *mut c_void, n: u64) {
                 ptr::null(),
                 c"heap fetches".as_ptr(),
                 n as i64,
-                SIFT_XI_KEEP as i32,
+                SIFT_XI_KEEP,
             );
             sift_explain_end(ln.as_mut_ptr().cast());
             Ok(())

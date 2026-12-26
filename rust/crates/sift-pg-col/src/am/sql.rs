@@ -16,18 +16,23 @@ use crate::{
     admin::sift_rs_col_projection_index_sql, admin::sift_rs_shared_memory,
 };
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::COL_FORMAT2_MAJOR, am::host_a::NO_LOCK,
-    am::host_a::SIFT_CONN_NO_JOURNAL, am::host_a::SIFT_FMT_KNOWN, am::host_a::SIFT_FORMAT_MAJOR,
-    am::host_a::cm_in_service_major, am::host_a::cm_op, am::host_a::cm_peek_format,
-    am::host_a::cm_q, am::host_a::cm_rel_info, am::host_a::sift_cpg_arg_bool,
-    am::host_a::sift_cpg_arg_cstr, am::host_a::sift_cpg_arg_isnull, am::host_a::sift_cpg_arg_oid,
-    am::host_a::sift_cpg_get_attnum, am::host_a::sift_cpg_index_close,
-    am::host_a::sift_cpg_mcxt_current, am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_rel_close,
-    am::host_a::sift_cpg_rel_kind, am::host_a::sift_cpg_rel_name, am::host_a::sift_cpg_result_row,
-    am::host_a::sift_cpg_srf_init, am::host_a::sift_cpg_srf_put, am::host_a::sift_cpg_table_close,
-    am::host_a::sift_cpg_table_open, am::host_a::sift_r3_conn_specs_try,
-    am::host_a::sift_r3_lock_conditional_oid_try, am::host_a::sift_r3_lock_unlock_oid_try,
-    am::host_a::sift_r3_raise_err_try, am::host_a::sift_r3_require_stats_reader,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::COL_FORMAT2_MAJOR,
+    am::relation_access::NO_LOCK, am::relation_access::SIFT_CONN_NO_JOURNAL,
+    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::SIFT_FORMAT_MAJOR,
+    am::relation_access::cm_in_service_major, am::relation_access::cm_op,
+    am::relation_access::cm_peek_format, am::relation_access::cm_q,
+    am::relation_access::cm_rel_info, am::relation_access::sift_cpg_arg_bool,
+    am::relation_access::sift_cpg_arg_cstr, am::relation_access::sift_cpg_arg_isnull,
+    am::relation_access::sift_cpg_arg_oid, am::relation_access::sift_cpg_get_attnum,
+    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_mcxt_current,
+    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_rel_close,
+    am::relation_access::sift_cpg_rel_kind, am::relation_access::sift_cpg_rel_name,
+    am::relation_access::sift_cpg_result_row, am::relation_access::sift_cpg_srf_init,
+    am::relation_access::sift_cpg_srf_put, am::relation_access::sift_cpg_table_close,
+    am::relation_access::sift_cpg_table_open, am::relation_access::sift_r3_conn_specs_try,
+    am::relation_access::sift_r3_lock_conditional_oid_try,
+    am::relation_access::sift_r3_lock_unlock_oid_try, am::relation_access::sift_r3_raise_err_try,
+    am::relation_access::sift_r3_require_stats_reader,
 };
 use crate::{host::table::sift_rs_conn_serving_index, host::types::CSiftConnSpecs};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -512,7 +517,7 @@ unsafe fn sql_proj_index_sql(
     let mut nulls = ptr::null_mut();
     let mut n = 0;
     crate::try_status!(unsafe {
-        crate::am::host_b::sift_r3_pred_deconstruct_array_try(
+        crate::am::index_options::sift_r3_pred_deconstruct_array_try(
             arr_d,
             &mut elemtype,
             &mut elems,
@@ -539,7 +544,7 @@ unsafe fn sql_proj_index_sql(
             let mut ptr_s = ptr::null();
             let mut len_s = 0;
             crate::try_status!(unsafe {
-                crate::am::host_b::sift_r3_pred_text_datum_bytes_try(
+                crate::am::index_options::sift_r3_pred_text_datum_bytes_try(
                     *elems.add(i),
                     &mut ptr_s,
                     &mut len_s,

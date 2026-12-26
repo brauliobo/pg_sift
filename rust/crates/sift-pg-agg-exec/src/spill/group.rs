@@ -810,7 +810,7 @@ pub unsafe fn sift_rs_group_reset_state(
                 let set = set_at_mut(g, s);
                 if rd::<i32>(set, SET_NK) > 0 {
                     let target = if folded && s != fold {
-                        SIFT_HT_MIN_SLOTS as u32
+                        SIFT_HT_MIN_SLOTS
                     } else {
                         cap
                     };

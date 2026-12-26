@@ -4,7 +4,7 @@ use crate::common::CSiftVacItem;
 use crate::f2::engines::CVacPartInput;
 use crate::host::sift_f2_pin_unhold;
 use crate::host::sift_f2s_lineage_has_consumers;
-use sift_pg_col::gran::tramps_b::sift_part_read_vers;
+use sift_pg_col::gran::chunk_api::sift_part_read_vers;
 use sift_pg_core::sys::runtime::spool::{
     CSiftSpoolPool, sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read,
     sift_spool_rewind, sift_spool_write,

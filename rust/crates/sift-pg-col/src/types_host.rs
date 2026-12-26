@@ -9,8 +9,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::host::sys::sift_col_numeric_key_exact;
 use crate::pg_rs_call_out;
 use crate::{
-    am::host_a::cm_op, am::host_a::cm_q, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_palloc,
+    am::relation_access::cm_op, am::relation_access::cm_q,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
 };
 use crate::{
     host::f1::sift_col_decimal_to_w128, host::f1::sift_col_numimg_from_text,
@@ -28,20 +28,20 @@ use sift_abi::col::{
 use sift_abi::pg::USECS_PER_DAY as USECS_PER_DAY_I64;
 
 pub use crate::{
-    types_host_b::sift_flip7_col_emit_cluster_row, types_host_b::sift_flip7_col_unit_def_shape,
-    types_host_b::sift_flip7_dc_alloc_bisect, types_host_b::sift_flip7_dc_alloc_bisect_slots,
-    types_host_b::sift_flip7_dc_alloc_lens, types_host_b::sift_flip7_dc_backend_cache_kb,
-    types_host_b::sift_flip7_dc_dict_meta, types_host_b::sift_flip7_dc_dict_set_built,
-    types_host_b::sift_flip7_dc_entry_key, types_host_b::sift_flip7_dc_head_matches,
-    types_host_b::sift_flip7_dc_index_loc, types_host_b::sift_flip7_dc_mem_allocated,
-    types_host_b::sift_flip7_dc_note_hit, types_host_b::sift_flip7_dc_pin_register,
-    types_host_b::sift_flip7_dc_register, types_host_b::sift_flip7_dc_rel_exists,
-    types_host_b::sift_flip7_dc_retire_ring_slot, types_host_b::sift_flip7_dc_seg_key,
-    types_host_b::sift_flip7_dc_snap_gen, types_host_b::sift_flip7_dc_snap_info,
-    types_host_b::sift_flip7_shape_decide, types_host_b::sift_flip7_shape_elem_key,
-    types_host_b::sift_flip7_shape_fmgr_init, types_host_b::sift_flip7_shape_inet_info,
-    types_host_b::sift_flip7_shape_range_deser, types_host_b::sift_flip7_shape_range_elem_oid,
-    types_host_b::sift_flip7_types_values_to_datum,
+    datum_cache::sift_flip7_col_emit_cluster_row, datum_cache::sift_flip7_col_unit_def_shape,
+    datum_cache::sift_flip7_dc_alloc_bisect, datum_cache::sift_flip7_dc_alloc_bisect_slots,
+    datum_cache::sift_flip7_dc_alloc_lens, datum_cache::sift_flip7_dc_backend_cache_kb,
+    datum_cache::sift_flip7_dc_dict_meta, datum_cache::sift_flip7_dc_dict_set_built,
+    datum_cache::sift_flip7_dc_entry_key, datum_cache::sift_flip7_dc_head_matches,
+    datum_cache::sift_flip7_dc_index_loc, datum_cache::sift_flip7_dc_mem_allocated,
+    datum_cache::sift_flip7_dc_note_hit, datum_cache::sift_flip7_dc_pin_register,
+    datum_cache::sift_flip7_dc_register, datum_cache::sift_flip7_dc_rel_exists,
+    datum_cache::sift_flip7_dc_retire_ring_slot, datum_cache::sift_flip7_dc_seg_key,
+    datum_cache::sift_flip7_dc_snap_gen, datum_cache::sift_flip7_dc_snap_info,
+    datum_cache::sift_flip7_shape_decide, datum_cache::sift_flip7_shape_elem_key,
+    datum_cache::sift_flip7_shape_fmgr_init, datum_cache::sift_flip7_shape_inet_info,
+    datum_cache::sift_flip7_shape_range_deser, datum_cache::sift_flip7_shape_range_elem_oid,
+    datum_cache::sift_flip7_types_values_to_datum,
 };
 
 pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);

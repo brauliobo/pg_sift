@@ -24,7 +24,7 @@ use sift_shm::RelFileLocator;
 use crate::cd::api::sift_cddir_chain_entries_cov;
 use crate::cd::api_io::{
     CSiftColDeltaDiskReader, sift_col_delta_head_mask, sift_col_delta_load_map_pruned,
-    sift_col_delta_mapcache_get, sift_tbl_cd_fresh_entry_into,
+    sift_col_delta_mapcache_get,
 };
 use crate::cd::bridge::sift_rs_stage_plan_record_flags;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaEntryHdr};
@@ -39,7 +39,6 @@ use crate::cd::exec::{
     sift_rs_decode_head_page_stamp, sift_rs_point_tail_cache_hit, sift_rs_time_col_flags_for_att,
 };
 use crate::cd::io::CHeadMaskInfo;
-use crate::cd::orch::sift_tbl_cd_modify_verdict_into;
 use crate::cd::point::{CPointTailView, CSiftColDeltaTarget};
 use crate::cd::scan::{
     CScanMapKey, SiftColDeltaScanRs, sift_rs_col_delta_scan_granule_tv,

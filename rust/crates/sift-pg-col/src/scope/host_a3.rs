@@ -1,5 +1,3 @@
-//! Split submodule of `scope_host_a`.
-
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::sift_scope_word_type;
 use crate::host::f1::sift_col_row_key_on;
@@ -8,19 +6,20 @@ use crate::pg_prim::CpgCall;
 use crate::scope::tramps::sift_scope_is_journal;
 use crate::track::swap::sift_rs_col_swap_origin;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::COL_FORMAT2_MAJOR, am::host_a::NO_LOCK,
-    am::host_a::cm_op, am::host_a::cm_peek_format, am::host_a::cm_q, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_get_attnum, am::host_a::sift_cpg_index_close,
-    am::host_a::sift_cpg_index_open, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_pfree, am::host_a::sift_cpg_rel_name,
-    am::host_a::sift_cpg_rel_oid, am::host_a::sift_cpg_table_close,
-    am::host_a::sift_cpg_table_open,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::COL_FORMAT2_MAJOR,
+    am::relation_access::NO_LOCK, am::relation_access::cm_op, am::relation_access::cm_peek_format,
+    am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
+    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_mcxt_current,
+    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_pfree,
+    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
+    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
 };
 use crate::{ks_host::ks_cat_act, ks_host::ks_dep_scan};
 use crate::{
-    scope::host_a::col_is_text, scope::host_a::cstr_lossy, scope::host_a::notice,
-    scope::host_a::raise, scope::host_a::read_spec, scope::host_a::sc_op,
-    scope::host_a::sift_scope_max_multiplicity,
+    scope::declaration::col_is_text, scope::declaration::cstr_lossy, scope::declaration::notice,
+    scope::declaration::raise, scope::declaration::read_spec, scope::declaration::sc_op,
+    scope::declaration::sift_scope_max_multiplicity,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

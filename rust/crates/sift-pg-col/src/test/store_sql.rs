@@ -1,4 +1,4 @@
-//! Unified Rust dispatcher for `SIFT_TESTING` Format 1 SQL functions (part A: counters,
+//! Unified Rust dispatcher for `SIFT_TESTING` Format 1 SQL functions (counters,
 //! segment inspection, damage tests, query/preagg tests, shred/granule tests, and misc core tests).
 
 use core::ffi::{c_char, c_int, c_void};
@@ -8,7 +8,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
-use crate::test::f1_sql_b::dispatch_part_b;
+use crate::test::scope_sql::dispatch_scope;
 use crate::{
     host::f1::sift_rs_test_col_damage_step, host::f1::sift_rs_test_unit_cube_damage,
     host::types::SiftTestDamageC,
@@ -371,16 +371,16 @@ pub unsafe extern "C" fn sift_rs_f1_test_sql(
         let d = if id >= 141 {
             dispatch_extra_test(id, fcinfo, unsafe { &mut *out_isnull })?
         } else if id >= 80 {
-            dispatch_part_b(id, fcinfo, unsafe { &mut *out_isnull })?
+            dispatch_scope(id, fcinfo, unsafe { &mut *out_isnull })?
         } else {
-            dispatch_part_a(id, fcinfo, unsafe { &mut *out_isnull })?
+            dispatch_store(id, fcinfo, unsafe { &mut *out_isnull })?
         };
         unsafe { *out_d = d };
         Ok(())
     })
 }
 
-fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usize, SiftError> {
+fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usize, SiftError> {
     if (0..=18).contains(&id) {
         let mut c = CpgCall::default();
         c.i[0] = i64::from(id);

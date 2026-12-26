@@ -11,7 +11,7 @@ pub struct COsaRound {
     pub lerp: bool,
 }
 
-use crate::vexpr::host_ext::osa_round_pair;
+use crate::vexpr::ordered_set_scan::osa_round_pair;
 
 /// Computes the lower and upper 0-based ranks for `percentile_cont`.
 ///

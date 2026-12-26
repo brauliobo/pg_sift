@@ -1,4 +1,4 @@
-//! Flip 6 pure-Rust planner rules: 23-pass CTE rewrite scheduler, order cut
+//! pure-Rust planner rules: 23-pass CTE rewrite scheduler, order cut
 //! encoding/decoding, hybrid parallel scan rules, fuse key span narrowing,
 //! grouping-sets constant key bit checks, and path normal-cost helpers.
 

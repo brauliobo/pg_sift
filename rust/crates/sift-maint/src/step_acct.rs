@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use crate::r3_core::{kind_backoff_ms, pg_sqlstate};
+use crate::step_policy::{kind_backoff_ms, pg_sqlstate};
 use crate::types::{SkipReason, StepOutcome, UnconnectedReason};
 
 /// `SIFT_STEP_IDLE / DONE / FAILED / BUSY` (`src/core/maint/maint.h`).

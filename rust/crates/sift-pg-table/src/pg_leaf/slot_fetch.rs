@@ -22,7 +22,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
-use crate::cd::api_ext::sift_epq_ack_on_mvcc_fetch;
+use crate::cd::delta_events::sift_epq_ack_on_mvcc_fetch;
 use crate::cd::epq::sift_epq_ack_drop_unscoped;
 use crate::cd::mapcache::sift_col_delta_part_map_unref;
 use crate::cd::scan::{

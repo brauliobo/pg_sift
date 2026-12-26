@@ -1,6 +1,6 @@
-//! Unit tests for F2 pure safe Rust execution kernels (`scope::r3_exec`, `unnest::r3_exec`).
+//! Unit tests for F2 pure safe Rust execution kernels (`scope::merge_lookup`, `unnest::parallel_streams`).
 
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
     SCOPE_COL_DIM, SCOPE_COL_LOOKUP, SCOPE_FCLAUSE_ARR_FLAG, SCOPE_FCLAUSE_DIM_EQ_INT,
     SCOPE_FCLAUSE_DIM_EQ_STR, SCOPE_FCLAUSE_DIM_NULL, SCOPE_FCLAUSE_DIST_NOTNULL,
@@ -11,7 +11,7 @@ use sift_f2_agg::scope::r3_exec::{
     pk_table_find, plan_scope_merge_shape, plan_scope_open_measures, scope_col_decode,
     scube_f8_add, sorted_has_i64,
 };
-use sift_f2_agg::unnest::r3_exec::{
+use sift_f2_agg::unnest::parallel_streams::{
     ArmGranSet, active_elem_span, apply_two_cov_dates, copy_bits_shifted, copy_valid_bits,
     hash_words_key, intersect_skip_gens, outer_key_hash_words, par_threads_fit,
     two_stream_par_budget, words_equal_mask,
@@ -248,7 +248,7 @@ fn scope_r3_acc_filters_and_merge_planning_parity() {
     // 4. PK table probe, merge_slot_leaf, col decode, f8_add
     let mut pk_used = [0u8; 8];
     let mut pk_keys = [0i64; 8];
-    let slot = (sift_f2_agg::scope::r3_exec::fmix64(12345u64) as usize) & 7;
+    let slot = (sift_f2_agg::scope::merge_lookup::fmix64(12345u64) as usize) & 7;
     pk_used[slot] = 1;
     pk_keys[slot] = 12345;
     assert_eq!(pk_table_find(&pk_used, &pk_keys, 7, 12345), Some(slot));

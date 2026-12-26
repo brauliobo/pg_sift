@@ -1,34 +1,24 @@
-#[cfg(feature = "host-pg")]
 use super::agg::SiftSegEntry;
-#[cfg(feature = "host-pg")]
 use super::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX,
     SIFT_COL_DICT_MAX_ENTRY, SIFT_CONN_MAX_CONNECTIONS, SetsLeafC, SiftCDictC, SiftCDictLookC,
     SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCHistDimC, SiftCPackParC, SiftCStrPosC, SiftColPredC,
     SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC, VersUnitC, ZoneArraysC,
 };
-#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[cfg(feature = "testing")]
 use super::{SiftColDictC, SiftColValueC, SiftSegEntryC};
-#[cfg(feature = "host-pg")]
 use crate::abi::consts::{SIFT_LANES, SIFT_SCOPE_MAX};
-#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[cfg(feature = "testing")]
 use crate::abi::sift_types::SiftColDef;
-#[cfg(feature = "host-pg")]
 use crate::common::SIFT_SCOPE_JOURNALS;
-#[cfg(feature = "host-pg")]
 use crate::scope::journal::SiftConnStampC;
-#[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
-#[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
-#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[cfg(feature = "testing")]
 use sift_abi::{SiftErrBuf, SiftStatus};
-#[cfg(feature = "host-pg")]
 use sift_keystore::VRunHead;
-#[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::engine::CSiftSegEntry;
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CKeystoreNeed {
@@ -38,7 +28,6 @@ pub struct CKeystoreNeed {
     pub _pad: i16,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDictInfo {
@@ -48,7 +37,6 @@ pub struct CDictInfo {
     pub nbytes: usize,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDirSnapView {
@@ -58,7 +46,6 @@ pub struct CDirSnapView {
     pub version: u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColCounters` (128 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -82,7 +69,6 @@ pub struct SiftColCountersFullC {
     pub pad_124: u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColGroupPred` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,7 +79,6 @@ pub struct SiftColGroupPredC {
     pub negate: bool,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftCLensC {
@@ -101,7 +86,6 @@ pub struct SiftCLensC {
     pub counts: *const u16,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `BisectSlot` (36 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -114,7 +98,6 @@ pub struct BisectSlotC {
     pub _pad: u8,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftCBisect` (120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -125,7 +108,6 @@ pub struct SiftCBisectC {
     pub head: DictLookHeadC,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftCBisectSlots` header (4 bytes; flexible `slot[]` follows).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -133,7 +115,6 @@ pub struct SiftCBisectSlotsC {
     pub mask: u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColSegment` (712 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -161,7 +142,7 @@ pub struct SiftColSegmentC {
     pub _tail_pad: u32,
 }
 
-#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[cfg(feature = "testing")]
 /// C-ABI result counters matching `BlobDamage` in `set_damage.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -179,7 +160,7 @@ pub struct CBlobDamage {
     pub missed: i64,
 }
 
-#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[cfg(feature = "testing")]
 /// C-ABI mirror of `SiftTestDamage` in `src/col/f1/seg/seg.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -197,7 +178,7 @@ pub struct SiftTestDamageC {
     pub census_odd: i64,
 }
 
-#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[cfg(feature = "testing")]
 /// Host callbacks from `col_f1_test_c.c` for PG datum parsing & holdoff check.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -213,7 +194,6 @@ pub struct QueryTestCbs {
     pub dict_str_hash: unsafe extern "C" fn(dict: *const SiftColDictC, code: u32) -> u64,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftWbufSetStatsC {
@@ -225,7 +205,7 @@ pub struct SiftWbufSetStatsC {
     pub batches: i64,
 }
 
-#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[cfg(feature = "testing")]
 /// Host callbacks from `col_f1_test_g.c` for PG buffer-lock/lane-page leaves.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -255,16 +235,12 @@ pub struct WbufTestCbs {
     pub global_rand_u64: unsafe extern "C" fn() -> u64,
 }
 
-#[cfg(feature = "host-pg")]
 pub const CDICT_HEADER_U32S: usize = 4;
 
-#[cfg(feature = "host-pg")]
 pub const VRUN_HEAD_SIZE: usize = VRunHead::WIRE_SIZE;
 
-#[cfg(feature = "host-pg")]
 pub const BISECT_STR: usize = 24;
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `DictLookHead` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -288,7 +264,6 @@ pub struct DictLookHeadC {
     pub _pad2: u32,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SegPriv` (632 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -381,7 +356,6 @@ pub struct SegPrivC {
     pub go: *mut GOrdLeafC,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftStreamReader` (216 bytes; `npages` at offset 120).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -392,7 +366,6 @@ pub struct SiftStreamReaderC {
     pub _tail: [u64; 11],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCWbufHintC {
@@ -406,7 +379,6 @@ pub struct SiftCWbufHintC {
     pub format: u16,
 }
 
-#[cfg(feature = "host-pg")]
 /// Fixed header prefix of `PaggHeader` (32 bytes; flexible `lagg_off[]` follows).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -419,7 +391,6 @@ pub struct PaggHeaderHeadC {
     pub cube_bytes: u64,
 }
 
-#[cfg(feature = "host-pg")]
 impl PaggHeaderHeadC {
     /// Reads `lagg_off[idx]` after the 32-byte header.
     ///
@@ -433,7 +404,6 @@ impl PaggHeaderHeadC {
     }
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `DictLook` (33528 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -482,7 +452,6 @@ pub struct DictLookC {
     pub _tail_pad: [u8; 7],
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SegHead` (408 bytes; `mirror_sound` at offset 404).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -504,7 +473,6 @@ pub struct SegHeadC {
     pub _pad2: [u8; 3],
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `PointLeaf` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -524,7 +492,6 @@ pub struct PointLeafC {
     pub pk: SiftCPackParC,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `GOrdLeaf` (200 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -558,7 +525,6 @@ pub struct GOrdLeafC {
     pub pcache: *mut GOrdPlainCacheC,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftCBisect` (first field is `spent: u64`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -566,7 +532,6 @@ pub struct SiftCBisectHeadC {
     pub spent: u64,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `LookKept` (152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -578,7 +543,6 @@ pub struct LookKeptC {
     pub raw: *mut u8,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SegGOrdHead` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -590,7 +554,6 @@ pub struct SegGOrdHeadC {
     pub ents: *mut u8,
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `GOrdPlainCache`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

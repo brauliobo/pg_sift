@@ -9,7 +9,7 @@ use sift_f2_agg::scope::exec::{
     lc_dict_find, quarter_end, quarter_of_month, sort_dedup_i64, subset_sorted_i64,
     topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows, week_day,
 };
-use sift_f2_agg::scope::exec_ext::{
+use sift_f2_agg::scope::window_membership::{
     ScopeSpanC, bucket_months_range, check_int_fk_range, dist_window_split, map_dim_dist_days,
     map_dim_dist_months, merge_minmax, select_dim_level, sort_dedup_i32, union_window_spans,
     whole_month_range, window_to_span,

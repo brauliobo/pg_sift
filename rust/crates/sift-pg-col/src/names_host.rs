@@ -13,14 +13,15 @@ use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::pg_rs_call_out;
 use crate::suggest_walk::sift_rs_suggest_walk_doc;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::cm_op, am::host_a::cm_q,
-    am::host_a::cm_rel_info, am::host_a::sift_cpg_arg_cstr, am::host_a::sift_cpg_arg_isnull,
-    am::host_a::sift_cpg_arg_oid, am::host_a::sift_cpg_get_attnum,
-    am::host_a::sift_cpg_index_close, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_rel_kind, am::host_a::sift_cpg_rel_must_exist,
-    am::host_a::sift_cpg_rel_name, am::host_a::sift_cpg_table_close,
-    am::host_a::sift_cpg_table_open, am::host_a::sift_r3_proj_quote_ident,
-    am::host_a::sift_r3_proj_source_qualname, am::host_a::sift_r3_raise_err_try,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_arg_cstr, am::relation_access::sift_cpg_arg_isnull,
+    am::relation_access::sift_cpg_arg_oid, am::relation_access::sift_cpg_get_attnum,
+    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_mcxt_current,
+    am::relation_access::sift_cpg_rel_kind, am::relation_access::sift_cpg_rel_must_exist,
+    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_table_close,
+    am::relation_access::sift_cpg_table_open, am::relation_access::sift_r3_proj_quote_ident,
+    am::relation_access::sift_r3_proj_source_qualname, am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{am::tramps::sift_col_am_oid, am::tramps::sift_col_rekey};
 use crate::{
@@ -57,7 +58,7 @@ use sift_pg_core::{
     sys::root::col::suggest::sift_rs_suggest_free, sys::root::col::suggest::sift_rs_suggest_new,
 };
 
-use crate::scope::host_a::NOTICE_ELEVEL;
+use crate::scope::declaration::NOTICE_ELEVEL;
 use sift_abi::pg::JSONBOID;
 
 unsafe extern "C" {
@@ -427,10 +428,9 @@ pub unsafe extern "C" fn sift_cpg_names_op(
             }
             _ => {
                 let info = unsafe { cm_rel_info(c.p[0]) };
-                let mut amc = CpgCall::default()
-                    .i(0, 11)
-                    .u(0, unsafe { crate::am::host_a::sift_cpg_rel_oid(c.p[0]) }
-                        as u64);
+                let mut amc = CpgCall::default().i(0, 11).u(0, unsafe {
+                    crate::am::relation_access::sift_cpg_rel_oid(c.p[0])
+                } as u64);
                 let st = unsafe { cm_op(17, &mut amc, eb) };
                 if st == SiftStatus::Ok {
                     c.b[0] = amc.b[0];
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_cpg_names_op(
             let mut qname = ptr::null_mut();
             crate::try_status!(unsafe {
                 sift_r3_proj_source_qualname(
-                    crate::am::host_a::sift_cpg_rel_oid(idx),
+                    crate::am::relation_access::sift_cpg_rel_oid(idx),
                     &mut qname,
                     eb,
                 )

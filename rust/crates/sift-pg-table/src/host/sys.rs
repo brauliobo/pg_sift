@@ -11,8 +11,6 @@ use sift_abi::ffi::CRelFileLocator;
 #[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::host;
-
 host_table! {
 sys SysHost;
 #[cfg(feature = "host-pg")]

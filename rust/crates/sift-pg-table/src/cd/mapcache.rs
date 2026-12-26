@@ -309,7 +309,7 @@ pub struct CMapGenResult {
     pub map_bytes: usize,
 }
 
-pub(super) use crate::cd::api_ext::sift_col_delta_watch_matches;
+pub(super) use crate::cd::delta_events::sift_col_delta_watch_matches;
 
 pub(super) use crate::pg_leaf::cd_maint::{
     mc_cache_commit as sift_r3_mc_cache_commit, mc_map_ref as sift_r3_mc_map_ref,

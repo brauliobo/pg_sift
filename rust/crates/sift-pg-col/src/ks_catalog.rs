@@ -1,5 +1,3 @@
-//! Split submodule of `ks_host`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,10 +5,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::f1::sift_rs_ks_intern;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::cm_op,
-    am::host_a::sift_cpg_mcxt_current, am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_pfree,
-    am::host_a::sift_cpg_rel_name, am::host_a::sift_cpg_rel_oid, am::host_a::sift_cpg_table_close,
-    am::host_a::sift_cpg_table_open,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::cm_op, am::relation_access::sift_cpg_mcxt_current,
+    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_pfree,
+    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
+    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
 };
 use crate::{
     host::f1::sift_rs_ks_close, host::f1::sift_rs_ks_find_code, host::f1::sift_rs_ks_open_epoch,
@@ -349,7 +348,7 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
                 }
                 let mut cur_name = ptr::null_mut();
                 run_st = unsafe {
-                    crate::am::host_a::sift_r3_lock_rel_name_try(store, &mut cur_name, err)
+                    crate::am::relation_access::sift_r3_lock_rel_name_try(store, &mut cur_name, err)
                 };
                 if run_st != SiftStatus::Ok {
                     break;

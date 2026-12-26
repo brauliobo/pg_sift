@@ -1,20 +1,21 @@
-//! Split submodule of `scope_host_a`.
-
 use crate::ks_host::ks_dep_scan;
 use crate::pg_prim::CpgCall;
 use crate::scope::tramps::sift_scope_fact_oid;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::cm_op, am::host_a::cm_q,
-    am::host_a::cm_rel_info, am::host_a::sift_cpg_get_attnum, am::host_a::sift_cpg_index_close,
-    am::host_a::sift_cpg_index_open, am::host_a::sift_cpg_pfree, am::host_a::sift_cpg_rel_name,
-    am::host_a::sift_cpg_rel_oid, am::host_a::sift_cpg_table_close,
-    am::host_a::sift_cpg_table_open, am::host_a::sift_r3_lock_rel_name_try,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
+    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_pfree,
+    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
+    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
+    am::relation_access::sift_r3_lock_rel_name_try,
 };
 use crate::{
-    scope::host_a::PairBtreeCand, scope::host_a::check_same_type, scope::host_a::check_select,
-    scope::host_a::cstr_lossy, scope::host_a::notice, scope::host_a::open_table_and_cols,
-    scope::host_a::raise, scope::host_a::read_spec, scope::host_a::sc_op,
-    scope::host_a::scope_relation_rs,
+    scope::declaration::PairBtreeCand, scope::declaration::check_same_type,
+    scope::declaration::check_select, scope::declaration::cstr_lossy, scope::declaration::notice,
+    scope::declaration::open_table_and_cols, scope::declaration::raise,
+    scope::declaration::read_spec, scope::declaration::sc_op,
+    scope::declaration::scope_relation_rs,
 };
 use core::ffi::c_void;
 use core::ptr;

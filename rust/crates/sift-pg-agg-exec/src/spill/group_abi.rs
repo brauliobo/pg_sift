@@ -661,7 +661,7 @@ pub unsafe fn batch_chunk_cap_impl(g: *const c_void) -> u16 {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let cap = spill_local_cap(g);
-        (SIFT_VEC_LEN as u32).min((cap / 2).max((SIFT_HT_MIN_SLOTS as u32) / 2)) as u16
+        (SIFT_VEC_LEN as u32).min((cap / 2).max(SIFT_HT_MIN_SLOTS / 2)) as u16
     }
 }
 

@@ -9,12 +9,12 @@ use sift_maint::format_ux::{
     format_vacuum_line, should_emit_build, took_long, write_bytes, write_count, write_duration,
     write_ratio, write_size_summary,
 };
-use sift_maint::r3_core::pg_sqlstate;
 use sift_maint::step_acct::{
     SEG_IMMUTABLE, SEG_SCOPE_FLAG, STEP_RES_BUSY, STEP_RES_DONE, STEP_RES_FAILED, STEP_RES_IDLE,
     SegEntryMeta, StayLoopPolicy, StepAccountant, classify_unconnected, eval_request_worker,
     f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
 };
+use sift_maint::step_policy::pg_sqlstate;
 use sift_maint::tomb_alg::{
     TOMB_LOCK_KIND, TombRec, drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop,
     tomb_radix_sort, tomb_range_span, tomb_run_in_range,

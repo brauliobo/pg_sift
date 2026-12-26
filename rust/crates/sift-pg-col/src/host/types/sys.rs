@@ -1,11 +1,7 @@
-#[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
-#[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
-#[cfg(feature = "host-pg")]
 use sift_pg_core::sys::root::col::abi::SiftColDef;
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCacheKind {
@@ -18,7 +14,6 @@ pub struct CCacheKind {
     pub ctx: *mut c_void,
 }
 
-#[cfg(feature = "host-pg")]
 /// Output clustering summary (`src/col/cluster.h` `SiftLeafClust`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -35,7 +30,6 @@ pub struct SiftLeafClust {
     pub verdict: *const c_char,
 }
 
-#[cfg(feature = "host-pg")]
 /// Opaque JSONB/array shredding adapter (`src/col/pg.h` `SiftColShredAdapter`).
 #[repr(C)]
 #[derive(Debug)]
@@ -48,7 +42,6 @@ pub struct SiftColShredAdapter {
     pub attr: *mut ShredAttr,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Default, Debug)]
 pub struct SlotData {
@@ -60,7 +53,6 @@ pub struct SlotData {
     pub str_len: u32,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Default, Debug)]
 pub struct SpecColInfo {
@@ -69,7 +61,6 @@ pub struct SpecColInfo {
     pub group: c_int,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Default, Debug)]
 pub struct SpecGroupInfo {
@@ -79,7 +70,6 @@ pub struct SpecGroupInfo {
     pub cols: *const c_int,
 }
 
-#[cfg(feature = "host-pg")]
 /// Name change event (`src/col/names.h` `SiftNameChange`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -92,7 +82,6 @@ pub struct SiftNameChange {
     pub to: *const c_char,
 }
 
-#[cfg(feature = "host-pg")]
 /// Name change kind (`src/col/names.h` `SiftNameKind`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,20 +92,14 @@ pub enum SiftNameKind {
     Schema = 3,
 }
 
-#[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts::EXCLUSIVE_LOCK;
 
-#[cfg(feature = "host-pg")]
 pub const HOST_ROW_EXCLUSIVE_LOCK: i64 = sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK as i64;
-#[cfg(feature = "host-pg")]
 pub use HOST_ROW_EXCLUSIVE_LOCK as ROW_EXCLUSIVE_LOCK;
 
-#[cfg(feature = "host-pg")]
 pub const HOST_FORMAT_MAJOR: u32 = sift_pg_base::abi::consts::SIFT_FORMAT_MAJOR as u32;
-#[cfg(feature = "host-pg")]
 pub use HOST_FORMAT_MAJOR as SIFT_FORMAT_MAJOR;
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
 pub struct ShredAttr {
@@ -129,7 +112,6 @@ pub struct ShredAttr {
     pub image: bool,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ShredLeaf {
@@ -139,7 +121,6 @@ pub struct ShredLeaf {
     pub group: c_int,
 }
 
-#[cfg(feature = "host-pg")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum LeafKind {

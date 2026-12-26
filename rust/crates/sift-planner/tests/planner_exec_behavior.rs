@@ -1,9 +1,15 @@
+use sift_planner::analytical_plan::{
+    FormatLackCode, single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
+};
 use sift_planner::cte_join_order::cte_join_orders_match;
 use sift_planner::distinct_du64g::Du64GCore;
 use sift_planner::distinct_tiered::{
     SIFT_TIER_INLINE, SIFT_TIER_NAN_BIT, TieredAcc, TieredSetCore, tiered_finalize,
 };
 use sift_planner::distinct_u64::{DistinctU64Core, SiftDuStats, du64_pair_hash};
+use sift_planner::fallible_sort::{
+    fallible_introsort_stoppable, fallible_sort, merge_sorted_slices,
+};
 use sift_planner::join_exec::{
     AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftSeriesCursor, SIFT_ASOF_ACT_DONE,
     SIFT_ASOF_ACT_ERR_DIM_ORDER, SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_BACKWARD,
@@ -14,10 +20,6 @@ use sift_planner::join_order_plan::{
     JOIN_KIND_HASH, JOIN_KIND_MERGE, JOIN_KIND_NEST, PG_JOIN_ANTI, PG_JOIN_LEFT, PG_JOIN_RIGHT,
     TdEmptyKind, join_side_whole, td_classify_above_join, td_schedule_dims, topo_sort_main_dims,
 };
-use sift_planner::r3_plan_core::{
-    FormatLackCode, single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
-};
-use sift_planner::r3_sort_alg::{fallible_introsort_stoppable, fallible_sort, merge_sorted_slices};
 use sift_planner::star_run_plan::{
     StarDimRunInfo, StarPassDim, star_budget, star_dim_budget, star_filters_fact, star_guards_ok,
     star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims, star_pass_mode,

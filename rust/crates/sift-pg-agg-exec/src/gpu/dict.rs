@@ -129,7 +129,7 @@ unsafe fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
     // SAFETY: `slot < q.ncols` indexes valid `leaf` and schema arrays.
     unsafe {
         let leaf = q.leaf[slot as usize] as usize;
-        *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR as u32
+        *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR
             && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO
     }
 }

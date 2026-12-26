@@ -42,7 +42,7 @@ use sift_pg_base::abi::consts_shared::SIFT_COLW_R_CONTAINS;
 const SIFT_COLW_N_EQ: c_int = 31;
 const SIFT_COLW_N_SUB: c_int = 25;
 
-use sift_pg_col::am::host_b2::{
+use sift_pg_col::am::predicate_values::{
     sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
     sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try, sift_r3_pred_or_consts_try,
     sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,

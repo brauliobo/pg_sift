@@ -31,7 +31,7 @@ unsafe fn sift_conn_specs_free(specs: *mut CSiftConnSpecs) {
     unsafe { crate::host::sift_conn_specs_free(specs.cast()) }
 }
 
-use sift_pg_col::am::host_a3::{
+use sift_pg_col::am::connection_journal::{
     sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
     sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
     sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,

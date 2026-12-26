@@ -3,8 +3,6 @@
 #[cfg(feature = "host-pg")]
 use core::ffi::{c_int, c_void};
 
-use super::host;
-
 host_table! {
 l0_b L0BHost;
 #[cfg(feature = "host-pg")]

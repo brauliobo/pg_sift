@@ -17,7 +17,7 @@ use sift_pg_base::guard::host_try;
 
 pub use sift_pg_col::host::types::CDefPair;
 
-use sift_pg_col::am::host_b::{
+use sift_pg_col::am::index_options::{
     sift_r3_opt_alias_notice_try, sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try,
     sift_r3_opt_check_alter_gate_try, sift_r3_opt_check_syntax_try,
     sift_r3_opt_expand_key_order_try, sift_r3_opt_is_build_fresh_try,

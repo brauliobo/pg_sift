@@ -14,7 +14,7 @@ use super::{
         SVD_URL_HOST, func_named, op_func_name,
     },
 };
-use crate::r3_runtime::SIFT_DATEBIN_DAY;
+use crate::runtime_layout::SIFT_DATEBIN_DAY;
 use sift_abi::pg::{FLOAT8OID, INT2OID, INT4OID, INT8OID};
 
 /// Pure-Rust representation of `SiftAggCol` for derivation compilation & packing.

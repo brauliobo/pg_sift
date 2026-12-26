@@ -1,15 +1,10 @@
 //! Types the table code shares with the root layer of `sift-ffi`.
 
-#[cfg(feature = "host-pg")]
 use crate::types::{CChainStamp, CSiftPartitionEntry};
-#[cfg(feature = "host-pg")]
 use core::ffi::{c_int, c_void};
-#[cfg(feature = "host-pg")]
 use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef};
-#[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPlanCardPart {
@@ -17,7 +12,6 @@ pub struct CPlanCardPart {
     pub header_blk: u32,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPlanTailStats {
@@ -25,7 +19,6 @@ pub struct CPlanTailStats {
     pub has_l0: bool,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CShmIndexMeta {
@@ -51,7 +44,6 @@ pub struct CShmIndexMeta {
     pub vm_total_vblocks: u64,
 }
 
-#[cfg(feature = "host-pg")]
 /// Exact C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -102,17 +94,14 @@ pub struct CSiftPlanSnapshot {
     pub visibility_fp: u64,
 }
 
-#[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2_pg_horizon_vac_begin_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
-#[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2_pg_vac_delay_point_try(err: *mut SiftErrBuf) -> SiftStatus;
 }
 
-#[cfg(feature = "host-pg")]
 #[derive(Clone, Debug)]
 pub struct SlabEnv {
     pub l0_head: u32,
@@ -125,7 +114,6 @@ pub struct SlabEnv {
     pub known: bool,
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::SlabEnv {
     fn default() -> Self {
         Self {
@@ -142,7 +130,6 @@ impl Default for crate::types::SlabEnv {
     }
 }
 
-#[cfg(feature = "host-pg")]
 #[derive(Debug)]
 pub struct TidIndex {
     pub locator: CRelFileLocator,
@@ -160,7 +147,6 @@ pub struct TidIndex {
     pub bytes: usize,
 }
 
-#[cfg(feature = "host-pg")]
 impl crate::types::TidIndex {
     pub fn matches(&self, v: &crate::types::CSiftPlanSnapshot) -> bool {
         let np = usize::try_from(v.npartitions).unwrap_or(0);
@@ -236,7 +222,6 @@ impl crate::types::TidIndex {
     }
 }
 
-#[cfg(feature = "host-pg")]
 #[derive(Debug)]
 pub struct TidScan {
     pub rel: *mut c_void,

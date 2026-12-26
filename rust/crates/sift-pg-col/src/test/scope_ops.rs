@@ -47,7 +47,8 @@ use crate::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK as SHARE_UPDATE_EXCL;
 use crate::host::types::SIFT_TOMB_DELETE;
 use crate::test::misc_pg::TEST_ROW_EXCL as ROW_EXCL;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK as ACCESS_SHARE, am::host_a::NO_LOCK, am::host_a::SHARE_LOCK,
+    am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE, am::relation_access::NO_LOCK,
+    am::relation_access::SHARE_LOCK,
 };
 
 const EXCL_LOCK: c_int = 7;
@@ -120,7 +121,7 @@ fn in_scope_eval_rs(fcinfo: *mut c_void, keys: &[i64]) -> Result<usize, SiftErro
     }
     if unsafe { sift_cpg_arg_isnull(fcinfo, 1) } {
         host_try(|eb| unsafe {
-            crate::am::host_a::sift_r3_raise_err_try(
+            crate::am::relation_access::sift_r3_raise_err_try(
                 1,
                 c"sift.in_scope: key_name must not be null".as_ptr(),
                 ptr::null(),
@@ -364,7 +365,7 @@ fn run_tomb_ops(fcinfo: *mut c_void, w: i64, c: &mut CpgCall) -> Result<(), Sift
                     std::ffi::CString::new(format!("relation \"{rname}\" has no tombstone log"))
                         .unwrap();
                 host_try(|eb| unsafe {
-                    crate::am::host_a::sift_r3_raise_err_try(
+                    crate::am::relation_access::sift_r3_raise_err_try(
                         7,
                         msg.as_ptr(),
                         ptr::null(),
@@ -558,7 +559,6 @@ fn run_tomb_ops(fcinfo: *mut c_void, w: i64, c: &mut CpgCall) -> Result<(), Sift
     }
 }
 
-/// Rust-side dispatcher replacing `sift_cpg_f1t_b_leaf` for `test_f1_sql_b_exec.rs`.
 pub(super) fn f1t_b_leaf_rs(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     let fcinfo = c.p[0];
     match op {
@@ -566,7 +566,7 @@ pub(super) fn f1t_b_leaf_rs(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let typid = unsafe { sift_cpg_arg_type(fcinfo, 0) };
             if !sift_keymap_type(typid) {
                 return host_try(|eb| unsafe {
-                    crate::am::host_a::sift_r3_raise_err_try(
+                    crate::am::relation_access::sift_r3_raise_err_try(
                         14,
                         c"a member is a text, varchar or uuid value".as_ptr(),
                         ptr::null(),

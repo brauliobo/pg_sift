@@ -154,10 +154,7 @@ unsafe fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
     for i in 0..job.nops as usize {
         // SAFETY: caller guarantees `job.ops` holds `job.nops * SIFT_VK_OP_WORDS` words.
         let op = unsafe {
-            core::slice::from_raw_parts(
-                job.ops.add(i * SIFT_VK_OP_WORDS as usize),
-                SIFT_VK_OP_WORDS as usize,
-            )
+            core::slice::from_raw_parts(job.ops.add(i * SIFT_VK_OP_WORDS), SIFT_VK_OP_WORDS)
         };
         let code = op[0] & 255;
         let ty = (op[0] >> 8) & 255;

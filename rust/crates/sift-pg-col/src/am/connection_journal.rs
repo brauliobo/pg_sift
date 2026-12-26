@@ -1,5 +1,3 @@
-//! Split submodule of `am_host_a`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,17 +5,22 @@ use crate::host::table::sift_rs_col_ops_of_major;
 use crate::pg_prim::CpgCall;
 use crate::scope::journal::SiftConnStampC;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::COL_FORMAT2_MAJOR, am::host_a::NO_LOCK,
-    am::host_a::SIFT_CONN_OK, am::host_a::SIFT_FMT_KNOWN, am::host_a::SIFT_FORMAT_MAJOR,
-    am::host_a::SIFT_META_QUARANTINED, am::host_a::cm_op, am::host_a::cm_opt_str_raw,
-    am::host_a::cm_pstrdup, am::host_a::cm_q, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_get_attnum, am::host_a::sift_cpg_index_close,
-    am::host_a::sift_cpg_index_open, am::host_a::sift_cpg_mcxt_create,
-    am::host_a::sift_cpg_mcxt_current, am::host_a::sift_cpg_mcxt_switch,
-    am::host_a::sift_cpg_pfree, am::host_a::sift_cpg_rel_kind, am::host_a::sift_cpg_rel_oid,
-    am::host_a::sift_cpg_table_close, am::host_a::sift_cpg_table_open,
+    am::index_maintenance::cm_peek_format, am::index_maintenance::sift_r3_lock_rel_name_try,
 };
-use crate::{am::host_a2::cm_peek_format, am::host_a2::sift_r3_lock_rel_name_try};
+use crate::{
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::COL_FORMAT2_MAJOR,
+    am::relation_access::NO_LOCK, am::relation_access::SIFT_CONN_OK,
+    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::SIFT_FORMAT_MAJOR,
+    am::relation_access::SIFT_META_QUARANTINED, am::relation_access::cm_op,
+    am::relation_access::cm_opt_str_raw, am::relation_access::cm_pstrdup,
+    am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
+    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_mcxt_create,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_mcxt_switch,
+    am::relation_access::sift_cpg_pfree, am::relation_access::sift_cpg_rel_kind,
+    am::relation_access::sift_cpg_rel_oid, am::relation_access::sift_cpg_table_close,
+    am::relation_access::sift_cpg_table_open,
+};
 use crate::{
     host::types::CJrnlCoversInfo, host::types::CServingCandInfo, host::types::CSiftConnSpec,
     host::types::CSiftConnSpecs,

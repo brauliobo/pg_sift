@@ -61,7 +61,7 @@ impl Default for SiftConnKeysC {
     }
 }
 
-pub(super) use crate::scope::host_b::sift_cpg_sj_op;
+pub(super) use crate::scope::journal_helpers::sift_cpg_sj_op;
 
 // Op codes handled by `sift_cpg_sj_op` in `src/host_pg/col_scope_journal.c`.
 const OP_SPECS_INFO: i32 = 1;

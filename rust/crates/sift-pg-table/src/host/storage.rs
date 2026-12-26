@@ -12,8 +12,6 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use super::host;
-
 host_table! {
 storage StorageHost;
 #[cfg(feature = "host-pg")]

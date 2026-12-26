@@ -1,5 +1,3 @@
-//! Split submodule of `types_host`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -8,9 +6,10 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::host::types::SiftLeafClust;
 use crate::{
-    am::host_a::cm_op, am::host_a::cm_q, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_cstr_to_text, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_mcxt_switch, am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_srf_put,
+    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_cstr_to_text, am::relation_access::sift_cpg_mcxt_current,
+    am::relation_access::sift_cpg_mcxt_switch, am::relation_access::sift_cpg_palloc,
+    am::relation_access::sift_cpg_srf_put,
 };
 use crate::{host::types::BisectSlotC, host::types::SiftCBisectC, host::types::SiftCBisectSlotsC};
 use crate::{

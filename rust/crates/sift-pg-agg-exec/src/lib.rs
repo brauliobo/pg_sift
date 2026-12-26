@@ -9,11 +9,11 @@ pub mod abi;
 pub mod batch;
 #[cfg(feature = "host-pg")]
 pub mod common;
-pub mod compat;
 pub mod consts;
 #[cfg(feature = "host-pg")]
 pub mod distinct;
 pub mod f2;
+pub mod ffi_exports;
 pub mod filter;
 #[cfg(feature = "host-pg")]
 pub mod first;
@@ -116,3 +116,5 @@ pub use crate::vexpr::kern as vexpr_kern;
 pub use crate::vexpr::text;
 pub use crate::win::tseries as tseries_win;
 pub use abi::vec::*;
+
+pub use ffi_exports as compat;

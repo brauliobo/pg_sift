@@ -373,7 +373,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             } else {
                 let pass0 = if st.star_preopened {
                     st.star_preopened = false;
-                    SSO_SCAN as c_int
+                    SSO_SCAN
                 } else if (a.i0 as c_int) >= 0 {
                     let nsrc = if !st.sources.is_null() {
                         st.nsources
@@ -387,7 +387,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 } else {
                     c_try(|| sift_agg_star_open(st.star.cast(), 0, st.nsources as u32))? as c_int
                 };
-                if pass0 == SSO_SCAN as c_int {
+                if pass0 == SSO_SCAN {
                     let qcx = u64_p::<c_void>(css_info(a.p0)[5]);
                     c_try(|| {
                         sift_agg_scope_route_bind_star(

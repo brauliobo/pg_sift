@@ -6,17 +6,17 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use std::format;
 
-use crate::am::host_a::{
+use crate::am::relation_access::{
     NO_LOCK, cm_op, cm_rel_info, sift_cpg_get_attnum, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mcxt_switch, sift_cpg_rel_oid, sift_r3_proj_quote_ident,
 };
 use crate::pg_prim::{CpgCall, sift_cpg_get_attname, sift_host_pg_mcxt_delete};
-use crate::scope::host_a::{read_spec, sc_op};
+use crate::scope::declaration::{read_spec, sc_op};
 
 pub use crate::{scope::host_b2::sift_cpg_sj_op, scope::host_b2::sift_cpg_sm_op};
 
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
-pub(super) use crate::scope::host_a::NOTICE_ELEVEL;
+pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
 pub(super) use crate::{track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::SHARE_ROW_EXCLUSIVE_LOCK};
 
 pub(super) unsafe fn sc_memo_op(
@@ -92,7 +92,11 @@ pub(super) unsafe fn jstmt_str(
 ) -> Result<std::string::String, SiftStatus> {
     let mut qtbl = ptr::null_mut();
     let st = unsafe {
-        crate::am::host_a::sift_r3_proj_source_qualname(sift_cpg_rel_oid(rel), &mut qtbl, eb)
+        crate::am::relation_access::sift_r3_proj_source_qualname(
+            sift_cpg_rel_oid(rel),
+            &mut qtbl,
+            eb,
+        )
     };
     if st != SiftStatus::Ok {
         return Err(st);

@@ -9,9 +9,10 @@ use crate::pg_prim::CpgCall;
 use crate::scope::journal::SiftConnKeysC;
 use crate::scope::journal::SiftConnStampC;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::SIFT_CONN_NO_JOURNAL, am::host_a::SIFT_FORMAT_MAJOR,
-    am::host_a::cm_op, am::host_a::cm_peek_format, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_index_close, am::host_a::sift_cpg_rel_oid,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::SIFT_CONN_NO_JOURNAL,
+    am::relation_access::SIFT_FORMAT_MAJOR, am::relation_access::cm_op,
+    am::relation_access::cm_peek_format, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_rel_oid,
 };
 use crate::{am::tramps::sift_col_is_index, am::tramps::sift_col_options_row_key};
 use crate::{pg_rs_call, pg_rs_call_out};
@@ -331,13 +332,13 @@ pub unsafe fn scope_users_vec(
     };
     let mut sac = CpgCall::default();
     sac.i[0] = 9;
-    let _ = unsafe { crate::scope::host_a::sc_op(7, &mut sac, eb) };
+    let _ = unsafe { crate::scope::declaration::sc_op(7, &mut sac, eb) };
     let scope_am = sac.u[1];
     let mut gc = CpgCall::default();
     gc.i[0] = 7;
     gc.u[0] = u64::from(index);
     gc.b[0] = true;
-    let _ = unsafe { crate::scope::host_a::sc_op(7, &mut gc, eb) };
+    let _ = unsafe { crate::scope::declaration::sc_op(7, &mut gc, eb) };
     let idx_rel = gc.u[1];
     let mut users = std::vec::Vec::new();
     for i in 0..n {
@@ -350,11 +351,11 @@ pub unsafe fn scope_users_vec(
         }
         let mut user = ptr::null_mut();
         let st = unsafe {
-            crate::am::host_a::sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut user, eb)
+            crate::am::relation_access::sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut user, eb)
         };
         if st != SiftStatus::Ok {
             if !arr.is_null() {
-                unsafe { crate::am::host_a::sift_cpg_pfree(arr.cast()) };
+                unsafe { crate::am::relation_access::sift_cpg_pfree(arr.cast()) };
             }
             return Err(st);
         }
@@ -365,7 +366,7 @@ pub unsafe fn scope_users_vec(
             let mut spc = CpgCall::default();
             spc.p[0] = user;
             spc.i[0] = -1;
-            if unsafe { crate::scope::host_a::sc_op(1, &mut spc, eb) } == SiftStatus::Ok
+            if unsafe { crate::scope::declaration::sc_op(1, &mut spc, eb) } == SiftStatus::Ok
                 && !spc.p[2].is_null()
             {
                 users.push(oid);
@@ -374,7 +375,7 @@ pub unsafe fn scope_users_vec(
         unsafe { sift_cpg_index_close(user, ACCESS_SHARE_LOCK) };
     }
     if !arr.is_null() {
-        unsafe { crate::am::host_a::sift_cpg_pfree(arr.cast()) };
+        unsafe { crate::am::relation_access::sift_cpg_pfree(arr.cast()) };
     }
     Ok(users)
 }

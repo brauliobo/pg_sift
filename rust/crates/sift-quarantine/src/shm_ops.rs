@@ -3,7 +3,7 @@
 //! `core_runtime/quarantine.rs`, `r3_ajsp_ffi/quar_sql.rs`).
 
 use crate::fsm::{DamageDisposition, disambiguate_damage};
-use crate::r3_sql::{QuarActiveCount, summarize_active};
+use crate::inspection::{QuarActiveCount, summarize_active};
 use crate::types::{QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_SPILL, QuarEntry, QuarKey};
 
 /// Maximum queued per-transaction persistence asks (`QUAR_ASKS`).

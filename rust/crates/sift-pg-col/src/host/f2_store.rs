@@ -1,6 +1,9 @@
 use core::ffi::c_char;
+#[cfg(feature = "host-pg")]
 use core::ffi::c_void;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+#[cfg(feature = "host-pg")]
+use sift_abi::HostMemCtx;
+use sift_abi::{SiftErrBuf, SiftStatus};
 
 host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]

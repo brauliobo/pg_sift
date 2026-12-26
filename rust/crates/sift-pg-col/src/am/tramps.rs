@@ -11,7 +11,10 @@ use crate::{
     admin::CSiftIxScan, admin::sift_rs_ix_att_pos, admin::sift_rs_ixscan_init,
     admin::sift_rs_ixscan_next, admin::sift_rs_ixscan_next_slot, admin::sift_rs_ixscan_rescan,
 };
-use crate::{am::host_a::cm_opt_str_raw, am::host_a::cm_q, am::host_a::cm_rel_info};
+use crate::{
+    am::relation_access::cm_opt_str_raw, am::relation_access::cm_q,
+    am::relation_access::cm_rel_info,
+};
 use crate::{
     host::agg::sift_rs_col_is_scope_journal, host::agg::sift_rs_col_key_cut_auto,
     host::agg::sift_rs_col_key_order_auto, host::agg::sift_rs_col_key_order_auto_pending,
@@ -33,13 +36,13 @@ use crate::{
 use crate::{pg_rs_call, pg_rs_call_out};
 use sift_abi::pg::JSONBOID;
 
+pub use crate::{am::connection_api::col_track_entry_try, am::connection_api::sift_col_track_ctid};
 pub use crate::{
-    am::tramps_b::sift_col_am_oid, am::tramps_b::sift_col_is_index,
-    am::tramps_b::sift_col_is_index_oid, am::tramps_b::sift_col_rekey,
+    am::index_api::sift_col_am_oid, am::index_api::sift_col_is_index,
+    am::index_api::sift_col_is_index_oid, am::index_api::sift_col_rekey,
 };
-pub use crate::{am::tramps_c::col_track_entry_try, am::tramps_c::sift_col_track_ctid};
 
-pub(super) use crate::am::host_b::SIFT_KLL_COLUMNS_PER_PART;
+pub(super) use crate::am::index_options::SIFT_KLL_COLUMNS_PER_PART;
 
 // ---- AM callbacks + table ----
 

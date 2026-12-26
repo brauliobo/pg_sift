@@ -14,8 +14,6 @@ use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 #[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::host;
-
 host_table! {
 manifest_b ManifestBHost;
 #[cfg(feature = "host-pg")]

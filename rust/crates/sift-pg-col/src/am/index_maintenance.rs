@@ -1,5 +1,3 @@
-//! Split submodule of `am_host_a`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,11 +5,13 @@ use crate::host::table::sift_rs_col_ops_for_build;
 use crate::host::types::SiftConnSpecsC;
 use crate::pg_prim::CpgCall;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::ROW_EXCLUSIVE_LOCK,
-    am::host_a::SHARE_LOCK, am::host_a::cm_op, am::host_a::cm_q, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_get_attnum, am::host_a::sift_cpg_index_close,
-    am::host_a::sift_cpg_index_open, am::host_a::sift_cpg_mcxt_current,
-    am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_pfree, am::host_a::sift_cpg_rel_close,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::ROW_EXCLUSIVE_LOCK, am::relation_access::SHARE_LOCK,
+    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
+    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_mcxt_current,
+    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_pfree,
+    am::relation_access::sift_cpg_rel_close,
 };
 use crate::{host::f1::sift_conn_parse, host::f1::sift_conn_specs_free};
 use crate::{host::types::CParentKey, host::types::CVxidConflict};

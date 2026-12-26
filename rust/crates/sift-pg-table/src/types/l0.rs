@@ -1,11 +1,8 @@
 //! Types the table code shares with the l0 layer of `sift-ffi`.
 
-#[cfg(feature = "host-pg")]
 use crate::types::{CGranuleDesc, CGranuleView, CPartDesc};
-#[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftChainStamp` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -17,27 +14,20 @@ pub struct CChainStamp {
     pub max_xid: u64,
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CChainStamp>() == 32);
 
-#[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CDv;
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CDv>() == 48);
 
-#[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CDvGran;
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CDvGran>() == 40);
 
-#[cfg(feature = "host-pg")]
 /// Offset-based accessor wrapper for `SiftF2GranuleBuf` (416 bytes).
 #[derive(Copy, Clone, Debug)]
 pub struct CGbufPtr(pub *mut u8);
 
-#[cfg(feature = "host-pg")]
 impl crate::types::CGbufPtr {
     /// # Safety
     /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
@@ -274,12 +264,10 @@ impl crate::types::CGbufPtr {
     }
 }
 
-#[cfg(feature = "host-pg")]
 /// Offset-based accessor wrapper for `SiftF2PartPin` (720 bytes).
 #[derive(Copy, Clone, Debug)]
 pub struct CPinPtr(pub *mut u8);
 
-#[cfg(feature = "host-pg")]
 impl crate::types::CPinPtr {
     /// # Safety
     /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
@@ -455,7 +443,6 @@ impl crate::types::CPinPtr {
     }
 }
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftL0Bounds` (120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -468,7 +455,6 @@ pub struct CL0Bounds {
     pub key_sig: u32,
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::CL0Bounds {
     fn default() -> Self {
         Self {
@@ -482,10 +468,8 @@ impl Default for crate::types::CL0Bounds {
     }
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CL0Bounds>() == 120);
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftStageBy` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -499,7 +483,6 @@ pub struct CStageBy {
     pub row_bounds: *const crate::types::CL0Bounds,
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::CStageBy {
     fn default() -> Self {
         Self {
@@ -514,10 +497,8 @@ impl Default for crate::types::CStageBy {
     }
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CStageBy>() == 24);
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftStageDel` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -533,10 +514,8 @@ pub struct CStageDel {
     pub _pad1: [u8; 2],
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CStageDel>() == 72);
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftXlog` from `src/core/xlog.h` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -549,7 +528,6 @@ pub struct CSiftXlog {
     pub full: [bool; 4],
 }
 
-#[cfg(feature = "host-pg")]
 impl Default for crate::types::CSiftXlog {
     fn default() -> Self {
         Self {
@@ -563,10 +541,8 @@ impl Default for crate::types::CSiftXlog {
     }
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftXlog>() == 80);
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftRowBuf` (272 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -607,8 +583,6 @@ pub struct CRowBuf {
     pub strs: [u8; 48],
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CRowBuf>() == 272);
 
-#[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::SiftColPred;

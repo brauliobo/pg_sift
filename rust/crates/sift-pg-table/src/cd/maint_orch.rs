@@ -7,11 +7,11 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::cd::api_ext::{sift_col_delta_watch_read, sift_col_delta_watch_set};
 use crate::cd::bridge::{
     sift_rs_mc_gens_find, sift_rs_mc_gens_free, sift_rs_mc_gens_insert, sift_rs_mc_gens_len,
     sift_rs_mc_gens_new, sift_rs_mc_gens_snapshot,
 };
+use crate::cd::delta_events::{sift_col_delta_watch_read, sift_col_delta_watch_set};
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::maint::sift_rs_mc_collect_page;
 use crate::cd::mapcache::{

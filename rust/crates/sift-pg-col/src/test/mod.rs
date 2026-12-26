@@ -1,11 +1,11 @@
 //! Columnar testing harnesses (compiled only under `host-pg` + `testing`).
 
-pub mod f1_sql_a;
-pub mod f1_sql_b;
-pub mod f1_sql_b_exec;
 pub mod granule;
 pub mod gucs;
 pub mod misc_pg;
-pub mod misc_pg_b;
-pub mod misc_pg_c;
+pub mod scope_ops;
+pub mod scope_sql;
+pub mod scope_sql_exec;
 pub mod shred;
+pub mod store_ops;
+pub mod store_sql;

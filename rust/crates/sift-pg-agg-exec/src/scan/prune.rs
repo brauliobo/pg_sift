@@ -3,16 +3,16 @@
 //!
 //! All partition-pruning orchestration, loops, array element iteration, and
 //! recursive `match_level` traversal execute in Rust; pure outcome/share math
-//! delegates to `sift_planner::r3_plan_core::part_prune_outcome` and
-//! `sift_cost::r3_plan_cost::part_prune_start_share`.
+//! delegates to `sift_planner::analytical_plan::part_prune_outcome` and
+//! `sift_cost::plan_cost::part_prune_start_share`.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_agg_vexpr::pipe_ops::mode_preserves_dim;
-use sift_cost::r3_plan_cost::part_prune_start_share;
+use sift_cost::plan_cost::part_prune_start_share;
 use sift_host::SiftError;
-use sift_planner::r3_plan_core::part_prune_outcome;
+use sift_planner::analytical_plan::part_prune_outcome;
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::c_host::sift_host_check_interrupts;

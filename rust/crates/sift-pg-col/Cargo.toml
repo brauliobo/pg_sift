@@ -8,7 +8,10 @@ publish.workspace = true
 
 [features]
 default = []
-host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg"]
+host-pg = [
+    "sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg",
+    "dep:sift-f2-part", "dep:sift-f2-preagg", "dep:sift-gpu", "dep:sift-keystore",
+]
 host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed"]
 testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing"]
 sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3"]
@@ -21,12 +24,12 @@ sift-abi.workspace = true
 sift-col-am.workspace = true
 sift-col-api.workspace = true
 sift-f1-store.workspace = true
-sift-f2-part.workspace = true
-sift-f2-preagg.workspace = true
+sift-f2-part = { workspace = true, optional = true }
+sift-f2-preagg = { workspace = true, optional = true }
 sift-f2-wire.workspace = true
-sift-gpu.workspace = true
+sift-gpu = { workspace = true, optional = true }
 sift-host.workspace = true
-sift-keystore.workspace = true
+sift-keystore = { workspace = true, optional = true }
 sift-pg-base.workspace = true
 sift-pg-core.workspace = true
 sift-pg-bm25.workspace = true

@@ -23,7 +23,7 @@ const LOCKMODE_SHARE: c_int = 5;
 const LOCKMODE_SHARE_ROW_EXCLUSIVE: c_int = 6;
 const LOCKMODE_ROW_EXCLUSIVE: c_int = 3;
 
-use sift_pg_col::am::host_a2::{
+use sift_pg_col::am::index_maintenance::{
     sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
     sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try,
     sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,

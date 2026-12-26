@@ -16,7 +16,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-pub use crate::{test::misc_pg_c::dispatch_extra_test, test::misc_pg_c::f1t_op_rs};
+pub use crate::{test::store_ops::dispatch_extra_test, test::store_ops::f1t_op_rs};
 
 use crate::guard::host_try;
 use crate::host::f1::sift_rs_col_read_lanes;
@@ -121,9 +121,9 @@ pub(super) struct ParticipantC {
 }
 
 pub(super) use crate::abi::consts::SIFT_SB_PAGES;
-pub(super) use crate::am::host_a::ACCESS_SHARE_LOCK as ACCESS_SHARE;
+pub(super) use crate::am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE;
 
-pub(super) const TEST_ROW_EXCL: c_int = crate::am::host_a::ROW_EXCLUSIVE_LOCK as c_int;
+pub(super) const TEST_ROW_EXCL: c_int = crate::am::relation_access::ROW_EXCLUSIVE_LOCK as c_int;
 
 unsafe extern "C" {
     pub(super) fn sift_cm_test_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;

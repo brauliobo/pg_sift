@@ -1,10 +1,8 @@
-//! Split submodule of `am_tramps`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::am::host_b::CSiftColRel;
-use crate::am::tramps_b::sift_col_is_index;
+use crate::am::index_api::sift_col_is_index;
+use crate::am::index_options::CSiftColRel;
 use crate::host::agg::sift_rs_col_chain_root_hit;
 use crate::host::f1::sift_col_row_key_check;
 use crate::host::table::sift_rs_col_build_rel;
@@ -17,12 +15,14 @@ use crate::scope::make::sift_rs_scope_journal_alter;
 use crate::track::hear::sift_rs_col_open_heap_briefly;
 use crate::track::swap::sift_rs_col_track_trigger_index;
 use crate::{
-    am::host_a::ACCESS_SHARE_LOCK, am::host_a::NO_LOCK, am::host_a::SIFT_FORMAT_MAJOR,
-    am::host_a::cm_col_ops, am::host_a::cm_op, am::host_a::cm_q, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_index_close, am::host_a::sift_cpg_mcxt_create,
-    am::host_a::sift_cpg_mcxt_current, am::host_a::sift_cpg_palloc, am::host_a::sift_cpg_pfree,
-    am::host_a::sift_cpg_rel_nblocks, am::host_a::sift_cpg_rel_oid,
-    am::host_a::sift_cpg_table_close, am::host_a::sift_r3_raise_err_try,
+    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
+    am::relation_access::SIFT_FORMAT_MAJOR, am::relation_access::cm_col_ops,
+    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
+    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_mcxt_create,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
+    am::relation_access::sift_cpg_pfree, am::relation_access::sift_cpg_rel_nblocks,
+    am::relation_access::sift_cpg_rel_oid, am::relation_access::sift_cpg_table_close,
+    am::relation_access::sift_r3_raise_err_try,
 };
 use crate::{am::sql::conn_fill_none_try, am::sql::sql_resolve_major};
 use crate::{
@@ -475,13 +475,13 @@ pub unsafe extern "C" fn sift_chain_root(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_preagg(index: *mut c_void) -> *const c_char {
-    let (p, _) = unsafe { crate::am::host_a::cm_opt_str_raw(index, 2) };
+    let (p, _) = unsafe { crate::am::relation_access::cm_opt_str_raw(index, 2) };
     if p.is_null() { c"".as_ptr() } else { p }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_paths(index: *mut c_void) -> *const c_char {
-    let (p, _) = unsafe { crate::am::host_a::cm_opt_str_raw(index, 0) };
+    let (p, _) = unsafe { crate::am::relation_access::cm_opt_str_raw(index, 0) };
     let s = if p.is_null() { c"".as_ptr() } else { p };
     unsafe { crate::host::table::sift_rs_col_paths_strip(s) }
 }

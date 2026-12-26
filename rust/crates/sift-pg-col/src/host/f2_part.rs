@@ -1,5 +1,6 @@
-use core::ffi::c_char;
-use core::ffi::c_void;
+#[cfg(feature = "host-pg")]
+use core::ffi::{c_char, c_void};
+#[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { f2_part: F2PartHost {
