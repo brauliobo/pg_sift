@@ -227,13 +227,10 @@ pub(crate) fn read_five_bins_at(bv: &[u64], np: usize, p: usize) -> [u32; SIFT_P
 #[inline(always)]
 fn write_five_bins_checked(
     dst: &mut [u8],
-    bv: &[u64],
-    np: usize,
-    p: usize,
+    mut vals: [u32; SIFT_PAG_NBINS],
     elide_b: Option<usize>,
     tot: u64,
 ) -> bool {
-    let mut vals = read_five_bins_at(bv, np, p);
     if let Some(eb) = elide_b {
         vals[eb] = 0;
         let sum = u64::from(vals[0])
@@ -281,43 +278,42 @@ pub(crate) fn decode_five_bins_flat(
         }
     }
     assert!(aos_blk.len() == n * csize && csize >= bins_off + 20 && totals.len() >= n);
-    let bv_sl = &bv[..SIFT_PAG_NBINS * np];
-    let totals = &totals[..n];
-
+    let (a, rest) = bv.split_at(np);
+    let (b, rest) = rest.split_at(np);
+    let (c, rest) = rest.split_at(np);
+    let (d, e) = rest.split_at(np);
+    let mut bins = (0..np).map(|i| {
+        [
+            a[i] as u32,
+            b[i] as u32,
+            c[i] as u32,
+            d[i] as u32,
+            e[i] as u32,
+        ]
+    });
+    let cells = aos_blk.chunks_exact_mut(csize).zip(totals);
     if let Some(pres) = present
         && np < n
     {
-        assert!(pres.len() >= n);
-        let mut p = 0usize;
-        for (i, cell) in aos_blk.chunks_exact_mut(csize).enumerate() {
-            if pres[i] == 0 {
-                continue;
-            }
-            if p >= np
-                || !write_five_bins_checked(
+        for ((cell, &total), &flag) in cells.zip(&pres[..n]) {
+            if flag != 0 {
+                let Some(vals) = bins.next() else {
+                    return false;
+                };
+                if !write_five_bins_checked(
                     &mut cell[bins_off..bins_off + 20],
-                    bv_sl,
-                    np,
-                    p,
+                    vals,
                     elide_b,
-                    totals[i],
-                )
-            {
-                return false;
+                    total,
+                ) {
+                    return false;
+                }
             }
-            p += 1;
         }
     } else {
         assert!(np == n);
-        for (i, cell) in aos_blk.chunks_exact_mut(csize).enumerate() {
-            if !write_five_bins_checked(
-                &mut cell[bins_off..bins_off + 20],
-                bv_sl,
-                np,
-                i,
-                elide_b,
-                totals[i],
-            ) {
+        for ((cell, &total), vals) in cells.zip(bins) {
+            if !write_five_bins_checked(&mut cell[bins_off..bins_off + 20], vals, elide_b, total) {
                 return false;
             }
         }

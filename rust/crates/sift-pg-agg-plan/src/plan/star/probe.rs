@@ -376,11 +376,15 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
 
 #[inline(always)]
 unsafe fn bytes_eq_fast(a: *const u8, b: *const u8, len: usize) -> bool {
-    if len == 0 {
-        return true;
+    // SAFETY: both keys contain exactly `len` readable bytes.
+    let (a, b) = unsafe { (slice::from_raw_parts(a, len), slice::from_raw_parts(b, len)) };
+    match len {
+        0..=3 => a == b,
+        4..=7 => a[..4] == b[..4] && a[len - 4..] == b[len - 4..],
+        8..=16 => a[..8] == b[..8] && a[len - 8..] == b[len - 8..],
+        17..=32 => a[..16] == b[..16] && a[len - 16..] == b[len - 16..],
+        _ => a == b,
     }
-    // SAFETY: caller guarantees `a` and `b` have `len` readable bytes.
-    unsafe { slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len) }
 }
 
 #[inline]
@@ -490,7 +494,7 @@ unsafe fn slot_first_i64(d: &CSiftStarDim, mut slot: u32, key: i64, isnull: bool
     }
 }
 
-#[inline]
+#[inline(always)]
 pub unsafe fn slot_first(d: &CSiftStarDim, mut slot: u32, k: &[ProbeCell]) -> u32 {
     if d.shape.nkeys == 1 {
         let k0 = &k[0];
@@ -845,17 +849,26 @@ pub unsafe extern "C" fn sift_star_apply(
 unsafe fn vstr_make(p: *const c_char, len: u32) -> CSiftStrView {
     let mut v = CSiftStrView::empty();
     v.len = len;
-    if len > 12 {
-        // SAFETY: `p` has at least 4 readable bytes.
-        unsafe {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), v.prefix.as_mut_ptr(), 4);
-        }
-        v.u.ptr = p;
-    } else if len > 0 {
-        // SAFETY: `prefix` (4 bytes) + `u.tail` (8 bytes) is 12 contiguous inline bytes.
-        unsafe {
-            let dst = ptr::addr_of_mut!(v.prefix).cast::<u8>();
-            ptr::copy_nonoverlapping(p.cast::<u8>(), dst, len as usize);
+    let src = p.cast::<u8>();
+    let n = len as usize;
+    // SAFETY: each load stays inside the n-byte string.
+    unsafe {
+        if n >= 4 {
+            v.prefix = src.cast::<[u8; 4]>().read();
+            if n > 12 {
+                v.u.ptr = p;
+            } else if n >= 8 {
+                let last = src.add(n - 8).cast::<u64>().read_unaligned();
+                v.u.offset = (last.to_le() >> ((12 - n) * 8)).to_le();
+            } else if n > 4 {
+                let last = src.add(n - 4).cast::<u32>().read_unaligned();
+                v.u.offset = u64::from(last.to_le() >> ((8 - n) * 8)).to_le();
+            }
+        } else if n != 0 {
+            v.prefix[0] = *src;
+            if n >= 2 {
+                v.prefix[n - 2..n].copy_from_slice(&*src.add(n - 2).cast::<[u8; 2]>());
+            }
         }
     }
     v
@@ -926,23 +939,33 @@ pub unsafe extern "C" fn sift_star_gather_str(
 ) {
     // SAFETY: `d_ptr` is valid.
     let d = unsafe { &*d_ptr };
-    // SAFETY: zeroes `valid_out`.
-    unsafe { ptr::write_bytes(valid_out, 0, SIFT_VEC_WORDS) };
-    let pay_u = pay as usize;
-    for i in 0..usize::from(n) {
-        // SAFETY: `dim_row`, `out`, `valid_out`, and `row - 1` satisfy caller invariants.
+    let pay = pay as usize;
+    let n = usize::from(n);
+    let mut valid = 0u64;
+    for i in 0..n {
+        // SAFETY: row and output buffers cover n entries. Nonzero rows index the dimension.
         unsafe {
             let row = *dim_row.add(i);
-            let ok = row != 0 && !star_pay_null(d, pay_u, row - 1);
-            let sv = if ok {
-                let off = star_pay_bits(d, pay_u, row - 1) as usize;
-                vstr_make(d.arena.add(off), star_pay_len(d, pay_u, row - 1))
+            *out.add(i) = if row != 0 && !star_pay_null(d, pay, row - 1) {
+                valid |= 1 << (i & 63);
+                let off = star_pay_bits(d, pay, row - 1) as usize;
+                vstr_make(d.arena.add(off), star_pay_len(d, pay, row - 1))
             } else {
                 CSiftStrView::empty()
             };
-            *out.add(i) = sv;
-            *valid_out.add(i >> 6) |= u64::from(ok) << (i & 63);
+            if i & 63 == 63 {
+                *valid_out.add(i >> 6) = valid;
+                valid = 0;
+            }
         }
+    }
+    // SAFETY: valid_out has SIFT_VEC_WORDS words and n fits one vector.
+    unsafe {
+        if n & 63 != 0 {
+            *valid_out.add(n >> 6) = valid;
+        }
+        let used = n.div_ceil(64);
+        ptr::write_bytes(valid_out.add(used), 0, SIFT_VEC_WORDS - used);
     }
 }
 

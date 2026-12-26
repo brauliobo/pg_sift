@@ -238,16 +238,10 @@ unsafe fn probe_hashed(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32
     hits
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Default)]
-struct ProbeMemoKey {
-    word: [[u64; 2]; SIFT_STAR_MAX_KEYS],
+#[derive(Copy, Clone, PartialEq, Eq)]
+struct ProbeMemoKey<const N: usize> {
+    word: [[u64; 2]; N],
     nulls: u32,
-}
-
-#[derive(Copy, Clone, Default)]
-struct ProbeMemoEntry {
-    key: ProbeMemoKey,
-    row_match: u32,
 }
 
 unsafe fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
@@ -270,11 +264,11 @@ unsafe fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
     codes > 0 && d.shape.nkeys > 1
 }
 
-unsafe fn probe_memo_key(
+unsafe fn probe_memo_key<const N: usize>(
     d: &CSiftStarDim,
     p: &CSiftStarProbe,
     row: u32,
-    key: &mut ProbeMemoKey,
+    key: &mut ProbeMemoKey<N>,
 ) -> bool {
     let idx = row as usize;
     for k in 0..(d.shape.nkeys as usize) {
@@ -310,9 +304,16 @@ unsafe fn probe_memo_key(
     true
 }
 
-unsafe fn probe_memo(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
-    let mut memo = [ProbeMemoEntry::default(); PROBE_MEMO_SLOTS];
-    let mut occupied = [false; PROBE_MEMO_SLOTS];
+unsafe fn probe_memo<const N: usize>(
+    d: &CSiftStarDim,
+    p: &CSiftStarProbe,
+    match_out: *mut u32,
+) -> u32 {
+    let empty = ProbeMemoKey {
+        word: [[0; 2]; N],
+        nulls: 0,
+    };
+    let mut memo = [None; PROBE_MEMO_SLOTS];
     let mut hits = 0u32;
 
     for r in 0..u32::from(p.n) {
@@ -320,7 +321,7 @@ unsafe fn probe_memo(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) 
         unsafe {
             *match_out.add(r as usize) = 0;
         }
-        let mut key = ProbeMemoKey::default();
+        let mut key = empty;
         // SAFETY: `p.active` and `p.key` cover `r`.
         if !unsafe { bit_at(p.active, r) } || !unsafe { probe_memo_key(d, p, r, &mut key) } {
             continue;
@@ -334,13 +335,15 @@ unsafe fn probe_memo(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) 
                 .wrapping_add(key.word[k][1]);
         }
         let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
-        if !occupied[slot] || memo[slot].key != key {
-            // SAFETY: `d` and `p` cover `r`.
-            let row_match = unsafe { hash_first(d, p, r) };
-            memo[slot] = ProbeMemoEntry { key, row_match };
-            occupied[slot] = true;
-        }
-        let m = memo[slot].row_match;
+        let m = match memo[slot] {
+            Some((cached, row)) if cached == key => row,
+            _ => {
+                // SAFETY: `d` and `p` cover `r`.
+                let row = unsafe { hash_first(d, p, r) };
+                memo[slot] = Some((key, row));
+                row
+            }
+        };
         // SAFETY: `match_out` covers `r`.
         unsafe {
             *match_out.add(r as usize) = m;
@@ -473,7 +476,13 @@ pub unsafe fn sift_rs_star_probe(
         // SAFETY: `d`, `p`, and `match_out` are valid.
         return if unsafe { probe_memo_eligible(d, p) } {
             // SAFETY: `d`, `p`, and `match_out` are valid.
-            unsafe { probe_memo(d, p, match_out) }
+            unsafe {
+                if d.shape.nkeys == 2 {
+                    probe_memo::<2>(d, p, match_out)
+                } else {
+                    probe_memo::<SIFT_STAR_MAX_KEYS>(d, p, match_out)
+                }
+            }
         } else {
             // SAFETY: `d`, `p`, and `match_out` are valid.
             unsafe { probe_hashed(d, p, match_out) }

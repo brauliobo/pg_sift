@@ -131,8 +131,34 @@ fn unpack_bits_tail(src: &[u8], bitpos: usize, bw: u32) -> u64 {
     v
 }
 
-/// Single-pass `FOR_BP` decoder fusing `.wrapping_add(base)` directly into each unpack loop
-/// (zero intermediate stack chunks or second-pass copies).
+#[inline(always)]
+fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
+    let (bytes, _) = src.as_chunks::<WIDTH>();
+    let (blocks, rem) = out.as_chunks_mut::<8>();
+    let mask = (1 << WIDTH) - 1;
+    for (chunk, block) in bytes.iter().zip(blocks.iter_mut()) {
+        if WIDTH <= 16 {
+            let mut word = [0; 16];
+            word[..WIDTH].copy_from_slice(chunk);
+            let packed = u128::from_le_bytes(word);
+            for (i, v) in block.iter_mut().enumerate() {
+                *v = base.wrapping_add((packed >> (i * WIDTH)) as u64 & mask);
+            }
+        } else {
+            for (i, v) in block.iter_mut().enumerate() {
+                let bit = i * WIDTH;
+                let start = (bit / 8).min(WIDTH - 16);
+                let word = u128::from_le_bytes(*chunk[start..].first_chunk().unwrap());
+                *v = base.wrapping_add((word >> (bit - start * 8)) as u64 & mask);
+            }
+        }
+    }
+    let rest = &src[blocks.len() * WIDTH..];
+    for (i, v) in rem.iter_mut().enumerate() {
+        *v = base.wrapping_add(unpack_bits_tail(rest, i * WIDTH, WIDTH as u32));
+    }
+}
+
 fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]) -> bool {
     if bw > 64 || out.len() < n {
         return false;
@@ -169,34 +195,19 @@ fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]
             }
         }
         _ => {
-            let mask = (1u64 << bw) - 1;
-            let bw_u = usize::from(bw);
-            let mut bitpos = 0usize;
-            let mut i = 0usize;
-            if bw <= 56 && nbytes >= 8 {
-                let safe_bytes = nbytes - 8;
-                while i < n && (bitpos >> 3) <= safe_bytes {
-                    let b = bitpos >> 3;
-                    let w = u64::from_le_bytes([
-                        src[b],
-                        src[b + 1],
-                        src[b + 2],
-                        src[b + 3],
-                        src[b + 4],
-                        src[b + 5],
-                        src[b + 6],
-                        src[b + 7],
-                    ]);
-                    out[i] = ((w >> (bitpos & 7)) & mask).wrapping_add(base);
-                    i += 1;
-                    bitpos += bw_u;
-                }
+            macro_rules! unpack_widths {
+                ($($width:literal),+) => {
+                    match bw {
+                        $($width => unpack_blocks::<$width>(src, base, out),)+
+                        _ => return false,
+                    }
+                };
             }
-            while i < n {
-                out[i] = unpack_bits_tail(src, bitpos, u32::from(bw)).wrapping_add(base);
-                i += 1;
-                bitpos += bw_u;
-            }
+            unpack_widths!(
+                1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                26, 27, 28, 29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+                48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63
+            );
         }
     }
     true

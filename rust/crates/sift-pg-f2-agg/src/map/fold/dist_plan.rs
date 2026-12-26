@@ -12,11 +12,10 @@ use super::{
     DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SAGG_C_I32,
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY,
     SIFT_PDIST_MODE_MASK, SPILL_MEMORY_CLASS, SVEC_I32, SVEC_I64, SVEC_STRVIEW, batch_reset_impl,
-    dist_read_one_rs, dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl, pag_cell_size,
-    pag_dist_off, sift_agg_map_cell_passes, sift_agg_map_dim_kdim_first,
-    sift_agg_map_dim_kdim_next, sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next,
-    sift_agg_preagg_scope_cell_mult, sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx,
-    sift_pg_map_dist_batch_read,
+    dist_read_one_rs, dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl, map_cell_weight,
+    pag_cell_size, pag_dist_off, sift_agg_map_dim_kdim_first, sift_agg_map_dim_kdim_next,
+    sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next, sift_agg_scope_spec_scalable,
+    sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read,
 };
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
 use crate::map::abi::{CMapCellPlan, CMapPreagg, budget_try_reserve, zone_const};
@@ -95,23 +94,15 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                     .cells
                     .add((c as usize) * csize)
                     .cast::<CSiftPreaggGroupHdr>();
-                if (*grp).row_count == 0 || !sift_agg_map_cell_passes(m, o, cd, grp) {
+                if (*grp).row_count == 0 {
                     continue;
                 }
-                let mut w = 1u32;
-                if has_weights {
-                    w = sift_agg_preagg_scope_cell_mult(
-                        ptr::addr_of!(mr.pb.scope).cast(),
-                        cd,
-                        mr.pb.dict.as_ptr(),
-                        grp,
-                    );
-                    if w == 0 {
-                        continue;
-                    }
-                    if w > 1 && !scalable {
-                        return Ok(());
-                    }
+                let w = map_cell_weight(m, o, cd, grp);
+                if w == 0 {
+                    continue;
+                }
+                if w > 1 && !scalable {
+                    return Ok(());
                 }
                 let mut dr = 0u32;
                 if has_ldim {

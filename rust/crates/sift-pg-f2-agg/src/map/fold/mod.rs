@@ -26,7 +26,7 @@ use crate::map::kmap::sift_agg_map_dim_kdim_first;
 pub(crate) use crate::map::kmap::sift_agg_map_dim_kdim_next;
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::dist::sift_agg_preagg_dist3_cells_ok;
-pub(crate) use crate::preagg::dist::verify::sift_agg_preagg_elem_cell_passes;
+use crate::preagg::dist::verify::elem_cell_passes_inner;
 pub(crate) use crate::preagg::elem::range::sift_agg_preagg_mapped_masks_pass;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
@@ -140,8 +140,19 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
+    // SAFETY: same cell and binding contract.
+    unsafe { map_cell_weight(m, o, cd, grp) != 0 }
+}
+
+#[inline(always)]
+unsafe fn map_cell_weight(
+    m: *const CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    grp: *const CSiftPreaggGroupHdr,
+) -> u32 {
     if m.is_null() {
-        return false;
+        return 0;
     }
     // SAFETY: `m` checked non-null.
     unsafe {
@@ -150,7 +161,7 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
             let nn = (*mr.list_ext).mapped_notnull_elem_mask;
             let nm = (*mr.list_ext).mapped_null_elem_mask;
             if !sift_agg_preagg_mapped_masks_pass(mr.pb.cdim.as_ptr(), nn, nm, grp) {
-                return false;
+                return 0;
             }
             if !mr.mapped_eev.is_null()
                 && !sift_agg_preagg_elem_where_passes(
@@ -162,36 +173,42 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
                     mr.mapped_eev_cols,
                 )
             {
-                return false;
+                return 0;
             }
         }
         if !sift_agg_map_cell_notnull(&mr.pb, cd, grp) {
-            return false;
+            return 0;
         }
-        if mr.pb.scope.mode != SIFT_PSCOPE_NONE
-            && sift_agg_preagg_scope_cell_mult(
+        let weight = if mr.pb.scope.mode == SIFT_PSCOPE_NONE {
+            1
+        } else {
+            sift_agg_preagg_scope_cell_mult(
                 ptr::addr_of!(mr.pb.scope).cast(),
                 cd,
                 mr.pb.dict.as_ptr(),
                 grp,
-            ) == 0
+            )
+        };
+        if weight != 0
+            && elem_cell_passes_inner(
+                o,
+                (*mr.u).ps.pred.cast(),
+                (*mr.u).ps.npred,
+                cd,
+                mr.pb.dict.as_ptr(),
+                grp,
+                ptr::addr_of!(mr.pb.pbind).cast(),
+                ptr::addr_of!(mr.pb.eb).cast(),
+                mr.psets.cast(),
+                mr.pb.key_dim,
+                mr.pb.is_per_fact,
+                mr.use_vq_cells,
+            )
         {
-            return false;
+            weight
+        } else {
+            0
         }
-        sift_agg_preagg_elem_cell_passes(
-            o,
-            (*mr.u).ps.pred.cast(),
-            (*mr.u).ps.npred,
-            cd,
-            mr.pb.dict.as_ptr(),
-            grp,
-            ptr::addr_of!(mr.pb.pbind).cast(),
-            ptr::addr_of!(mr.pb.eb).cast(),
-            mr.psets.cast(),
-            mr.pb.key_dim,
-            mr.pb.is_per_fact,
-            mr.use_vq_cells,
-        )
     }
 }
 

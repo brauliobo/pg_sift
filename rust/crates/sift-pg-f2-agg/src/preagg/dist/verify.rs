@@ -398,7 +398,9 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         }
     }
     // SAFETY: evaluates bound dimension predicates inline.
-    if !unsafe { cell_preds_pass_inner(o, preds, npred, cd, dicts, grp, ebr.pred_dim, psets) } {
+    if npred > 0
+        && !unsafe { cell_preds_pass_inner(o, preds, npred, cd, dicts, grp, ebr.pred_dim, psets) }
+    {
         return false;
     }
     if !ebr.vq.is_null() {
@@ -467,13 +469,10 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                     // SAFETY: `dict_ptr` is valid.
                     let dn = unsafe { (*dict_ptr).n };
                     let key = gr.keys[du];
-                    if key < 0 || (key as u64) >= u64::from(dn) {
+                    if (key as u64) >= u64::from(dn.min(mask.n)) || mask.bits.is_null() {
                         return false;
                     }
                     let code = key as u32;
-                    if code >= mask.n || mask.bits.is_null() {
-                        return false;
-                    }
                     // SAFETY: `(code >> 6)` is within `mask.bits`.
                     let word = unsafe { *mask.bits.add((code >> 6) as usize) };
                     if ((word >> (code & 63)) & 1) == 0 {

@@ -174,8 +174,27 @@ fn wire_get_var(cur: *const u8, end: *const u8) -> (*const u8, u64, bool) {
 
 #[inline(always)]
 fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
-    let (p, _, bad) = wire_get_var(cur, end);
-    (p, bad)
+    if cur >= end {
+        return (cur, true);
+    }
+    // SAFETY: cur is inside the loaded block.
+    let (byte, next) = unsafe { (*cur, cur.add(1)) };
+    if byte < 0x80 {
+        return (next, false);
+    }
+    let mut p = next;
+    for _ in 1..10 {
+        if p >= end {
+            break;
+        }
+        // SAFETY: p is inside the loaded block.
+        let byte = unsafe { *p };
+        p = p.wrapping_add(1);
+        if byte < 0x80 {
+            return (p, false);
+        }
+    }
+    (p, true)
 }
 
 use crate::f2::cube::wire::wire_unzig;
@@ -211,13 +230,14 @@ fn pck2_decode_keys(
         } else {
             1
         };
-        for _ in 0..mult {
-            if total < u64::from(max) && !keys.is_null() {
-                // SAFETY: caller guarantees `keys` has `max` writable entries.
-                unsafe { *keys.add(total as usize) = k };
-            }
-            total = total.saturating_add(1);
+        let next = total.saturating_add(mult);
+        if total < u64::from(max) && !keys.is_null() {
+            let count = next.min(u64::from(max)) - total;
+            // SAFETY: the output range ends at or before max.
+            unsafe { core::slice::from_raw_parts_mut(keys.add(total as usize), count as usize) }
+                .fill(k);
         }
+        total = next;
     }
     *p = cur;
     *bad = cur_bad;
@@ -312,6 +332,7 @@ fn pck2_bsearch(
     Ok(lo)
 }
 
+#[inline]
 fn pck2_lookup_inner(
     c: &mut CSiftScopePck2Cursor,
     member: i64,
