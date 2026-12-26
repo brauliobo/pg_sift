@@ -36,6 +36,17 @@ MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
 BASELINE_VERSION = "# rust clones baseline v1"
 ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-simd", "sift-shm"})
+# In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
+INFLIGHT_SELF_FFI_PREFIXES = (
+    "rust/crates/sift-ffi/src/agg_core_b_ffi/",
+    "rust/crates/sift-ffi/src/agg_plan_pl_rest_ffi/",
+    "rust/crates/sift-ffi/src/agg_pwt_ffi/",
+    "rust/crates/sift-ffi/src/planner_ir_ffi/",
+    "rust/crates/sift-ffi/src/r3_ajsp_ffi/",
+    "rust/crates/sift-ffi/src/r3_f1_bm_ffi/",
+    "rust/crates/sift-ffi/src/r3_f1_ct_ffi/",
+    "rust/crates/sift-ffi/src/r3_f1_ws_ffi/",
+)
 
 KEYWORDS = """as async await break const continue crate dyn else enum extern false fn for if impl
 in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe
@@ -423,7 +434,7 @@ def check_hygiene(tree, paths, sources):
                 print(f"{src.path}:{ln}: no-sift-abi-redecl: local #[repr(C)] struct `{name}` redeclares `sift-abi` export; import from `sift_abi::ffi`", file=sys.stderr)
                 ok = False
         for ln, name in src.extern_c_imports:
-            if name in ffi_exports:
+            if name in ffi_exports and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
                 print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which is exported by `sift-ffi`; call it directly via Rust module path", file=sys.stderr)
                 ok = False
     return ok

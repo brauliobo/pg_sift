@@ -666,6 +666,7 @@ f1_pg_col_op(uint32 op, SiftF1PgArgs *a)
 			{
 				uint32		ndead;
 
+				/* check-memory: allow bounded to one F1 unit */
 				cu->live = MemoryContextAllocZero(cu->src->arena, SIFT_COL_NWORDS(u->nrows) * sizeof(uint64));
 				ndead = sift_cseg_live_dead(cu->seg, cu->u, cu->live);
 				if (sift_cseg_net_has(cu->seg, cu->u, ndead))

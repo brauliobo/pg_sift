@@ -149,9 +149,10 @@ SiftStatus bm25a_leaf_sys(int op, Bm25aCall *a, SiftErrBuf *err) {
 			a->p[2] = a->b[0] ? sift_mem_allocset_create(a->p[0], a->p[1]) : AllocSetContextCreateInternal(a->p[0], a->p[1], ALLOCSET_SMALL_SIZES);
 		else if (op == 13) {
 			static const int cs[] = {ERRCODE_INTERNAL_ERROR, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAMETER_VALUE, ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_NULL_VALUE_NOT_ALLOWED, ERRCODE_INSUFFICIENT_RESOURCES, ERRCODE_WRONG_OBJECT_TYPE, ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE};
+			/* check-errors: allow (forwards Rust error code, detail and hint) */
 			ereport(ERROR, (errcode((a->i[0] >= 0 && a->i[0] < (int64) lengthof(cs)) ? cs[a->i[0]] : ERRCODE_INTERNAL_ERROR), errmsg("%s", (const char *) a->p[0]), a->p[1] ? errdetail("%s", (const char *) a->p[1]) : 0, a->p[2] ? errhint("%s", (const char *) a->p[2]) : 0));
 		} else if (op == 17)
-			a->u[0] = a->i[0] == 1 ? sift_limit(term_tf, a->u[0]) : a->i[0] == 2 ? sift_limit(doc_length, a->u[0]) : a->i[0] == 3 ? sift_limit(boost, a->u[0]) : a->i[0] == 4 ? sift_limit(doc_terms, a->u[0]) : a->i[0] == 5 ? sift_limit(max_segments, a->u[0]) : a->i[0] == 6 ? sift_limit(cscan_limit_hint, a->u[0]) : a->i[0] == 7 ? sift_limit(semi_set, a->u[0]) : a->i[0] == 8 ? sift_limit(term_bytes, a->u[0]) : a->i[0] == 9 ? sift_limit(bm25_facet_chunk_sbs, a->u[0]) : a->i[0] == 10 ? sift_limit_or(bm25_facet_sort_kb, a->u[0]) : a->u[0];
+			a->u[0] = a->i[0] == 1 ? sift_limit_or(term_tf, a->u[0]) : a->i[0] == 2 ? sift_limit_or(doc_length, a->u[0]) : a->i[0] == 3 ? sift_limit_or(boost, a->u[0]) : a->i[0] == 4 ? sift_limit_or(doc_terms, a->u[0]) : a->i[0] == 5 ? sift_limit_or(max_segments, a->u[0]) : a->i[0] == 6 ? sift_limit_or(cscan_limit_hint, a->u[0]) : a->i[0] == 7 ? sift_limit_or(semi_set, a->u[0]) : a->i[0] == 8 ? sift_limit_or(term_bytes, a->u[0]) : a->i[0] == 9 ? sift_limit_or(bm25_facet_chunk_sbs, a->u[0]) : a->i[0] == 10 ? sift_limit_or(bm25_facet_sort_kb, a->u[0]) : a->u[0];
 		else if (op == 21)
 			a->i[0] =
 #ifdef SIFT_TESTING

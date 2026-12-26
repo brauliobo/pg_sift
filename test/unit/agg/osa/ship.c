@@ -55,4 +55,4 @@ main(void)
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
 void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull) { pgshim_unreached("agg_gen_keep_result"); }
-void agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count) { pgshim_unreached("agg_gen_sort_put_weighted"); }
+void agg_gen_sort_put_weighted(struct AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count) { pgshim_unreached("agg_gen_sort_put_weighted"); }

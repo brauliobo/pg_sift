@@ -270,7 +270,7 @@ f2jt_chk_exec(int32 op, F2rCall *c)
 				return (sp4(c->p + 1, unconstify(SiftPartSpec *, &store->spec), sift_am_oid_is_derived(rel->rd_rel->relam) ? NULL : (void *) store->host->read_wide_blob, NULL, NULL), 0);
 			}
 		case 12: return ((void) sift_granule_visit_wide(c->p[2], (int) c->i[0], (int) c->i[0] + 1, NULL, 0, (int) c->i[1], chk_wide_cb, c), 0);
-		case 18: return (c->i[0] = max_parallel_maintenance_workers, c->b[0] = max_parallel_maintenance_workers > 0 && !RELATION_IS_LOCAL(rel) && !IsInParallelMode(), c->u[0] = (uint32) sift_limit(check_key_units, 32768), 0);
+		case 18: return (c->i[0] = max_parallel_maintenance_workers, c->b[0] = max_parallel_maintenance_workers > 0 && !RELATION_IS_LOCAL(rel) && !IsInParallelMode(), c->u[0] = (uint32) sift_limit_or(check_key_units, 32768), 0);
 		case 19:
 			{
 				Size		bytes = (Size) c->u[0] * (Size) c->u[1];
@@ -384,6 +384,7 @@ f2jt_jrnl_exec(int32 op, F2rCall *c)
 			}
 		case 56:
 			{
+				/* check-memory: allow no lock or catalog read between fetch and field writes */
 				SiftColRel *r = sift_col_rel(rel);
 				return c->i[0] == 0 ? (r->journal_lineage = c->u[0], r->journal_key_att = (AttrNumber) c->i[1], r->journal_known = true, 0) : c->i[0] == 1 ? (r->journal_known = false, 0) : (c->i[0] == 2 ? (r->journal_hint_lineage = c->u[0]) : 0, r->journal_full_mask = (uint16) c->u[1], 0);
 			}
@@ -417,7 +418,10 @@ f2jt_jrnl_exec(int32 op, F2rCall *c)
 				while (sift_depend_scan_next(&scan, &e))
 				{
 					if (n == cap)
-						arr = arr ? repalloc_array(arr, SiftDependEdge, cap = Max(8, cap * 2)) : palloc_array(SiftDependEdge, cap = 8);
+					{
+						cap = Max(8, cap * 2);
+						arr = arr ? repalloc_array(arr, SiftDependEdge, cap) : palloc_array(SiftDependEdge, cap);
+					}
 					arr[n++] = e;
 				}
 				return (sift_depend_scan_end(&scan), c->p[0] = arr, c->i[0] = n, 0);

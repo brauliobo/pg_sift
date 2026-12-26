@@ -1,4 +1,4 @@
-//! Shared C-leaf `extern "C"` declarations and direct Rust adapters for Wave 6
+//! Shared C-leaf `extern "C"` declarations and direct Rust adapters for scope runtime
 //! (`am_rt`, `bridge_rt`, `build_rt`, `refresh_main_rt`, `build_fused_rt`, `build_par_rt`).
 
 #![allow(private_interfaces)]

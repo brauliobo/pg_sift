@@ -1,4 +1,4 @@
-//! Wave-32 Phase-2 PostgreSQL BM25 orchestration modules (Slice A).
+//! PostgreSQL BM25 orchestration modules (Slice A).
 //!
 //! Replaces all 16 `src/host_pg/bm25_{am,build*,cscan*,doc,doctext,facet*,funcs,score_fallback,ts,unique}.c`
 //! files with Rust orchestration + thin `SIFT_HOST_TRY`-guarded PG C leaves in

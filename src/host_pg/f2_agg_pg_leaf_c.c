@@ -303,7 +303,7 @@ leaf_c_projsort_scope(uint32 op, F2AggLeafArgs *a)
 		if (w == 0)
 			*a = (F2AggLeafArgs) {
 				.p = {((PlannerInfo *) a->p[0])->parse->limitCount, ((PlannerInfo *) a->p[0])->parse->limitOffset, ((PlannerInfo *) a->p[0])->query_pathkeys, ((RelOptInfo *) a->p[1])->baserestrictinfo, ((RelOptInfo *) a->p[1])->reltarget, ((RelOptInfo *) a->p[1])->reltarget->exprs},
-				.w = {((RangeTblEntry *) a->p[2])->relid, ((RelOptInfo *) a->p[1])->pages, (uint32) sift_limit(proj_cols, F2C_PROJ_MAX_COLS), ((RelOptInfo *) a->p[1])->reltablespace, (uint32) (((PlannerInfo *) a->p[0])->parse->commandType == CMD_SELECT && !((PlannerInfo *) a->p[0])->parse->hasAggs && !((PlannerInfo *) a->p[0])->parse->hasWindowFuncs && !((PlannerInfo *) a->p[0])->parse->hasTargetSRFs && !((PlannerInfo *) a->p[0])->parse->groupClause && !((PlannerInfo *) a->p[0])->parse->distinctClause && !((PlannerInfo *) a->p[0])->parse->setOperations && !agg_query_has_rls((PlannerInfo *) a->p[0]) && !((PlannerInfo *) a->p[0])->parse->rowMarks && IS_SIMPLE_REL((RelOptInfo *) a->p[1]) && bms_equal(((PlannerInfo *) a->p[0])->all_baserels, ((RelOptInfo *) a->p[1])->reloptkind == RELOPT_OTHER_MEMBER_REL ? ((RelOptInfo *) a->p[1])->top_parent_relids : ((RelOptInfo *) a->p[1])->relids) && !((RelOptInfo *) a->p[1])->lateral_relids && ((RangeTblEntry *) a->p[2])->rtekind == RTE_RELATION && ((RangeTblEntry *) a->p[2])->relkind == RELKIND_RELATION && !((RangeTblEntry *) a->p[2])->inh && !((RangeTblEntry *) a->p[2])->tablesample && agg_rel_security_ok((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1]))},
+				.w = {((RangeTblEntry *) a->p[2])->relid, ((RelOptInfo *) a->p[1])->pages, (uint32) sift_limit_or(proj_cols, F2C_PROJ_MAX_COLS), ((RelOptInfo *) a->p[1])->reltablespace, (uint32) (((PlannerInfo *) a->p[0])->parse->commandType == CMD_SELECT && !((PlannerInfo *) a->p[0])->parse->hasAggs && !((PlannerInfo *) a->p[0])->parse->hasWindowFuncs && !((PlannerInfo *) a->p[0])->parse->hasTargetSRFs && !((PlannerInfo *) a->p[0])->parse->groupClause && !((PlannerInfo *) a->p[0])->parse->distinctClause && !((PlannerInfo *) a->p[0])->parse->setOperations && !agg_query_has_rls((PlannerInfo *) a->p[0]) && !((PlannerInfo *) a->p[0])->parse->rowMarks && IS_SIMPLE_REL((RelOptInfo *) a->p[1]) && bms_equal(((PlannerInfo *) a->p[0])->all_baserels, ((RelOptInfo *) a->p[1])->reloptkind == RELOPT_OTHER_MEMBER_REL ? ((RelOptInfo *) a->p[1])->top_parent_relids : ((RelOptInfo *) a->p[1])->relids) && !((RelOptInfo *) a->p[1])->lateral_relids && ((RangeTblEntry *) a->p[2])->rtekind == RTE_RELATION && ((RangeTblEntry *) a->p[2])->relkind == RELKIND_RELATION && !((RangeTblEntry *) a->p[2])->inh && !((RangeTblEntry *) a->p[2])->tablesample && agg_rel_security_ok((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1]))},
 				.s = {(int32) ((RelOptInfo *) a->p[1])->relid}, .f = {((RelOptInfo *) a->p[1])->rows, ((RelOptInfo *) a->p[1])->tuples, ((RelOptInfo *) a->p[1])->allvisfrac, cpu_operator_cost},
 				.u = {(uint64) (uintptr_t) &cpu_tuple_cost},
 				.b = {((PlannerInfo *) a->p[0])->query_pathkeys != NIL, ((PlannerInfo *) a->p[0])->query_pathkeys == ((PlannerInfo *) a->p[0])->sort_pathkeys, ((PlannerInfo *) a->p[0])->parse->limitCount != NULL, ((PlannerInfo *) a->p[0])->parse->limitOffset != NULL, ((PlannerInfo *) a->p[0])->parse->limitOption == LIMIT_OPTION_COUNT}
@@ -775,14 +775,16 @@ sift_proj_merge_add(SiftProjMerge *m, SiftProjStream s)
 bool
 sift_proj_merge_next(SiftProjMerge *m, uint64 *tid, const SiftCell **row)
 {
-	for (;;)
+	SiftProjStream src = {0};
+	int			act;
+
+	while ((act = sift_rs_proj_merge_step(m, &src)) > 1)
 	{
-		SiftProjStream src = {0};
-		int			act = sift_rs_proj_merge_step(m, &src);
 		uint64		ntid = 0;
 		const SiftCell *nrow = NULL;
-		if (act <= 1)
-			return act == 1 && sift_rs_proj_merge_take(m, tid, row);
-		sift_rs_proj_merge_advance(m, src.next(src.arg, &ntid, &nrow), ntid, nrow);
+		bool		has_next = src.next(src.arg, &ntid, &nrow);
+
+		sift_rs_proj_merge_advance(m, has_next, ntid, nrow);
 	}
+	return act == 1 && sift_rs_proj_merge_take(m, tid, row);
 }

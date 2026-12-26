@@ -10,9 +10,12 @@
 
 #include "catalog/pg_type_d.h"
 
+#include "agg/batch_source.h"
+#include "agg/cost/card_est.h"
 #include "agg/group/int.h"
 #include "agg/group/nan.h"
-#include "host_pg/agg_plan_scope_scan.c"
+#include "agg/scope/scope.h"
+#include "core/hash.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -188,10 +191,13 @@ sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *co
 static void
 put_weight(SiftScopeWeights *w, int64 member, uint32 count)
 {
-	SiftScopeMemberWeight *e = weight_entry(w, Int64GetDatum(member));
+	Datum		val = Int64GetDatum(member);
+	uint32		i = (uint32) sift_fmix64((uint64) val) & w->mask;
 
-	e->member = Int64GetDatum(member);
-	e->count = count;
+	while (w->entries[i].count != 0 && w->entries[i].member != val)
+		i = (i + 1) & w->mask;
+	w->entries[i].member = val;
+	w->entries[i].count = count;
 }
 
 static void

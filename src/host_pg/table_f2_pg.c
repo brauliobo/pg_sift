@@ -516,7 +516,7 @@ static dsa_area *ovf_area_try(SiftRowLockTable *t, bool make, bool allow_shortag
 #endif
 			seg = dsm_attach(pg_atomic_read_membarrier_u32(&t->area_handle));
 			if (!seg)
-				ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("could not attach to dynamic shared area")));
+				ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("could not attach to dynamic shared area"), errhint("Retry the statement after the shared row-lock area is reinitialized.")));
 			a = dsa_attach_in_place(dsm_segment_address(seg), seg);
 		}
 		dsa_pin_mapping(a);

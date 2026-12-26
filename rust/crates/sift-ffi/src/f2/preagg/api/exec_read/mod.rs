@@ -220,38 +220,73 @@ struct RowBufGroupPatchCtx {
 }
 
 unsafe extern "C" {
-
     fn pnstrdup(in_str: *const c_char, len: usize) -> *mut c_char;
+}
 
-    fn sift_granule_open_part(
-        rel: *mut c_void,
-        part: *const CPart,
-        bytes: *const c_char,
-        len: u32,
-        gd: *const CSiftGranuleDesc,
-    ) -> CGranuleView;
+#[inline]
+pub(super) unsafe fn sift_granule_open_part(
+    rel: *mut c_void,
+    part: *const CPart,
+    bytes: *const c_char,
+    len: u32,
+    gd: *const CSiftGranuleDesc,
+) -> CGranuleView {
+    unsafe {
+        let v = crate::col::gran::tramps_b::sift_granule_open_part(
+            rel,
+            part.cast(),
+            bytes,
+            len,
+            gd.cast(),
+        );
+        core::mem::transmute(v)
+    }
+}
 
-    fn sift_granule_str_codes(
-        v: *const CGranuleView,
-        phys: c_int,
-        codes: *mut u32,
-        isnull: *mut bool,
-        gdict: *mut CGranuleDict,
-    ) -> bool;
-    fn sift_granule_tags(v: *const CGranuleView, phys: c_int, tags: *mut u8) -> c_int;
-    fn sift_granule_strs_range(
-        v: *const CGranuleView,
-        phys: c_int,
-        from: c_int,
-        n: c_int,
-        out: *mut CStrCell,
-    );
-    fn sift_granule_array_layout(
-        v: *const CGranuleView,
-        len_col: c_int,
-        lay: *mut CArrayLayout,
-    ) -> bool;
+#[inline]
+unsafe fn sift_granule_str_codes(
+    v: *const CGranuleView,
+    phys: c_int,
+    codes: *mut u32,
+    isnull: *mut bool,
+    gdict: *mut CGranuleDict,
+) -> bool {
+    unsafe {
+        crate::col::gran::tramps_b::sift_granule_str_codes(
+            v.cast(),
+            phys,
+            codes,
+            isnull,
+            gdict.cast(),
+        )
+    }
+}
 
+#[inline]
+unsafe fn sift_granule_tags(v: *const CGranuleView, phys: c_int, tags: *mut u8) -> c_int {
+    unsafe { crate::col::gran::tramps_b::sift_granule_tags(v.cast(), phys, tags) }
+}
+
+#[inline]
+unsafe fn sift_granule_strs_range(
+    v: *const CGranuleView,
+    phys: c_int,
+    from: c_int,
+    n: c_int,
+    out: *mut CStrCell,
+) {
+    unsafe {
+        crate::col::gran::tramps_b::sift_granule_strs_range(v.cast(), phys, from, n, out.cast());
+    }
+}
+
+#[inline]
+unsafe fn sift_granule_array_layout(
+    v: *const CGranuleView,
+    len_col: c_int,
+    lay: *mut CArrayLayout,
+) -> bool {
+    unsafe { crate::col::gran::tramps_b::sift_granule_array_layout(v.cast(), len_col, lay.cast()) }
 }
 
 use crate::f2::preagg::common::MemoryContextAllocHuge;

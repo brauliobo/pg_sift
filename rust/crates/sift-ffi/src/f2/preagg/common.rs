@@ -355,62 +355,47 @@ unsafe extern "C" {
     pub fn index_close(a0: *mut core::ffi::c_void, a1: core::ffi::c_int);
     pub fn sift_col_delta_part_map_free(a0: *mut core::ffi::c_void);
     pub fn sift_crc32c(a0: *const core::ffi::c_void, a1: usize) -> u32;
-    pub fn sift_granule_chunk_len(
-        a0: *const core::ffi::c_void,
-        a1: core::ffi::c_int,
-    ) -> core::ffi::c_int;
-    pub fn sift_granule_f8(
-        a0: *const core::ffi::c_void,
-        a1: core::ffi::c_int,
-        a2: *mut f64,
-        a3: *mut bool,
-    );
-    pub fn sift_granule_ints(
-        a0: *const core::ffi::c_void,
-        a1: core::ffi::c_int,
-        a2: *mut i64,
-        a3: *mut bool,
-    );
-    pub fn sift_granule_strs(
-        a0: *const core::ffi::c_void,
-        a1: core::ffi::c_int,
-        a2: *mut core::ffi::c_void,
-    );
     pub fn sift_manifest_new_gen(a0: *mut core::ffi::c_void, a1: u32) -> u64;
     pub fn sift_manifest_read_parts(
         a0: *mut core::ffi::c_void,
         a1: *const core::ffi::c_void,
         a2: *mut core::ffi::c_int,
     ) -> *mut core::ffi::c_void;
-    pub fn sift_part_dict_load(
-        a0: *mut core::ffi::c_void,
-        a1: *const core::ffi::c_void,
-        a2: core::ffi::c_int,
-        a3: core::ffi::c_int,
-    ) -> *const core::ffi::c_void;
-    pub fn sift_part_granule_dir(
-        a0: *mut core::ffi::c_void,
-        a1: *mut core::ffi::c_void,
-    ) -> *const core::ffi::c_void;
-    pub fn sift_part_read_granule(
-        a0: *mut core::ffi::c_void,
-        a1: *const core::ffi::c_void,
-        a2: u32,
-        a3: *mut core::ffi::c_void,
-    ) -> *mut core::ffi::c_char;
-    pub fn sift_part_read_granule_into(
-        a0: *mut core::ffi::c_void,
-        a1: *const core::ffi::c_void,
-        a2: u32,
-        a3: *const bool,
-        a4: *const core::ffi::c_void,
-        a5: *mut core::ffi::c_void,
-    );
     pub fn sift_uncommitted_guard_track_part(
         a0: *mut core::ffi::c_void,
         a1: *const core::ffi::c_void,
         a2: u32,
     );
+}
+
+#[allow(dead_code)]
+pub use crate::col::gran::tramps_b::{
+    sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_granule_strs,
+    sift_part_dict_load, sift_part_read_granule,
+};
+
+#[allow(dead_code)]
+#[inline]
+pub unsafe fn sift_part_granule_dir(
+    a0: *mut core::ffi::c_void,
+    a1: *mut core::ffi::c_void,
+) -> *const core::ffi::c_void {
+    unsafe { crate::col::gran::tramps_b::sift_part_granule_dir(a0, a1.cast_const()).cast_const() }
+}
+
+#[allow(dead_code)]
+#[inline]
+pub unsafe fn sift_part_read_granule_into(
+    a0: *mut core::ffi::c_void,
+    a1: *const core::ffi::c_void,
+    a2: u32,
+    a3: *const bool,
+    a4: *const core::ffi::c_void,
+    a5: *mut core::ffi::c_void,
+) {
+    unsafe {
+        crate::col::gran::tramps_b::sift_part_read_granule_into(a0, a1, a2, a3, a4, a5.cast());
+    }
 }
 
 // Deduplicated domain constants.

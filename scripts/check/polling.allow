@@ -5,7 +5,7 @@ src/host_pg/f1_pg_maint_fold.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_T
 src/host_pg/f1_pg_scan.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
 src/host_pg/f1_pg_track_drop.c	sift_worker_nap(nap_ms)	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
 src/host_pg/f2_build_l0_pg.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
-src/host_pg/col_track.c	pg_usleep(usec);	bounded retries for parent lock that a deadlock would otherwise cancel
+src/host_pg/col_misc_pg_a.c	pg_usleep(c->i[0])	bounded retries for parent lock that a deadlock would otherwise cancel
 src/host_pg/core_f2_pg_leaf.c	WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH	the pause between the bounded tries of the conditional lock of the tail cut: nothing announces that a reader let go of the relation, and the cut never queues for the lock, so it tries a few times and gives up
 src/host_pg/core_test_leaf_pg.c	pg_usleep((long) a->i[0]);	test hook, SIFT_TESTING only
 src/host_pg/plan_maint_pg_ext.c	WaitLatch(MyLatch, a->i[1] < 0 ? (WL_LATCH_SET | WL_EXIT_ON_PM_DEATH) : (WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH)	claim completion / database drain / launcher & worker nap wait: timeout lets VACUUM or drop reap a claim or worker whose owner exited without signaling the latch

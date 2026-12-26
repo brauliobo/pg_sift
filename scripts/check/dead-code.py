@@ -340,9 +340,9 @@ def analyze(files, makefile, allow):
            for name, kind, local, path, line in defs if (name, path) in dead]
     built = built_by_make(makefile, files)
     for path in files:
-        if path.startswith(JUDGED) and path.endswith(('.h', '.inc')) and path not in included_by:
+        if path.startswith(JUDGED) and path.endswith(('.h', '.inc')) and path not in included_by and path not in allow:
             out.append((path, 1, 'header: nothing includes it'))
-        if path.startswith('src/') and path.endswith('.c') and path not in built and path not in included_by:
+        if path.startswith('src/') and path.endswith('.c') and path not in built and path not in included_by and path not in allow:
             out.append((path, 1, 'file: the library does not build it and nothing includes it'))
     return sorted(set(out))
 

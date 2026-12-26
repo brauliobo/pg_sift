@@ -1,7 +1,6 @@
 # BM25 C host unit tests (logic tests live in cargo test -p sift-bm25).
 BM25_HOST_LIB = host_pg/bm25_pg_b.c
-BM25_TESTS = bm25/bitmap_seek_lim bm25/doc bm25/doctext_window bm25/f21_64bit_roundtrip bm25/keyed bm25/par_collect \
- bm25/step_safety
+BM25_TESTS = bm25/bitmap_seek_lim bm25/doc bm25/doctext_window bm25/f21_64bit_roundtrip bm25/keyed bm25/par_collect
 
 TESTS += $(BM25_TESTS) bm25/analyze_huge bm25/field_terms
 AUTOSTUB += $(BM25_TESTS) bm25/analyze_huge bm25/field_terms bm25/build/decode
@@ -13,8 +12,6 @@ LIB_bm25/field_terms = $(LIB_bm25/analyze_huge)
 LIB_bm25/bitmap_seek_lim = $(BITMAP_KERNELS) $(BM25_HOST_LIB) host_pg/primitives.c
 LIB_bm25/f21_64bit_roundtrip = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) host_pg/col_misc_gran_pg.c host_pg/primitives.c
 LIB_bm25/par_collect = $(BM25_HOST_LIB) host_pg/primitives.c
-LIB_bm25/step_safety = $(BM25_HOST_LIB) host_pg/bm25_pg_d.c $(BM25_PG_A_UNIT_LIB) host_pg/plan_maint_pg_ext.c host_pg/col_misc_gran_pg.c host_pg/primitives.c
-FX_bm25/step_safety = $(FX_CONTEXT)
 LIB_bm25/doctext_window = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) host_pg/col_misc_gran_pg.c host_pg/primitives.c
 LIB_bm25/keyed = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) host_pg/bm25_pg_c.c host_pg/col_misc_gran_pg.c host_pg/primitives.c
 

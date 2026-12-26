@@ -264,8 +264,11 @@ const _: () = assert!(size_of::<CLookupPlannerFull>() == 296);
 
 unsafe extern "C" {
     static sift_format_version: c_int;
+}
 
-    fn sift_col_options_preagg(index: *mut c_void) -> *const c_void;
+#[inline]
+unsafe fn sift_col_options_preagg(index: *mut c_void) -> *const c_void {
+    unsafe { crate::col::am::tramps_c::sift_col_options_preagg(index).cast() }
 }
 
 use crate::pg::externs::MemoryContextStrdup;

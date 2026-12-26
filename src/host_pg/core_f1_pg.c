@@ -666,6 +666,7 @@ static const void *f1_delta_next(SiftDeltaReader *r)
 static const void *f1_delta_changes(const void *source, uint32 unit)
 {
 	const SiftF1Src *s = source;
+	/* check-memory: allow bounded to one F1 unit */
 	uint64	   *bits = MemoryContextAllocZero(s->unit_cx, SIFT_COL_NWORDS(s->unit.nrow) * sizeof(uint64));
 
 	sift_phase_visit(sift_resource_id(col_delta_snapshot, reader_changes_visits, count));

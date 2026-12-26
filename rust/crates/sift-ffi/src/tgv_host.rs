@@ -1,4 +1,4 @@
-//! Shared PG C-API leaf bridge for Wave-32 Slice 4 (`src/host_pg/agg_exec_pg_tgv.c`):
+//! Shared PG C-API leaf bridge for `src/host_pg/agg_exec_pg_tgv.c`:
 //! `order` (BlockSort + RankSort), `vexpr` + `vexpr_ext` + `group/order`,
 //! `gpu` + `fuse`, and `two-level` planner/executor.
 //!

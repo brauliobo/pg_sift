@@ -5,38 +5,10 @@
 #     so the list shrinks to zero. A new row is not the fix: the site gets the geometric growth, the cursor or the single sort.
 #   - Rows are sorted by RULE, then PATH (LC_ALL=C). Refresh: scripts/check/complexity.sh --list > scripts/check/complexity.allow
 hash-seq-hot	src/col/f2/gbuf/int.h	1	a bounded table walked once per call
-hash-seq-hot	src/core/f1/lane_tomb_pg_ext.c	1	a bounded table walked once per call
-manifest-unbounded	src/col/f2/check.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/choices.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/drop/parts.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/f2d_w4a_pg.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/f2d_w4b_pg.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/inspect.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/maint.c	4	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/rel.c	1	ALTER INDEX asks whether the index holds any row (parts, slabs or pending deletes of any partition): an inspection of the whole relation, once a statement
-manifest-unbounded	src/col/f2/tier/maint.c	2	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/vacuum/maint.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/vacuum/run.c	2	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/vacuum/seal.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/write.c	3	maintenance or inspection of a whole relation
-manifest-unbounded	src/core/f2/progress.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/host_pg/f2_scope_pg_a.c	1	a scope summary names the parts of every partition: whether its refresh is due is the diff of all of them, once after a compaction
-manifest-unbounded	src/table/f2/ddl_pg.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/table/f2/vac_pg.c	2	maintenance or inspection of a whole relation
-manifest-unbounded	src/table/f2/vm/pg.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/table/f2/vm/pg_bridge.c	1	maintenance or inspection of a whole relation
-mem-alloc-hot	src/agg/gen/host.c	1	child contexts are sampled every 64 budget checks; local byte counters are read directly
-mem-alloc-hot	src/col/f1/build/pg_build.c	2	a census or a budget check; the call is not per row
-mem-alloc-hot	src/host_pg/core_misc.c	2	a memory census walk sampled on demand, not per row
-mem-alloc-hot	src/table/f1/tbl_gscan_reader_pg_ext.c	1	a census or a budget check; the call is not per row
-memmove-in-loop	src/col/f1/build/pg_build.c	1	a bounded array shifted in a cold path
-memmove-in-loop	src/host_pg/core_sql_misc.c	1	a bounded array shifted in a cold path
-qsort-in-loop	src/host_pg/bm25_build_runs.c	1	one sort of a fresh temporary array per outer bucket
-qsort-in-loop	src/col/f1/build/pg_build_ext.c	1	one sort of each disjoint scope sample key array once after sampling
+hash-seq-hot	src/host_pg/core_f1_leaf_pg.c	1	a bounded table walked once per call
+hash-seq-hot	src/host_pg/plan_bridge_pg_cte.c	1	a bounded table walked once per call
+manifest-unbounded	src/host_pg/f2_root_pg_ext.c	1	maintenance or inspection of a whole relation
+manifest-unbounded	src/host_pg/f2_scope_pg_a.c	1	maintenance or inspection of a whole relation
 repalloc-additive	sqlite/auxfn_facets.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/f1/build/pg_btree.c	1	a bounded array or a sentinel slot
-repalloc-additive	src/col/f1/maint/pg_merge.c	1	a bounded array or a sentinel slot
-repalloc-additive	src/table/f2/col_delta/maint_pg.c	1	one resize at fo_commit (not in a loop)
-spinlock-loop	src/col/f1/rollup.c	1	a fixed number of slots of a shared table
-spinlock-loop	src/col/pg_host.c	1	a fixed number of slots of a shared table
-spinlock-loop	src/core/f2/meta.c	1	a fixed number of slots of a shared table
+spinlock-loop	src/host_pg/col_misc_gran_pg.c	1	a fixed number of slots of a shared table
+spinlock-loop	src/host_pg/f1_pg_store_ops.c	1	a fixed number of slots of a shared table

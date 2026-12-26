@@ -473,6 +473,7 @@ f2t_host_exec(int32 op, F2tCall *c)
 	}
 	else if (op == 110 && c->i[0] == 0)
 	{
+		/* check-memory: allow no lock or catalog read before field reads */
 		SiftColRel *r = sift_col_rel(rel);
 		c->p[1] = r;
 		c->p[2] = r->schema;

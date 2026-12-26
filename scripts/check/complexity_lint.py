@@ -713,26 +713,31 @@ def ast_check(root, base):
     from clang.cindex import Index
     inc = subprocess.check_output([os.getenv('PG_CONFIG', 'pg_config'), '--includedir-server'], text=True).strip()
     resource = subprocess.check_output(['clang', '-print-resource-dir'], text=True).strip()
-    flags = ['-std=gnu11', '-D_GNU_SOURCE', '-DSIFT_TESTING', '-I' + root + '/src', '-I' + inc, '-resource-dir=' + resource]
-    index = Index.create()
-    allowed = set()
-    for line in (Path(root) / 'scripts/check/complexity.sites').read_text().splitlines():
-        if line and not line.startswith('#'):
-            rule, path, name, digest, reason = line.split('\t')
-            if not reason.strip() or rule not in AST_HINTS or not re.fullmatch('[0-9a-f]{16}', digest):
-                fail('invalid reviewed site: ' + line)
-            if path in spans:
-                allowed.add((rule, path, name, digest))
-    bad = []
-    for rel, ranges in spans.items():
-        source = (Path(root) / rel).read_bytes()
-        extra = ['-x', 'c', '-include', 'postgres.h'] if rel.endswith('.h') else []
-        for key, first, last in parse_ast(index, rel, source, flags + extra):
-            if key in allowed:
-                allowed.remove(key)
-            elif key[0] == 'missing-step-coverage' or any(first <= high and last >= low for low, high in ranges):
-                bad.append('%s:%d %s %s [%s]: %s' % (rel, first, key[0], key[2], key[3], AST_HINTS[key[0]]))
-    return bad + ['stale reviewed site: ' + ' '.join(key) for key in sorted(allowed)]
+    with tempfile.TemporaryDirectory() as gen_inc:
+        gen_core = Path(gen_inc) / 'core'
+        gen_core.mkdir()
+        (gen_core / 'build_id.h').write_text('#define SIFT_BUILD_ID "lint"\n')
+        (gen_core / 'code_id.h').write_text('#define SIFT_CODE_ID "lint"\n')
+        flags = ['-std=gnu11', '-D_GNU_SOURCE', '-DSIFT_TESTING', '-I' + gen_inc, '-I' + root + '/src', '-I' + inc, '-resource-dir=' + resource]
+        index = Index.create()
+        allowed = set()
+        for line in (Path(root) / 'scripts/check/complexity.sites').read_text().splitlines():
+            if line and not line.startswith('#'):
+                rule, path, name, digest, reason = line.split('\t')
+                if not reason.strip() or rule not in AST_HINTS or not re.fullmatch('[0-9a-f]{16}', digest):
+                    fail('invalid reviewed site: ' + line)
+                if path in spans:
+                    allowed.add((rule, path, name, digest))
+        bad = []
+        for rel, ranges in spans.items():
+            source = (Path(root) / rel).read_bytes()
+            extra = ['-x', 'c', '-include', 'postgres.h'] if rel.endswith('.h') else []
+            for key, first, last in parse_ast(index, rel, source, flags + extra):
+                if key in allowed:
+                    allowed.remove(key)
+                elif key[0] == 'missing-step-coverage' or any(first <= high and last >= low for low, high in ranges):
+                    bad.append('%s:%d %s %s [%s]: %s' % (rel, first, key[0], key[2], key[3], AST_HINTS[key[0]]))
+        return bad + ['stale reviewed site: ' + ' '.join(key) for key in sorted(allowed)]
 
 
 def ast_selftest():

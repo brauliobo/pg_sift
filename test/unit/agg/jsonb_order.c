@@ -3,7 +3,9 @@
  * its one operand is all that is read of it.
  */
 #include "postgres.h"
+#include "nodes/nodeFuncs.h"
 
+#include "agg/expr/pg.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/int.h"
 #include "host_pg/ffi_pg.h"

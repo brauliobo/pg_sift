@@ -107,7 +107,6 @@ $(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(SIFT_RS_LIB) $(SIFT_RS_S
 # memory there. The others stay under 2 GB, so -j4 of them and one of these at a time both fit
 HEAVY    = agg/ht/core agg/par/sink_limit agg/spill \
            agg/star/exec bm25/analyze_huge bm25/doctext_window \
-           bm25/step_safety \
            col/f2/compact/adopt col/f2/compact/hybrid_dict col/f2/del/delvec_big
 
 compile: $(addprefix $(B)/,$(addsuffix .o,$(TESTS) $(BENCHES)))

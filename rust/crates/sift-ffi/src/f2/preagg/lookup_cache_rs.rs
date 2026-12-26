@@ -128,11 +128,10 @@ unsafe fn write_ptr(base: *mut c_void, off: usize, val: *mut c_void) {
 }
 
 unsafe extern "C" {
-
-    fn sift_ixscan_end(scan: *mut c_void);
     fn index_endscan(scan: *mut c_void);
-
 }
+
+use crate::col::am::tramps_c::sift_ixscan_end;
 
 use crate::f2::preagg::common::MemoryContextAlloc;
 use crate::f2::preagg::common::MemoryContextDelete;

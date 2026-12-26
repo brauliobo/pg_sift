@@ -202,6 +202,7 @@ du_write_pd_batch(Relation rel, DuPdWrite *volatile w, const SiftMetaNew *meta, 
 	PG_TRY();
 	{
 		if (sift_vm_rmgr_active()) {
+			Assert(n <= MAX_GENERIC_XLOG_PAGES);
 			for (int i = 0; i < n; i++)
 				w->buf[w->nlocked++] = sift_blk_new(rel, meta[i].blk);
 			recs[0].is_new = n;

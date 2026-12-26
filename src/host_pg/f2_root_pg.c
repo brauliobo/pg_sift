@@ -440,6 +440,7 @@ f2r_exec(int32 op, F2rCall *c)
 		case 43:
 			{
 				PRelBuildCtx *ctx = c->p[1];
+				/* check-memory: allow no lock or catalog read before last use */
 				SiftColRel *r = sift_col_rel(rel);
 				if ((ctx->cached = r->f2))
 					return 0;
@@ -489,6 +490,7 @@ f2r_exec(int32 op, F2rCall *c)
 			}
 			{
 				MemoryContext rowcxt = c->p[2], old = MemoryContextSwitchTo(rowcxt);
+				/* check-memory: allow no lock or catalog read before last use */
 				SiftColRel *r = sift_col_rel(rel);
 				const Datum *values = c->p[4];
 				const bool *isnull = c->p[5];
@@ -521,6 +523,7 @@ f2r_exec(int32 op, F2rCall *c)
 				return (si4(c->i + 1, f->spec.nsort, f->spec.time_cols[0], f->spec.time_cols[1], 0), c->u[0] = f->spec.nsort > 0 ? sift_f2_spec_key_sig(&f->spec) : 0, 0);
 			}
 			{
+				/* check-memory: allow no lock or catalog read before last use */
 				const SiftColRel *r = sift_col_rel(rel);
 				const SiftColDef *d;
 				Datum		dv;
@@ -778,6 +781,7 @@ f2r_exec(int32 op, F2rCall *c)
 				return (table_endscan(scan), 0);
 			}
 		case 84: return c->b[0] ? (sp4(c->p + 1, RegisterSnapshot(GetTransactionSnapshot()), table_slot_create(rel, NULL), NULL, NULL), 0) : (c->p[2] ? (ExecDropSingleTupleTableSlot(c->p[2]), 0) : 0, c->p[1] ? (UnregisterSnapshot(c->p[1]), 0) : 0);
+		/* check-memory: allow bounded by sample capacity */
 		case 85: return (c->p[2] = palloc_array(SiftColSampleRow, ((SiftColSample *) c->p[1])->capacity), c->i[0] = 0, c->u[2] = 0, ((SiftColSample *) c->p[1])->nranges > 0 ? (c->u[1] = Max((Size) BLCKSZ, (Size) c->u[0] / ((SiftColSample *) c->p[1])->nranges), sift_col_sample_visit(rel, c->p[1], ord_copy_cb, c), 0) : 0, ((SiftColSample *) c->p[1])->rows = c->p[2], 0);
 		case 86:
 			{
@@ -840,6 +844,7 @@ f2r_exec(int32 op, F2rCall *c)
 			{
 				Relation	idx = c->p[1];
 				const SiftF2Rel *f = sift_f2_rel(idx);
+				/* check-memory: allow no lock or catalog read before last use */
 				const SiftColRel *r = sift_col_rel(idx);
 				AttrNumber *ia = c->p[3], *ha = c->p[4], ja = InvalidAttrNumber;
 				bool		dir = RelationGetIndexPredicate(idx) == NIL;

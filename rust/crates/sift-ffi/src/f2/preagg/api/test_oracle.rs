@@ -179,31 +179,37 @@ struct OracleCols {
     distnull: [*mut bool; SIFT_PREAGG_MAX_DIST],
 }
 
-unsafe extern "C" {
+use super::exec_read::sift_granule_open_part;
 
-    fn sift_granule_open_part(
-        rel: *mut c_void,
-        part: *const CPart,
-        bytes: *const c_char,
-        len: u32,
-        gd: *const CSiftGranuleDesc,
-    ) -> CGranuleView;
+#[inline]
+unsafe fn sift_granule_nonnull_rows(
+    v: *const CGranuleView,
+    col: c_int,
+    out: *mut u16,
+    cap: u16,
+) -> u16 {
+    unsafe { crate::col::gran::tramps_b::sift_granule_nonnull_rows(v.cast(), col, out, cap) }
+}
 
-    fn sift_granule_nonnull_rows(
-        v: *const CGranuleView,
-        col: c_int,
-        out: *mut u16,
-        cap: u16,
-    ) -> u16;
-    fn sift_part_read_nonnull_rows(
-        rel: *mut c_void,
-        p: *const CPart,
-        gd: *const CSiftGranuleDesc,
-        col: c_int,
-        out: *mut u16,
-        cap: u16,
-    ) -> u16;
-
+#[inline]
+unsafe fn sift_part_read_nonnull_rows(
+    rel: *mut c_void,
+    p: *const CPart,
+    gd: *const CSiftGranuleDesc,
+    col: c_int,
+    out: *mut u16,
+    cap: u16,
+) -> u16 {
+    unsafe {
+        crate::col::gran::tramps_b::sift_part_read_nonnull_rows(
+            rel,
+            p.cast(),
+            gd.cast(),
+            col,
+            out,
+            cap,
+        )
+    }
 }
 
 #[allow(dead_code)]

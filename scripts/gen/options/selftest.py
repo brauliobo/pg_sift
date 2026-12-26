@@ -23,7 +23,7 @@ def selftest():
         ('a row names no option', dict(notes_text=text + 'sift.no_such_setting\tall\t\tx\t\t6.0\n'), 'sift.no_such_setting is not an option'),
         ('a new setting', dict(srcs={**srcs, 'host_pg/core_entry_pg.c': srcs['host_pg/core_entry_pg.c'] + '\nvoid x(void){ DefineCustomBoolVariable("sift.zz_new", "s", NULL, &v, true, PGC_USERSET, 0, NULL, NULL, NULL); }'}),
          'sift.zz_new has no row'),
-        ('a new reloption', dict(srcs={**srcs, 'host_pg/col_am_meta.c': srcs['host_pg/col_am_meta.c'] + '\nvoid x(void){ add_bool_reloption(col_relopt_kind, "zz_new", "d", true, ShareUpdateExclusiveLock); }'}),
+        ('a new reloption', dict(srcs={**srcs, 'host_pg/col_misc_pg_a.c': srcs['host_pg/col_misc_pg_a.c'] + '\nvoid x(void){ add_bool_reloption(col_relopt_kind, "zz_new", "d", true, ShareUpdateExclusiveLock); }'}),
          'sift_col(zz_new) has no row'),
         ('an isset member in a relopt_parse_elt', dict(srcs={**srcs, 'host_pg/core_entry_pg.c': srcs['host_pg/core_entry_pg.c'].replace('offsetof(SiftOptions, accent_folding)}', 'offsetof(SiftOptions, accent_folding), offsetof(SiftOptions, accent_folding_set)}')}),
          'has a member after the offset'),

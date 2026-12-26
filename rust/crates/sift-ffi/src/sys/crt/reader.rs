@@ -578,9 +578,14 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch_multi(
 ) -> SiftStatus {
     // SAFETY: reads `shared_blks_read` and `sift_limit(prefetch_blocks, 512)`.
     let (reads0, max_blks) = unsafe {
+        let cap = crate::c_host::sift_host_limit_get(
+            c"prefetch_blocks".as_ptr(),
+            SIFT_PREFETCH_MAX_BLKS as i64,
+        )
+        .clamp(1, SIFT_PREFETCH_MAX_BLKS as i64) as usize;
         (
             sift_r3_host_sr_shared_blks_read(),
-            sift_r3_host_sr_prefetch_limit().clamp(1, SIFT_PREFETCH_MAX_BLKS),
+            sift_r3_host_sr_prefetch_limit().clamp(1, cap),
         )
     };
     let mut blks: Vec<u32> = Vec::with_capacity(max_blks);

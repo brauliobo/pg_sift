@@ -160,22 +160,18 @@ unsafe extern "C" {
         lo: *const c_void,
         hi: *const c_void,
     ) -> CSiftManifestRead;
+}
 
-    fn sift_granule_open_part(
-        rel: *mut c_void,
-        part: *const CPart,
-        rec: *const c_char,
-        len: u32,
-        gd: *const CSiftGranuleDesc,
-    ) -> CGranuleView;
+use super::exec_read::sift_granule_open_part;
 
-    fn sift_part_read_tstride(
-        rel: *mut c_void,
-        part: *const CPart,
-        g: u32,
-        n_out: *mut c_int,
-    ) -> *mut CTimeStride;
-
+#[inline]
+unsafe fn sift_part_read_tstride(
+    rel: *mut c_void,
+    part: *const CPart,
+    g: u32,
+    n_out: *mut c_int,
+) -> *mut CTimeStride {
+    unsafe { crate::col::gran::tramps_b::sift_part_read_tstride(rel, part.cast(), g, n_out).cast() }
 }
 
 #[allow(dead_code)]

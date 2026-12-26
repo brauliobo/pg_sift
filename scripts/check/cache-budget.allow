@@ -1,15 +1,6 @@
 # FILE:FUNCTION of a site that does not follow scripts/check/cache-budget.sh yet: fix the site, then drop its line
-src/agg/dim_cache.c:sift_dimcache_keep
-src/col/am/meta_pg.c:sift_col_rel_file_view_close
-src/col/f1/amscan/pg.c:r3_d_amendscan_finish_pg_try
-src/host_pg/core_cache_prog.c:sift_resource_usage
-src/table/f1/core_pg.c:tbl_cache_exit
-src/table/f1/core_pg.c:tbl_cache_xact
-src/table/f1/gscan_reader_pg.c:begin_window
-src/table/f1/gscan_reader_pg.c:fetch_sweep
-src/table/f1/gscan_reader_pg.c:sift_tbl_gscan_end
-src/table/f1/gscan_reader_pg.c:sift_tbl_gscan_unref
-src/table/f2/slot_fetch_pg.c:ft_tx_sub
-src/table/f2/slot_fetch_pg.c:sift_r3_ft_index_end_try
-src/table/f2/slot_fetch_pg.c:sift_r3_ft_tx_for_try
-src/table/f2/slot_fetch_pg.c:sl_release
+src/host_pg/col_misc_gran_pg.c:fold_op_body
+src/host_pg/col_misc_pg_a.c:cm_a_ops_2
+src/host_pg/f2_root_pg.c:f2r_exec
+src/host_pg/f2_root_pg_ext.c:f2e_dml_maint_exec
+src/host_pg/plan_bridge_pg.c:op_mem_list_bms

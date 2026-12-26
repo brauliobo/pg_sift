@@ -576,7 +576,7 @@ static void exec_plan_d(int32 op, Bm25PgCall *c) {
 			s->paramExecTypes = lappend_oid(s->paramExecTypes, (Oid) c->u[0]);
 			c->i[1] = list_length(s->paramExecTypes);
 		} else if (sub == 18)
-			c->i[1] = sift_limit(cscan_limit_hint, 1048576);
+			c->i[1] = sift_limit_or(cscan_limit_hint, 1048576);
 		else if (sub == 19) {
 			ArrayExpr *ae = makeNode(ArrayExpr);
 			*ae = (ArrayExpr) {.xpr = {.type = T_ArrayExpr}, .array_typeid = TEXTARRAYOID, .array_collid = (Oid) c->u[0], .element_typeid = TEXTOID, .elements = c->p[0], .location = -1};
@@ -589,7 +589,7 @@ static void exec_plan_d(int32 op, Bm25PgCall *c) {
 			cost_qual_eval(&q, c->p[2], c->p[0]);
 			*c = (Bm25PgCall) {.f = {q.per_tuple, rel->tuples, rel->rows, clauselist_selectivity(c->p[0], c->p[2], rel->relid, JOIN_INNER, NULL)}};
 		} else if (sub == 6)
-			c->i[1] = sift_limit(any_list_rows, 100000);
+			c->i[1] = sift_limit_or(any_list_rows, 100000);
 		else if (sub == 7 || sub == 11 || sub == 17) {
 			CustomPath *cp = sub == 7 ? makeNode(CustomPath) : (CustomPath *) c->p[0];
 			if (sub == 7) {

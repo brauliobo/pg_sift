@@ -111,32 +111,20 @@ pub(super) struct MergeIoCtx {
 }
 
 unsafe extern "C" {
-
-    pub(super) fn sift_granule_point_ints(
-        v: *const c_void,
-        col: c_int,
-        rows: *const u16,
-        n: u16,
-        out: *mut i64,
-        isnull: *mut bool,
-    );
-    pub(super) fn sift_granule_point_f8(
-        v: *const c_void,
-        col: c_int,
-        rows: *const u16,
-        n: u16,
-        out: *mut f64,
-        isnull: *mut bool,
-    );
-    pub(super) fn sift_granule_point_strs(
-        v: *const c_void,
-        col: c_int,
-        rows: *const u16,
-        n: u16,
-        out: *mut SiftStrCellC,
-    );
-
     fn pfree(ptr: *mut c_void);
+}
+
+pub(super) use crate::col::gran::tramps_b::{sift_granule_point_f8, sift_granule_point_ints};
+
+#[inline]
+pub(super) unsafe fn sift_granule_point_strs(
+    v: *const c_void,
+    col: c_int,
+    rows: *const u16,
+    n: u16,
+    out: *mut SiftStrCellC,
+) {
+    unsafe { crate::col::gran::tramps_b::sift_granule_point_strs(v, col, rows, n, out.cast()) };
 }
 
 pub(super) use crate::f2::preagg::common::MemoryContextDelete;

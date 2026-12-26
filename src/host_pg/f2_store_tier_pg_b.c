@@ -252,6 +252,7 @@ static void spi_read_ttl(void *arg)
 static void spi_read_all(void *arg)
 {
 	SpiReadBox *r = arg;
+	/* check-memory: allow bounded by tier policy catalog rows */
 	SiftTierPolicyRow *rows = MemoryContextAlloc(r->cx, Max((int) SPI_processed, 1) * sizeof(*rows));
 	r->n = (int) SPI_processed;
 	for (int i = 0; i < r->n; i++)
@@ -619,12 +620,12 @@ static void f2cv_pg_op_inner(int op, SiftF2CvOp *a)
 			volatile bool space = false;
 			while (i < pcxt->nworkers_launched)
 			{
-				PG_TRY();
+				SIFT_PG_TRY_QUIET();
 				{
 					(void) WaitForBackgroundWorkerShutdown(pcxt->worker[i].bgwhandle);
 					i++;
 				}
-				PG_CATCH();
+				SIFT_PG_CATCH_QUIET();
 				{
 					ErrorData *e;
 					MemoryContextSwitchTo((MemoryContext) a->p1);
@@ -632,7 +633,7 @@ static void f2cv_pg_op_inner(int op, SiftF2CvOp *a)
 					FlushErrorState();
 					space |= e->sqlerrcode == ERRCODE_DISK_FULL || e->sqlerrcode == ERRCODE_OUT_OF_MEMORY;
 				}
-				PG_END_TRY();
+				SIFT_PG_END_TRY_QUIET();
 			}
 			a->b0 = space;
 		}

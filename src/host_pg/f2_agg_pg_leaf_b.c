@@ -255,7 +255,7 @@ leaf_b_vis_stats(uint32 op, F2AggLeafArgs *a)
 			Relation	rel = (Relation) a->p[0];
 			SiftManifestPublish pub = sift_manifest_publish_lock(rel, LW_EXCLUSIVE);
 			volatile Buffer buf = InvalidBuffer;
-			SiftXlog	xbuf = {0};
+			SiftXlog   *xbuf = palloc0(sizeof(*xbuf));
 			uint32		holdoff = InterruptHoldoffCount;
 			PG_TRY();
 			{
@@ -263,18 +263,20 @@ leaf_b_vis_stats(uint32 op, F2AggLeafArgs *a)
 				const SiftColMetaPageData *cur = SIFT_COL_META(BufferGetPage(buf));
 				if (cur->manifest_version == a->u[0] && cur->common.format_minor >= SIFT_F2_FMT_2_4 && sift_col_meta_base_size(cur) + (Size) a->u[1] <= SIFT_PAGE_PAYLOAD)
 				{
-					xbuf = sift_xlog_start(rel);
-					sift_col_meta_tail_apply(sift_xlog_register(&xbuf, buf, 0), SIFT_F25_COL_SYNOPSIS, SIFT_META_TAIL_SYNOPSIS_MASK, (uint8 *) a->p[1], (Size) a->u[1], (Size) a->u[2], (Size) a->u[3]), buf = InvalidBuffer, sift_xlog_done(&xbuf), sift_meta_memo_inval(rel);
+					*xbuf = sift_xlog_start(rel);
+					sift_col_meta_tail_apply(sift_xlog_register(xbuf, buf, 0), SIFT_F25_COL_SYNOPSIS, SIFT_META_TAIL_SYNOPSIS_MASK, (uint8 *) a->p[1], (Size) a->u[1], (Size) a->u[2], (Size) a->u[3]), buf = InvalidBuffer, sift_xlog_done(xbuf), sift_meta_memo_inval(rel);
 				}
 				else
 					UnlockReleaseBuffer(buf), buf = InvalidBuffer;
 			}
 			PG_CATCH();
 			{
-				sift_xlog_catch_release(&xbuf, holdoff, buf), pub.lock ? sift_manifest_publish_unlock(pub) : (void) 0;
+				sift_xlog_catch_release(xbuf, holdoff, buf), pub.lock ? sift_manifest_publish_unlock(pub) : (void) 0;
+				pfree(xbuf);
 				PG_RE_THROW();
 			}
 			PG_END_TRY();
+			pfree(xbuf);
 			pub.lock ? sift_manifest_publish_unlock(pub) : (void) 0;
 		}
 		else if (w == 14)

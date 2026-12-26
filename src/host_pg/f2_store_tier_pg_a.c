@@ -726,7 +726,7 @@ static void store_pg_op_inner(int op, CStorePgOp *a)
 	{
 		a->u0 = (uint64) MaxHeapTuplesPerPage;
 		a->n0 = ParallelWorkerNumber;
-		a->u1 = (uint64) sift_limit(validation_tid_kb, 32);
+		a->u1 = (uint64) sift_limit_or(validation_tid_kb, 32);
 	}
 	else if (op == 58)
 	{

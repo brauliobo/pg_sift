@@ -57,12 +57,13 @@ unsafe extern "C" {
 
     pub fn sift_agg_vet_end(v: *mut c_void);
 
-    pub fn sift_shred_held_int(pay: *const c_char, len: u32, out: *mut i64) -> bool;
-
     pub fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void);
 
     // Guarded leaves in `src/host_pg/f2_agg_pg_unnest.c`:
 }
+
+#[allow(unused_imports)]
+pub use crate::col::shred::host_b::sift_shred_held_int;
 
 #[inline]
 pub unsafe fn sift_agg_star_joins_none(star: *const c_void) -> bool {

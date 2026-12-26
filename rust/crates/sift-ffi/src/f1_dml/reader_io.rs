@@ -92,7 +92,11 @@ fn rdr_wide_read_rs(
         t.wcxt[leaf] = mcxt_create_default(t.cxt)?;
     }
     mcxt_reset(t.wcxt[leaf])?;
-    let wd = WideDictGuard(sift_rs_f1_wide_dict_new(MAX_ALLOC_SIZE));
+    let wd_cap = unsafe {
+        crate::c_host::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64)
+            .max(1) as usize
+    };
+    let wd = WideDictGuard(sift_rs_f1_wide_dict_new(wd_cap));
     let b_data: *mut u32 = unsafe { rd_at(b_ptr, src_off::LBUF_DATA) };
     let b_isnull: *mut bool = unsafe { rd_at(b_ptr, src_off::LBUF_ISNULL) };
     let mut has_null = false;

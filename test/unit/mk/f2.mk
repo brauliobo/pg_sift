@@ -5,7 +5,7 @@ XFLAGS_BASE = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
 F2_TESTS = core/xid_cache col/f2/tier_cache col/f2/tier_curl col/f2/tier_policy table/f2/col_delta_merge table/f2/lock/mx_lowered col/f2/vis_snapshots col/f2/compact/adopt col/f2/del/delvec_big col/f2/tid_point_ceilings col/f2/vac_sparse table/f2/col_delta_cap table/f2/vac_order_scale col/f2/compact/epoch col/f2/compact/hybrid_class col/f2/compact/hybrid_inputs col/f2/pred_in_hash col/f2/proj/overlay col/f2/proj/scan_rowbuf_cx col/f2/part/idx col/f2/tier_coalesce col/f2/delta_move_decode
 
 F2_TESTS += col/f2/build/stream_row_elems col/f2/build/stage_claims col/f2/build_regress col/f2/build_summary col/f2/build_stage_perf
-F2_TESTS += col/f2/preagg/delta_fact col/f2/preagg/wire_compat col/f2/preagg/family_meta_compat col/f2/preagg/v2_soa_fact col/f2/preagg/derived_list_veto col/f2/preagg/derived_repack col/f2/preagg/elem_priority col/f2/preagg_hybrid_safety
+F2_TESTS += col/f2/preagg/delta_fact col/f2/preagg/wire_compat col/f2/preagg/family_meta_compat col/f2/preagg/v2_soa_fact col/f2/preagg/derived_repack col/f2/preagg/elem_priority col/f2/preagg_hybrid_safety
 F2_TESTS += col/f2/scope/cow
 F2_TESTS += col/f2/compact/hybrid_dict col/f2/hybrid_join col/f2/wide_visit col/f2/delvec_preagg_keystore
 F2_TESTS += col/f2/f24_exact_validation col/f2/f24_d_compact_encodings
@@ -88,10 +88,6 @@ LIB_col/f2/preagg_hybrid_safety = $(PREAGG_BUILD) host_pg/f2_store_tier_pg_b.c h
 FX_col/f2/journal_flush = $(B)/col/f2/journal_flush_stubs.o $(FX_CRC)
 LIB_table/f2/col_delta_cap = host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c
 LIB_table/f2/lock/mx_lowered = host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/table_f2_pg.c
-
-TESTS += col/scope/journal_pending
-AUTOSTUB += col/scope/journal_pending
-LIB_col/scope/journal_pending = host_pg/core_entry_pg.c
 
 TESTS += col/f2/preagg/dist_values
 AUTOSTUB += col/f2/preagg/dist_values

@@ -1,4 +1,4 @@
-//! Exact C ABI struct mirrors and thin leaf externs for Wave 2 storage,
+//! Exact C ABI struct mirrors and thin leaf externs for scope storage,
 //! COW root, tail relocation, and build-scan runtime modules.
 
 #[cfg(feature = "testing")]

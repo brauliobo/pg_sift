@@ -163,10 +163,13 @@ unsafe extern "C" {
 
     fn bms_free(a: *mut c_void);
 
-    fn sift_part_dicts_verify(rel: *mut c_void, part: *mut c_void);
-
     fn ReadNextFullTransactionId() -> u64;
 
+}
+
+#[inline]
+unsafe fn sift_part_dicts_verify(rel: *mut c_void, part: *mut c_void) {
+    unsafe { crate::col::gran::tramps_b::sift_part_dicts_verify(rel, part.cast_const()) };
 }
 
 use crate::f2::preagg::common::MemoryContextDelete;

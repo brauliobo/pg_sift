@@ -2,6 +2,7 @@
  * host_pg/bm25_pg_c.c - Consolidated thin PG leaf primitives, CustomScan and
  * SQL trampolines for BM25 Slice A Exec (cscan, keyed, fallback, funcs).
  */
+/* check-memory: allow-allocs arrays follow query key count (<= INDEX_MAX_KEYS) */
 #include "host_pg/bm25_pg_a_scan.h"
 #include <math.h>
 #include "access/table.h"

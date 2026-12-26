@@ -85,22 +85,20 @@ static void
 leaf_a_phase_visit(int which)
 {
 #ifdef SIFT_TESTING
-#define PV(id, s, m) {id, sift_resource_id(s, m, count)}
 	static const struct
 	{
 		int			id;
 		SiftResourceId res;
 	} tbl[] = {
-		PV(1, col_agg_totals, totals_begin_visits), PV(2, col_agg_totals, spec_eligible_visits), PV(3, col_agg_totals, bind_part_visits), PV(4, col_agg_totals, try_granule_visits), PV(10, col_pred_membership, pred_hash_fill_visits), PV(11, col_pred_membership, pred_set_build_visits),
-		PV(12, col_pred_membership, pred_i64_set_visits), PV(13, col_pred_membership, pred_sets_alloc_visits), PV(14, col_pred_membership, unique_ints_visits), PV(20, agg_hybrid_arrays, query_insert_visits), PV(21, agg_hybrid_arrays, query_grow_visits), PV(22, agg_projection_merge, proj_merge_new_visits),
-		PV(23, agg_projection_merge, proj_merge_add_visits), PV(24, agg_projection_merge, proj_topk_add_visits), PV(25, agg_projection_merge, kept_copy_visits), PV(30, col_preagg_overlay, adjust_part_visits), PV(31, col_preagg_overlay, append_row_visits), PV(32, col_preagg_overlay, changed_rows_visits),
-		PV(33, col_preagg_overlay, correction_view_visits), PV(34, col_preagg_overlay, fold_global_visits), PV(35, col_preagg_overlay, live_parts_visits), PV(36, col_preagg_overlay, part_baseline_visits), PV(37, col_preagg_overlay, preagg_live_visits), PV(38, col_preagg_overlay, predicate_rows_visits),
-		PV(39, col_preagg_overlay, prepare_live_visits), PV(40, col_preagg_overlay, live_apply_visits), PV(50, agg_scope_map, scope_map_dim_emit_visits), PV(51, agg_scope_buffer, merge_sort_begin_visits), PV(52, agg_summary_stage, agg_two_scope_level_visits), PV(53, agg_summary_stage, two_scope_collect_period_visits),
-		PV(54, agg_summary_stage, collect_span_cube_visits), PV(55, agg_summary_stage, collect_dim_groups_visits), PV(56, agg_summary_stage, collect_flat_group_visits), PV(57, agg_summary_stage, stage_members_visits), PV(58, agg_summary_stage, two_scope_emit_groups_visits), PV(59, agg_summary_stage, emit_one_target_visits),
-		PV(60, col_unnest_schedule, par_plan_stream_visits), PV(61, col_unnest_schedule, par_morsel_stream_visits), PV(62, agg_two_stream_specs, stream_specs_visits), PV(63, agg_two_stream_specs, stream_spec_ok_visits), PV(64, agg_two_stream_specs, stream_arm_visits), PV(65, agg_topn_frontier, part_of_visits),
-		PV(66, agg_topn_frontier, expand_partition_visits), PV(67, agg_topn_frontier, f2_agg_topn_open_visits), PV(68, col_journal_lookup_mvcc, preagg_read_zones_visits), PV(69, col_lookup_raw_copy, source_view_visits), PV(70, col_lookup_validation, validation_cache_visits),
+		{1, sift_resource_id(col_agg_totals, totals_begin_visits, count)}, {2, sift_resource_id(col_agg_totals, spec_eligible_visits, count)}, {3, sift_resource_id(col_agg_totals, bind_part_visits, count)}, {4, sift_resource_id(col_agg_totals, try_granule_visits, count)}, {10, sift_resource_id(col_pred_membership, pred_hash_fill_visits, count)}, {11, sift_resource_id(col_pred_membership, pred_set_build_visits, count)},
+		{12, sift_resource_id(col_pred_membership, pred_i64_set_visits, count)}, {13, sift_resource_id(col_pred_membership, pred_sets_alloc_visits, count)}, {14, sift_resource_id(col_pred_membership, unique_ints_visits, count)}, {20, sift_resource_id(agg_hybrid_arrays, query_insert_visits, count)}, {21, sift_resource_id(agg_hybrid_arrays, query_grow_visits, count)}, {22, sift_resource_id(agg_projection_merge, proj_merge_new_visits, count)},
+		{23, sift_resource_id(agg_projection_merge, proj_merge_add_visits, count)}, {24, sift_resource_id(agg_projection_merge, proj_topk_add_visits, count)}, {25, sift_resource_id(agg_projection_merge, kept_copy_visits, count)}, {30, sift_resource_id(col_preagg_overlay, adjust_part_visits, count)}, {31, sift_resource_id(col_preagg_overlay, append_row_visits, count)}, {32, sift_resource_id(col_preagg_overlay, changed_rows_visits, count)},
+		{33, sift_resource_id(col_preagg_overlay, correction_view_visits, count)}, {34, sift_resource_id(col_preagg_overlay, fold_global_visits, count)}, {35, sift_resource_id(col_preagg_overlay, live_parts_visits, count)}, {36, sift_resource_id(col_preagg_overlay, part_baseline_visits, count)}, {37, sift_resource_id(col_preagg_overlay, preagg_live_visits, count)}, {38, sift_resource_id(col_preagg_overlay, predicate_rows_visits, count)},
+		{39, sift_resource_id(col_preagg_overlay, prepare_live_visits, count)}, {40, sift_resource_id(col_preagg_overlay, live_apply_visits, count)}, {50, sift_resource_id(agg_scope_map, scope_map_dim_emit_visits, count)}, {51, sift_resource_id(agg_scope_buffer, merge_sort_begin_visits, count)}, {52, sift_resource_id(agg_summary_stage, agg_two_scope_level_visits, count)}, {53, sift_resource_id(agg_summary_stage, two_scope_collect_period_visits, count)},
+		{54, sift_resource_id(agg_summary_stage, collect_span_cube_visits, count)}, {55, sift_resource_id(agg_summary_stage, collect_dim_groups_visits, count)}, {56, sift_resource_id(agg_summary_stage, collect_flat_group_visits, count)}, {57, sift_resource_id(agg_summary_stage, stage_members_visits, count)}, {58, sift_resource_id(agg_summary_stage, two_scope_emit_groups_visits, count)}, {59, sift_resource_id(agg_summary_stage, emit_one_target_visits, count)},
+		{60, sift_resource_id(col_unnest_schedule, par_plan_stream_visits, count)}, {61, sift_resource_id(col_unnest_schedule, par_morsel_stream_visits, count)}, {62, sift_resource_id(agg_two_stream_specs, stream_specs_visits, count)}, {63, sift_resource_id(agg_two_stream_specs, stream_spec_ok_visits, count)}, {64, sift_resource_id(agg_two_stream_specs, stream_arm_visits, count)}, {65, sift_resource_id(agg_topn_frontier, part_of_visits, count)},
+		{66, sift_resource_id(agg_topn_frontier, expand_partition_visits, count)}, {67, sift_resource_id(agg_topn_frontier, f2_agg_topn_open_visits, count)}, {68, sift_resource_id(col_journal_lookup_mvcc, preagg_read_zones_visits, count)}, {69, sift_resource_id(col_lookup_raw_copy, source_view_visits, count)}, {70, sift_resource_id(col_lookup_validation, validation_cache_visits, count)},
 	};
-#undef PV
 	for (size_t i = 0; i < lengthof(tbl); i++)
 	{
 		if (tbl[i].id == which)

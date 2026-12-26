@@ -1,4 +1,4 @@
-//! Unified Rust leaf wrappers & migrated orchestration for Wave-33 F2 Agg (non-F2AS).
+//! Unified Rust leaf wrappers & migrated orchestration for Format 2 aggregate execution (non-F2AS).
 
 pub(crate) mod cells_map;
 pub(crate) mod cost_unit;

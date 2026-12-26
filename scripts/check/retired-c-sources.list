@@ -2194,6 +2194,7 @@ src/col/r3_col_pg.c
 src/col/r3_track_hear_pg.c
 src/col/schema.c
 src/col/scope/decl.c
+src/col/scope/decl.h
 src/col/scope/guard.c
 src/col/scope/guard_host.c
 src/col/scope/journal.c
@@ -2699,6 +2700,12 @@ src/host_pg/bm25_host_io.c
 src/host_pg/bm25_host_par.c
 src/host_pg/bm25_host_spool.c
 src/host_pg/bm25_maint.c
+src/host_pg/bm25_pg_a_ext.c
+src/host_pg/bm25_pg_a_facet.c
+src/host_pg/bm25_pg_a_fb.c
+src/host_pg/bm25_pg_a_scan.c
+src/host_pg/bm25_pg_b_ext.c
+src/host_pg/bm25_pg_b_maint.c
 src/host_pg/bm25_plan.c
 src/host_pg/bm25_plan_attr.c
 src/host_pg/bm25_plan_match.c
@@ -2715,7 +2722,11 @@ src/host_pg/bm25_wbuf.c
 src/host_pg/bm25_wread.c
 src/host_pg/col_f1_test_op.c
 src/host_pg/col_f1_test_pg.c
+src/host_pg/col_fold.c
+src/host_pg/col_names.c
 src/host_pg/col_scope_journal.c
+src/host_pg/col_shred_pg.c
+src/host_pg/col_track.c
 src/host_pg/core_cache_prog.c
 src/host_pg/core_f1_lane_tomb_ext2_pg.c
 src/host_pg/core_f1_lane_tomb_ext_pg.c
@@ -2773,7 +2784,11 @@ src/host_pg/core_worker_par.c
 src/host_pg/core_worker_par_ext.c
 src/host_pg/f1_live_bridge.c
 src/host_pg/f1_pg.c
+src/host_pg/f1_pg_build_choices.c
 src/host_pg/f1_pg_eng.c
+src/host_pg/f1_pg_eng_gorder.c
+src/host_pg/f1_pg_eng_unnest_a.c
+src/host_pg/f1_pg_hooks_a.c
 src/host_pg/f1_pg_merge.c
 src/host_pg/f1_pg_merge_ext.c
 src/host_pg/f1_pg_rollup.c
@@ -3181,9 +3196,11 @@ src/table/f2/col_delta/watch.c
 src/table/f2/col_delta/xlog.c
 src/table/f2/cost_hook.c
 src/table/f2/ddl.c
+src/table/f2/ddl.h
 src/table/f2/ddl_pg.c
 src/table/f2/defaults.c
 src/table/f2/dml.c
+src/table/f2/dml.h
 src/table/f2/dml_pg.c
 src/table/f2/dml_pg_ext.c
 src/table/f2/fetch.c
@@ -3224,6 +3241,7 @@ src/table/f2/row/state.c
 src/table/f2/row/state.h
 src/table/f2/sample.c
 src/table/f2/scan.c
+src/table/f2/scan.h
 src/table/f2/scan_parallel.c
 src/table/f2/scan_pg.c
 src/table/f2/scan_pg_ext.c

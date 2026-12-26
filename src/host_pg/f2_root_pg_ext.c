@@ -713,7 +713,7 @@ f2e_scan_storage_exec(int32 op, F2rCall *c)
 			}
 		case 100: return (sift_cache_register(&loc_tid_index_kind), f2_gbuf_register_invalidation(), 0);
 		case 101: return (su4(c->u, RelationGetRelid(rel), sift_f2_rel_hash(rel), 0, 0), c->b[0] = rel->rd_rel->relkind == RELKIND_INDEX, 0);
-		case 102: return (c->u[0] = (Size) sift_limit(tid_index_max, 64), 0);
+		case 102: return (c->u[0] = (Size) sift_limit_or(tid_index_max, 64), 0);
 		case 103: return !((SiftF2PartPin *) c->p[0])->uncached ? (sift_cache_resync_context(((SiftF2PartPin *) c->p[0])->cx), !sift_cache_commit() ? (sift_f2_pin_uncache(c->p[0]), 0) : 0) : 0;
 		case 105: return (c->p[1] = sift_f2_rel(rel), 0);
 		case 111: return c->i[0] == 0 ? (c->p[6] = ((SiftF2GranuleLoader) c->p[5])(rel, c->p[1], c->p[2], (uint32) c->u[0]), 0) : c->i[0] == 1 ? (c->b[0] = ((SiftF2GranuleVisit) c->p[4])(c->p[0], c->p[1], c->p[2], c->p[3]), 0) : (c->b[0] = ((SiftF2RowAccept) c->p[3])(c->p[0], c->p[1], (int) c->i[1], c->p[2]), 0);
@@ -817,7 +817,16 @@ f2e_scan_storage_exec(int32 op, F2rCall *c)
 				for (int k = 0; k < pt->npreds; k++)
 					if (!c->p[2] || !((const bool *) c->p[2])[k])
 						((bool *) c->p[3])[pt->preds[k].col] = true;
-				return (Size) c->u[0] > slot->slab_cap ? (slot->slab ? (pfree(slot->slab), 0) : 0, slot->slab = MemoryContextAllocAligned(c->p[0], slot->slab_cap = (Size) c->u[0], SIFT_ARENA_ALIGN, MCXT_ALLOC_HUGE), 0) : 0;
+				if ((Size) c->u[0] > slot->slab_cap)
+				{
+					void	   *ns = MemoryContextAllocAligned(c->p[0], (Size) c->u[0], SIFT_ARENA_ALIGN, MCXT_ALLOC_HUGE);
+
+					if (slot->slab)
+						pfree(slot->slab);
+					slot->slab = ns;
+					slot->slab_cap = (Size) c->u[0];
+				}
+				return 0;
 			}
 		case 131: return (pin_replay_one(rel, c->p[1], c->p[2], c->p[3], c->p[4], c->p[5], (uint32) c->u[0], c->p[6]), 0);
 		case 132:

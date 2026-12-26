@@ -1,4 +1,4 @@
-//! Unified flat PG C-API leaf bridge for Wave-33 F2 Agg (non-F2AS).
+//! Unified flat PG C-API leaf bridge for Format 2 aggregate execution (non-F2AS).
 //!
 //! All throwing PostgreSQL C-API calls across `f2e_f2agg_ffi`, `r3_f2su_ffi`,
 //! `f2f_scope_unnest_ffi`, and `r3_f2as_ffi::{agg_two_*,proj_sort_open}` route through

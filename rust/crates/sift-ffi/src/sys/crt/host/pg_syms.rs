@@ -391,13 +391,7 @@ unsafe extern "C" {
     // ---- Untouched C-module functions & globals ----
     pub(crate) static mut sift_catalog_state: c_int;
     pub(crate) fn sift_col_track_init();
-    pub(crate) fn sift_col_ric_record(relid: u32, col_am: u32);
     pub(crate) fn sift_col_track_dropping(indexid: u32, heapid: u32, concurrent: bool);
-    pub(crate) fn sift_col_alter_check(idx: *mut c_void, before: usize);
-    pub(crate) fn sift_col_is_index(rel: *mut c_void) -> bool;
-    pub(crate) fn sift_col_is_scope_journal(rel: *mut c_void) -> bool;
-    pub(crate) fn sift_col_is_index_oid(relid: u32) -> bool;
-    pub(crate) fn sift_keystore_follow_owner(heapid: u32);
     pub(crate) fn sift_tbl_is_table(rel: *mut c_void) -> bool;
     pub(crate) static sift_f2_inspect_ops: u8;
     pub(crate) static sift_f1_table_inspect_ops: u8;
@@ -473,3 +467,9 @@ pub(crate) unsafe fn sift_page_set_used(page: *mut c_void, used: u16) {
         *page.cast::<u8>().add(12).cast::<u16>() = 24u16.wrapping_add(used);
     }
 }
+
+pub(crate) use crate::col::am::tramps::sift_col_is_scope_journal;
+pub(crate) use crate::col::am::tramps_b::{sift_col_is_index, sift_col_is_index_oid};
+pub(crate) use crate::col::am::tramps_c::sift_col_alter_check;
+pub(crate) use crate::col::ks_host_b::sift_keystore_follow_owner;
+pub(crate) use crate::col::track::host::sift_col_ric_record;

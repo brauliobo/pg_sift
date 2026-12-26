@@ -379,10 +379,9 @@ pub(crate) use sift_f2_def_map_key as sift_pg_def_map_key;
 pub(crate) use sift_scope_time_leaf as sift_pg_scope_time_leaf;
 
 #[allow(dead_code)]
-unsafe extern "C" {
-
-    pub(crate) fn sift_scope_time_leaf(cols: *const CColDef, ncols: i32) -> i32;
-
+#[inline]
+pub(crate) unsafe fn sift_scope_time_leaf(cols: *const CColDef, ncols: i32) -> i32 {
+    unsafe { crate::col::scope::tramps::sift_scope_time_leaf(cols.cast(), ncols) }
 }
 
 #[allow(dead_code)]

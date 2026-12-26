@@ -268,11 +268,10 @@ pub(crate) use crate::f2::scope::exec::run::r3_compat::{
 unsafe extern "C" {
     pub fn sift_f2_rel_hash(a0: *mut core::ffi::c_void) -> u32;
     pub fn sift_scope_am_owner(a0: *const core::ffi::c_void) -> *mut core::ffi::c_void;
-    pub fn sift_scope_pairs_multiset(
-        a0: *mut core::ffi::c_void,
-        a1: *const core::ffi::c_void,
-    ) -> bool;
 }
+
+#[allow(dead_code)]
+pub use crate::col::scope::tramps::sift_scope_pairs_multiset;
 
 // Deduplicated domain constants.
 pub const DATEVAL_NOBEGIN: i32 = i32::MIN;

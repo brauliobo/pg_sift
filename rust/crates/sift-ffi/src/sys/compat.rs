@@ -1,4 +1,4 @@
-//! Transitional module aliases preserving legacy Wave-1 module paths
+//! Transitional module aliases preserving legacy module paths
 //! (`core_runtime`, `r3_core_ffi`, `r3_csys_ffi`, `maint_pg_ffi`, `tbc_rest_ffi`).
 
 /// Transitional alias module preserving `crate::core_runtime::*` paths.

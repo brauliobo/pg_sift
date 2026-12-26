@@ -633,7 +633,8 @@ static int fold_col_for(SiftSrcFold *f, SiftAggCol c, bool takes_nan, int gate) 
 	int attno = sift_agg_col_batch_attno(&c), vatt = sift_agg_col_input_attno(&c), slot = 0;
 	bool is_new = false;
 	SIFT_INVARIANT((c.attno > 0 || c.attno == SIFT_AGG_SCORE_ATTNO || sift_agg_attno_found(c.attno) >= 0) && cls != SAGG_C_NONE, "column %d of relation %s is not one the source fold reads", c.attno, sift_rel_label(f->a.spec->relid));
-	SIFT_RS_CALL(NULL, sift_rs_srcfold_add_col(f->rs, attno, c.jmember, (int) cls, takes_nan, gate, vatt, c.jsonb_cast, c.jint, sift_agg_vatt_raises(vatt), fold_reads_vatt((Node *) f->a.spec->vqual, &vatt), f->in.ncols, &slot, &is_new, &_sift_eb));
+	bool reads_vatt = fold_reads_vatt((Node *) f->a.spec->vqual, &vatt);
+	SIFT_RS_CALL(NULL, sift_rs_srcfold_add_col(f->rs, attno, c.jmember, (int) cls, takes_nan, gate, vatt, c.jsonb_cast, c.jint, sift_agg_vatt_raises(vatt), reads_vatt, f->in.ncols, &slot, &is_new, &_sift_eb));
 	if (is_new)
 		f->in.col[f->in.ncols++] = (SiftAggInCol) {.attno = attno, .typid = c.typid, .scale = c.scale, .path = c.jmember > 0 ? sift_agg_member_path(f->a.spec, c.jmember) : NIL, .numeric_match = c.jmember > 0 ? sift_agg_member_numeric_match(f->a.spec, c.jmember) : NULL, .type = cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : cls == SAGG_C_DATUM ? SVEC_DATUM : SVEC_I64, .jsonb_cast = c.jsonb_cast, .jint = c.jint};
 	return slot;

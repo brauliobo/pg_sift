@@ -20,6 +20,7 @@ hits() {
 		$candidate =~ s/\b(?:copy_v1_slot|sift_rs_deps_writer_copy_v1)\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-part/src/lookup_deps_writer\.rs|rust/crates/sift-ffi/src/f2/storage/lookup/deps_writer\.rs|src/col/f2/lookup/deps_write\.c)$};
 		$candidate =~ s/\bv1_sz\b/ /g if $path eq "rust/crates/sift-f2-preagg/src/corr_apply.rs";
 		$candidate =~ s/\bv1_out\b/ /g if $path eq "rust/crates/sift-ffi/src/r3_f2as_ffi/agg_two_fill_ffi.rs";
+		$candidate =~ s/\bv1_attno\b/ /g if $path eq "rust/crates/sift-ffi/src/unnest_pg/cells_two.rs";
 		my $format1 = qr{
 			(?:^|[^[:alnum:]])v1_ | _v1\b | _v1_ | /v1(?:/|$) | \bv1/
 			| (?i:\b(?:sift|engine|format[ -]?1|format)\s+v1\b|\.name\s*=\s*"v1")

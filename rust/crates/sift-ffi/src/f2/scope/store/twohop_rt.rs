@@ -88,13 +88,11 @@ pub(super) unsafe fn sift_pg_w5b_mem_end(mem: *mut c_void) {
     unsafe { sift_mem_end(mem.cast()) };
 }
 
-#[allow(dead_code)]
-unsafe extern "C" {
-    fn sift_scope_hop_journal(rel: *mut c_void, hop: i32, a: i16, b: i16, btree: u32) -> u32;
-    fn sift_scope_journal_index(rel: *mut c_void, a: i16, b: i16, btree: u32) -> u32;
-}
-use sift_scope_hop_journal as sift_pg_w5b_hop_journal;
-use sift_scope_journal_index as sift_pg_w5b_journal_index;
+#[allow(unused_imports)]
+use crate::col::scope::tramps::{
+    sift_scope_hop_journal as sift_pg_w5b_hop_journal,
+    sift_scope_journal_index as sift_pg_w5b_journal_index,
+};
 
 /// Replaces `sift_f2s_join_via_step` (`src/col/f2/scope/twohop.c`).
 pub(crate) fn sift_f2s_join_via_step(emit_keys: bool) {

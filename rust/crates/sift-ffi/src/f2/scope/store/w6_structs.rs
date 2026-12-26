@@ -1,4 +1,4 @@
-//! Shared C-ABI struct layouts and exported telemetry globals for Wave 6
+//! Shared C-ABI struct layouts and exported telemetry globals for scope runtime
 //! (`am_rt`, `bridge_rt`, `test_rt`, `build_rt`, `refresh_main_rt`,
 //! `build_fused_rt`, `build_par_rt`).
 

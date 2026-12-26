@@ -40,7 +40,11 @@ typedef struct TrialRefusal
 	double		scan, normal;
 } TrialRefusal;
 
-typedef struct SavedArms { List *arms, *deferred; } SavedArms;
+typedef struct SavedArms
+{
+	List	   *arms;
+	List	   *deferred;
+} SavedArms;
 
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): add_path takes paths this close as costing the same */
 #define PG_COST_FUZZ	1.01

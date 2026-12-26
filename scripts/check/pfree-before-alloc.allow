@@ -1,18 +1,3 @@
 # scripts/check/pg-struct.py: the pfree_before_alloc and regrow_cap_before_alloc sites that predate the check (FILE<TAB>FUNCTION<TAB>EXPRESSION); fix one and remove its row, never add one
 src/agg/bytes.h	sift_bytes_room	b->cap
-src/agg/datum.c	key_dict_room	g->dict_cap
-src/agg/datum.c	key_dict_room	g->dict_code
-src/agg/datum.c	key_dict_room	g->dict_seen
-src/col/f2/cluster.c	collect_partition	cp->cap
-src/col/f2/compact/compact.c	sink_output	s->cap
-src/col/f2/cube/test/core.c	scenario_tstride	sec.data
-src/col/f2/cube/test/stream_merge.c	build_synth_obj	sb.data
-src/col/f2/pin_win.c	slab_for	sl->slab
-src/col/f2/pin_win.c	slab_for	sl->slab_cap
-src/col/f2/tier/curl.c	grow_append	a->x->grow_cap
-src/col/f2/write.c	record_dead	dead->cap
 src/core/f1/store/store.h	sift_extlist_add	l->cap
-src/core/f1/store/test_am.c	build_cb	bs->max
-src/core/f2/fsm/chain.c	add_page	d->maxpages
-src/core/f2/fsm/fsm.c	sift_fsm_extvec_add	e->max
-src/core/f2/manifest/manifest.c	sift_mf_blk_add	b->max

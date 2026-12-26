@@ -1,5 +1,5 @@
 /*
- * host_pg/bm25_pg_a.h - Shared POD structs and leaf macros for Wave-32 BM25 Slice A.
+ * host_pg/bm25_pg_a.h - Shared POD structs and leaf macros for BM25 Slice A.
  */
 #ifndef SIFT_BM25_PG_A_H
 #define SIFT_BM25_PG_A_H

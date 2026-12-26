@@ -722,48 +722,46 @@ static void
 cf2_phase_visit(uint32 group, uint32 id)
 {
 #ifdef SIFT_TESTING
-#define R(a, b) sift_resource_id(a, b, count)
 	if (group == 0)
 	{
 		static const SiftResourceId f[] = {
-			R(core_fsm_reclaim, fsm_queue_summarize_visits), R(core_fsm_reclaim, fsm_xlog_release_own_visits), R(core_fsm_directory, reclaim_head_visits), R(core_fsm_directory, fsm_reclaim_batch_visits), R(core_fsm_directory, queue_head_record_visits), R(core_manifest_retire, fsm_stage_batch_visits), R(core_manifest_retire, fence_batch_visits), R(core_manifest_retire, fsm_attach_batches_visits), R(core_fsm_reclaim, orphan_runs_visits), R(core_fsm_reclaim, release_orphans_visits), R(col_tail_rehome, fsm_rehome_cut_visits), R(core_fsm_reclaim, note_page_visits),
-			R(core_fsm_directory, read_tree_visits), R(core_fsm_directory, fsm_queue_load_visits), R(core_fsm_directory, fsm_queue_select_visits), R(core_fsm_reclaim, queue_summary_visits), R(core_fsm_reclaim, fsm_quarantine_refresh_visits), R(core_fsm_directory, repair_path_visits), R(core_fsm_directory, write_tree_visits), R(core_fsm_reclaim, fsm_coalesce_classes_visits), R(core_fsm_reclaim, fsm_coalesce_classes_visits),
+			sift_resource_id(core_fsm_reclaim, fsm_queue_summarize_visits, count), sift_resource_id(core_fsm_reclaim, fsm_xlog_release_own_visits, count), sift_resource_id(core_fsm_directory, reclaim_head_visits, count), sift_resource_id(core_fsm_directory, fsm_reclaim_batch_visits, count), sift_resource_id(core_fsm_directory, queue_head_record_visits, count), sift_resource_id(core_manifest_retire, fsm_stage_batch_visits, count), sift_resource_id(core_manifest_retire, fence_batch_visits, count), sift_resource_id(core_manifest_retire, fsm_attach_batches_visits, count), sift_resource_id(core_fsm_reclaim, orphan_runs_visits, count), sift_resource_id(core_fsm_reclaim, release_orphans_visits, count), sift_resource_id(col_tail_rehome, fsm_rehome_cut_visits, count), sift_resource_id(core_fsm_reclaim, note_page_visits, count),
+			sift_resource_id(core_fsm_directory, read_tree_visits, count), sift_resource_id(core_fsm_directory, fsm_queue_load_visits, count), sift_resource_id(core_fsm_directory, fsm_queue_select_visits, count), sift_resource_id(core_fsm_reclaim, queue_summary_visits, count), sift_resource_id(core_fsm_reclaim, fsm_quarantine_refresh_visits, count), sift_resource_id(core_fsm_directory, repair_path_visits, count), sift_resource_id(core_fsm_directory, write_tree_visits, count), sift_resource_id(core_fsm_reclaim, fsm_coalesce_classes_visits, count), sift_resource_id(core_fsm_reclaim, fsm_coalesce_classes_visits, count),
 		};
 		if (id >= 1 && id <= lengthof(f))
 			sift_phase_visit(f[id - 1]);
 		if (id == 9)
-			sift_phase_visit(R(core_fsm_reclaim, add_orphans_visits));
+			sift_phase_visit(sift_resource_id(core_fsm_reclaim, add_orphans_visits, count));
 		if (id == 20 || id == 21)
-			sift_phase_visit(R(core_fsm_reclaim, coalesce_visits));
+			sift_phase_visit(sift_resource_id(core_fsm_reclaim, coalesce_visits, count));
 		if (id == 21)
-			sift_phase_visit(R(core_fsm_reclaim, cut_into_classes_visits));
+			sift_phase_visit(sift_resource_id(core_fsm_reclaim, cut_into_classes_visits, count));
 	}
 	else if (group == 1)
 	{
 		static const SiftResourceId m[] = {
-			R(core_manifest_inspect, mf_read_image_visits), R(core_manifest_inspect, mf_read_page_visits), R(core_manifest_publish, mf_publish_visits), R(core_manifest_retire, discard_staged_visits), R(core_manifest_retire, mf_retire_init_visits), R(core_manifest_retire, mf_prepare_retire_visits), R(core_manifest_publish, edit_parts_visits), R(core_manifest_publish, manifest_batch_begin_visits), R(core_manifest_publish, batch_current_visits), R(core_manifest_publish, retire_list_visits), R(core_manifest_publish, manifest_batch_end_visits), R(core_manifest_inspect, manifest_check_visits), R(core_manifest_ownership, walk_root_visits),
-			R(core_manifest_ownership, walk_node_visits), R(core_manifest_inspect, check_owner_slots_visits), R(core_manifest_stream, source_delta_visits), R(core_manifest_stream, source_edit_visits), R(core_manifest_stream, source_next_visits), R(core_manifest_ownership, append_edit_visits), R(core_manifest_publish, mf_batch_owners_visits), R(core_manifest_ownership, prepare_owners_visits), R(core_manifest_ownership, sort_edits_visits), R(core_manifest_ownership, apply_page_visits), R(core_manifest_ownership, rewrite_node_visits), R(col_derived_inputs, ensure_inputs_visits),
+			sift_resource_id(core_manifest_inspect, mf_read_image_visits, count), sift_resource_id(core_manifest_inspect, mf_read_page_visits, count), sift_resource_id(core_manifest_publish, mf_publish_visits, count), sift_resource_id(core_manifest_retire, discard_staged_visits, count), sift_resource_id(core_manifest_retire, mf_retire_init_visits, count), sift_resource_id(core_manifest_retire, mf_prepare_retire_visits, count), sift_resource_id(core_manifest_publish, edit_parts_visits, count), sift_resource_id(core_manifest_publish, manifest_batch_begin_visits, count), sift_resource_id(core_manifest_publish, batch_current_visits, count), sift_resource_id(core_manifest_publish, retire_list_visits, count), sift_resource_id(core_manifest_publish, manifest_batch_end_visits, count), sift_resource_id(core_manifest_inspect, manifest_check_visits, count), sift_resource_id(core_manifest_ownership, walk_root_visits, count),
+			sift_resource_id(core_manifest_ownership, walk_node_visits, count), sift_resource_id(core_manifest_inspect, check_owner_slots_visits, count), sift_resource_id(core_manifest_stream, source_delta_visits, count), sift_resource_id(core_manifest_stream, source_edit_visits, count), sift_resource_id(core_manifest_stream, source_next_visits, count), sift_resource_id(core_manifest_ownership, append_edit_visits, count), sift_resource_id(core_manifest_publish, mf_batch_owners_visits, count), sift_resource_id(core_manifest_ownership, prepare_owners_visits, count), sift_resource_id(core_manifest_ownership, sort_edits_visits, count), sift_resource_id(core_manifest_ownership, apply_page_visits, count), sift_resource_id(core_manifest_ownership, rewrite_node_visits, count), sift_resource_id(col_derived_inputs, ensure_inputs_visits, count),
 		};
 		if (id >= 1 && id <= lengthof(m))
 			sift_phase_visit(m[id - 1]);
 		if (id == 22)
 		{
-			sift_phase_visit(R(core_manifest_ownership, flush_run_visits));
-			sift_phase_visit(R(core_manifest_ownership, merge_pair_visits));
-			sift_phase_visit(R(core_manifest_ownership, advance_visits));
+			sift_phase_visit(sift_resource_id(core_manifest_ownership, flush_run_visits, count));
+			sift_phase_visit(sift_resource_id(core_manifest_ownership, merge_pair_visits, count));
+			sift_phase_visit(sift_resource_id(core_manifest_ownership, advance_visits, count));
 		}
 	}
 	else if (group == 2)
 	{
-		static const SiftResourceId r[] = {R(core_fsm_reclaim, repack_lists_visits), R(core_fsm_reclaim, plan_slab_move_visits), R(core_fsm_reclaim, finish_run_visits), R(core_fsm_reclaim, fsm_sort_begin_visits), R(core_fsm_reclaim, split_runs_visits), R(core_fsm_reclaim, fsm_queue_summarize_visits), R(core_fsm_reclaim, fsm_repack_lists_newlog_try_visits), R(core_fsm_reclaim, fsm_repack_write_try_visits)};
+		static const SiftResourceId r[] = {sift_resource_id(core_fsm_reclaim, repack_lists_visits, count), sift_resource_id(core_fsm_reclaim, plan_slab_move_visits, count), sift_resource_id(core_fsm_reclaim, finish_run_visits, count), sift_resource_id(core_fsm_reclaim, fsm_sort_begin_visits, count), sift_resource_id(core_fsm_reclaim, split_runs_visits, count), sift_resource_id(core_fsm_reclaim, fsm_queue_summarize_visits, count), sift_resource_id(core_fsm_reclaim, fsm_repack_lists_newlog_try_visits, count), sift_resource_id(core_fsm_reclaim, fsm_repack_write_try_visits, count)};
 		if (id < lengthof(r))
 			sift_phase_visit(r[id]);
 		if (id == 3)
-			sift_phase_visit(R(core_fsm_reclaim, merge_runs_visits));
+			sift_phase_visit(sift_resource_id(core_fsm_reclaim, merge_runs_visits, count));
 	}
 	else if (group == 3)
-		sift_phase_visit(id == 0 ? R(core_cache_eviction, col_delta_part_map_unref_visits) : R(core_cache_eviction, col_delta_part_map_ref_visits));
-#undef R
+		sift_phase_visit(id == 0 ? sift_resource_id(core_cache_eviction, col_delta_part_map_unref_visits, count) : sift_resource_id(core_cache_eviction, col_delta_part_map_ref_visits, count));
 #else
 	(void) group;
 	(void) id;
@@ -835,7 +833,7 @@ sift_core_f2_pg_query(uint32 op, SiftCoreF2PgArgs *a)
 		(void) pg_atomic_fetch_add_u64(sift_part_cd_append_counter(&rel->rd_locator, a->n[0]), 1);
 	}
 	else if (op == 9)
-		a->i[1] = a->i[0] == 0 ? sift_limit(fsm_release_batch, a->i[2]) : sift_limit(owner_run, a->i[2]);
+		a->i[1] = a->i[0] == 0 ? sift_limit_or(fsm_release_batch, a->i[2]) : sift_limit_or(owner_run, a->i[2]);
 	else if (op == 11)
 	{
 		int			lvl = a->n[0] == 0 ? DEBUG1 : a->n[0] == 1 ? LOG : a->n[0] == 2 ? LOG_SERVER_ONLY : a->n[0] == 3 ? INFO : NOTICE;

@@ -35,7 +35,7 @@ awk -v registry="$registry" -v ids="$ids" '
 			arg = line; sub(/\).*/, "", arg); gsub(/^[ \t]+|[ \t]+$/, "", arg)
 			if (arg ~ /^int [a-z_]+$/)
 				continue
-			if (where ~ /^src\/host_pg\// && (arg ~ /^\((int|SiftTestPhase)$/ || arg ~ /^gates\[/))
+			if (where ~ /^src\/host_pg\// && (arg ~ /^\((int|SiftTestPhase)$/ || arg ~ /^(gates|gs)\[/ || arg ~ /^r->i32\[/))
 				continue
 			if (arg ~ /\?.*:/) {
 				rhs = arg; sub(/^[^?]*\?[ \t]*/, "", rhs)
@@ -61,7 +61,7 @@ if git grep --untracked -nE "^[[:space:]]*#[[:space:]]*define[[:space:]]+($names
 	bad=1
 fi
 if git grep --untracked -nE 'sift_test_phase_gate[[:space:]]*[-+]|[-+][[:space:]]*sift_test_phase_gate' -- 'src/*.c' 'src/*.h' |
-	grep -vE '^src/host_pg/(bm25_test|bm25_pg_b_ext)\.c:[0-9]+:[[:space:]]*sift_test_hold\(sift_test_phase_gate \+ phase\);$' |
+	grep -vE '^src/host_pg/(bm25_test|bm25_pg_b_ext|bm25_pg_d)\.c:[0-9]+:.*sift_test_hold\(sift_test_phase_gate \+ phase\);' |
 	sed -E 's/^([^:]+:[0-9]+):.*/\1: wait with sift_test_phase_wait() on a registry name, not on an offset of sift.test_phase_gate/' | grep .; then
 	bad=1
 fi

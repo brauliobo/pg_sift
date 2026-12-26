@@ -361,7 +361,7 @@ def check_repo(root, check_tests=True):
                     rust_defs.setdefault(m.group(1), []).append((rel, text.count('\n', 0, m.start()) + 1, m.group(2).strip(), False))
                 for tok in re.findall(r'\b[A-Za-z_]\w*\b', text):
                     all_src_words.setdefault(tok, set()).add(rel)
-                for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|sift_host_limit_get|sift_r3_f1_limit_get|limit_get)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
+                for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|f1_limit_get|sift_host_limit_get|sift_r3_f1_limit_get|limit_get)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
                     rid = m.group(1) or m.group(2)
                     sites.append((rel, text.count('\n', 0, m.start()) + 1, rid, '', True))
 

@@ -75,7 +75,7 @@ if os.path.isdir(RUST):
             text = strip_comments(read(path))
             for m in re.finditer(r'^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?const[ \t]+([A-Z][A-Z0-9_]*)[ \t]*:[^=]+=[ \t]*([^;]+);', text, re.M):
                 rust_defs.setdefault(m.group(1), []).append((rel, text.count('\n', 0, m.start()) + 1, m.group(2).strip(), False))
-            for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|sift_host_limit_get|sift_r3_f1_limit_get|limit_get)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
+            for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|f1_limit_get|sift_host_limit_get|sift_r3_f1_limit_get|limit_get)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
                 rid = m.group(1) or m.group(2)
                 sites.append((rel, text.count('\n', 0, m.start()) + 1, rid, '', True))
 

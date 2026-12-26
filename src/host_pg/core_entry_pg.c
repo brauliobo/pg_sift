@@ -369,7 +369,7 @@ sift_pg_core_op(uint32 op, SiftCorePgReq *r, SiftErrBuf *err)
 				r->i64[0] = sift_limit(write_buffer_kb, SIFT_DEFAULT_WRITE_BUFFER_LIMIT);
 				r->i64[1] = sift_limit(prefix_index, SIFT_MAX_PREFIX_INDEX);
 				r->i64[2] = sift_limit(quarantine_entries, QUAR_ENTRIES);
-				r->i64[3] = sift_limit(shared_tables, 1024);
+				r->i64[3] = sift_limit_or(shared_tables, 1024);
 			}
 		}
 		else if (op == 30)
