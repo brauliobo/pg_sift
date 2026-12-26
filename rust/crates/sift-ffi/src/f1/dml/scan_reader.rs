@@ -63,13 +63,6 @@ const _: () = assert!(size_of::<CSiftTblCursor>() == 48);
 
 pub use crate::table::lock::row::CItemPointer;
 
-impl CItemPointer {
-    #[inline]
-    fn block(self) -> u32 {
-        ((self.blkid_hi as u32) << 16) | (self.blkid_lo as u32)
-    }
-}
-
 /// Compact `(vbase, count)` range passed from C for write-buffer window queries.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

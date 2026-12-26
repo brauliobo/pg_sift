@@ -9,7 +9,7 @@ use core::ffi::c_void;
 use super::{CFullTransactionId, INVALID_TXID, txid_is_normal, txid_precedes};
 use crate::pg::externs::sift_r3_host_read_next_fxid;
 
-pub const SIFT_XID_CACHE_SIZE: usize = 64;
+pub use sift_pg_table::types::SIFT_XID_CACHE_SIZE;
 const SIFT_XID_CACHE_PROBES: usize = 4;
 
 use crate::abi::consts::SIFT_XSTAT_COMMITTED;
@@ -20,31 +20,11 @@ use crate::abi::consts::SIFT_H_COMMITTED_NEW;
 use crate::abi::consts::SIFT_H_COMMITTED_OLD;
 use crate::abi::consts::SIFT_H_RUNNING;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CXidSlot {
-    pub xid: u32,
-    pub status: u8,
-}
+pub use sift_pg_table::types::CXidSlot;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CXidCache {
-    pub snap: *mut c_void,
-    pub is_mvcc: bool,
-    pub has_own_xid: bool,
-    pub last_xid: u32,
-    pub last_status: u8,
-    pub slots: [CXidSlot; SIFT_XID_CACHE_SIZE],
-}
+pub use sift_pg_table::types::CXidCache;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CXidHorizonCache {
-    pub next: CFullTransactionId,
-    pub horizon: CFullTransactionId,
-    pub slots: [CXidSlot; SIFT_XID_CACHE_SIZE],
-}
+pub use sift_pg_table::types::CXidHorizonCache;
 
 #[inline]
 fn slot_of(slots: &mut [CXidSlot; SIFT_XID_CACHE_SIZE], xid: u32) -> usize {

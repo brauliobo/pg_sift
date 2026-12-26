@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartitionEntry};
 use crate::f2::storage::build::scan::types::{CSiftF2Batch, CSiftF2GranOffer};
 use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::common::err_from_buf;
@@ -79,49 +79,7 @@ pub(crate) const JPATH_MASK_WORDS: usize = 8;
 pub(crate) const JPATH_MAX_LEAF: usize = JPATH_MASK_WORDS * 64;
 pub(crate) const JPATH_CACHE_SLOTS: usize = 64;
 
-/// Mirror of `SiftPlanPartList` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStorePlanPartList {
-    pub part_id: u64,
-    pub _pad0: [u8; 8],
-    pub nparts: c_int,
-    pub _pad1: u32,
-    pub parts: *const CSiftPartDesc,
-}
-const _: () = assert!(size_of::<CStorePlanPartList>() == 32);
-const _: () = assert!(offset_of!(CStorePlanPartList, nparts) == 16);
-const _: () = assert!(offset_of!(CStorePlanPartList, parts) == 24);
-
-/// Mirror of `SiftPlanSnapshot` (608 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPlanSnapshot {
-    pub _pad0: [u8; 16],
-    pub manifest_version: u64,
-    pub _pad1: [u8; 8],
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub _pad2: [u8; 28],
-    pub npartitions: c_int,
-    pub partitions: *const CSiftPartitionEntry,
-    pub partlists: *const CStorePlanPartList,
-    pub tails: *const crate::f2::storage::abi::structs::CSiftPartTailView,
-    pub _pad3: [u8; 400],
-    pub slabs_in_memory: bool,
-    pub _pad4: [u8; 95],
-}
-const _: () = assert!(size_of::<CPlanSnapshot>() == 608);
-const _: () = assert!(offset_of!(CPlanSnapshot, manifest_version) == 16);
-const _: () = assert!(offset_of!(CPlanSnapshot, total_rows) == 32);
-const _: () = assert!(offset_of!(CPlanSnapshot, total_dead) == 40);
-const _: () = assert!(offset_of!(CPlanSnapshot, total_bytes) == 48);
-const _: () = assert!(offset_of!(CPlanSnapshot, npartitions) == 84);
-const _: () = assert!(offset_of!(CPlanSnapshot, partitions) == 88);
-const _: () = assert!(offset_of!(CPlanSnapshot, partlists) == 96);
-const _: () = assert!(offset_of!(CPlanSnapshot, tails) == 104);
-const _: () = assert!(offset_of!(CPlanSnapshot, slabs_in_memory) == 512);
+pub use sift_pg_table::types::CPlanSnapshot;
 
 /// Unified C-ABI parameter block for `sift_store_pg_op`.
 #[repr(C)]

@@ -59,7 +59,7 @@ pub const BT_LESS: c_int = 1;
 pub const CASHOID: u32 = 790;
 pub use crate::abi::consts_shared::INDEX_MAX_KEYS;
 pub(crate) use crate::table::col::dict_ser::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
-pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
+pub use sift_pg_table::types::MAX_GENERIC_XLOG_PAGES;
 pub const MIRROR_MAGIC: u32 = 0x3152_524D;
 pub use crate::abi::consts_shared::PG_ERROR;
 pub const ROLL_PIECES: usize = 8;

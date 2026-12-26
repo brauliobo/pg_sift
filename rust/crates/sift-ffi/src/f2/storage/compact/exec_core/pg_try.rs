@@ -10,12 +10,8 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::base::{
     CExtent, CGranuleDesc, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
 };
-use crate::f2::storage::abi::structs::{
-    CSiftCompactCut, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
-use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
-use crate::f2::storage::compact::xform_log::CSiftTransformPrepared;
 use crate::sys::crt::memtrack::sift_mem_delete_release;
 use crate::sys::crt::part_lock::sift_part_lock_release;
 
@@ -31,26 +27,9 @@ pub(crate) use crate::abi::SIFT_BUDGET_MAINT_MEM;
 
 pub use crate::f2::consts::SIFT_BLCKSZ;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCompactGroup {
-    pub gens: *mut u64,
-    pub output_bytes: u64,
-    pub n: c_int,
-    pub join: bool,
-    pub drain_l1: bool,
-    pub keep_level: bool,
-    pub _pad: u8,
-}
+pub use sift_pg_table::types::CSiftCompactGroup;
 
-/// C-ABI mirror of `SiftCompactPolicy` (`src/col/f2/compact/compact.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCompactPolicy {
-    pub l0_threshold: c_int,
-    pub _pad: u32,
-    pub dead_scale: f64,
-}
+pub use sift_pg_table::types::CSiftCompactPolicy;
 
 /// C-ABI mirror of `SiftCompactChain` (`src/col/f2/compact/compact.h`, 64 bytes).
 #[repr(C)]
@@ -116,29 +95,7 @@ pub struct CSiftCompactSlice {
     pub _pad: u32,
 }
 
-/// C-ABI mirror of `SiftCompactBatch` (`src/col/f2/compact/batch.h`, 208 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCompactBatch {
-    pub rel: *mut c_void,
-    pub entry: *const CSiftPartitionEntry,
-    pub spec: *const CSiftPartSpec,
-    pub cut: CSiftCompactCut,
-    pub horizon: u64,
-    pub list: *mut c_void,
-    pub outputs: *mut c_void,
-    pub stripped: u64,
-    pub committed: bool,
-    pub changed: bool,
-    pub plan_rewrites: bool,
-    pub _pad0: [u8; 5],
-    pub bridge_slots: *mut c_void,
-    pub xforms: *mut CSiftTransformDraft,
-    pub nxforms: c_int,
-    pub xforms_cap: c_int,
-    pub xform_prep: CSiftTransformPrepared,
-    pub xform_cx: *mut HostMemCtx,
-}
+pub use sift_pg_table::types::CSiftCompactBatch;
 
 /// C-ABI mirror of `SiftCompactChunk` (`src/col/f2/compact/batch.h`, 296 bytes).
 #[repr(C)]
@@ -221,13 +178,12 @@ const _: () = assert!(core::mem::size_of::<CSiftCompactFold>() == 96);
 pub struct CDerivedBuildViewBuf(pub [u64; 35]);
 
 const _: () = assert!(core::mem::size_of::<CDerivedBuildViewBuf>() == 280);
-const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
-const _: () = assert!(core::mem::size_of::<CSiftCompactPolicy>() == 16);
+
 const _: () = assert!(core::mem::size_of::<CSiftCompactChain>() == 64);
 const _: () = assert!(core::mem::size_of::<CSiftCompactDead>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
 const _: () = assert!(core::mem::size_of::<CSiftCompactSlice>() == 40);
-const _: () = assert!(core::mem::size_of::<CSiftCompactBatch>() == 208);
+
 const _: () = assert!(core::mem::size_of::<CSiftCompactChunk>() == 296);
 
 unsafe extern "C" {

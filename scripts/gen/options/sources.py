@@ -34,7 +34,7 @@ TBL_KINDS = {
     'OptKind::L0': 'int', 'OptKind::Scale': 'real', 'OptKind::Text': 'string', 'OptKind::Bool': 'bool', 'OptKind::Pct': 'int', 'OptKind::Kb': 'int', 'OptKind::Mb': 'int',
 }
 TBL_SRC = 'rust/crates/sift-table-f2/src/options.rs'
-COL_RELOPTS_SRC = 'rust/crates/sift-ffi/src/table/col_am/relopts.rs'
+COL_RELOPTS_SRC = 'rust/crates/sift-pg-table/src/col_am/relopts.rs'
 CTX = {'PGC_USERSET': 'session', 'PGC_SUSET': 'superuser', 'PGC_SIGHUP': 'reload', 'PGC_POSTMASTER': 'restart', '2': 'reload', '5': 'superuser', '6': 'session'}
 ARGS = {'Bool': ['name', 'short', 'long', 'var', 'default', 'ctx', 'flags'],
         'Int': ['name', 'short', 'long', 'var', 'default', 'lo', 'hi', 'ctx', 'flags'],

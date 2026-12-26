@@ -315,6 +315,7 @@ dependencies = [
  "sift-pg-bm25",
  "sift-pg-col",
  "sift-pg-core",
+ "sift-pg-table",
  "sift-plan-ir",
  "sift-planner",
  "sift-quarantine",
@@ -413,6 +414,7 @@ dependencies = [
  "sift-pg-bm25",
  "sift-pg-col",
  "sift-pg-core",
+ "sift-pg-table",
  "sift-plan-ir",
  "sift-planner",
  "sift-shm",
@@ -487,6 +489,37 @@ dependencies = [
  "sift-shred",
  "sift-simd",
  "sift-sketches",
+]
+
+[[package]]
+name = "sift-pg-table"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-alloc",
+ "sift-bm25",
+ "sift-codec",
+ "sift-col-am",
+ "sift-col-api",
+ "sift-f1-store",
+ "sift-f2-agg",
+ "sift-f2-fsm",
+ "sift-f2-manifest",
+ "sift-f2-part",
+ "sift-f2-preagg",
+ "sift-f2-wire",
+ "sift-host",
+ "sift-pg-base",
+ "sift-pg-bm25",
+ "sift-pg-col",
+ "sift-pg-core",
+ "sift-scope-plan",
+ "sift-shm",
+ "sift-shred",
+ "sift-simd",
+ "sift-table-am",
+ "sift-table-f1",
+ "sift-table-f2",
 ]
 
 [[package]]

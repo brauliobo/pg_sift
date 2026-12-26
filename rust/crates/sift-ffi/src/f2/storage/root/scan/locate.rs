@@ -7,14 +7,12 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{GranSlotC, TidSlotC, build_tid_index_slots, fill_tid_slots_tree};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::err_from_buf;
-use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
@@ -36,120 +34,9 @@ impl LocateLocKey {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(super) struct SlabEnv {
-    pub(super) l0_head: u32,
-    pub(super) head: u32,
-    pub(super) appends: u64,
-    pub(super) stamp: CChainStamp,
-    pub(super) tid_min: u64,
-    pub(super) tid_max: u64,
-    pub(super) l0_known: bool,
-    pub(super) known: bool,
-}
+pub(crate) use sift_pg_table::types::SlabEnv;
 
-impl Default for SlabEnv {
-    fn default() -> Self {
-        Self {
-            l0_head: INVALID_BLOCK_NUMBER,
-            head: INVALID_BLOCK_NUMBER,
-            appends: 0,
-            // SAFETY: POD.
-            stamp: unsafe { zeroed() },
-            tid_min: 0,
-            tid_max: 0,
-            l0_known: false,
-            known: false,
-        }
-    }
-}
-
-#[derive(Debug)]
-pub(super) struct TidIndex {
-    pub(super) locator: CRelFileLocator,
-    pub(super) relid: u32,
-    pub(super) relhash: u32,
-    pub(super) manifest_version: u64,
-    pub(super) partitions: Vec<(u64, u64)>,
-    pub(super) slots: Vec<TidSlotC>,
-    pub(super) loose: Vec<TidSlotC>,
-    pub(super) tree_leaves: u32,
-    pub(super) tree_max: Vec<u64>,
-    pub(super) slabs: Vec<SlabEnv>,
-    pub(super) tick: u64,
-    pub(super) visits: u32,
-    pub(super) bytes: usize,
-}
-
-impl TidIndex {
-    pub(super) fn matches(&self, v: &CSiftPlanSnapshot) -> bool {
-        let np = usize::try_from(v.npartitions).unwrap_or(0);
-        if self.partitions.len() != np {
-            return false;
-        }
-        for (i, &(pid, mgen)) in self.partitions.iter().enumerate() {
-            let e = unsafe { &*v.partitions.add(i) };
-            if e.part_id != pid || e.manifest_gen != mgen {
-                return false;
-            }
-        }
-        true
-    }
-
-    pub(super) fn visit<F: FnMut(&TidSlotC) -> bool>(&self, lo: u64, hi: u64, mut f: F) -> bool {
-        let n = self.slots.len();
-        if n > 0 {
-            let mut stack = [0usize; 64];
-            let mut sp = 0usize;
-            stack[0] = 1;
-            sp += 1;
-            let leaves = self.tree_leaves as usize;
-            while sp > 0 {
-                sp -= 1;
-                let node = stack[sp];
-                if node >= self.tree_max.len() || self.tree_max[node] < lo {
-                    continue;
-                }
-                if node >= leaves {
-                    let idx = node - leaves;
-                    if idx < n {
-                        let s = &self.slots[idx];
-                        if s.tid_min <= hi && s.tid_max >= lo && f(s) {
-                            return true;
-                        }
-                    }
-                } else {
-                    let left = node * 2;
-                    let right = left + 1;
-                    // Push left first, then right, so rightmost (latest tid_min) pops first.
-                    if left < self.tree_max.len() && self.tree_max[left] >= lo {
-                        stack[sp] = left;
-                        sp += 1;
-                    }
-                    let mut rmin = right;
-                    while rmin < leaves {
-                        rmin *= 2;
-                    }
-                    let r_idx = rmin - leaves;
-                    if r_idx < n
-                        && self.slots[r_idx].tid_min <= hi
-                        && right < self.tree_max.len()
-                        && self.tree_max[right] >= lo
-                    {
-                        stack[sp] = right;
-                        sp += 1;
-                    }
-                }
-            }
-        }
-        for s in &self.loose {
-            if f(s) {
-                return true;
-            }
-        }
-        false
-    }
-}
+pub(crate) use sift_pg_table::types::TidIndex;
 
 struct TidCache {
     registered: bool,
@@ -201,14 +88,7 @@ thread_local! {
 
 pub use crate::f2::storage::col_delta::CSiftF2Loc;
 
-#[derive(Debug)]
-pub struct TidScan {
-    pub(super) rel: *mut c_void,
-    pub(super) store: *mut c_void,
-    pub(super) view: *const CSiftPlanSnapshot,
-    pub(super) index: *mut TidIndex,
-    pub(super) _owned_index: Option<Box<TidIndex>>,
-}
+pub use sift_pg_table::types::TidScan;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

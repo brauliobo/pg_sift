@@ -31,15 +31,7 @@ pub struct CSiftTblBlockRow {
 
 const _: () = assert!(size_of::<CSiftTblBlockRow>() == 24);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1IndexDelItem {
-    pub key: u64,
-    pub id: c_int,
-    pub freespace: c_int,
-    pub knowndeletable: bool,
-    pub _pad: [u8; 7],
-}
+pub use sift_pg_table::types::CF1IndexDelItem;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

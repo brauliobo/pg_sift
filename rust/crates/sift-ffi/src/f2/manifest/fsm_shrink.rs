@@ -34,7 +34,7 @@ use super::fsm_quarantine::{
 const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 50;
 const SIFT_TAIL_SHRINK_BACKGROUND_TRIES: c_int = 10;
 
-pub use crate::f2::storage::compact::exec_core::vac_run_api::CSiftTailShrinkResult;
+pub use sift_pg_table::types::CSiftTailShrinkResult;
 
 use super::fm_leaf::{
     sift_r3_fsm_gate_tail_shrink_try, sift_r3_fsm_maint_step_note_cut,

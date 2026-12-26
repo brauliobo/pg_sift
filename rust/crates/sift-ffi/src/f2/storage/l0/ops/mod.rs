@@ -106,75 +106,14 @@ pub struct CXlL0Append {
     pub pad: u32,
 }
 
-/// C-ABI mirror of `SiftL0Bounds` (120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CL0Bounds {
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub key_hi: [u8; SIFT_BOUND_BYTES],
-    pub flags: u32,
-    pub key_sig: u32,
-}
-
-impl Default for CL0Bounds {
-    fn default() -> Self {
-        Self {
-            time_min: [0; 2],
-            time_max: [0; 2],
-            key_lo: [0; SIFT_BOUND_BYTES],
-            key_hi: [0; SIFT_BOUND_BYTES],
-            flags: 0,
-            key_sig: 0,
-        }
-    }
-}
+pub use sift_pg_table::types::CL0Bounds;
 
 /// C-ABI mirror of `SiftL0Totals` (16 bytes).
 pub use crate::f2::storage::l0::gc_retire::CL0Totals;
 
-/// C-ABI mirror of `SiftStageBy` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStageBy {
-    pub xid: u32,
-    pub cid: u32,
-    pub sub: u32,
-    pub provisional: bool,
-    pub unchanged: bool,
-    pub _pad: [u8; 2],
-    pub row_bounds: *const CL0Bounds,
-}
+pub use sift_pg_table::types::CStageBy;
 
-impl Default for CStageBy {
-    fn default() -> Self {
-        Self {
-            xid: 0,
-            cid: 0,
-            sub: 0,
-            provisional: false,
-            unchanged: false,
-            _pad: [0; 2],
-            row_bounds: core::ptr::null(),
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftStageDel` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStageDel {
-    pub _head: [u8; 40],
-    pub tid: u64,
-    pub succ_tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-    pub subxid: u32,
-    pub _pad0: u8,
-    pub is_update: bool,
-    pub _pad1: [u8; 2],
-}
+pub use sift_pg_table::types::CStageDel;
 
 /// C-ABI mirror of `SiftStagePart` (264 bytes).
 #[repr(C)]
@@ -195,10 +134,9 @@ pub struct CStagePart {
 }
 
 const _: () = assert!(core::mem::size_of::<CXlL0Append>() == 40);
-const _: () = assert!(core::mem::size_of::<CL0Bounds>() == 120);
+
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
-const _: () = assert!(core::mem::size_of::<CStageBy>() == 24);
-const _: () = assert!(core::mem::size_of::<CStageDel>() == 72);
+
 const _: () = assert!(core::mem::size_of::<CStagePart>() == 264);
 
 // Verified SiftTxnStage accessors (sizeof == 608).

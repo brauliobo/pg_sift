@@ -217,7 +217,7 @@ pub const SIFT_PART_F21_DYN_JSONB: u32 = 2;
 pub const SIFT_PART_F21_WIDE: u32 = 1;
 pub const SIFT_PART_F24_COMPACT_VERS: u32 = 0x20;
 pub const SIFT_PAR_VIEW_MAGIC: u64 = 0x5349_4654_5056_3200;
-pub const SIFT_PD_CHAIN_ALL: c_int = 0;
+pub use sift_pg_table::types::SIFT_PD_CHAIN_ALL;
 pub const SIFT_PD_CHAIN_UNSETTLED: c_int = 1;
 pub use crate::abi::consts::{SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC};
 pub const SIFT_PEND_DEL_SEALED: u16 = 1 << 0;

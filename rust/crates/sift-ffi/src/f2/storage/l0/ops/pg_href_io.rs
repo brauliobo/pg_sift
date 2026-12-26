@@ -24,19 +24,7 @@ use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 
 pub use crate::f2::storage::l0::del_ops::pend::CMetaNew;
 
-/// C-ABI mirror of `SiftXlog` from `src/core/xlog.h` (80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftXlog {
-    pub index: *mut c_void,
-    pub state: *mut c_void,
-    pub n: c_int,
-    pub buf: [c_int; 4],
-    pub page: [*mut c_char; 4],
-    pub full: [bool; 4],
-}
-
-const _: () = assert!(size_of::<CSiftXlog>() == 80);
+pub use sift_pg_table::types::CSiftXlog;
 
 /// C-ABI mirror of `SiftHrefIo` (632 bytes).
 #[repr(C)]

@@ -115,14 +115,7 @@ pub struct CVisStats {
     pub rows_checked: u64,
 }
 
-/// C-ABI mirror of `SiftPendDelRec` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPendDelRec {
-    pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
+pub use sift_pg_table::types::CPendDelRec;
 
 /// C-ABI mirror of `SiftDvGran` (40 bytes).
 pub use crate::f2::storage::l0::delvec::CDvGran;
@@ -152,25 +145,7 @@ pub struct CBlockedSecStats {
     pub cache_hits: u64,
 }
 
-/// C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColDef {
-    pub id: i16,
-    pub parent: i16,
-    pub kind: u8,
-    pub store: u8,
-    pub flags: u16,
-    pub attno: i16,
-    pub r#type: u8,
-    pub _pad0: [u8; 5],
-    pub path: *const c_char,
-    pub scale: u8,
-    pub lanes: u8,
-    pub lane: u8,
-    pub _pad1: [u8; 5],
-    pub name: *const c_char,
-}
+pub use sift_pg_table::types::CColDef;
 
 const _: () = assert!(core::mem::size_of::<CPartBuf>() == 24);
 const _: () = assert!(core::mem::size_of::<CExtent>() == 8);
@@ -187,18 +162,15 @@ const _: () = assert!(core::mem::size_of::<CPartDict>() == 40);
 const _: () = assert!(core::mem::size_of::<CDictEnc>() == 40);
 const _: () = assert!(core::mem::size_of::<CColPromo>() == 8);
 const _: () = assert!(core::mem::size_of::<CColDeltaPatch>() == 16);
-const _: () = assert!(core::mem::size_of::<CVariantExcSummary>() == 16);
-const _: () = assert!(core::mem::size_of::<CRangeZone>() == 48);
+
 const _: () = assert!(core::mem::size_of::<CVisStats>() == 24);
-const _: () = assert!(core::mem::size_of::<CPendDelRec>() == 16);
+
 const _: () = assert!(core::mem::size_of::<CRowVer>() == 8);
-const _: () = assert!(core::mem::size_of::<CDvXmaxEntry>() == 8);
+
 const _: () = assert!(core::mem::size_of::<CDvGran>() == 40);
 const _: () = assert!(core::mem::size_of::<CDv>() == 48);
 const _: () = assert!(core::mem::size_of::<CDictPredCache>() == 48);
 const _: () = assert!(core::mem::size_of::<CBlockedSecStats>() == 40);
-const _: () = assert!(core::mem::size_of::<CColValue>() == 48);
-const _: () = assert!(core::mem::size_of::<CColPred>() == 32);
 
 /// Allocates `bytes` (at least 1) in `cx` (or `CurrentMemoryContext` when null) via `sift_host_alloc`.
 ///

@@ -52,22 +52,7 @@ use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 
-/// C-ABI mirror of `SiftTransformPrepared` (`transform_log.h`, 72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTransformPrepared {
-    pub active: bool,
-    pub _pad0: [u8; 7],
-    pub sref: CSiftManifestScopeRef,
-    pub new_events: *mut CSiftManifestScopeRef,
-    pub nnew_events: c_int,
-    pub _pad1: c_int,
-    pub old_ext: *mut CExtent,
-    pub nold_ext: c_int,
-    pub _pad2: c_int,
-    pub root_raw: *mut c_void,
-    pub root_raw_len: u64,
-}
+pub use sift_pg_table::types::CSiftTransformPrepared;
 
 /// Prefix mirror of `SiftU64Set` (`src/core/u64set.h`).
 #[repr(C)]
@@ -79,7 +64,6 @@ pub struct CSiftU64SetPrefix {
     pub n: u64,
 }
 
-const _: () = assert!(core::mem::size_of::<CSiftTransformPrepared>() == 72);
 const _: () =
     assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::mem::size_of::<OutIdxEntry>());
 

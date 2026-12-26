@@ -77,45 +77,7 @@ pub struct CPartSpec {
     pub spec_gen: u64,
 }
 
-/// C-ABI mirror of `SiftRowBuf` (272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CRowBuf {
-    pub ncols: c_int,
-    pub _pad0: c_int,
-    pub kinds: *mut c_int,
-    pub n: c_int,
-    pub max: c_int,
-    pub tid: *mut u64,
-    pub xmin: *mut u32,
-    pub cmin: *mut u32,
-    pub subxid: *mut u32,
-    pub keys: *mut [u8; SIFT_BOUND_BYTES],
-    pub i: *mut *mut i64,
-    pub f: *mut *mut f64,
-    pub s: *mut *mut *const c_char,
-    pub slen: *mut *mut u32,
-    pub isnull: *mut *mut bool,
-    pub tag: *mut *mut u8,
-    pub xpay: *mut *mut *const c_char,
-    pub xplen: *mut *mut u32,
-    pub parent: *mut i16,
-    pub ngroups: i16,
-    pub _pad1: [u8; 6],
-    pub groups: *mut i16,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub estart: *mut *mut u32,
-    pub nelem: *mut u32,
-    pub ecap: *mut u32,
-    pub dropped_refs: bool,
-    pub _pad2: [u8; 7],
-    pub mem_bytes: u64,
-    pub row_slot_bytes: u32,
-    pub _pad3: u32,
-    pub cx: *mut c_void,
-    pub strs: [u8; 48],
-}
+pub use sift_pg_table::types::CRowBuf;
 
 /// C-ABI mirror of `SiftClusterGate` (12 bytes).
 #[repr(C)]
@@ -205,7 +167,7 @@ pub struct CRows {
 
 const _: () = assert!(core::mem::size_of::<CCell>() == 56);
 const _: () = assert!(core::mem::size_of::<CPartSpec>() == 176);
-const _: () = assert!(core::mem::size_of::<CRowBuf>() == 272);
+
 const _: () = assert!(core::mem::size_of::<CClusterGate>() == 12);
 const _: () = assert!(core::mem::size_of::<CGranuleKeyRange>() == 160);
 const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);

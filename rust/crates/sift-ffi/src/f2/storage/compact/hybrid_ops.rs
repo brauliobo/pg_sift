@@ -21,15 +21,7 @@ use crate::f2::storage::compact::xform_ops::pg_dup_slice;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI mirror of `SiftZone` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftZone {
-    pub lo_bits: u64,
-    pub hi_bits: u64,
-    pub nnull: u32,
-    pub flags: u32,
-}
+pub use sift_pg_table::types::CSiftZone;
 
 pub use sift_abi::ffi::CSiftTimeStride;
 
@@ -70,7 +62,6 @@ pub struct CHybXidOut {
     pub single_cmin: u32,
 }
 
-const _: () = assert!(core::mem::size_of::<CSiftZone>() == 24);
 const _: () = assert!(core::mem::size_of::<CSiftTimeStride>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
 

@@ -28,6 +28,7 @@ mod bm25_host_table;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_register_host() {
     bm25_host_table::register();
+    table_host::register();
     sift_pg_col::host::register(&col_host::COL_HOST);
 }
 
@@ -106,7 +107,8 @@ pub use sys::simd as simd_ffi;
 #[cfg(feature = "host-pg")]
 pub use table::compat::r3_tbl2 as r3_tbl2_ffi;
 pub(crate) mod sys;
-pub(crate) mod table;
+pub(crate) use sift_pg_table as table;
+mod table_host;
 pub use sys::compat::tbc_rest_ffi;
 pub use table::compat::table_core;
 #[cfg(feature = "host-pg")]

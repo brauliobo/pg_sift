@@ -251,8 +251,7 @@ const _: () = assert!(core::mem::size_of::<CDvCoverage>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvGranuleEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CDvXmaxEntry>() == 8);
 const _: () = assert!(core::mem::size_of::<CDvMark>() == 16);
-const _: () = assert!(core::mem::size_of::<CDvGran>() == 40);
-const _: () = assert!(core::mem::size_of::<CDv>() == 48);
+
 const _: () = assert!(core::mem::size_of::<CDvOps>() == 24);
 const _: () = assert!(core::mem::size_of::<CDvStream>() == 24);
 const _: () = assert!(core::mem::size_of::<CDvQPage>() == 40);
@@ -325,16 +324,7 @@ pub struct CDvMask {
     pub _pad: c_int,
 }
 
-/// C-ABI mirror of `SiftChainStamp` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CChainStamp {
-    pub lsn: u64,
-    pub count: u64,
-    pub pages: u32,
-    pub _pad: u32,
-    pub max_xid: u64,
-}
+pub use sift_pg_table::types::CChainStamp;
 
 /// Opaque C-ABI buffer for `SiftXidCache` (536 bytes, align 8).
 #[repr(C, align(8))]
@@ -364,7 +354,7 @@ pub struct CDvHorizon {
 
 const _: () = assert!(core::mem::size_of::<CDvWalk>() == 72);
 const _: () = assert!(core::mem::size_of::<CDvMask>() == 16);
-const _: () = assert!(core::mem::size_of::<CChainStamp>() == 32);
+
 const _: () = assert!(core::mem::size_of::<CDvHorizon>() == 552);
 
 #[inline]

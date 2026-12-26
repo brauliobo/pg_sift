@@ -63,31 +63,7 @@ const OFF_KM_HAS_SUB: usize = 16;
 const OFF_KM_SUB_TIME_COL: usize = 20;
 const OFF_DM_COL: usize = 24;
 
-/// C-ABI mirror of `SiftF2Bound` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftF2Bound {
-    pub active: bool,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub ties: bool,
-    pub worst_null: bool,
-    pub value: i64,
-}
-
-impl CSiftF2Bound {
-    #[inline]
-    pub const fn to_frontier(self) -> FrontierBound {
-        FrontierBound {
-            active: self.active,
-            desc: self.desc,
-            nulls_first: self.nulls_first,
-            ties: self.ties,
-            worst_null: self.worst_null,
-            value: self.value,
-        }
-    }
-}
+pub use sift_pg_table::types::CSiftF2F2Bound as CSiftF2Bound;
 
 /// Extracted view for `sift_f2_walk_units_frontier`.
 #[repr(C)]

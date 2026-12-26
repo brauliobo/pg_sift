@@ -22,29 +22,7 @@ pub struct CSiftCompactDeletes {
     pub _pad: u32,
 }
 
-/// C-ABI mirror of `SiftCompactResult` (`compact.h`, 120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCompactResult {
-    pub new_gen: u64,
-    pub rows_in: u64,
-    pub rows_out: u64,
-    pub dead_dropped: u64,
-    pub aborted_dropped: u64,
-    pub frozen: u64,
-    pub stripped: u64,
-    pub granules_copied: u64,
-    pub granules_written: u64,
-    pub bytes_out: u64,
-    pub writer_bytes: u64,
-    pub dict_cols_remapped: u64,
-    pub dict_codes_remapped: u64,
-    pub nparts_in: c_int,
-    pub nparts_out: c_int,
-    pub promoted: bool,
-    pub _pad: [u8; 3],
-    pub fail_reason: c_int,
-}
+pub use sift_pg_table::types::CSiftCompactResult;
 
 /// C-ABI summary of `plan_write_outputs` (`compact.c`).
 #[repr(C)]
@@ -95,7 +73,6 @@ pub struct CSiftDv {
 const _: () = assert!(core::mem::size_of::<CSiftDvGran>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftDv>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftCompactDeletes>() == 16);
-const _: () = assert!(core::mem::size_of::<CSiftCompactResult>() == 120);
 
 /* ---- 2. compact/par.c ---- */
 

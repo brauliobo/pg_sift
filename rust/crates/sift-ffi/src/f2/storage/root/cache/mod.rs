@@ -4,7 +4,6 @@ mod load;
 mod prims;
 pub mod views;
 
-use crate::f2::manifest::CSiftPartTailView;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -49,104 +48,15 @@ const PART_ID_HT_MIN_PARTITIONS: c_int = 16;
 const SIFT_PLAN_ACT_BATCH: usize = 16;
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CShmIndexMeta {
-    pub locator: CRelFileLocator,
-    pub state_flags: u32,
-    pub manifest_version: u64,
-    pub scope_dir_gen: u64,
-    pub partdir_root_blk: u32,
-    pub scope_dir_blk: u32,
-    pub partdir_level: u16,
-    pub nscopes: u16,
-    pub npartitions: u32,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub oldest_active_xid: u32,
-    pub meta_flags: u32,
-    pub compat_flags: u64,
-    pub ro_compat_flags: u64,
-    pub vm_all_visible_vblocks: u32,
-    pub vm_all_frozen_vblocks: u32,
-    pub l0_count_plus_one: u64,
-    pub vm_total_vblocks: u64,
-}
+pub use sift_pg_table::types::CShmIndexMeta;
 
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPlanCardPart {
-    pub part_gen: u64,
-    pub header_blk: u32,
-}
+pub use sift_pg_table::types::CPlanCardPart;
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPlanTailStats {
-    pub addr_frac: f64,
-    pub has_l0: bool,
-}
+pub use sift_pg_table::types::CPlanTailStats;
 
-/// Exact C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPlanSnapshot {
-    pub locator: CRelFileLocator,
-    pub _pad12: [u8; 4],
-    pub manifest_version: u64,
-    pub scope_dir_gen: u64,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub tail_appends: u64,
-    pub tail_stats: CPlanTailStats,
-    pub tail_stats_cached: bool,
-    pub _pad81: [u8; 3],
-    pub npartitions: c_int,
-    pub partitions: *mut CSiftPartitionEntry,
-    pub partlists: *mut CPlanPartList,
-    pub tails: *const CSiftPartTailView,
-    pub part_id_ht: *mut u32,
-    pub part_id_mask: u32,
-    pub nscopes: c_int,
-    pub scopes: *mut CSiftManifestScopeRef,
-    pub scope_maps: *mut c_void,
-    pub nscope_maps: c_int,
-    pub _pad148: [u8; 4],
-    pub preagg: *mut c_void,
-    pub card_view: *mut c_void,
-    pub card_cx: *mut c_void,
-    pub lifecycle_id: u64,
-    pub card_cb: [usize; 3],
-    pub card_old: *mut c_void,
-    pub card_built: bool,
-    pub _pad217: [u8; 3],
-    pub card_schema_hash: u32,
-    pub card_version: u64,
-    pub card_live_rows: u64,
-    pub card_nparts: u32,
-    pub card_nsampled: c_int,
-    pub card_sampled: [CPlanCardPart; 16],
-    pub checked_plan: u64,
-    pub slabs_in_memory: bool,
-    pub _pad513: [u8; 7],
-    pub cx: *mut c_void,
-    pub size: usize,
-    pub pins: c_int,
-    pub retired: bool,
-    pub _pad541: [u8; 3],
-    pub used: u64,
-    pub node: [usize; 2],
-    pub queue: [usize; 2],
-    pub fingerprinted: bool,
-    pub _pad585: [u8; 7],
-    pub parts_fp: u64,
-    pub visibility_fp: u64,
-}
-const _: () = assert!(core::mem::size_of::<CSiftPlanSnapshot>() == 608);
+pub use sift_pg_table::types::CSiftPlanSnapshot;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

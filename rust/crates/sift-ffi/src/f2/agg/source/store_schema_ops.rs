@@ -227,11 +227,6 @@ use crate::f2::agg::proj::qual_store::{
     sift_r3_pg_proj_am_base_index, sift_r3_pg_proj_am_indexes, sift_r3_pg_proj_am_pick,
     sift_r3_pg_proj_index_advice, sift_r3_pg_store_num64_datum,
 };
-pub(crate) use crate::f2::agg::proj::qual_store::{
-    sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum,
-    sift_r3_rs_store_hydrate_inner as sift_r3_rs_store_hydrate,
-    sift_r3_rs_store_scopes_inner as sift_r3_rs_store_scopes,
-};
 
 pub unsafe extern "C" fn sift_r3_rs_num64_datum(
     key: i64,

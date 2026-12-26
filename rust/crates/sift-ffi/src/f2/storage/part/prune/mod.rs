@@ -43,60 +43,9 @@ use crate::f2::consts::SEC_ZONES;
 
 pub use crate::f2::storage::col_delta::CF2KeyRange;
 
-impl Default for CF2KeyRange {
-    fn default() -> Self {
-        Self {
-            lo: [0; SIFT_BOUND_BYTES],
-            hi: [0; SIFT_BOUND_BYTES],
-            has_lo: false,
-            has_hi: false,
-            null_only: false,
-            _pad: [0; 5],
-            ilo: 0,
-            ihi: 0,
-        }
-    }
-}
+pub use sift_pg_table::types::CKeySetExtra;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union CKeySetExtra {
-    pub overflow: *mut CF2KeyRange,
-    pub in_vals: *mut i64,
-}
-
-impl core::fmt::Debug for CKeySetExtra {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("CKeySetExtra(..)")
-    }
-}
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CF2KeySet {
-    pub n: c_int,
-    pub _pad0: c_int,
-    pub range: [CF2KeyRange; SIFT_F2_MAX_RANGES],
-    pub extra: CKeySetExtra,
-    pub n_in_vals: u32,
-    pub flags: u32,
-    pub hull: CF2KeyRange,
-    pub bound_plan: *const c_void,
-    pub nbound_keys: u8,
-    pub bound_flags: [u8; 3],
-    pub _pad1: u32,
-    pub trusted_gen: u64,
-}
-
-impl core::fmt::Debug for CF2KeySet {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("CF2KeySet")
-            .field("n", &self.n)
-            .field("n_in_vals", &self.n_in_vals)
-            .field("trusted_gen", &self.trusted_gen)
-            .finish()
-    }
-}
+pub use sift_pg_table::types::CF2KeySet;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,28 +54,9 @@ pub struct CF2Spans {
     pub local: [[u32; 2]; SIFT_F2_MAX_RANGES],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF2TimeWin {
-    pub ruse: [bool; SIFT_MANIFEST_TIME_COLS],
-    pub _pad: [u8; 6],
-    pub lo: [i64; SIFT_MANIFEST_TIME_COLS],
-    pub hi: [i64; SIFT_MANIFEST_TIME_COLS],
-}
+pub use sift_pg_table::types::CF2TimeWin;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCompactCut {
-    pub slot: c_int,
-    pub _pad0: c_int,
-    pub at: i64,
-    pub tier: bool,
-    pub _pad1: [u8; 3],
-    pub epoch_kind: i32,
-    pub epoch_mult: i32,
-    pub _pad2: c_int,
-    pub time_unit: i64,
-}
+pub use sift_pg_table::types::CCompactCut;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -143,11 +73,8 @@ pub struct CScanSpans {
     pub span: [CScanSpan; 32],
 }
 
-const _: () = assert!(core::mem::size_of::<CF2KeyRange>() == 104);
-const _: () = assert!(core::mem::size_of::<CF2KeySet>() == 1816);
 const _: () = assert!(core::mem::size_of::<CF2Spans>() == 136);
-const _: () = assert!(core::mem::size_of::<CF2TimeWin>() == 40);
-const _: () = assert!(core::mem::size_of::<CCompactCut>() == 40);
+
 const _: () = assert!(core::mem::size_of::<CScanSpans>() == 520);
 
 #[derive(Copy, Clone)]

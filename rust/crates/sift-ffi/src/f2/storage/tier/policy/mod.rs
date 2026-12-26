@@ -86,20 +86,7 @@ impl Default for CSiftTierPolicy {
     }
 }
 
-/// C-ABI mirror of `SiftTtlPolicy` (`src/col/f2/tier/host.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTtlPolicy {
-    pub col: *mut c_char,
-    pub retention_us: i64,
-}
-
-impl Default for CSiftTtlPolicy {
-    fn default() -> Self {
-        // SAFETY: POD zero init.
-        unsafe { zeroed() }
-    }
-}
+pub use sift_pg_table::types::CSiftTtlPolicy;
 
 /// C-ABI mirror of `SiftTierPolicyRow` (`src/col/f2/tier/host.h`, 24 bytes).
 #[repr(C)]

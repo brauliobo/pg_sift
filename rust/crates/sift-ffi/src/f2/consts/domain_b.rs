@@ -12,7 +12,7 @@ pub const SIFT_PAG_NBINS: usize = 5;
 pub const SIFT_PAG_WIRE_SOA: u32 = 4;
 pub const SIFT_PARTENTRY_HAS_TIME0: u32 = 4;
 pub const SIFT_PARTENTRY_HAS_TIME1: u32 = 8;
-pub const SIFT_PARTENTRY_TAIL_BACKED: u32 = 0x100;
+pub use sift_pg_table::types::SIFT_PARTENTRY_TAIL_BACKED;
 pub const SIFT_PARTHDR_VERSION_2_4: u16 = 4;
 pub const SIFT_PART_DESC_KNOWN_SECTIONS: u32 = 1;
 pub const SIFT_PART_DESC_VARIANT_EXC: u32 = 2;

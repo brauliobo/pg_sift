@@ -84,36 +84,7 @@ impl Default for SiftF1PgArgs {
     }
 }
 
-/// C-ABI `SiftXlog` (80 bytes, `src/core/xlog.h`).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftXlog {
-    pub index: *mut c_void,
-    pub state: *mut c_void,
-    pub n: c_int,
-    pub buf: [i32; MAX_GENERIC_XLOG_PAGES],
-    pub _pad: u32,
-    pub page: [*mut u8; MAX_GENERIC_XLOG_PAGES],
-    pub full: [bool; MAX_GENERIC_XLOG_PAGES],
-    pub _pad2: [u8; 4],
-}
-
-const _: () = assert!(core::mem::size_of::<CSiftXlog>() == 80);
-
-impl Default for CSiftXlog {
-    fn default() -> Self {
-        Self {
-            index: ptr::null_mut(),
-            state: ptr::null_mut(),
-            n: 0,
-            buf: [INVALID_BUFFER; MAX_GENERIC_XLOG_PAGES],
-            _pad: 0,
-            page: [ptr::null_mut(); MAX_GENERIC_XLOG_PAGES],
-            full: [false; MAX_GENERIC_XLOG_PAGES],
-            _pad2: [0; 4],
-        }
-    }
-}
+pub(crate) use sift_pg_table::types::CSiftF1Xlog as CSiftXlog;
 
 pub(crate) use super::host_syms::*;
 

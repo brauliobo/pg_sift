@@ -31,14 +31,7 @@ struct DHashNode {
 
 const _: () = assert!(size_of::<DHashNode>() == 32);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDHashLocal {
-    pub ctrl: *mut c_void,
-    pub area: *mut c_void,
-    pub area_cx: *mut c_void,
-    pub exit_registered: bool,
-}
+pub use sift_pg_table::types::CDHashLocal;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -69,9 +62,9 @@ pub struct CDHashCtrlView {
 }
 
 type InitValFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
-type MutateFn = Option<unsafe extern "C" fn(*mut c_void, bool, *mut c_void)>;
-type VisitFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
-type MatchFn = unsafe extern "C" fn(*const c_void, *const c_void, *mut c_void) -> bool;
+pub(crate) use sift_pg_table::types::MatchFn;
+pub(crate) use sift_pg_table::types::MutateFn;
+pub(crate) use sift_pg_table::types::VisitFn;
 
 #[inline]
 fn key_off(maxalign: usize) -> usize {

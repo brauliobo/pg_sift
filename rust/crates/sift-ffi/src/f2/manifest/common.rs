@@ -3,11 +3,7 @@
 use core::ffi::c_void;
 
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
-use sift_f2_fsm::FsmStats;
-use sift_f2_fsm::wire::SIFT_FSM_NCLASSES;
-use sift_f2_manifest::part_tail::PartTailView;
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftL0Bounds};
-use sift_host::{BlockNo, Host, RelHandle, SiftError};
+use sift_host::{Host, RelHandle, SiftError};
 
 pub use sift_abi::ffi::CSiftExtent;
 /// C-ABI mirror of `SiftFsmSlabTable` header (`src/core/f2/fsm/fsm.h`, 8 bytes).
@@ -18,38 +14,7 @@ pub struct CSiftFsmSlabTableHdr {
     pub chain: u32,
 }
 
-/// C-ABI mirror of `SiftFsmStats` (`src/core/f2/fsm/fsm.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftFsmStats {
-    pub class_blocks: [u64; SIFT_FSM_NCLASSES],
-    pub class_extents: [u32; SIFT_FSM_NCLASSES],
-    pub meta_free: u64,
-    pub meta_total: u64,
-    pub struct_pending_blocks: u64,
-    pub meta_idle: u64,
-    pub quarantine_blocks: u64,
-    pub tail_blocks: u64,
-    pub quarantine_extents: u32,
-    pub pages: u32,
-}
-
-impl From<FsmStats> for CSiftFsmStats {
-    fn from(s: FsmStats) -> Self {
-        Self {
-            class_blocks: s.class_blocks,
-            class_extents: s.class_extents,
-            meta_free: s.meta_free,
-            meta_total: s.meta_total,
-            struct_pending_blocks: s.struct_pending_blocks,
-            meta_idle: s.meta_idle,
-            quarantine_blocks: s.quarantine_blocks,
-            tail_blocks: s.tail_blocks,
-            quarantine_extents: s.quarantine_extents,
-            pages: s.pages,
-        }
-    }
-}
+pub use sift_pg_table::types::CSiftFsmStats;
 
 /// C-ABI mirror of `SiftTailCoarse` (`src/core/f2/fsm/fsm.h`, 48 bytes).
 #[repr(C)]
@@ -63,103 +28,7 @@ pub struct CSiftTailCoarse {
     pub total: u64,
 }
 
-/// C-ABI mirror of `SiftPartTailView` (`src/core/f2/manifest/tail.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartTailView {
-    pub tail_blk: u32,
-    pub tail_gen: u64,
-    pub tail_seq: u64,
-    pub tail_ver: u16,
-    pub l0_head: u32,
-    pub l0_pages: u32,
-    pub l0_rows: u64,
-    pub pd_head: u32,
-    pub pd_pages: u32,
-    pub pd_recs: u64,
-    pub col_delta: SiftColDeltaAnchor,
-    pub l0_bounds: SiftL0Bounds,
-    pub tail_backed: bool,
-    pub has_col_delta: bool,
-    pub cd_entries: *mut c_void,
-    pub ncd_entries: i32,
-    pub cd_cov: *mut c_void,
-    pub ncd_cov: u32,
-    pub cd_cov_complete: bool,
-    pub cd_mask: u32,
-}
-
-impl CSiftPartTailView {
-    pub fn none(tail_backed: bool) -> Self {
-        Self {
-            tail_blk: sift_abi::pg::INVALID_BLOCK_NUMBER,
-            tail_gen: 0,
-            tail_seq: 0,
-            tail_ver: 0,
-            l0_head: sift_abi::pg::INVALID_BLOCK_NUMBER,
-            l0_pages: 0,
-            l0_rows: 0,
-            pd_head: sift_abi::pg::INVALID_BLOCK_NUMBER,
-            pd_pages: 0,
-            pd_recs: 0,
-            col_delta: SiftColDeltaAnchor::none(),
-            l0_bounds: SiftL0Bounds::default(),
-            tail_backed,
-            has_col_delta: false,
-            cd_entries: core::ptr::null_mut(),
-            ncd_entries: 0,
-            cd_cov: core::ptr::null_mut(),
-            ncd_cov: 0,
-            cd_cov_complete: false,
-            cd_mask: 0,
-        }
-    }
-
-    pub fn to_core(&self) -> PartTailView {
-        PartTailView::from(self)
-    }
-}
-
-impl From<PartTailView> for CSiftPartTailView {
-    fn from(tv: PartTailView) -> Self {
-        let mut out = Self::none(tv.tail_backed);
-        out.tail_blk = tv.tail_blk.as_u32();
-        out.tail_gen = tv.tail_gen;
-        out.tail_seq = tv.tail_seq;
-        out.tail_ver = tv.tail_ver;
-        out.l0_head = tv.l0_head.as_u32();
-        out.l0_pages = tv.l0_pages;
-        out.l0_rows = tv.l0_rows;
-        out.pd_head = tv.pd_head.as_u32();
-        out.pd_pages = tv.pd_pages;
-        out.pd_recs = tv.pd_recs;
-        out.col_delta = tv.col_delta;
-        out.l0_bounds = tv.l0_bounds;
-        out.has_col_delta = tv.has_col_delta;
-        out
-    }
-}
-
-impl From<&CSiftPartTailView> for PartTailView {
-    fn from(v: &CSiftPartTailView) -> Self {
-        Self {
-            tail_backed: v.tail_backed,
-            has_col_delta: v.has_col_delta,
-            tail_blk: BlockNo::new(v.tail_blk),
-            l0_head: BlockNo::new(v.l0_head),
-            pd_head: BlockNo::new(v.pd_head),
-            tail_gen: v.tail_gen,
-            tail_seq: v.tail_seq,
-            tail_ver: v.tail_ver,
-            l0_pages: v.l0_pages,
-            l0_rows: v.l0_rows,
-            pd_pages: v.pd_pages,
-            pd_recs: v.pd_recs,
-            col_delta: v.col_delta,
-            l0_bounds: v.l0_bounds,
-        }
-    }
-}
+pub use sift_pg_table::types::CSiftPartTailView;
 
 /// Checks PG interrupts via `CAbiHost`.
 pub(crate) fn check_c_interrupts() -> Result<(), SiftError> {

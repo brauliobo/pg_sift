@@ -37,19 +37,7 @@ struct CSiftDeltaPart {
 
 const _: () = assert!(size_of::<CSiftDeltaPart>() == 56);
 
-/// C-ABI mirror of `SiftColDeltaGranMap` (`src/core/f2/col_delta/col_delta.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaGranMap {
-    pub granule_id: u32,
-    pub npatches: u32,
-    pub attnum_bloom: u64,
-    pub delta_cut: u64,
-    pub patches: *mut crate::abi::sift_types::CSiftColDeltaPatch,
-    pub under: *const CSiftColDeltaGranMap,
-}
-
-const _: () = assert!(size_of::<CSiftColDeltaGranMap>() == 40);
+pub use sift_pg_table::types::CSiftColDeltaGranMap;
 
 /// Prefix mirror of `SiftColDeltaPartMap` (`src/core/f2/col_delta/col_delta.h`).
 #[repr(C)]

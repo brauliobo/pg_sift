@@ -14,7 +14,7 @@ use sift_abi::HostMemCtx;
 use crate::f2::storage::abi::base::{
     pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
 };
-use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::vacuum_vm::{
     sift_vm_dirty_init, sift_vm_dirty_mark_tail, sift_vm_dirty_scan_words,
 };
@@ -30,7 +30,7 @@ const VISIBILITYMAP_ALL_FROZEN: u8 = 0x02;
 const PG_MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
 use super::vac_run_api::sift_compact_foreground;
 
-const SIFT_MAINT_WINDOW: usize = 64;
+use sift_pg_table::types::SIFT_MAINT_WINDOW;
 
 use crate::f2::consts::SIFT_MK_COMPACT_PART;
 
@@ -40,24 +40,7 @@ use crate::abi::SIFT_MEM_MIN_MAINT_BYTES;
 use crate::f2::consts::SIFT_MSTEP_DEFERRED;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 
-/// C-ABI mirror of `SiftMaintWindow` (`src/col/f2/vacuum/parallel.h`, 13136 bytes).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftMaintWindow {
-    pub horizon: u64,
-    pub raw: u64,
-    pub target: u64,
-    pub aggressive: bool,
-    pub keep_dead: bool,
-    pub _pad0: [u8; 6],
-    pub cut: CSiftCompactCut,
-    pub backpressure: bool,
-    pub _pad1: [u8; 3],
-    pub n: c_int,
-    pub entries: [CSiftPartitionEntry; SIFT_MAINT_WINDOW],
-    pub steps: [c_int; SIFT_MAINT_WINDOW],
-    pub written: [u64; SIFT_MAINT_WINDOW],
-}
+pub use sift_pg_table::types::CSiftMaintWindow;
 
 /// C-ABI mirror of `MaintQueue` (shared DSM struct for `sift_maint_partition_worker`).
 #[repr(C)]
@@ -71,8 +54,6 @@ pub struct CMaintQueue {
     pub commit_tranche: c_int,
     pub commit_lock: [u8; 16],
 }
-
-const _: () = assert!(size_of::<CSiftMaintWindow>() == 13136);
 
 use super::rust_deps::sift_f2_store_open;
 use crate::table::pg_leaf::vac::sift_vac_settle;

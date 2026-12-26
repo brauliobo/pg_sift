@@ -505,7 +505,7 @@
 	  "row locks held across all partitions of a sift_table before escalation", "heaviest partition or relation lock is acquired", "-", 1) \
 	X(rowlock_part_rel, "SIFT_ROWLOCK_PART_TO_REL_AT", "table/f2/lock/esc.h", SIFT_ROWLOCK_PART_TO_REL_AT, "partitions", \
 	  "partition locks held on one sift_table before escalating to a relation lock", "the transaction locks the whole relation", "-", 1) \
-	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "rust/crates/sift-ffi/src/table/lock/tier1_settle.rs", 4096, "rows", \
+	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "rust/crates/sift-pg-table/src/lock/tier1_settle.rs", 4096, "rows", \
 	  "staged row lock entries held by one transaction in shared memory", "falls back to coarse partition/relation locks", "-", 1) \
 	X(agg_pattern_bytes, "-", "host_pg/agg_exec_pg_c.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \

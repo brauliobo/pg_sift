@@ -5,13 +5,9 @@
 pub(crate) use crate::f2::manifest::col_delta_core::{
     sift_col_delta_decode_col, sift_col_delta_encode,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 pub(crate) use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 
-use sift_abi::HostMemCtx;
-use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::col_delta::{
     SiftColDeltaEntryHdr, align8_usize, decode_varint_u32, decode_varint_u64, put_varint_u64,
     unzigzag_u64, varint_len_u64, zigzag_i64,
@@ -37,11 +33,11 @@ pub(crate) const SIFT_CDENT_BATCH_FLAGS: u8 = SIFT_CDENT_FLAG_SUBXID
     | SIFT_CDENT_FLAG_DIRTY_SCOPE;
 
 pub(crate) use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-pub(crate) const SIFT_CDCOL_KIND_SHIFT: u8 = 1;
 pub(crate) use crate::abi::consts::{
     SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_KIND_MASK,
 };
 pub(crate) use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
+pub(crate) use sift_pg_table::types::SIFT_CDCOL_KIND_SHIFT;
 
 pub(crate) use crate::abi::consts::SIFT_CDPG_LEAVES;
 
@@ -51,129 +47,23 @@ pub(crate) const STR_NULL: u64 = 3;
 
 pub use crate::abi::sift_types::CSiftCell;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaCol {
-    pub attnum: i16,
-    pub kind: u32,
-    pub cell: CSiftCell,
-    pub key_absent: bool,
-    pub group_replace: bool,
-}
+pub use sift_pg_table::types::CSiftColDeltaCol;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaTarget {
-    pub part_gen: u64,
-    pub granule_id: u32,
-    pub row_ordinal: u16,
-    pub tid: u64,
-}
+pub use sift_pg_table::types::CSiftColDeltaTarget;
 
 pub use crate::abi::sift_types::CSiftColDeltaPatch;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaBatch {
-    pub bytes: *mut u8,
-    pub nbytes: u32,
-    pub cap: u32,
-    pub nentries: u16,
-    pub page_flags: u16,
-    pub dir_flags: u16,
-    pub part_gen: u64,
-    pub granule_lo: u32,
-    pub granule_hi: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub part_gen_bloom: u64,
-    pub attnum_bloom: u64,
-    pub tid_bloom: u64,
-}
+pub use sift_pg_table::types::CSiftColDeltaBatch;
 
-impl Default for CSiftColDeltaBatch {
-    fn default() -> Self {
-        // SAFETY: all-zero `SiftColDeltaBatch` is the standard C `{0}` initial state.
-        unsafe { core::mem::zeroed() }
-    }
-}
+pub use sift_pg_table::types::CSiftColDeltaRecs;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaRecs {
-    pub p: *const u8,
-    pub end: *const u8,
-    pub rows: *const u8,
-    pub rows_end: *const u8,
-    pub bh: SiftColDeltaEntryHdr,
-    pub left: u32,
-    pub prev_ord: u32,
-    pub prev_tid: u64,
-    pub ncols: i32,
-    pub attnum: [i16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub cflags: [u8; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub prev_i: [i64; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub prev_s: [*const u8; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub prev_slen: [u16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub cols: [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub hdrs_only: bool,
-    pub buf: [u8; SIFT_COL_DELTA_MAX_REC_BYTES],
-}
+pub use sift_pg_table::types::CSiftColDeltaMove;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaMove {
-    pub part_gen: u64,
-    pub new_tid: u64,
-    pub granule_id: u32,
-    pub row_ordinal: u16,
-}
+pub use sift_pg_table::types::CSiftColDeltaRun;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaRun {
-    pub nrows: u32,
-    pub nbytes: u32,
-    pub prev_ord: u32,
-    pub prev_tid: u64,
-    pub first: SiftColDeltaEntryHdr,
-    pub attnum: [i16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub cflags: [u8; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub prev_i: [i64; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub prev_soff: [i32; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub prev_slen: [u16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    pub rows: [u8; SIFT_COL_DELTA_MAX_REC_BYTES],
-    pub single: [u8; SIFT_COL_DELTA_MAX_REC_BYTES],
-}
+pub use sift_pg_table::types::CSiftStageColDelta;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStageColDelta {
-    pub part_id: u64,
-    pub manifest_gen: u64,
-    pub anchor_tid: u64,
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub subxid: u32,
-    pub rec: *mut u8,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaStage {
-    pub items: *mut CSiftStageColDelta,
-    pub records: *mut HostMemCtx,
-    pub n: i32,
-    pub cap: i32,
-    pub bytes: u64,
-    pub sub_items: i32,
-    pub part_bytes_tab: *mut c_void,
-    pub part_bytes_cap: u32,
-    pub part_bytes_n: u32,
-    pub tids: *mut u64,
-    pub tids_cap: u32,
-    pub tids_n: u32,
-    pub flushing: bool,
-}
+pub use sift_pg_table::types::CSiftColDeltaStage;
 
 pub(crate) use crate::f2::manifest::fm_entry::sift_col_delta_stage_book;
 

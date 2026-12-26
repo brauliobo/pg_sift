@@ -226,13 +226,9 @@ pub fn pg_bms_next(bms: *const c_void, prev: c_int) -> Result<c_int, SiftError> 
 unsafe extern "C" {
     pub fn sift_r3_mcxt_reset(cx: *mut HostMemCtx);
     pub fn sift_r3_mcxt_delete(cx: *mut HostMemCtx);
-    pub fn sift_host_mcxt_register_cb(
-        cx: *mut HostMemCtx,
-        func: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 
 #[inline]
 pub unsafe fn sift_dir_free(snap: *mut c_void) {

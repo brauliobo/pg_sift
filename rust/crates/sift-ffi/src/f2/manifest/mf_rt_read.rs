@@ -102,40 +102,7 @@ pub fn struct_read_end_inner(read: &CSiftStructRead) {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct StructReadGuard {
-    inner: Box<CSiftStructRead>,
-}
-impl StructReadGuard {
-    pub fn begin(rel: *mut c_void) -> Result<Self, SiftError> {
-        let mut inner = Box::new(CSiftStructRead {
-            rel: ptr::null_mut(),
-            meta: INVALID_BUFFER,
-            holdoff: 0,
-            outer: ptr::null_mut(),
-        });
-        struct_read_push_inner(rel, &mut inner, false)?;
-        Ok(Self { inner })
-    }
-    pub fn lock(rel: *mut c_void) -> Result<Self, SiftError> {
-        let mut inner = Box::new(CSiftStructRead {
-            rel: ptr::null_mut(),
-            meta: INVALID_BUFFER,
-            holdoff: 0,
-            outer: ptr::null_mut(),
-        });
-        struct_read_push_inner(rel, &mut inner, true)?;
-        Ok(Self { inner })
-    }
-    pub fn as_ref(&self) -> &CSiftStructRead {
-        &self.inner
-    }
-}
-impl Drop for StructReadGuard {
-    fn drop(&mut self) {
-        struct_read_end_inner(&self.inner);
-    }
-}
+pub(crate) use sift_pg_table::types::StructReadGuard;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_read_begin(rel: *mut c_void, read: *mut CSiftStructRead) {

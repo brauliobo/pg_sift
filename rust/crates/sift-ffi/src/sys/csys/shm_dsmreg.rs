@@ -21,7 +21,7 @@ use sift_shm::dsmreg::{
     cbuf_copy, dyn_bytes_lookup, test_dsm_fail_matches,
 };
 
-pub type SiftDsmInitFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
+pub use sift_pg_table::types::SiftDsmInitFn;
 
 const WHY_BAD_DIR: &[u8] = b"the directory of the shared tables is not one this library can read\0";
 const WHY_DIR_FULL: &[u8] = b"the directory of the shared tables is full\0";

@@ -14,10 +14,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::slice;
 
-use sift_abi::HostMemCtx;
-
 use crate::f2::agg::common::{fmix64, fnv1a_64};
-use crate::f2::agg::source::pred_ext::SiftIinSet;
 use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use crate::shred::{sift_like_find, sift_like_has_high, sift_like_needle_borrow, sift_like_test};
 use crate::sys::root::col::shape::sift_colw_alts;
@@ -65,23 +62,7 @@ const SIFT_COLW_NONE: u32 = 0;
 
 pub use sift_pg_col::host::types::CSiftLikeNeedle;
 
-/// C-ABI mirror of `SiftPredSet` (`src/col/f2/pred/pred.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPredSet {
-    pub cx: *mut HostMemCtx,
-    pub remaining: *mut usize,
-    pub sorted: bool,
-    pub built: bool,
-    pub has_nan: bool,
-    pub needle_built: bool,
-    pub mask: u32,
-    pub ivals: *mut i64,
-    pub nivals: u32,
-    pub slots: *mut u32,
-    pub iin: *mut SiftIinSet,
-    pub needle: CSiftLikeNeedle,
-}
+pub use sift_pg_table::types::CSiftPredSet;
 
 pub use crate::f2::storage::abi::structs::CColView;
 

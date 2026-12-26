@@ -170,7 +170,6 @@ use crate::r3_core_ffi::crt::shm_host::sift_shm_host_dsa_detach;
 
 unsafe extern "C" {
     pub(crate) static mut sift_on_corruption: c_int;
-    pub(crate) static mut sift_quar_local: [CQuarEntry; 8];
     pub(crate) static MyDatabaseId: u32;
     static MyDatabaseTableSpace: u32;
     pub(crate) static IsUnderPostmaster: bool;
@@ -181,6 +180,8 @@ unsafe extern "C" {
     pub(crate) fn LocalExecuteInvalidationMessage(msg: *mut c_void);
     pub(crate) fn sift_result_row(fcinfo: *mut c_void, vals: *mut u64, nulls: *mut bool) -> u64;
 }
+#[cfg(feature = "host-pg")]
+pub(crate) use sift_pg_table::types::sift_quar_local;
 
 #[inline]
 pub(crate) unsafe fn IsParallelWorker() -> bool {

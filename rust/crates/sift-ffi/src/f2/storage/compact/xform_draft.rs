@@ -17,41 +17,7 @@ use crate::f2::storage::compact::xform_ops::pg_dup_slice;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-/// C-ABI mirror of `SiftTransformDraft` (144 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTransformDraft {
-    pub populated: bool,
-    pub inline_ok: bool,
-    pub embedded: bool,
-    pub _pad0: [u8; 5],
-    pub part_id: u64,
-    pub flags: u16,
-    pub _pad1: u16,
-    pub nsrc: u32,
-    pub nout: u32,
-    pub nruns: u32,
-    pub nstates: u32,
-    pub ndicts: u32,
-    pub ncodes: u32,
-    pub ncol_digests: u32,
-    pub ncorrections: u32,
-    pub nfolded_del: u32,
-    pub nfolded_upd: u32,
-    pub fold_overflow: bool,
-    pub _pad2: [u8; 3],
-    pub srcs: *mut c_void,
-    pub outs: *mut c_void,
-    pub runs: *mut c_void,
-    pub states: *mut c_void,
-    pub dicts: *mut c_void,
-    pub codes: *mut u32,
-    pub col_digests: *mut c_void,
-    pub corrs: *mut c_void,
-    pub corr_payload: *mut u8,
-    pub corr_payload_bytes: u32,
-    pub _pad3: u32,
-}
+pub use sift_pg_table::types::CSiftTransformDraft;
 
 /// C-ABI mirror of `SiftLineageFoldedRow` (24 bytes).
 #[repr(C)]
@@ -154,7 +120,6 @@ pub struct CW14DraftHybGran {
     pub _pad: [u8; 3],
 }
 
-const _: () = assert!(core::mem::size_of::<CSiftTransformDraft>() == 144);
 const _: () = assert!(core::mem::size_of::<CSiftLineageFoldedRow>() == 24);
 const _: () = assert!(core::mem::size_of::<CSiftLineagePartRef>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftLineageGranMap>() == 32);

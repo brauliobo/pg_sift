@@ -116,7 +116,6 @@ static ROOT_CACHE_COUNTS: CCacheCounts = CCacheCounts {
 };
 
 use crate::table::common::SyncCacheKind;
-unsafe impl Send for SyncCacheKind {}
 
 static ROOT_CACHE_KIND: OnceLock<SyncCacheKind> = OnceLock::new();
 

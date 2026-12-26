@@ -91,21 +91,7 @@ pub(super) use crate::f2::consts::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK};
 pub(super) const SIFT_PREAGG_PAGE_READ_WORK: f64 = 750.0;
 pub(super) const SIFT_PREAGG_STORED_WORK_COST: f64 = 0.000192;
 
-/// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`, 64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPendDelIndex {
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub blk_bloom: u64,
-    pub n: u32,
-    pub mask: u32,
-    pub htab: *const u64,
-    pub lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    pub arg: *mut c_void,
-    pub parent: *const CSiftPendDelIndex,
-}
-const _: () = assert!(size_of::<CSiftPendDelIndex>() == 64);
+pub use sift_pg_table::types::CSiftPendDelIndex;
 
 /// Mirror of `SiftF2HostOps` function pointers (`src/col/f2/store/store.h`).
 #[repr(C)]

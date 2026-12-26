@@ -1,14 +1,13 @@
 //! Additional C-ABI struct mirrors for `f2d_storage_ffi`, verified by
 //! `scripts/check/rust-abi.py` against the real C headers.
 
-use crate::agg_core::exec::CSiftGranuleDict;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::HostMemCtx;
 
-use crate::f2::storage::abi::base::{CColDef, CColPromo, CDictEnc, CGranuleDesc, CRelFileLocator};
+use crate::f2::storage::abi::base::{CColPromo, CDictEnc, CGranuleDesc};
 
 /// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`, 312 bytes).
 pub use crate::abi::sift_types::CSiftPartDesc;
@@ -105,82 +104,11 @@ pub struct CSiftRows {
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`, 176 bytes).
 pub use crate::abi::sift_types::CSiftPartSpec;
 
-/// C-ABI mirror of `SiftRowBuf` (`src/col/f2/rowbuf/rowbuf.h`, 272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftRowBuf {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub kinds: *mut i32,
-    pub n: c_int,
-    pub max: c_int,
-    pub tid: *mut u64,
-    pub xmin: *mut u32,
-    pub cmin: *mut u32,
-    pub subxid: *mut u32,
-    pub keys: *mut [u8; 40],
-    pub i: *mut *mut i64,
-    pub f: *mut *mut f64,
-    pub s: *mut *mut *const c_char,
-    pub slen: *mut *mut u32,
-    pub isnull: *mut *mut bool,
-    pub tag: *mut *mut u8,
-    pub xpay: *mut *mut *const c_char,
-    pub xplen: *mut *mut u32,
-    pub parent: *mut i16,
-    pub ngroups: i16,
-    pub _pad1: [u8; 6],
-    pub groups: *mut i16,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub estart: *mut *mut u32,
-    pub nelem: *mut u32,
-    pub ecap: *mut u32,
-    pub dropped_refs: bool,
-    pub _pad2: [u8; 7],
-    pub mem_bytes: u64,
-    pub row_slot_bytes: u32,
-    pub _pad3: u32,
-    pub cx: *mut HostMemCtx,
-    pub strs: [u64; 6],
-}
+pub use sift_pg_table::types::CSiftRowBuf;
 
-/// C-ABI mirror of `SiftColRemap` (`src/col/f2/rowbuf/rowbuf.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColRemap {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub phys: *const i16,
-    pub missing: *const c_void,
-    pub num64_scale: *const i16,
-    pub incomplete: bool,
-    pub _pad1: [u8; 7],
-}
+pub use sift_pg_table::types::CSiftColRemap;
 
-/// C-ABI mirror of `SiftPartitionEntry` (`src/core/f2/manifest/manifest.h`, 192 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartitionEntry {
-    pub part_id: u64,
-    pub key_lo: [u8; 40],
-    pub key_hi: [u8; 40],
-    pub manifest_blk: u32,
-    pub nparts: u32,
-    pub manifest_gen: u64,
-    pub l0_slab_blk: u32,
-    pub pend_del_blk: u32,
-    pub flags: u32,
-    pub l1_count_low: u16,
-    pub l0_count: u16,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-}
+pub use sift_pg_table::types::CSiftPartitionEntry;
 
 /// C-ABI mirror of `SiftManifestRead` (`src/core/f2/manifest/manifest.h`, 32 bytes).
 #[repr(C)]
@@ -307,20 +235,7 @@ pub struct CStageSliceCursor {
 }
 const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
 
-/// C-ABI mirror of `SiftCompactCut` (`src/col/f2/compact/epoch.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCompactCut {
-    pub slot: c_int,
-    pub _pad0: u32,
-    pub at: i64,
-    pub tier: bool,
-    pub _pad1: [u8; 3],
-    pub epoch_kind: c_int,
-    pub epoch_mult: u32,
-    pub _pad2: u32,
-    pub time_unit: i64,
-}
+pub use sift_pg_table::types::CSiftCompactCut;
 
 /// C-ABI mirror of `SiftEpochSinkSlot` (`src/col/f2/compact/epoch.h`, 104 bytes).
 #[repr(C)]
@@ -540,200 +455,37 @@ pub struct CSiftCompactLineageGran {
     pub reserved: u32,
 }
 
-/// C-ABI mirror of `SiftColSchema` (`src/col/api/schema.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSchema {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub _pad0: [u8; 2],
-    pub cols: *mut CColDef,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-    pub _pad1: u32,
-}
+pub use sift_pg_table::types::CSiftColSchema;
 
-/// C-ABI mirror of `SiftF2Rel` (`src/col/f2/f2.h`, 312 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Rel {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub kinds: *mut i32,
-    pub hints: *mut u8,
-    pub scales: *mut u8,
-    pub key_cols: [u16; 8],
-    pub nkey: c_int,
-    pub _pad1: u32,
-    pub parent: *mut i16,
-    pub key_leaf: *mut bool,
-    pub key: *mut *const c_char,
-    pub key_len: *mut u16,
-    pub key_attno: *mut i16,
-    pub has_keys: bool,
-    pub has_groups: bool,
-    pub _pad2: [u8; 6],
-    pub time_unit: [i64; 2],
-    pub epoch_kind: c_int,
-    pub epoch_mult: u32,
-    pub kll: *mut c_void,
-    pub spec: CSiftPartSpec,
-}
+pub use sift_pg_table::types::CSiftF2Rel;
 
-/// C-ABI mirror of `SiftF2StoreOpts` (`src/col/f2/store/store.h`, 96 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2StoreOpts {
-    pub key_order: *mut c_char,
-    pub paths: *mut c_char,
-    pub compression: *mut c_char,
-    pub scope: *mut c_char,
-    pub connect: *mut c_char,
-    pub preagg: *mut c_char,
-    pub sketches: *mut c_char,
-    pub skip_index: *mut c_char,
-    pub time_slice: *mut c_char,
-    pub compact_l0_threshold: c_int,
-    pub _pad0: u32,
-    pub dead_scale_factor: f64,
-    pub dead_rewrite_pct: c_int,
-    pub auto_maint: bool,
-    pub vacuum_truncate: bool,
-    pub track_changes: bool,
-    pub _pad1: u8,
-}
+pub use sift_pg_table::types::CSiftF2StoreOpts;
 
-/// C-ABI prefix mirror of `SiftF2HostOps` (`src/col/f2/store/store.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2HostOpsPrefix {
-    pub host_kind: c_int,
-    pub am_kind: c_int,
-    pub base_compat_flags: u64,
-    pub hot_tier: bool,
-    pub _pad0: [u8; 7],
-}
+pub use sift_pg_table::types::CSiftF2HostOpsPrefix;
 
-/// C-ABI mirror of `SiftF2Store` (`src/col/f2/store/store.h`, 592 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Store {
-    pub relid: u32,
-    pub locator: CRelFileLocator,
-    pub host: *const CSiftF2HostOpsPrefix,
-    pub cx: *mut HostMemCtx,
-    pub row_cx: *mut HostMemCtx,
-    pub opts: CSiftF2StoreOpts,
-    pub schema: *mut CSiftColSchema,
-    pub shred: *mut c_void,
-    pub paths: *mut c_void,
-    pub path_first: *mut c_int,
-    pub path_def: *mut CColDef,
-    pub schema_hash: u32,
-    pub ncols: c_int,
-    pub natts: c_int,
-    pub _pad0: u32,
-    pub att_first: *mut c_int,
-    pub leaf_attno: *mut i16,
-    pub kinds: *mut i32,
-    pub hints: *mut u8,
-    pub scales: *mut u8,
-    pub parent: *mut i16,
-    pub key_leaf: *mut bool,
-    pub key_name: *mut *const c_char,
-    pub key_len: *mut u16,
-    pub key_attno: *mut i16,
-    pub has_keys: bool,
-    pub has_groups: bool,
-    pub has_jsonb: bool,
-    pub headerless: bool,
-    pub key_cols: [u16; 8],
-    pub nkey: c_int,
-    pub time_unit: [i64; 2],
-    pub epoch_kind: c_int,
-    pub epoch_mult: u32,
-    pub nscopes: c_int,
-    pub _pad1: u32,
-    pub scopes: *mut c_void,
-    pub nconns: c_int,
-    pub _pad2: u32,
-    pub conns: *mut c_void,
-    pub packers: *mut c_void,
-    pub npackers: c_int,
-    pub _pad3: u32,
-    pub comp_policy: *mut c_void,
-    pub skip_policy: *mut c_void,
-    pub sketch_policy: *mut c_void,
-    pub opfamily: *mut u32,
-    pub eq_opno: *mut u32,
-    pub spec: CSiftPartSpec,
-    pub host_data: *mut c_void,
-}
+pub use sift_pg_table::types::CSiftF2Store;
 
-/// C-ABI mirror of `SiftMarkRange` (`src/col/f2/key/plan.h`, 83 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMarkRange {
-    pub lo: [u8; 40],
-    pub hi: [u8; 40],
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub hi_exact: bool,
-}
+pub use sift_pg_table::types::CSiftMarkRange;
 
-/// C-ABI mirror of `SiftKeyPlan` (`src/col/f2/key/plan.h`, 1368 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftKeyPlan {
-    pub state: c_int,
-    pub n: c_int,
-    pub range: [CSiftMarkRange; 16],
-    pub extra: *mut CSiftMarkRange,
-    pub cap: c_int,
-    pub _pad0: u32,
-    pub lead: *mut c_void,
-    pub prefix_cols: c_int,
-    pub range_col: bool,
-    pub _pad1: [u8; 3],
-}
+pub use sift_pg_table::types::CSiftKeyPlan;
 
-/// C-ABI mirror of `SiftL0Bounds` (`src/core/f2/manifest/tail.h`, 120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftL0Bounds {
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-    pub key_lo: [u8; 40],
-    pub key_hi: [u8; 40],
-    pub flags: u32,
-    pub key_sig: u32,
-}
+pub use sift_pg_table::types::CSiftL0Bounds;
 
-pub use crate::f2::manifest::common::CSiftPartTailView;
+pub use sift_pg_table::types::CSiftPartTailView;
 
 const _: () = assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);
-const _: () = assert!(core::mem::size_of::<CSiftPart>() == 264);
-const _: () = assert!(core::mem::size_of::<CSiftF2PartPin>() == 720);
+
 const _: () = assert!(core::mem::size_of::<CSiftRows>() == 320);
 const _: () = assert!(core::mem::size_of::<CSiftPartSpec>() == 176);
-const _: () = assert!(core::mem::size_of::<CSiftRowBuf>() == 272);
-const _: () = assert!(core::mem::size_of::<CSiftColRemap>() == 40);
-const _: () = assert!(core::mem::size_of::<CSiftPartitionEntry>() == 192);
+
 const _: () = assert!(core::mem::size_of::<CSiftManifestRead>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftL0Flush>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftDerivedListHdr>() == 168);
 const _: () = assert!(core::mem::size_of::<CSiftPreaggSecHdr>() == 32);
 const _: () = assert!(core::mem::size_of::<CStageColView>() == 80);
 const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
-const _: () = assert!(core::mem::size_of::<CSiftCompactCut>() == 40);
+
 const _: () = assert!(core::mem::size_of::<CSiftEpochSinkSlot>() == 104);
 const _: () = assert!(core::mem::size_of::<CSiftEpochSink>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
@@ -754,23 +506,7 @@ const _: () = assert!(core::mem::size_of::<CSiftKeyPlan>() == 1368);
 const _: () = assert!(core::mem::size_of::<CSiftL0Bounds>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftPartTailView>() == 264);
 
-/// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColView {
-    pub kind: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const c_char,
-    pub slen: *const u32,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub keyp: *const bool,
-    pub xpay: *const *const c_char,
-    pub xplen: *const u32,
-    pub dcode: *const u32,
-    pub dict: *const CSiftGranuleDict,
-}
+pub use sift_pg_table::types::CColView;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

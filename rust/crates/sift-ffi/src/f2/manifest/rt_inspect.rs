@@ -49,13 +49,7 @@ pub(crate) use crate::abi::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE};
 pub(crate) use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 const MAX_BLOCK_NUMBER: u64 = 0xFFFF_FFFE;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftF2Counts {
-    pub parts: i64,
-    pub slabs: i64,
-    pub partitions: c_int,
-}
+pub use sift_pg_table::types::CSiftF2Counts;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -166,14 +160,7 @@ pub struct CF2StatusFill {
     pub struct_pending_blocks: i64,
 }
 
-pub type SiftF2PartitionFn = unsafe extern "C" fn(
-    rel: *mut c_void,
-    entry: *const SiftPartitionEntry,
-    tail: *const CSiftPartTailView,
-    parts: *const SiftPartDesc,
-    nparts: c_int,
-    arg: *mut c_void,
-) -> bool;
+pub use sift_pg_table::types::SiftF2PartitionFn;
 
 use super::core_f2_leaf::sift_f2_maintenance_busy;
 pub(crate) use super::core_f2_wrap_f2i::{

@@ -3,81 +3,27 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use core::sync::atomic::{AtomicU32, Ordering, fence};
 
 use sift_shm::RelFileLocator;
 
-const FAST_PER_PROC: usize = 128;
-const FAST_WORDS: usize = FAST_PER_PROC / 64;
 use crate::abi::consts::SIFT_ESC_STRIPES;
 use crate::abi::consts::SIFT_FAST_SHARDS;
 use crate::abi::consts::SIFT_LOCK_PART_ESC_SLOTS;
+pub(crate) use sift_pg_table::types::FAST_PER_PROC;
+pub(crate) use sift_pg_table::types::FAST_WORDS;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CFastIntent {
-    pub locator: RelFileLocator,
-    pub xid: AtomicU32,
-    pub part_id: AtomicU64,
-    pub mode: AtomicU32,
-    pub seq: AtomicU32,
-}
+pub use sift_pg_table::types::CFastIntent;
 
-const _: () = assert!(size_of::<CFastIntent>() == 32);
+pub use sift_pg_table::types::CFastProc;
 
-#[repr(C, align(128))]
-#[derive(Debug)]
-pub struct CFastProc {
-    pub slot: [CFastIntent; FAST_PER_PROC],
-    pub used: [AtomicU64; FAST_WORDS],
-}
+pub use sift_pg_table::types::CFastBitmap;
 
-#[repr(C, align(128))]
-#[derive(Debug)]
-pub struct CFastBitmap {
-    pub bits: AtomicU64,
-}
+pub use sift_pg_table::types::CPartEscEntry;
 
-#[repr(C, align(64))]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartEscEntry {
-    pub locator: RelFileLocator,
-    pub pad0: u32,
-    pub part_id: u64,
-    pub top_xid: u32,
-    pub sub_eff_xid: u32,
-    pub subxid: u32,
-    pub mode: u8,
-    pub flags: u8,
-    pub pad1: u16,
-    pub reserved: [u8; 24],
-}
+pub use sift_pg_table::types::CEscModes;
 
-const _: () = assert!(size_of::<CPartEscEntry>() == 64);
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CEscModes {
-    pub row: i32,
-    pub key: i32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CFastLayoutView {
-    pub procs: *mut CFastProc,
-    pub active: *mut CFastBitmap,
-    pub nprocs: i32,
-    pub active_words: i32,
-    pub my_procno: i32,
-    pub esc_buckets: u32,
-    pub prepared_epoch: *mut AtomicU32,
-    pub fast_active: [*mut AtomicU32; SIFT_FAST_SHARDS],
-    pub esc_lock: [*mut c_void; SIFT_ESC_STRIPES],
-    pub esc_coarse_active: [*mut AtomicU32; SIFT_ESC_STRIPES],
-    pub esc_n: [*mut u32; SIFT_ESC_STRIPES],
-    pub esc_entries: [*mut CPartEscEntry; SIFT_ESC_STRIPES],
-}
+pub use sift_pg_table::types::CFastLayoutView;
 
 #[inline]
 const fn lock_key(part_id: u64) -> u64 {

@@ -46,8 +46,7 @@ unsafe extern "C" {
         nrelease: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_f2_pg_horizon_vac_begin_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2_pg_vac_delay_point_try(err: *mut SiftErrBuf) -> SiftStatus;
+
     pub fn sift_f2_pg_meta_manifest_version_try(
         rel: *mut c_void,
         ver_out: *mut u64,
@@ -56,6 +55,10 @@ unsafe extern "C" {
     pub fn sift_f2_pg_maint_step_budget_spent() -> bool;
 
 }
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::types::sift_f2_pg_horizon_vac_begin_try;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::types::sift_f2_pg_vac_delay_point_try;
 
 #[inline]
 pub unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {

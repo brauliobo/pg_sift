@@ -95,25 +95,8 @@ const SIFT_CD_CHAIN_FULL: c_int = 9;
 // PG TM_Result enum values
 pub(super) use crate::abi::consts::{TM_BEING_MODIFIED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED};
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPageData {
-    pub magic: u32,
-    pub flags: u16,
-    pub nentries: u16,
-    pub crc32c: u32,
-    pub prev_blk: u32,
-    pub version: u16,
-    pub chain_pages: u16,
-    pub chain_mask: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub part_gen_bloom: u64,
-    pub attnum_bloom: u64,
-    pub tid_bloom: u64,
-}
+pub use sift_pg_table::types::CSiftColDeltaPageData;
 
-const _: () = assert!(size_of::<CSiftColDeltaPageData>() == 64);
 pub(super) const SIFT_COL_DELTA_PAGE_ROOM: usize =
     SIFT_PAGE_PAYLOAD - size_of::<CSiftColDeltaPageData>();
 
@@ -127,47 +110,13 @@ pub struct CSiftColDeltaColHdr {
 
 const _: () = assert!(size_of::<CSiftColDeltaColHdr>() == 4);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPolicyIn {
-    pub live_attrs: c_int,
-    pub row_in_part: bool,
-    pub after_update_triggers: bool,
-    pub nchanged: c_int,
-    pub hits_index: bool,
-    pub hits_protected: bool,
-    pub payload_bytes: u32,
-    pub chain_pages: u32,
-    pub staged_pages: u32,
-}
+pub use sift_pg_table::types::CSiftColDeltaPolicyIn;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaChain {
-    pub npages: c_int,
-    pub arena: *mut u8,
-    pub blks: *mut u32,
-    pub ndir: c_int,
-    pub dir_blks: *mut u32,
-    pub nchain: c_int,
-}
+pub use sift_pg_table::types::CSiftColDeltaChain;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaLast {
-    pub found: bool,
-    pub xid: u32,
-    pub cid: u32,
-}
+pub use sift_pg_table::types::CSiftColDeltaLast;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaVerdict {
-    pub result: c_int,
-    pub xmax: u32,
-    pub cmax: u32,
-    pub acked: bool,
-}
+pub use sift_pg_table::types::CSiftColDeltaVerdict;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

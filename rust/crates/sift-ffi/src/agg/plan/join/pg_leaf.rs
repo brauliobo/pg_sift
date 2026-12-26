@@ -225,15 +225,9 @@ pub(crate) fn u64_p<T>(p: *const T) -> u64 {
     p as usize as u64
 }
 
-#[inline]
-pub(crate) fn u64_pm<T>(p: *mut T) -> u64 {
-    p as usize as u64
-}
+pub(crate) use sift_pg_table::types::u64_pm;
 
-#[inline]
-pub(crate) fn p_u64<T>(v: u64) -> *mut T {
-    v as usize as *mut T
-}
+pub(crate) use sift_pg_table::types::p_u64;
 
 #[inline]
 pub(crate) fn pc_u64<T>(v: u64) -> *const T {
@@ -531,26 +525,7 @@ pub(crate) fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
     })
 }
 
-/// Owns a heap-allocated Rust `Box<T>` inside a PG `MemoryContext` via `sift_rs_own`
-/// (through `SIFT_HOST_TRY`-guarded `sift_jpg_op`), ensuring zero leaks even on ERROR.
-pub(crate) fn pg_own_box<T>(cx: u64, val: T) -> Result<(*mut T, *mut c_void), SiftError> {
-    unsafe extern "C" fn drop_t<T>(p: *mut c_void) {
-        if !p.is_null() {
-            // SAFETY: `p` was created by `Box::into_raw` in `pg_own_box::<T>`.
-            drop(unsafe { Box::from_raw(p.cast::<T>()) });
-        }
-    }
-    let raw = Box::into_raw(Box::new(val));
-    let drop_fn: unsafe extern "C" fn(*mut c_void) = drop_t::<T>;
-    match jpg_in(155, cx, u64_pm(raw), 0, &[drop_fn as usize as u64]) {
-        Ok(slot) => Ok((raw, p_u64(slot))),
-        Err(e) => {
-            // SAFETY: `sift_rs_own` failed (e.g. OOM); reclaim `raw` before propagating error.
-            drop(unsafe { Box::from_raw(raw) });
-            Err(e)
-        }
-    }
-}
+pub(crate) use sift_pg_table::types::pg_own_box;
 
 /// Drops a `pg_own_box` slot immediately (e.g. in `EndCustomScan`), disarming the context callback.
 pub(crate) fn pg_drop_owned_slot(slot: *mut c_void) -> Result<(), SiftError> {

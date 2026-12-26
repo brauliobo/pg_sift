@@ -1,20 +1,14 @@
 //! Shared C-ABI mirrors, PG leaf externs, RAII guards, and pure-Rust internal state
 //! (`MfCreated`, `MfChange`, `MfTree`) for Format 2 Manifest runtime (`mf_rt_*`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::bounds::BoundBytes;
-use sift_f2_manifest::partlist_stream::SourceDeltaInfo;
-use sift_f2_manifest::wire::{
-    SIFT_PARTLIST_DELTA_MAX_DEPTH, SiftColDeltaAnchor, SiftL0Bounds, SiftManifestScopeRef,
-    SiftPartDesc, SiftPartitionEntry, SiftTierPartRef,
-};
+use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::SiftPageType;
 
-use super::CSiftExtent;
 #[cfg(feature = "testing")]
 use super::CSiftPartTailView;
 
@@ -77,63 +71,11 @@ pub struct CSiftManifestRoute {
     pub version: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftManifestWalk {
-    pub rel: *mut c_void,
-    pub inl: *mut SiftPartitionEntry,
-    pub ninl: c_int,
-    pub root: u32,
-    pub level: c_int,
-    pub _pad: u32,
-    pub version: u64,
-    pub npartitions: u32,
-    pub _pad2: u32,
-}
-impl Default for CSiftManifestWalk {
-    fn default() -> Self {
-        Self {
-            rel: ptr::null_mut(),
-            inl: ptr::null_mut(),
-            ninl: 0,
-            root: INVALID_BLOCK_NUMBER,
-            level: 0,
-            _pad: 0,
-            version: 0,
-            npartitions: 0,
-            _pad2: 0,
-        }
-    }
-}
-const _: () = assert!(size_of::<CSiftManifestWalk>() == 48);
+pub use sift_pg_table::types::CSiftManifestWalk;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStructRead {
-    pub rel: *mut c_void,
-    pub meta: i32,
-    pub holdoff: u32,
-    pub outer: *mut CSiftStructRead,
-}
-const _: () = assert!(size_of::<CSiftStructRead>() == 24);
+pub use sift_pg_table::types::CSiftStructRead;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftManifestPublish {
-    pub lock: *mut c_void,
-    pub holdoff: u32,
-    pub _pad: u32,
-}
-impl Default for CSiftManifestPublish {
-    fn default() -> Self {
-        Self {
-            lock: ptr::null_mut(),
-            holdoff: 0,
-            _pad: 0,
-        }
-    }
-}
-const _: () = assert!(size_of::<CSiftManifestPublish>() == 16);
+pub use sift_pg_table::types::CSiftManifestPublish;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -144,53 +86,7 @@ pub struct CSiftPlanTailStats {
 }
 const _: () = assert!(size_of::<CSiftPlanTailStats>() == 16);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftManifestEdit {
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub drop_gens: *const u64,
-    pub ndrop: c_int,
-    pub add_parts: *const SiftPartDesc,
-    pub nadd: c_int,
-    pub key_sig: u32,
-    pub update_parts: *const SiftPartDesc,
-    pub nupdate: c_int,
-    pub expect_parts: *const SiftPartDesc,
-    pub new_l0_slab_blk: u32,
-    pub new_l0_pages: u32,
-    pub new_l0_rows: u64,
-    pub set_l0_slab: bool,
-    pub set_l0_bounds: bool,
-    pub new_l0_bounds: SiftL0Bounds,
-    pub new_pend_del_blk: u32,
-    pub new_pend_del_pages: u32,
-    pub new_pend_del_recs: u64,
-    pub set_pend_del: bool,
-    pub relist: bool,
-    pub set_col_delta: bool,
-    pub new_col_delta: SiftColDeltaAnchor,
-    pub release: *const CSiftExtent,
-    pub nrelease: c_int,
-    pub struct_release: *const u32,
-    pub nstruct_release: c_int,
-    pub update_scopes: *const SiftManifestScopeRef,
-    pub nupdate_scopes: c_int,
-    pub expect_scopes: *const SiftManifestScopeRef,
-    pub scope_applied: *mut bool,
-    pub committed: *mut bool,
-    pub relist_scopes: bool,
-    pub set_tier: *const SiftTierPartRef,
-    pub nset_tier: c_int,
-    pub drop_tier_gens: *const u64,
-    pub ndrop_tier: c_int,
-}
-impl Default for CSiftManifestEdit {
-    fn default() -> Self {
-        // SAFETY: zero-initialized C struct matches C `{0}` initializer.
-        unsafe { core::mem::zeroed() }
-    }
-}
+pub use sift_pg_table::types::CSiftManifestEdit;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -253,44 +149,11 @@ const _: () = assert!(
     size_of::<CSiftManifestEntryDelta>() == 40 + SIFT_MC_ENTRY_BYTES + 8 * SIFT_MC_MAX_RELEASE
 );
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftWalk {
-    pub rel: *mut c_void,
-    pub what: *const c_char,
-    pub steps: u64,
-    pub bound: u64,
-}
+pub use sift_pg_table::types::CSiftWalk;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftSourceCursor {
-    pub next: u32,
-    pub _pad0: u32,
-    pub generation: u64,
-    pub ordinal: u32,
-    pub _pad1: u32,
-    pub chain: CSiftWalk,
-    pub reads: u64,
-    pub peak: usize,
-    pub checkpoint: bool,
-    pub _pad2: [u8; 7],
-    pub image: *mut u8,
-    pub offset: u16,
-    pub _pad3: [u8; 2],
-    pub depth: c_int,
-    pub add: c_int,
-    pub _pad4: u32,
-    pub deltas: [SourceDeltaInfo; SIFT_PARTLIST_DELTA_MAX_DEPTH + 4],
-}
+pub use sift_pg_table::types::CSiftSourceCursor;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftSourcePage {
-    pub first: u32,
-    pub n: u32,
-    pub parts: [SiftPartDesc; 16],
-}
+pub use sift_pg_table::types::CSiftSourcePage;
 
 pub type SiftMcPublishFn = unsafe extern "C" fn(
     ctx: *mut c_void,

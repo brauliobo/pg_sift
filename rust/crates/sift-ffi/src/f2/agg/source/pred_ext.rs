@@ -71,21 +71,7 @@ pub struct CSiftArrQuery {
     pub gen_id: u32,
 }
 
-/// Opaque C struct `SiftIinSet` (`src/col/f2/pred/ext.h`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftIinSet {
-    pub has_high: bool,
-    pub n: u32,
-    pub ptr: *mut *const u8,
-    pub len: *mut u32,
-    pub min_len: u32,
-    pub max_len: u32,
-    pub len_mask: u64,
-    pub has_long: bool,
-    pub nslots: u32,
-    pub slots: *mut u32,
-}
+pub use sift_pg_table::types::SiftIinSet;
 
 /// Evaluates `lower(s) = pat` (`exact_eq = true`) or `lower(s) LIKE pat || '%'` (`exact_eq = false`),
 /// where `pat[0..plen]` is already lowercase ASCII (`sift_f2_iprefix_test`).

@@ -2,7 +2,7 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::sync::atomic::{AtomicI32, Ordering};
+use core::sync::atomic::Ordering;
 use std::collections::{HashMap, VecDeque};
 
 use sift_shm::RelFileLocator;
@@ -16,8 +16,7 @@ use crate::sys::shm::shm_tid::{
 };
 use crate::table::common::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE, tbl_pg_void};
 
-#[unsafe(no_mangle)]
-pub static sift_tbl_vm_idle_leases: AtomicI32 = AtomicI32::new(0);
+pub use sift_pg_table::types::sift_tbl_vm_idle_leases;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct LeaseLocKey {

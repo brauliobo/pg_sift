@@ -15,7 +15,7 @@ pub const SIFT_XACT_LISTENERS: usize = 128;
 pub const SIFT_SYSCACHE_LISTENERS: usize = 64;
 const PLAIN_CACHE_SIZE: usize = 256;
 
-pub type CSubXactCb = Option<unsafe extern "C" fn(i32, u32, u32, *mut c_void)>;
+pub use sift_pg_table::types::CSubXactCb;
 pub type CSyscacheCb = Option<unsafe extern "C" fn(usize, i32, u32)>;
 
 #[derive(Clone, Copy)]

@@ -47,7 +47,7 @@ pub use sift_pg_col::host::types::CTidHashBuild;
 
 pub use crate::f2::storage::l0::del_ops::delete::CTidHashProbe;
 
-pub type CTidHashMatchFn = unsafe extern "C" fn(arg: *mut c_void, granule: u32, row: u16);
+pub use sift_pg_table::types::CTidHashMatchFn;
 
 static TID_HASH_LOOKUPS: AtomicU64 = AtomicU64::new(0);
 static TID_HASH_GRANULES: AtomicU64 = AtomicU64::new(0);

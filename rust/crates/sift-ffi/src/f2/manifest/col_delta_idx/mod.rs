@@ -97,15 +97,7 @@ pub struct CSiftVariantExcSummary {
     pub pad2: u32,
 }
 
-pub type SiftCdGroupCellFn = unsafe extern "C" fn(
-    leaf_idx: u16,
-    kind: u32,
-    is_elem: bool,
-    elem_idx: u32,
-    elem_count: u32,
-    cell: *const CSiftCell,
-    ctx: *mut c_void,
-);
+pub use sift_pg_table::types::SiftCdGroupCellFn;
 
 pub(super) use super::fm_leaf::{
     sift_r3_cd_ops_visible_try, sift_r3_cdi_group_cb_try, sift_r3_cdi_load_leaves_try,

@@ -18,8 +18,8 @@ use sift_shm::RelFileLocator;
 
 const MAX_INVALIDATORS: usize = 8;
 
-type InvalidateRelFn = unsafe extern "C" fn(*const RelFileLocator);
-type InvalidateDbFn = unsafe extern "C" fn(u32);
+pub(crate) use sift_pg_table::types::InvalidateDbFn;
+pub(crate) use sift_pg_table::types::InvalidateRelFn;
 
 #[derive(Copy, Clone, Default)]
 struct InvalidatorEntry {

@@ -231,7 +231,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | columns of the key_order option of a sift_table | `8 columns` | CREATE TABLE or ALTER TABLE rejected | `key_order option` | `table/f1/table.h` `SIFT_TBL_KEY_MAX` |
 | row locks held across all partitions of a sift_table before escalation | `32,768 rows` | heaviest partition or relation lock is acquired | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_REL_ROW_CAP` |
 | partition locks held on one sift_table before escalating to a relation lock | `16 partitions` | the transaction locks the whole relation | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_PART_TO_REL_AT` |
-| staged row lock entries held by one transaction in shared memory | `4,096 rows` | falls back to coarse partition/relation locks | — | `rust/crates/sift-ffi/src/table/lock/tier1_settle.rs` `SIFT_ROWLOCK_STAGED_CAP` |
+| staged row lock entries held by one transaction in shared memory | `4,096 rows` | falls back to coarse partition/relation locks | — | `rust/crates/sift-pg-table/src/lock/tier1_settle.rs` `SIFT_ROWLOCK_STAGED_CAP` |
 
 ## Resource declarations
 

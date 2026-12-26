@@ -34,68 +34,20 @@ use super::{
     sift_r3_pfree, sift_tid_block_bit,
 };
 
-pub(super) const SIFT_COL_DELTA_MAP_LAYERS: usize = 4;
+pub(crate) use sift_pg_table::types::SIFT_COL_DELTA_MAP_LAYERS;
 const COLLECT_STR_CHUNK: usize = 65_536;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(super) struct Collected {
-    pub(super) granule: u32,
-    pub(super) seq: u32,
-    pub(super) cut: u64,
-    pub(super) p: CSiftColDeltaPatch,
-}
+pub(crate) use sift_pg_table::types::Collected;
 
-#[repr(C)]
-pub(super) struct StrChunk {
-    pub(super) next: *mut StrChunk,
-    pub(super) left: usize,
-    pub(super) at: *mut u8,
-}
+pub(crate) use sift_pg_table::types::StrChunk;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftColDeltaCollector {
-    pub(super) v: *mut Collected,
-    pub(super) n: u64,
-    pub(super) cap: u64,
-    pub(super) seq: u32,
-    pub(super) cur_cut: u64,
-    pub(super) tid_bloom: u64,
-    pub(super) strs: *mut StrChunk,
-}
+pub use sift_pg_table::types::CSiftColDeltaCollector;
 
 pub use crate::f2::storage::col_delta::delta_reader::CSiftColDeltaGranMap;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPartMap {
-    pub part_gen: u64,
-    pub dirty_attnum_bloom: u64,
-    pub dirty_tid_bloom: u64,
-    pub delta_cut: u64,
-    pub ngranules: u32,
-    pub ndirty_granules: u32,
-    pub granule_dirty_bits: *mut u64,
-    pub grans: *mut CSiftColDeltaGranMap,
-    pub patch_pool: *mut CSiftColDeltaPatch,
-    pub npatches: u64,
-    pub strpool: *mut u8,
-    pub cx: *mut HostMemCtx,
-    pub owners: [*mut c_void; 2],
-    pub refcnt: u32,
-    pub under: *mut CSiftColDeltaPartMap,
-    pub nlayers: c_int,
-    pub bytes: usize,
-}
+pub use sift_pg_table::types::CSiftColDeltaPartMap;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPatchIter {
-    pub n: c_int,
-    pub at: [*const CSiftColDeltaPatch; SIFT_COL_DELTA_MAP_LAYERS],
-    pub end: [*const CSiftColDeltaPatch; SIFT_COL_DELTA_MAP_LAYERS],
-}
+pub use sift_pg_table::types::CSiftColDeltaPatchIter;
 
 pub use crate::abi::sift_types::CSiftStrCell;
 

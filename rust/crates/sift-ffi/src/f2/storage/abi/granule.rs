@@ -90,10 +90,7 @@ pub struct CPromoSpec {
 
 const _: () = assert!(core::mem::size_of::<CStringInfoData>() == 24);
 const _: () = assert!(core::mem::size_of::<CChunkRef>() == 16);
-const _: () = assert!(core::mem::size_of::<CGranuleHeader>() == 16);
-const _: () = assert!(core::mem::size_of::<CGranulePartDict>() == 40);
-const _: () = assert!(core::mem::size_of::<CPartDicts>() == 24);
-const _: () = assert!(core::mem::size_of::<CGranuleView>() == 64);
+
 const _: () = assert!(core::mem::size_of::<CChunk>() == 88);
 const _: () = assert!(core::mem::size_of::<CGranuleDict>() == 40);
 const _: () = assert!(core::mem::size_of::<CStrCell>() == 16);

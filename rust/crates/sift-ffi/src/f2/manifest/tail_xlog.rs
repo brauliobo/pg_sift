@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftL0Bounds};
+use sift_f2_manifest::wire::SiftColDeltaAnchor;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
 
@@ -23,52 +23,15 @@ const SIFT_PART_TAIL_MAGIC: u32 = 0x5054_414C;
 const SIFT_PART_TAIL_VER_LEGACY: u16 = 1;
 use crate::f2::manifest::common::SIFT_PART_TAIL_VER;
 const SIFT_PART_TAIL_LEGACY_SIZE: usize = 88;
-const SIFT_PART_TAIL_SIZE: usize = 208;
+pub(crate) use sift_pg_table::types::SIFT_PART_TAIL_SIZE;
 const SIFT_XL_PART_TAIL_LEGACY_SIZE: usize = 88;
 use crate::abi::consts::SIFT_CDLA_KNOWN;
 use crate::f2::manifest::common::{SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER};
 const SIFT_L0B_FLAGS_KNOWN: u32 = 0x0F;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftXlPartTailSet {
-    pub pgen: u64,
-    pub tail_seq: u64,
-    pub part_id: u32,
-    pub is_new: u8,
-    pub pad: [u8; 3],
-    pub l0_head: u32,
-    pub l0_pages: u32,
-    pub l0_rows: u64,
-    pub pd_head: u32,
-    pub pd_pages: u32,
-    pub pd_recs: u64,
-    pub col_delta: SiftColDeltaAnchor,
-    pub l0_bounds: SiftL0Bounds,
-}
+pub use sift_pg_table::types::CSiftXlPartTailSet;
 
-const _: () = assert!(size_of::<CSiftXlPartTailSet>() == 208);
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftPartTailPageData {
-    pub(crate) magic: u32,
-    pub(crate) version: u16,
-    pub(crate) flags: u16,
-    pub(crate) crc32c: u32,
-    pub(crate) pad: u32,
-    pub(crate) tail_seq: u64,
-    pub(crate) l0_head: u32,
-    pub(crate) l0_pages: u32,
-    pub(crate) l0_rows: u64,
-    pub(crate) pd_head: u32,
-    pub(crate) pd_pages: u32,
-    pub(crate) pd_recs: u64,
-    pub(crate) col_delta: SiftColDeltaAnchor,
-    pub(crate) l0_bounds: SiftL0Bounds,
-}
-
-const _: () = assert!(size_of::<CSiftPartTailPageData>() == SIFT_PART_TAIL_SIZE);
+pub(crate) use sift_pg_table::types::CSiftPartTailPageData;
 
 #[inline]
 const fn anchor_sane(a: &SiftColDeltaAnchor) -> bool {

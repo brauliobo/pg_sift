@@ -100,15 +100,7 @@ pub(crate) const SIFT_PARTENTRY_HOT_ACTIVE: u16 = 1 << 4;
 pub(crate) const SIFT_PARTENTRY_HAS_HOT_PART: u16 = 1 << 10;
 pub(crate) const PG_INFO: c_int = 17;
 
-/// C-ABI mirror of `SiftTailShrinkResult` (`src/core/f2/fsm/fsm.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftTailShrinkResult {
-    pub pages_freed: u64,
-    pub lock_skipped: bool,
-    pub standby_skipped: bool,
-    pub _pad: [u8; 6],
-}
+pub use sift_pg_table::types::CSiftTailShrinkResult;
 
 /// C-ABI mirror of `SiftColDeltaAnchor` (`src/core/f2/col_delta_anchor.h`, 32 bytes).
 pub use crate::table::cd::xlog::CSiftColDeltaAnchor;

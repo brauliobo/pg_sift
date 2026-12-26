@@ -131,16 +131,7 @@ pub struct CPlanSnapshotPrefix {
     pub partlists: *mut CPlanPartList,
 }
 
-/// C-ABI mirror of `SiftF2Loc` (`src/col/f2/gbuf/gbuf.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Loc {
-    pub entry: CSiftPartitionEntry,
-    pub gb: *mut c_void,
-    pub row: u16,
-    pub _pad0: [u8; 6],
-    pub captured_version: u64,
-}
+pub use sift_pg_table::types::CSiftF2Loc;
 
 /// C-ABI prefix mirror of `SiftF2GranuleBuf` (`src/col/f2/gbuf/gbuf.h`).
 #[repr(C)]
@@ -180,18 +171,7 @@ pub struct CMetaCommon {
     pub ro_compat_flags: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2KeyRange {
-    pub lo: [u8; 40],
-    pub hi: [u8; 40],
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub null_only: bool,
-    pub _pad: [u8; 5],
-    pub ilo: i64,
-    pub ihi: i64,
-}
+pub use sift_pg_table::types::CF2KeyRange;
 
 /// C-ABI mirror of `SiftXidCache` (opaque 536-byte buffer in `core/xid_cache.h`).
 pub use crate::sys::crt::xid_cache::CXidCache;

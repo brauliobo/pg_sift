@@ -36,7 +36,7 @@ pub(crate) const ACCESS_SHARE_LOCK: i64 = 1;
 pub(crate) use sift_pg_col::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 pub(crate) const SHARE_UPDATE_EXCLUSIVE_LOCK: i64 = 4;
 
-pub(crate) const RELPERSISTENCE_TEMP: u8 = b't';
+pub(crate) use sift_pg_table::types::RELPERSISTENCE_TEMP;
 pub(crate) const B_BACKEND: i64 = 1;
 pub(crate) const B_BG_WORKER: i64 = 5;
 pub(crate) const PGC_S_DATABASE: u64 = 6;

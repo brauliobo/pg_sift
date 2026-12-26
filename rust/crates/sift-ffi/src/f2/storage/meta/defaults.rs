@@ -35,33 +35,9 @@ const SIFT_DEFAULTS_PADDING_BAD: c_int = 13;
 const SIFT_DEFAULTS_TOO_BIG: c_int = 14;
 const SIFT_DEFAULTS_MISMATCH: c_int = 15;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDefaultVal {
-    pub attnum: i16,
-    pub kind: u8,
-    pub isnull: bool,
-    pub _pad0: u32,
-    pub i: i64,
-    pub f: f64,
-    pub s: *const u8,
-    pub slen: u32,
-    pub _pad1: u32,
-}
+pub use sift_pg_table::types::CDefaultVal;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSchemaDefaults {
-    pub n: c_int,
-    pub cap: c_int,
-    pub e: *mut CDefaultVal,
-    pub ndropped: c_int,
-    pub dropcap: c_int,
-    pub dropped: *mut i16,
-    pub values_bytes: u64,
-    pub stamp: u32,
-    pub _pad: u32,
-}
+pub use sift_pg_table::types::CSchemaDefaults;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -87,8 +63,6 @@ struct CDefaultsEnt {
     reserved: u32,
 }
 
-const _: () = assert!(core::mem::size_of::<CDefaultVal>() == 40);
-const _: () = assert!(core::mem::size_of::<CSchemaDefaults>() == 48);
 const _: () = assert!(core::mem::size_of::<CDefaultsHdr>() == 32);
 const _: () = assert!(core::mem::size_of::<CDefaultsEnt>() == 16);
 

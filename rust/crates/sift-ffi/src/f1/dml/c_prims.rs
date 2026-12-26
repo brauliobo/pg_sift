@@ -16,9 +16,9 @@ pub(crate) use crate::pg::externs::{
 };
 use crate::table::f2::leaf::{SiftTblLeafArgs, tbl_call};
 
-pub(crate) const OP_F1_PG_BUF: u32 = 300;
-pub(crate) const OP_F1_PG_XACT: u32 = 301;
-pub(crate) const OP_F1_PG_TUP: u32 = 302;
+pub(crate) use sift_pg_table::types::OP_F1_PG_BUF;
+pub(crate) use sift_pg_table::types::OP_F1_PG_TUP;
+pub(crate) use sift_pg_table::types::OP_F1_PG_XACT;
 pub(crate) const OP_F1_STOR_A: u32 = 303;
 pub(crate) const OP_F1_STOR_B: u32 = 304;
 
@@ -214,17 +214,9 @@ pub(crate) fn emit_pg_msg(
 
 /* ---- Verified raw offset accessors for C-ABI F1 structs ---- */
 
-#[inline]
-pub(crate) unsafe fn rd_at<T: Copy>(base: *const c_void, off: usize) -> T {
-    // SAFETY: caller guarantees `base` is valid and `off` matches the C struct layout.
-    unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
-}
+pub(crate) use sift_pg_table::types::rd_at;
 
-#[inline]
-pub(crate) unsafe fn wr_at<T>(base: *mut c_void, off: usize, v: T) {
-    // SAFETY: caller guarantees `base` is valid writable memory and `off` matches C layout.
-    unsafe { ptr::write(base.cast::<u8>().add(off).cast::<T>(), v) }
-}
+pub(crate) use sift_pg_table::types::wr_at;
 
 #[inline]
 pub(crate) unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void {
@@ -234,16 +226,16 @@ pub(crate) unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void {
 
 /// Verified offsets of `SiftTblRel` (`src/table/f1/table.h`, size 544).
 pub(crate) mod rel_off {
-    pub const RELID: usize = 0;
-    pub const RELNUMBER: usize = 4;
-    pub const CXT: usize = 8;
+    pub use sift_pg_table::types::CXT;
+    pub use sift_pg_table::types::RELID;
+    pub use sift_pg_table::types::RELNUMBER;
     pub const INITIALIZED: usize = 16;
     pub const INVALID: usize = 17;
     pub const DIR: usize = 24;
     pub const NWBUF: usize = 32;
     pub const WBUF: usize = 40;
     pub const WBUF_VER: usize = 48;
-    pub const TOMB: usize = 56;
+    pub use sift_pg_table::types::TOMB;
     pub const LAYOUT: usize = 464;
     pub const FRESH: usize = 480;
     pub const DEFRAG_TOMBS: usize = 488;
@@ -252,18 +244,18 @@ pub(crate) mod rel_off {
     pub const DEFRAG_AT: usize = 512;
     pub const DEFRAG_VBLOCK: usize = 520;
     pub const SETTLE_HORIZON: usize = 528;
-    pub const OPTS: usize = 536;
+    pub use sift_pg_table::types::OPTS;
 }
 
 /// Verified offsets of `SiftDirSnapshot` & `SiftMetaPageData` (`src/core/f1/page.h`).
 pub(crate) mod dir_off {
     pub const META: usize = 0;
     pub const META_NDOCS: usize = 32;
-    pub const META_NEXT_VB: usize = 40;
+    pub use sift_pg_table::types::META_NEXT_VB;
     pub const META_HIGH_WATER: usize = 52;
     pub const META_READS: usize = 624;
-    pub const VERSION: usize = 704;
-    pub const NSEGS: usize = 708;
+    pub use sift_pg_table::types::NSEGS;
+    pub use sift_pg_table::types::VERSION;
     pub const SEGS: usize = 736;
 }
 
@@ -416,8 +408,8 @@ pub(crate) mod scan_off {
     pub const SLOT_DESC: usize = 16;
     pub const SLOT_VALUES: usize = 24;
     pub const SLOT_ISNULL: usize = 32;
-    pub const HTUP_SELF: usize = 4;
-    pub const HTUP_TABLE_OID: usize = 12;
+    pub use sift_pg_table::types::HTUP_SELF;
+    pub use sift_pg_table::types::HTUP_TABLE_OID;
 
     #[inline]
     pub fn base_rs_flags() -> usize {

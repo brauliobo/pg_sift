@@ -1,6 +1,6 @@
 //! C-ABI scan/filter/views struct mirrors for Format 2.0 store scans.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 
 use crate::f2::storage::abi::base::CColPred;
@@ -43,62 +43,7 @@ pub use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
 const _: () = assert!(size_of::<CSiftGranuleView>() == 64);
 const _: () = assert!(offset_of!(CSiftGranuleView, hdr) == 16);
 
-/// Mirror of `SiftF2GranuleBuf` (416 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2GranuleBuf {
-    pub _pad0: [u8; 32],
-    pub pin: *mut CSiftF2PartPin,
-    pub _pad1: [u8; 32],
-    pub granule_id: u32,
-    pub nrows: u16,
-    pub _pad2: [u8; 10],
-    pub chunk_slices: *mut *mut c_void,
-    pub _pad3: [u8; 4],
-    pub prefix_len: u32,
-    pub gran_base: u64,
-    pub view: CSiftGranuleView,
-    pub _gdesc_pad: [u8; 64],
-    pub tids: *mut u64,
-    pub vers: *mut sift_abi::ffi::CSiftRowVer,
-    pub single_xmin: u32,
-    pub single_cmin: u32,
-    pub is_single_xact: bool,
-    pub is_all_frozen: bool,
-    pub maint_io: bool,
-    pub _pad4a: u8,
-    pub point_reads: u16,
-    pub _pad4b: u16,
-    pub col_decoded: *mut bool,
-    pub col_i: *mut *mut i64,
-    pub col_f: *mut *mut f64,
-    pub col_s: *mut *mut CSiftStrCell,
-    pub col_tag: *mut *mut u8,
-    pub col_isnull: *mut *mut bool,
-    pub patch: *mut c_void,
-    pub patch_arg: *mut c_void,
-    pub _pad5: [u8; 72],
-    pub ext_holds: c_int,
-    pub _pad6: [u8; 4],
-}
-const _: () = assert!(size_of::<CSiftF2GranuleBuf>() == 416);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, pin) == 32);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, granule_id) == 72);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, nrows) == 76);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, chunk_slices) == 88);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, prefix_len) == 100);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, gran_base) == 104);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, view) == 112);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, tids) == 240);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, vers) == 248);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, single_xmin) == 256);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, is_single_xact) == 264);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, is_all_frozen) == 265);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, col_decoded) == 272);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, col_isnull) == 312);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, patch) == 320);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, patch_arg) == 328);
-const _: () = assert!(offset_of!(CSiftF2GranuleBuf, ext_holds) == 408);
+pub use sift_pg_table::types::CSiftF2GranuleBuf;
 
 /// Mirror of `SiftColDeltaGranMap` (40 bytes).
 pub use crate::f2::storage::col_delta::delta_reader::CSiftColDeltaGranMap;
@@ -107,24 +52,6 @@ const _: () = assert!(size_of::<CSiftColDeltaGranMap>() == 40);
 /// Mirror of `SiftColDeltaPatch` (16 bytes).
 pub use crate::abi::sift_types::CSiftColDeltaPatch;
 const _: () = assert!(size_of::<CSiftColDeltaPatch>() == 16);
-
-/// Mirror of `SiftF2GranCounts` (200 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2GranCounts {
-    pub scanned: u64,
-    pub pruned_zone: u64,
-    pub pruned_bloom: u64,
-    pub pruned_skip: u64,
-    pub _pad0: [u8; 128],
-    pub point_rows: u64,
-    pub _pad1: [u8; 32],
-}
-const _: () = assert!(size_of::<CSiftF2GranCounts>() == 200);
-const _: () = assert!(offset_of!(CSiftF2GranCounts, point_rows) == 160);
-
-pub use crate::f2::agg::scan::frontier::CSiftF2Bound;
-const _: () = assert!(size_of::<CSiftF2Bound>() == 16);
 
 /// Mirror of `SiftPartDict` (40 bytes).
 pub use crate::f2::storage::abi::base::CPartDict as CSiftPartDict;
@@ -135,62 +62,15 @@ const _: () = assert!(offset_of!(CSiftPartDict, n) == 4);
 pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 
-/// Mirror of `SiftDictPredCache` (48 bytes).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDictPredCache {
-    pub _pad0: u32,
-    pub n_matches: u32,
-    pub n_maybe: u32,
-    pub _pad1: [u8; 36],
-}
-const _: () = assert!(size_of::<CSiftDictPredCache>() == 48);
+pub use sift_pg_table::types::CSiftDictPredCache;
 
-/// Mirror of `SiftDynPred` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDynPred {
-    pub attno: i16,
-    pub _pad0: [u8; 6],
-    pub key: *const c_char,
-    pub klen: u32,
-    pub kind: c_int,
-    pub lo: i64,
-    pub hi: i64,
-    pub str: *const c_char,
-    pub slen: u32,
-    pub guarded_num: bool,
-    pub unambig_str: bool,
-    pub _pad1: [u8; 2],
-}
-const _: () = assert!(size_of::<CSiftDynPred>() == 56);
+pub use sift_pg_table::types::CSiftDynPred;
 
 /// Mirror of `SiftTidBridge` (240 bytes).
 pub use crate::bm25::eval_abi::CSiftTidBridge;
 const _: () = assert!(size_of::<CSiftTidBridge>() == 240);
 
-/// Mirror of `SiftTblVis` (584 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTblVis {
-    pub rel: *mut c_void,
-    pub snap: *mut c_void,
-    pub xc: crate::sys::crt::xid_cache::CXidCache,
-    pub snap_xmin: u64,
-    pub serializable: bool,
-    pub _pad2a: [u8; 7],
-    pub pd_epoch: u64,
-    pub pd_cid: u32,
-    pub _pad2b: u32,
-}
-const _: () = assert!(size_of::<CSiftTblVis>() == 584);
-const _: () = assert!(offset_of!(CSiftTblVis, rel) == 0);
-const _: () = assert!(offset_of!(CSiftTblVis, snap) == 8);
-const _: () = assert!(offset_of!(CSiftTblVis, xc) == 16);
-const _: () = assert!(offset_of!(CSiftTblVis, snap_xmin) == 552);
-const _: () = assert!(offset_of!(CSiftTblVis, serializable) == 560);
-const _: () = assert!(offset_of!(CSiftTblVis, pd_epoch) == 568);
-const _: () = assert!(offset_of!(CSiftTblVis, pd_cid) == 576);
+pub use sift_pg_table::types::CSiftTblVis;
 
 /// Mirror of `dlist_node` / `dlist_head` (16 bytes).
 pub use crate::abi::sift_types::CDlistNode;
@@ -214,59 +94,7 @@ pub struct CRowVis {
     pub row: Option<unsafe extern "C" fn(*mut CSiftStorePart, u16) -> bool>,
 }
 
-/// Mirror of `SiftStoreScanOpts` (280 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStoreScanOpts {
-    pub rel: *mut c_void,
-    pub store: *mut CSiftF2Store,
-    pub snap: *mut c_void,
-    pub scan: *mut c_void,
-    pub preds: *const CColPred,
-    pub npreds: c_int,
-    pub _pad0: u32,
-    pub leaves: *const c_int,
-    pub nan_leaves: *const bool,
-    pub nleaves: c_int,
-    pub _pad1: u32,
-    pub skip_gens: *const u64,
-    pub nskip_gens: c_int,
-    pub _pad2: u32,
-    pub row_mask: *const c_void,
-    pub bridge: *const CSiftTidBridge,
-    pub router: *const c_void,
-    pub bridge_seen: *mut u64,
-    pub bridge_skipped: *mut u64,
-    pub tid_range: bool,
-    pub _pad3: [u8; 7],
-    pub tid_lo: u64,
-    pub tid_hi: u64,
-    pub plan: *const CPlanSnapshot,
-    pub tids_unneeded: bool,
-    pub deferred_leaves: bool,
-    pub emit_maybe: bool,
-    pub ext_recheck: bool,
-    pub _pad4: [u8; 4],
-    pub pinwin: *mut c_void,
-    pub pinwin_done: *mut c_void,
-    pub gran_sink: *mut c_void,
-    pub gran_flush: *mut c_void,
-    pub gran_arg: *mut c_void,
-    pub zones: *const u8,
-    pub nzones: c_int,
-    pub _pad5: u32,
-    pub dyn_preds: *const CSiftDynPred,
-    pub ndyn_preds: c_int,
-    pub _pad6: u32,
-    pub grans: *mut CSiftF2GranCounts,
-    pub bound: *const CSiftF2Bound,
-    pub bound_leaf: c_int,
-    pub _pad7: u32,
-    pub dict_leaves: *const bool,
-    pub part_dict_sink: *mut c_void,
-}
-const _: () = assert!(size_of::<CSiftStoreScanOpts>() == 280);
-const _: () = assert!(offset_of!(CSiftStoreScanOpts, part_dict_sink) == 272);
+pub use sift_pg_table::types::CSiftStoreScanOpts;
 
 /// Mirror of `SiftStoreScan` (4528 bytes).
 #[repr(C)]

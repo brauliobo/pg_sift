@@ -8,7 +8,6 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use super::mf_io::CSiftManifestPublish;
 use super::pg_io::CSiftXlog;
 use crate::sys::crt::CRelFileLocator;
 pub(crate) use crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring;
@@ -84,7 +83,7 @@ unsafe extern "C" {
         out_lsn: *mut u64,
     ) -> bool;
     pub fn sift_cf2_rt_xlog_desc_append(buf: *mut c_void, s: *const c_char);
-    pub fn sift_manifest_publish_unlock(publish: CSiftManifestPublish);
+
     pub fn sift_blk_share_now(buf: i32) -> bool;
     pub fn sift_f2_maintenance_busy(rel: *mut c_void) -> bool;
     pub fn sift_vm_rmgr_active() -> bool;
@@ -423,3 +422,5 @@ pub(crate) unsafe fn cf2_op_two_ptrs(
     }
     st
 }
+
+pub use sift_pg_table::types::sift_manifest_publish_unlock;

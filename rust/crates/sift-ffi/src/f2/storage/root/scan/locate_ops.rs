@@ -879,5 +879,3 @@ pub unsafe extern "C" fn sift_f2_locate_read_in(
         })
     }
 }
-
-pub(crate) use super::locate::locate_checked_packed_res;

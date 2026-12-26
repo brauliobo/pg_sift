@@ -64,7 +64,7 @@ pub const SIFT_EXTLIST_CAP: u32 = 1016;
 pub const SIFT_EXT_TOP2_CNT_SAT: u8 = u8::MAX;
 pub const SIFT_F2_ELEMS_MAYBE: u32 = 0;
 pub const SIFT_F2_ELEMS_NONE_DICT: u32 = 2;
-pub const SIFT_F2_MAX_RANGES: usize = 16;
+pub use sift_pg_table::types::SIFT_F2_MAX_RANGES;
 pub const SIFT_FORMAT2_MAJOR: i32 = 2;
 pub const SIFT_FSM_NCLASSES: i32 = 11;
 pub const SIFT_FSM_SLAB_FIRST: u32 = 8;

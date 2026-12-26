@@ -81,12 +81,7 @@ pub struct CSiftExtentReadStream {
     pub req_cursor: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftNewPageLog {
-    pub index: *mut c_void,
-    pub x: CSiftXlog,
-}
+pub use sift_pg_table::types::CSiftNewPageLog;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
