@@ -105,20 +105,36 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
             let mut page = sift_f2_manifest::wire::SiftColMetaPageData::default();
             let mut sc_ptr = ptr::null_mut();
             let mut ns: c_int = 0;
+            let want_scopes = !scopes.is_null();
             let r = crate::f2_fsm_manifest_ffi::mf_rt_read::read_range_guarded(
                 rel,
                 ptr::null(),
                 ptr::null(),
                 false,
                 &mut page,
-                &mut sc_ptr,
-                &mut ns,
+                if want_scopes {
+                    &mut sc_ptr
+                } else {
+                    ptr::null_mut()
+                },
+                if want_scopes {
+                    &mut ns
+                } else {
+                    ptr::null_mut()
+                },
             )?;
             ptr::copy_nonoverlapping((&raw const r).cast::<CSiftManifestRead>(), mr, 1);
-            *meta =
-                crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::sift_col_meta_shm(rel, &page);
-            *scopes = sc_ptr.cast();
-            *nscopes = ns;
+            if !meta.is_null() {
+                *meta = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::sift_col_meta_shm(
+                    rel, &page,
+                );
+            }
+            if want_scopes {
+                *scopes = sc_ptr.cast();
+                if !nscopes.is_null() {
+                    *nscopes = ns;
+                }
+            }
             Ok(())
         })
     }

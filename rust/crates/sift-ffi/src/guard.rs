@@ -206,6 +206,26 @@ impl Drop for HostErrDepthGuard<'_> {
     }
 }
 
+#[cfg(feature = "host-pg")]
+#[cold]
+#[inline(never)]
+fn host_try_err(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
+    err_from_buf(st, eb)
+}
+
+#[cfg(feature = "host-pg")]
+#[cold]
+#[inline(never)]
+fn host_try_overflow(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    let st = f(&mut eb);
+    if st == SiftStatus::Ok {
+        Ok(())
+    } else {
+        Err(err_from_buf(st, &eb))
+    }
+}
+
 /// Runs a fallible `SIFT_HOST_TRY` callback with a reusable thread-local `SiftErrBuf`
 /// (avoiding a 1.3 KB stack zeroing `memset` on every callback).
 #[cfg(feature = "host-pg")]
@@ -224,16 +244,10 @@ pub(crate) fn host_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<
             if st == SiftStatus::Ok {
                 Ok(())
             } else {
-                Err(err_from_buf(st, eb))
+                Err(host_try_err(st, eb))
             }
         } else {
-            let mut eb = SiftErrBuf::zeroed();
-            let st = f(&mut eb);
-            if st == SiftStatus::Ok {
-                Ok(())
-            } else {
-                Err(err_from_buf(st, &eb))
-            }
+            host_try_overflow(f)
         }
     })
 }

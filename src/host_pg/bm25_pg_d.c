@@ -166,9 +166,10 @@ static void warn_failure_msg(const char *kind, const char *name, Relation index,
 }
 static bool semi_bad_walker(Node *n, void *c) { return n && (IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, Param) || expression_tree_walker(n, semi_bad_walker, c)); }
 static bool score_node_walker(Node *node, ScoreRefs *refs) {
+	const SiftCatalog *cat;
 	if (node == NULL)
 		return false;
-	if (sift_is_score_expr(node, refs->relid, NULL)) {
+	if (IsA(node, FuncExpr) && (cat = sift_catalog(), ((FuncExpr *) node)->funcid == cat->score_func || ((FuncExpr *) node)->funcid == cat->max_score_func) && sift_is_score_expr(node, refs->relid, NULL)) {
 		refs->found = list_append_unique(refs->found, node);
 		return false;
 	}

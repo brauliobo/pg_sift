@@ -162,7 +162,7 @@ R3_L(Size sift_r3_host_mcxt_allocated(MemoryContext cx, bool rec), return Memory
 R3_L(MemoryContext sift_r3_host_mcxt_chunk_ctx(void *ptr), return GetMemoryChunkContext(ptr))
 R3_L(uint64 sift_r3_host_read_next_fxid(void), return U64FromFullTransactionId(ReadNextFullTransactionId()))
 R3_L(bool sift_r3_host_recovery_in_progress(void), return RecoveryInProgress())
-R3_L(void sift_par_host_pfree(void *p), pfree(p))
+R3_L(void sift_par_host_pfree(void *p), if (p) pfree(p))
 #ifndef SIFT_TEST_CHECK_H
 R3_L(MemoryContext sift_shm_create_context(const char *name), return AllocSetContextCreateInternal(TopMemoryContext, name, ALLOCSET_SMALL_SIZES))
 #endif
