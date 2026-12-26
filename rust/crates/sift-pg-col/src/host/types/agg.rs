@@ -137,7 +137,7 @@ impl OwnedScopeRel {
 /// Opaque parsed scope list owned by Rust until materialized in PG `MemoryContext`.
 #[derive(Debug)]
 pub struct SiftRsScopeParsed {
-    pub specs: Vec<CScopeSpec>,
+    pub specs: Vec<OwnedScopeSpec>,
 }
 
 /// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/scope/scope.h`).
@@ -191,7 +191,7 @@ pub struct CSiftPfRun {
 }
 
 #[derive(Debug)]
-pub struct CScopeSpec {
+pub struct OwnedScopeSpec {
     pub key_name: CString,
     pub fk: CString,
     pub rel: OwnedScopeRel,
@@ -202,7 +202,7 @@ pub struct CScopeSpec {
     pub raw_text: CString,
 }
 
-impl CScopeSpec {
+impl OwnedScopeSpec {
     pub fn from_decl(d: &ScopeDecl) -> Self {
         let to_cs = |s: &str| CString::new(s).unwrap_or_default();
         Self {

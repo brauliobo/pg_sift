@@ -34,7 +34,7 @@ use crate::abi::consts::{
     PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY,
 };
 use crate::csys::sql_api::CApiRel;
-use crate::csys::sql_status::{CStatusCandidate, CStatusRow};
+use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
 
 #[inline]
 unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
@@ -392,7 +392,7 @@ pub(crate) unsafe fn dispatch_op_sql(
             }
             OP_SQL_STATUS_EMIT => {
                 let rsi = a.p[0];
-                let row = &mut *a.p[1].cast::<CStatusRow>();
+                let row = &mut *a.p[1].cast::<CStatusResult>();
                 let with_health = a.u[0] != 0;
                 let mut ta = SiftCrtLeafArgs::default();
                 ta.i[0] = 3; // tuplestore_putvalues

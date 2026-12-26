@@ -155,7 +155,7 @@ pub const VEC_DATA: usize = 0;
 pub const VEC_VALID: usize = 8;
 pub const VEC_ALL_VALID: usize = 26;
 pub const VEC_TYPE: usize = 28;
-pub const VEC_DICT: usize = 40;
+pub const SPILL_VEC_DICT_OFFSET: usize = 40;
 pub const VEC_TYPLEN: usize = 60;
 pub const VEC_TYPBYVAL: usize = 62;
 

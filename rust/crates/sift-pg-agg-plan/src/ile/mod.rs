@@ -1,6 +1,6 @@
 //! Agg-Exec inline/lateral/exists (`inset`, `sip`, `lat`, `exists_plan`, `call_raises`,
 //! `safety`, `jsonb`) Rust orchestration backed by thin `SIFT_HOST_TRY`-guarded
-//! PostgreSQL leaf primitives in `src/host_pg/agg_exec_pg_ile.c`.
+//! PostgreSQL leaf primitives in `src/host_pg/agg_exec_pg_host.c`.
 
 pub mod bounds;
 pub mod bounds_exists;

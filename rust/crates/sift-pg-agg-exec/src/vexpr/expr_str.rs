@@ -23,10 +23,10 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::consts::SIFT_AGG_ELSE_BYTES;
 use crate::consts::SIFT_AGG_MAX_CASE;
 
+use crate::consts::SVD_CASE_STR;
 use crate::consts::SVD_STRLEN;
 use crate::consts::SVD_URL_HOST;
-const SVD_EXTRACT: u32 = 3;
-use crate::consts::SVD_CASE_STR;
+use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
 
 /// C-ABI mirror of `SiftAggDerive` in `src/agg/engine.h`.
 #[repr(C)]

@@ -15,8 +15,9 @@ use sift_f2_agg::unnest::r3_exec::{
 
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two_plan::helpers::{
-    two_cov_batch_view, two_outer_direct_val, two_outer_emit_table, two_outer_fill_outputs,
-    two_outer_fsum_add, two_outer_mark_spine, two_outer_plan_meta, two_outer_spine_probe,
+    OuterKvecScratch, two_cov_batch_view, two_outer_direct_val, two_outer_emit_table,
+    two_outer_fill_outputs, two_outer_fsum_add, two_outer_mark_spine, two_outer_plan_meta,
+    two_outer_spine_probe,
 };
 use crate::f2::scope::unnest::two_plan::spine::{
     outer_datum_word, two_stream_outer_plan_build, two_stream_word,
@@ -111,9 +112,9 @@ pub struct CTwoCovBatchView {
 }
 
 #[derive(Copy, Clone, Debug)]
-struct StreamOuterGroup {
-    key: [i64; SIFT_AGG_MAX_KEYS],
-    key_valid: u32,
+pub(crate) struct StreamOuterGroup {
+    pub(crate) key: [i64; SIFT_AGG_MAX_KEYS],
+    pub(crate) key_valid: u32,
     hash: u64,
     last: [u16; STREAM_OUTER_AGGS],
 }
@@ -130,10 +131,10 @@ impl Default for StreamOuterGroup {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-struct StreamOuterDistinct {
-    value: Datum,
-    group: u16,
-    agg: u8,
+pub(crate) struct StreamOuterDistinct {
+    pub(crate) value: Datum,
+    pub(crate) group: u16,
+    pub(crate) agg: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -627,52 +628,6 @@ pub unsafe fn sift_two_stream_outer_add_words(
     );
 }
 
-fn emit_one_table(
-    fold: *mut c_void,
-    p: *const c_void,
-    codes: *const c_void,
-    groups: &[StreamOuterGroup],
-    acc: &[CAggAcc],
-    cells: u32,
-    values: &[StreamOuterDistinct],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if groups.is_empty() {
-        return SiftStatus::Ok;
-    }
-    let ng = groups.len();
-    let mut gkeys = Vec::with_capacity(ng * SIFT_AGG_MAX_KEYS);
-    let mut gvalid = Vec::with_capacity(ng);
-    for g in groups {
-        gkeys.extend_from_slice(&g.key);
-        gvalid.push(g.key_valid);
-    }
-    let mut dvals = Vec::with_capacity(values.len());
-    let mut dgrps = Vec::with_capacity(values.len());
-    let mut daggs = Vec::with_capacity(values.len());
-    for d in values {
-        dvals.push(d.value);
-        dgrps.push(d.group);
-        daggs.push(d.agg);
-    }
-    unsafe {
-        two_outer_emit_table(
-            fold,
-            p,
-            codes,
-            &gkeys,
-            &gvalid,
-            acc.as_ptr(),
-            ng as u16,
-            cells,
-            &dvals,
-            &dgrps,
-            &daggs,
-            err,
-        )
-    }
-}
-
 /// Rust-internal `sift_rs_two_stream_outer_plan`.
 ///
 /// # Safety
@@ -701,7 +656,8 @@ pub unsafe fn sift_rs_two_stream_outer_plan(
 ///
 /// # Safety
 /// `fold`, `b`, `ok_out`, and `err` must be valid.
-pub unsafe fn sift_rs_two_stream_outer_emit(
+pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
+    scratch: &mut Option<Box<OuterKvecScratch>>,
     fold: *mut c_void,
     b: *const c_void,
     codes: *const c_void,
@@ -717,27 +673,33 @@ pub unsafe fn sift_rs_two_stream_outer_emit(
         unsafe { two_outer_mark_spine(st.plan_ptr, &st.spine_matched) };
     }
     for seg in &st.segs {
-        crate::try_status!(emit_one_table(
+        crate::try_status!(unsafe {
+            two_outer_emit_table(
+                scratch,
+                fold,
+                st.plan_ptr,
+                codes,
+                &seg.groups,
+                &seg.acc,
+                seg.cells,
+                &seg.values,
+                err,
+            )
+        });
+    }
+    crate::try_status!(unsafe {
+        two_outer_emit_table(
+            scratch,
             fold,
             st.plan_ptr,
             codes,
-            &seg.groups,
-            &seg.acc,
-            seg.cells,
-            &seg.values,
+            &st.groups,
+            &st.acc,
+            st.cells,
+            &st.values,
             err,
-        ));
-    }
-    crate::try_status!(emit_one_table(
-        fold,
-        st.plan_ptr,
-        codes,
-        &st.groups,
-        &st.acc,
-        st.cells,
-        &st.values,
-        err,
-    ));
+        )
+    });
     unsafe { *ok_out = true };
     SiftStatus::Ok
 }

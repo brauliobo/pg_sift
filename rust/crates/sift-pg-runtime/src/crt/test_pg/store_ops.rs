@@ -54,9 +54,9 @@ pub(super) use crate::abi::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS,
 };
 
-pub(super) const PG_ELEVEL_NOTICE: i32 = 18;
 pub(super) use crate::abi::engine::SIFT_META_SIZE;
-pub(super) const SIFT_META_BASE_SIZE: usize = 64;
+pub(super) use sift_f1_store::wire::SIFT_META_BASE_SIZE;
+pub(super) use sift_pg_base::abi::consts::PG_NOTICE as PG_ELEVEL_NOTICE;
 pub(super) const ERRCODE_DISK_FULL: u32 = make_sqlstate(*b"53100");
 pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(super) const SIFT_EDIT_HEAD: usize = 96;

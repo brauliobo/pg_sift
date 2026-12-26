@@ -1,6 +1,8 @@
 //! PostgreSQL transaction id order (`TransactionIdPrecedes` and friends): special ids compare as
 //! plain integers, normal ids modulo 2^32.
 
+pub const XID_STATUS_RUNNING: i32 = 5;
+
 use crate::pg::FIRST_NORMAL_XID;
 
 #[inline]

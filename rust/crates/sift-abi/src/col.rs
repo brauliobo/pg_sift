@@ -1,5 +1,8 @@
 //! Column schema and predicate codes (`src/col/api/leaf.h`, `src/col/api/source.h`).
 
+pub const DICT_PARSE_THRESHOLD: u32 = 32;
+pub const SIFT_COL_MAX_WIDE_SCALE: u8 = 38;
+
 pub const SIFT_COLK_SCALAR: u8 = 1;
 pub const SIFT_COLK_GROUP: u8 = 2;
 

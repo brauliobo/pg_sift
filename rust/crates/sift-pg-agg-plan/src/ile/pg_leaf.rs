@@ -386,13 +386,13 @@ pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
     unsafe { crate::guard::opt_slice(u64_ptr::<i32>(ptr), len) }
 }
 
-pub const TAG_VAR: i32 = 1;
-pub const TAG_CONST: i32 = 2;
-pub const TAG_PARAM: i32 = 3;
-pub const TAG_OPEXPR: i32 = 4;
-pub const TAG_FUNCEXPR: i32 = 5;
-pub const TAG_BOOLEXPR: i32 = 6;
-pub const TAG_NULLTEST: i32 = 7;
+pub const TAG_VAR: i32 = sift_pg_base::abi::consts::TAG_VAR_WORD as i32;
+pub const TAG_CONST: i32 = sift_pg_base::abi::consts::TAG_CONST_WORD as i32;
+pub const TAG_PARAM: i32 = sift_pg_base::abi::consts::TAG_PARAM_WORD as i32;
+pub const TAG_OPEXPR: i32 = sift_pg_base::abi::consts::TAG_OPEXPR_WORD as i32;
+pub const TAG_FUNCEXPR: i32 = sift_pg_base::abi::consts::TAG_FUNCEXPR_WORD as i32;
+pub const TAG_BOOLEXPR: i32 = sift_pg_base::abi::consts::TAG_BOOLEXPR_WORD as i32;
+pub const TAG_NULLTEST: i32 = sift_pg_base::abi::consts::TAG_NULLTEST_WORD as i32;
 pub const TAG_SCALAR_ARRAY_OP: i32 = 9;
 pub const TAG_RESTRICTINFO: i32 = 20;
 pub const TAG_PLACEHOLDER_VAR: i32 = 24;
@@ -413,12 +413,12 @@ pub const TAG_INTEGER: i32 = 48;
 pub const TAG_FLOAT: i32 = 49;
 pub const TAG_BOOLEAN: i32 = 50;
 pub const TAG_BITSTRING: i32 = 51;
-pub const TAG_AGGREF: i32 = 12;
+pub const TAG_AGGREF: i32 = sift_pg_base::abi::consts::TAG_AGGREF_WORD as i32;
 pub const TAG_ALT_SUBPLAN: i32 = 22;
 pub const TAG_BITMAP_HEAP_PATH: i32 = 62;
 pub const TAG_BOOL_TEST: i32 = 8;
 pub const TAG_CASE_EXPR: i32 = 10;
-pub const TAG_COALESCE: i32 = 11;
+pub const TAG_COALESCE: i32 = sift_pg_base::abi::consts::TAG_COALESCE_WORD as i32;
 pub const TAG_CUSTOM_PATH: i32 = 76;
 pub const TAG_INDEX_ONLY_SCAN: i32 = 79;
 pub const TAG_INDEX_PATH: i32 = 61;

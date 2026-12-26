@@ -28,9 +28,9 @@ core/u64set.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
 core/varint.h	loop	sift_get_varint_upto sift_put_varint sift_varint_len
 core/xlog.h	loop	sift_page_write_violation sift_xlog_finish sift_xlog_register sift_xlog_release
 host_pg/agg_exec_pg_expr.c	loop*3	sift_pgexpr_eval_mask
-host_pg/agg_plan_pg_a.c	allocate*2	ap_make_or_copy
-host_pg/agg_plan_pg_a.c	allocate*8	ap_mem_op
-host_pg/agg_plan_pg_a.c	loop	ap_bms_mut ap_list_mut ap_q_pg_helpers sift_ap_query
+host_pg/agg_plan_pg_ast.c	allocate*2	ap_make_or_copy
+host_pg/agg_plan_pg_ast.c	allocate*8	ap_mem_op
+host_pg/agg_plan_pg_ast.c	loop	ap_bms_mut ap_list_mut ap_q_pg_helpers sift_ap_query
 host_pg/agg_plan_pg_bridge.c	allocate*2	ap_d_pb_plan_refuse ap_d_s1_plan
 host_pg/agg_plan_pg_bridge.c	loop*2	ap_d_scope_cat
 host_pg/agg_plan_pg_catalog.c	allocate loop*3	ap_b_stats_datum

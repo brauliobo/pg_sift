@@ -28,7 +28,7 @@ pub(crate) const SIFT_SEGFMT_ATTR: u8 = 5;
 pub(crate) const SIFT_SEGFMT_FIELDDL: u8 = 6;
 pub(crate) const SIFT_SEGFMT_FIELDLIVE: u8 = 9;
 pub(crate) const SIFT_SEGFMT_F21: u8 = 10;
-pub(crate) const SIFT_SEGFMT_FMT11: u8 = 11;
+pub const SIFT_SEGFMT_FMT11: u8 = 11;
 pub const SIFT_BM25_SEGFMT_MAX: u8 = SIFT_SEGFMT_FMT11;
 pub(crate) const SIFT_WRITE_SEGFMT: u8 = if cfg!(feature = "host-embed") {
     SIFT_SEGFMT_RANKBITS

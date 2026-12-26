@@ -56,7 +56,7 @@ pub const SIFT_PIN_ACTIVE_WORDS: usize = 130;
 pub const SIFT_PIN_POINT_ROWS_MAX: u32 = 2048;
 const SIFT_UN_COLS_MAX: usize = 16;
 const SIFT_UN_ELEMS_MAX: usize = 16;
-const SIFT_UN_BATCH: u32 = 1024;
+const SIFT_UN_BATCH_UINT: u32 = sift_abi::agg::UNNEST_BATCH_SIZE as u32;
 
 /// Full C-ABI mirror of `SiftTsShape` (`src/agg/par/tseries.h`).
 #[repr(C)]
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
                 &mut cur,
                 pidx,
                 eidx,
-                SIFT_UN_BATCH,
+                SIFT_UN_BATCH_UINT,
                 none.as_mut_ptr(),
             );
             if m > 0 {

@@ -6,7 +6,7 @@ pub use sift_abi::pg::{DATEOID, TIMESTAMPOID};
 use sift_abi::pg::{TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC};
 
 pub const USECS_PER_MINUTE: i64 = 60 * USECS_PER_SEC;
-pub const USECS_PER_HOUR: i64 = 60 * USECS_PER_MINUTE;
+pub use sift_abi::pg::USECS_PER_HOUR;
 
 pub const MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
 pub const END_TIMESTAMP: i64 = 9_223_371_331_200_000_000;

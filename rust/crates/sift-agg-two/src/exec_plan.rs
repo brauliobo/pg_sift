@@ -9,7 +9,7 @@ pub const STWO_KEY_ELEM: u8 = 1;
 pub const STWO_KEY_CONST: u8 = 9;
 
 /// `SiftTwoAggSrc` discriminants (`src/agg/unnest/cells.h`).
-pub const STWO_AGG_FACT_COUNT: u32 = 1;
+pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub const STWO_AGG_BIN_COUNT: u32 = 10;
 
 /// Per-arm execution mode computed by [`select_preagg_arm_mode`].

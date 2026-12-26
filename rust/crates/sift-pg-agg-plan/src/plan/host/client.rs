@@ -53,7 +53,7 @@ pub fn tfn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<u64, SiftError
     Ok(try_fn(sig, fn_ptr, args)?[0])
 }
 
-/// Calls a pure non-throwing PG struct/list/bms/GUC query in `agg_plan_pg_a.c`.
+/// Calls a pure non-throwing PG struct/list/bms/GUC query in `agg_plan_pg_ast.c`.
 #[inline]
 pub fn ap_q(op: u32, a: &mut SiftApArgs) -> u64 {
     // SAFETY: `sift_ap_query` performs only non-throwing field/list/bms/GUC reads.

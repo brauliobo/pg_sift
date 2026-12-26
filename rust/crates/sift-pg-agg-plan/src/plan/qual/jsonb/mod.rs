@@ -68,8 +68,6 @@ const F_BOOL_JSONB: u32 = 3556;
 pub use crate::plan::consts::F_JSONB_PATH_EXISTS;
 pub use crate::plan::consts::F_JSONB_PATH_EXISTS_OPR;
 
-pub use crate::plan::consts::SIFT_AGG_IXPR_VATT_INT as SIFT_AGG_IXPR_VATT;
-const SIFT_AGG_JLEAF_VATT: i32 = 1 << 14;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JB_VATT;
 #[allow(unused_imports)]
@@ -84,8 +82,10 @@ use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
 use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
+pub use crate::plan::consts::SIFT_AGG_IXPR_VATT_INT as SIFT_AGG_IXPR_VATT;
 pub use crate::plan::consts::SIFT_AGG_JTYPE_VATT;
 use crate::plan::consts::SIFT_AGG_PGX_INTS;
+use sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as SIFT_AGG_JLEAF_VATT;
 const JQ_EXISTS: i64 = 1;
 const JQ_TYPE: i64 = 2;
 const JQ_LENGTH: i64 = 3;

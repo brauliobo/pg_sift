@@ -18,8 +18,8 @@ use sift_pg_core::sys::runtime::maint_sched::{CMaintSlot, SIFT_MAINT_REL_BUCKETS
 
 pub const SIFT_MAINT_REL_OBS: usize = 512;
 pub const SIFT_MAINT_HISTORY_SLOTS: usize = 256;
-pub const SIFT_MEM_SOFT_PCT: u64 = 80;
 pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
+pub use sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT;
 
 /// C-ABI mirror of `SiftMaintRelObs` (`src/core/maint/sched.h`).
 #[repr(C)]

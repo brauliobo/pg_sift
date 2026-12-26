@@ -48,10 +48,10 @@ const MACADDR8OID: u32 = 774;
 use crate::f1::consts::CASHOID;
 const MACADDROID: u32 = 829;
 const INETOID: u32 = 869;
-const BITOID: u32 = 1560;
-const VARBITOID: u32 = 1562;
+use sift_abi::pg::BITOID;
+use sift_abi::pg::VARBITOID;
 const SIFT_COL_MAX_SCALE: i64 = 18;
-const SIFT_COL_MAX_WIDE_SCALE: i64 = 38;
+const SIFT_COL_MAX_WIDE_SCALE_LONG: i64 = sift_abi::col::SIFT_COL_MAX_WIDE_SCALE as i64;
 
 const TAG_TYPES: &[(u32, u8)] = &[
     (BOOLOID, SIFT_COLT_BOOL),
@@ -121,7 +121,8 @@ fn numeric_form(typmod: i32) -> (NumericForm, u8) {
     let s = ((tm & 0x7FF) ^ 1024) - 1024;
     // SAFETY: static C strings passed to `sift_host_limit_get`.
     let wide_max =
-        unsafe { sift_host_limit_get(c"wide_digits".as_ptr(), SIFT_COL_MAX_WIDE_SCALE) } as i32;
+        unsafe { sift_host_limit_get(c"wide_digits".as_ptr(), SIFT_COL_MAX_WIDE_SCALE_LONG) }
+            as i32;
     // SAFETY: static C strings passed to `sift_host_limit_get`.
     let int_max = unsafe { sift_host_limit_get(c"int_digits".as_ptr(), SIFT_COL_MAX_SCALE) } as i32;
     if typmod < VARHDRSZ || s < 0 || s > wide_max || prec > wide_max {

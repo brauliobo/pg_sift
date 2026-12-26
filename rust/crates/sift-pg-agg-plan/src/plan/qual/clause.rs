@@ -28,8 +28,8 @@ use crate::abi::consts::SPO_IS_NULL;
 use crate::abi::consts::SPO_NE;
 use crate::abi::consts::SPO_NOT_NULL;
 use crate::plan::consts::SPO_EQ;
-const SPO_NOT_IN: u32 = 9;
-const SPO_LIKE: u32 = 10;
+use sift_abi::agg::SPO_LIKE;
+use sift_abi::agg::SPO_NOT_IN;
 
 use crate::abi::consts::SPK_F64;
 use crate::abi::consts::SPK_INT;

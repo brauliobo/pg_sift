@@ -8,14 +8,15 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt,
     DsmDynBytes,
 };
 
 use super::entry_pg_ops::{
-    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE, ERRCODE_INSUFFICIENT_RES,
-    ERRCODE_OUT_OF_MEM, PG_ERROR, PG_LOG, SiftCorePgReq, core_clear_saved_err, core_ereport,
+    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE, ERRCODE_OUT_OF_MEM,
+    OP_INSUFFICIENT_RESOURCES, PG_ERROR, PG_LOG, SiftCorePgReq, core_clear_saved_err, core_ereport,
     core_limits, core_op, core_op_err, sift_vis_page_cache,
 };
 use crate::csys::shm_dsmreg::SiftDsmInitFn;
@@ -50,7 +51,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_dsm_deferred: [CSiftDsmDeferred; 8];
 
-    fn dsm_find_mapping(handle: u32) -> *mut c_void;
     fn dsm_segment_address(seg: *mut c_void) -> *mut c_void;
     fn dsm_segment_handle(seg: *mut c_void) -> u32;
     fn dsm_detach(seg: *mut c_void);
@@ -475,7 +475,7 @@ unsafe fn create_seg_raw(
     rel.b[0] = true;
     let mut eb2 = SiftErrBuf::zeroed();
     let _ = unsafe { core_op_err(92, &mut rel, &mut eb2) };
-    if (sqlcode & 0xfff) == ERRCODE_INSUFFICIENT_RES
+    if (sqlcode & 0xfff) == OP_INSUFFICIENT_RESOURCES
         || sqlcode == ERRCODE_DISK_FULL_CODE
         || st == SiftStatus::ErrOom
     {
@@ -818,7 +818,7 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
         let what = unsafe { CStr::from_ptr(r.p[2].cast()) }.to_string_lossy();
         let m = std::ffi::CString::new(format!("sift: test: the table of {what} fails"))
             .unwrap_or_default();
-        unsafe { core_ereport(PG_ERROR, ERRCODE_INSUFFICIENT_RES, &m, None, None) };
+        unsafe { core_ereport(PG_ERROR, OP_INSUFFICIENT_RESOURCES, &m, None, None) };
     }
     let init: SiftDsmInitFn = unsafe { *(&raw const r.p[1]).cast::<SiftDsmInitFn>() };
     let p =

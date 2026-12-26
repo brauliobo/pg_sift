@@ -69,8 +69,8 @@ pub enum SiftArrStep {
 pub const SIFT_COLT_END: u8 = 23;
 
 const SIFT_TBL_F2_MAX_COLS: i64 = 1600;
+use sift_abi::col::SIFT_COL_MAX_WIDE_SCALE;
 use sift_pg_base::abi::consts_shared::SIFT_SCOPE_MAX;
-const SIFT_COL_MAX_WIDE_SCALE: u8 = 38;
 
 // ============================================================================
 // 2. `col/api/ident.c` -> `sift_rs_ident_take`

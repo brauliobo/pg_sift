@@ -78,15 +78,19 @@ pub const SIFT_MK_SCOPE_REFRESH: u32 = 4;
 pub const SIFT_MK_BM25_MERGE: u32 = 5;
 pub const SIFT_MK_MERGE_PART: u32 = 7;
 pub const SIFT_MK_TAIL_SHRINK: u32 = 8;
-pub const SIFT_MK_COMPACT_L2: u32 = 11;
+pub const SIFT_MK_COMPACT_L2_UINT: u32 = sift_pg_base::abi::consts::SIFT_MK_COMPACT_L2 as u32;
+pub use SIFT_MK_COMPACT_L2_UINT as SIFT_MK_COMPACT_L2;
 pub const SIFT_MK_L0_SETTLE: u32 = 13;
 
 pub const SIFT_SLOT_FREE: u8 = 0;
 pub const SIFT_SLOT_CLAIMED: u8 = 2;
 
-pub const SIFT_TIER_P0: u32 = 0;
-pub const SIFT_TIER_P1: u32 = 1;
-pub const SIFT_TIER_P3: u32 = 3;
+pub const SIFT_TIER_P0_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P0 as u32;
+pub use SIFT_TIER_P0_UINT as SIFT_TIER_P0;
+pub const SIFT_TIER_P1_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P1 as u32;
+pub use SIFT_TIER_P1_UINT as SIFT_TIER_P1;
+pub const SIFT_TIER_P3_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P3 as u32;
+pub use SIFT_TIER_P3_UINT as SIFT_TIER_P3;
 
 pub const SIFT_PHASE_QUEUED: u8 = 0;
 pub const SIFT_PHASE_SCAN: u8 = 1;

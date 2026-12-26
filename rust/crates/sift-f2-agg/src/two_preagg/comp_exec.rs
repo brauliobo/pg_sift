@@ -7,7 +7,7 @@ use crate::preagg::plan_live::comp_index_hash;
 
 pub const TWO_GRAN_WHOLE_PART: u32 = u32::MAX;
 
-pub const STWO_AGG_FACT_COUNT: u8 = 1;
+pub const STWO_AGG_FACT_COUNT: u8 = sift_abi::agg::FACT_COUNT as u8;
 pub const STWO_AGG_DIM_COUNT: u8 = 2;
 pub const STWO_AGG_FACT_NONNULL: u8 = 3;
 pub const STWO_AGG_FACT_AVG: u8 = 4;

@@ -34,7 +34,7 @@ use crate::plan::consts::{
 };
 const SIFT_CUT_NONE: u32 = 0;
 const SIFT_CUT_ROWS: u32 = 1;
-const SIFT_CUT_RANK: u32 = 2;
+use sift_pg_base::abi::consts::SIFT_CUT_RANK;
 const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
 use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
 use crate::plan::consts::SIFT_LIKE_OTHER;

@@ -40,17 +40,17 @@ use sift_pg_base::sys::pg_layout;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-const SIFT_TWO_BIN_MAX_CLAUSES: usize = 4;
+use sift_abi::agg::SIFT_TWO_BIN_MAX_CLAUSES;
 
-const STWO_BOP_IS_NULL: i32 = 0;
-const STWO_BOP_NOT_NULL: i32 = 1;
+const STWO_BOP_IS_NULL_INT: i32 = sift_abi::agg::STWO_BOP_IS_NULL as i32;
+const STWO_BOP_NOT_NULL_INT: i32 = sift_abi::agg::STWO_BOP_NOT_NULL as i32;
 const STWO_BOP_LT: i32 = 2;
 const STWO_BOP_LE: i32 = 3;
 const STWO_BOP_EQ: i32 = 4;
 const STWO_BOP_GE: i32 = 5;
 const STWO_BOP_GT: i32 = 6;
 
-const STWO_AGG_FACT_COUNT: i32 = 1;
+const STWO_AGG_FACT_COUNT_INT: i32 = sift_abi::agg::FACT_COUNT as i32;
 
 const SIZEOF_TWO_PLAN_AGG: usize = 64;
 
@@ -155,10 +155,10 @@ fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -
     let k = (t.varattno - 1) as usize;
     // SAFETY: Caller supplies valid values/nulls arrays when non-null.
     let isnull = values.is_null() || unsafe { *nulls.add(k) };
-    if t.op == STWO_BOP_IS_NULL {
+    if t.op == STWO_BOP_IS_NULL_INT {
         return isnull;
     }
-    if t.op == STWO_BOP_NOT_NULL {
+    if t.op == STWO_BOP_NOT_NULL_INT {
         return !isnull;
     }
     if isnull {
@@ -717,7 +717,7 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
         for j in 0..naggs {
             if ((rewrite_dist_id >> j) & 1) != 0 {
                 let src: i32 = rd(plan_aggs.add((j as usize) * SIZEOF_TWO_PLAN_AGG).cast(), 0);
-                let kind = if src == STWO_AGG_FACT_COUNT && !left_spine {
+                let kind = if src == STWO_AGG_FACT_COUNT_INT && !left_spine {
                     SAGG_COUNT_STAR
                 } else {
                     SAGG_COUNT

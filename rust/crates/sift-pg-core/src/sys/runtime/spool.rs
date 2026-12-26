@@ -25,7 +25,7 @@ use crate::sys::runtime::arena::{
 
 const SPOOL_SHARES: usize = 32;
 const SPOOL_BLOCK_DATA: usize = SPOOL_BLOCK_BYTES - core::mem::size_of::<usize>();
-const SEEK_CUR: i32 = 1;
+use sift_abi::pg::SEEK_CUR;
 const BUDGET_MAINT_MEM: u8 = 2;
 
 pub use sift_pg_base::abi::engine::CSiftSpoolPool;

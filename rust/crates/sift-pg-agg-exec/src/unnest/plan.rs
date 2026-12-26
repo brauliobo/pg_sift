@@ -34,11 +34,11 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::unnest::emit::sift_rs_un_derive_clear;
 
-const SVD_ARITH: u32 = 5;
+use sift_abi::agg::DERIVE_ARITH as SVD_ARITH;
 const SAGG_E_MEMBERS: u32 = 6;
 const SAGG_E_EACH: u32 = 7;
-const SAGG_V_RAW: u32 = 2;
-const SAGG_V_INT2: u32 = 6;
+use sift_abi::agg::SAGG_V_INT2;
+use sift_abi::agg::SAGG_V_RAW;
 const SAGG_V_INT4: u32 = 7;
 use crate::consts::SIFT_AGG_ORD_LEAF;
 

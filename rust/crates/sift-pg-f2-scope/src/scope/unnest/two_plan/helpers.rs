@@ -9,7 +9,8 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_outer::{
-    COuterPlanMeta, CStreamParValue, CTwoCovBatchView, SIFT_AGG_MAX_KEYS,
+    COuterPlanMeta, CStreamParValue, CTwoCovBatchView, SIFT_AGG_MAX_KEYS, StreamOuterDistinct,
+    StreamOuterGroup,
 };
 use crate::f2::scope::unnest::two_par_fold::{CStreamParPlanInfo, vec_valid_at};
 use crate::f2::scope::unnest::two_plan::spine::{
@@ -172,8 +173,7 @@ pub(crate) fn two_outer_fsum_add(acc: &mut CAggAcc, v: Datum, nan_op: u32) {
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_kvecs(
     p: &StreamOuterPlan,
-    gkeys: &[i64],
-    gvalid: &[u32],
+    groups: &[StreamOuterGroup],
     gidx: Option<&[u16]>,
     n: usize,
     codes: *const c_void,
@@ -196,12 +196,12 @@ unsafe fn build_kvecs(
         kvalid[k].fill(0);
         for r in 0..n {
             let gi = gidx.map_or(r, |g| usize::from(g[r]));
-            if ((gvalid[gi] >> k) & 1) == 0 {
+            if ((groups[gi].key_valid >> k) & 1) == 0 {
                 av = false;
                 continue;
             }
             kvalid[k][r >> 6] |= 1u64 << (r & 63);
-            let w = gkeys[gi * SIFT_AGG_MAX_KEYS + k];
+            let w = groups[gi].key[k];
             match vt {
                 SVEC_I32 => kbuf_i32[k][r] = w as i32,
                 SVEC_BOOL => kbuf_u8[k][r] = u8::from(w != 0),
@@ -257,7 +257,7 @@ unsafe fn build_kvecs(
     SiftStatus::Ok
 }
 
-struct OuterKvecScratch {
+pub(crate) struct OuterKvecScratch {
     kvecs: [CSiftVec; SIFT_AGG_MAX_KEYS],
     kptrs: [*mut c_void; SIFT_AGG_MAX_KEYS],
     kbuf_i64: Box<[[i64; VEC_LEN]; SIFT_AGG_MAX_KEYS]>,
@@ -287,8 +287,7 @@ impl OuterKvecScratch {
         &mut self,
         p: &StreamOuterPlan,
         fold: *mut c_void,
-        gkeys: &[i64],
-        gvalid: &[u32],
+        groups: &[StreamOuterGroup],
         gidx: Option<&[u16]>,
         n: usize,
         codes: *const c_void,
@@ -301,8 +300,7 @@ impl OuterKvecScratch {
         crate::try_status!(unsafe {
             build_kvecs(
                 p,
-                gkeys,
-                gvalid,
+                groups,
                 gidx,
                 n,
                 codes,
@@ -334,32 +332,31 @@ impl OuterKvecScratch {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_outer_emit_table(
+    scratch: &mut Option<Box<OuterKvecScratch>>,
     fold: *mut c_void,
     p_raw: *const c_void,
     codes: *const c_void,
-    gkeys: &[i64],
-    gvalid: &[u32],
-    acc: *const CAggAcc,
-    ngroups: u16,
+    groups: &[StreamOuterGroup],
+    acc: &[CAggAcc],
     cells: u32,
-    dvals: &[Datum],
-    dgrps: &[u16],
-    daggs: &[u8],
+    values: &[StreamOuterDistinct],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    if groups.is_empty() {
+        return SiftStatus::Ok;
+    }
     let p = unsafe { &*p_raw.cast::<StreamOuterPlan>() };
     let s = unsafe { &*(*p.plan).outer };
-    let mut sc = unsafe { OuterKvecScratch::new() };
+    let sc = scratch.get_or_insert_with(|| Box::new(unsafe { OuterKvecScratch::new() }));
     crate::try_status!(unsafe {
         sc.merge_into(
             p,
             fold,
-            gkeys,
-            gvalid,
+            groups,
             None,
-            usize::from(ngroups),
+            groups.len(),
             codes,
-            acc.cast(),
+            acc.as_ptr().cast(),
             -1,
             ptr::null_mut(),
             u64::from(cells),
@@ -371,20 +368,19 @@ pub(crate) unsafe fn two_outer_emit_table(
     let mut dbuf_i32 = [0i32; VEC_LEN];
     let mut gidx = [0u16; VEC_LEN];
     let mut dv_arr = [0usize; VEC_LEN];
-    let nvalues = dvals.len();
     while m != 0 {
         let j = m.trailing_zeros() as usize;
         m &= m - 1;
         let dt = unsafe { (*s.agg.add(j)).arg.typid };
         let dvt = vec_type_of_oid(dt);
         let mut n = 0usize;
-        for i in 0..nvalues {
-            if usize::from(daggs[i]) == j {
-                gidx[n] = dgrps[i];
-                dv_arr[n] = dvals[i];
+        for (i, value) in values.iter().enumerate() {
+            if usize::from(value.agg) == j {
+                gidx[n] = value.group;
+                dv_arr[n] = value.value;
                 n += 1;
             }
-            if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
+            if n > 0 && (n == VEC_LEN || i + 1 == values.len()) {
                 for r in 0..n {
                     let w = outer_datum_word(dt, dv_arr[r]);
                     if dvt == SVEC_I32 {
@@ -407,8 +403,7 @@ pub(crate) unsafe fn two_outer_emit_table(
                     sc.merge_into(
                         p,
                         fold,
-                        gkeys,
-                        gvalid,
+                        groups,
                         Some(&gidx[..n]),
                         n,
                         codes,

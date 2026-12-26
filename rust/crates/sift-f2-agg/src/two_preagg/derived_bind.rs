@@ -37,7 +37,7 @@ pub use sift_abi::agg::SAGG_C_F64;
 pub use sift_abi::agg::SAGG_SUM;
 
 /// `SiftTwoAggSrc` discriminants from `src/agg/unnest/cells.h`.
-pub const STWO_AGG_FACT_COUNT: u8 = 1;
+pub const STWO_AGG_FACT_COUNT: u8 = sift_abi::agg::FACT_COUNT as u8;
 pub const STWO_AGG_DIM_COUNT: u8 = 2;
 pub const STWO_AGG_FACT_NONNULL: u8 = 3;
 pub const STWO_AGG_FACT_AVG: u8 = 4;

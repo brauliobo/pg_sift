@@ -43,7 +43,7 @@ pub const COL_STRAT_ARR_CONTAINS: u16 = 28;
 pub const SK_ISNULL: u32 = 0x0001;
 pub const SK_SEARCHARRAY: u32 = 0x0020;
 pub const SK_SEARCHNULL: u32 = 0x0040;
-pub const SK_SEARCHNOTNULL: u32 = 0x0080;
+pub use sift_abi::pg::SK_SEARCHNOTNULL;
 
 /// Typed scan key constant argument.
 #[derive(Clone, Debug, PartialEq)]

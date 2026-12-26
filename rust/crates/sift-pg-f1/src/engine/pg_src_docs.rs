@@ -504,7 +504,7 @@ unsafe fn put_exception(
         .b(1, col.jsonb_cast);
     unsafe { f1a2_try(2, &mut rr)? };
     let x = rr.i32s[3];
-    let raises = x == JSON_EXTRACT_RAISES;
+    let raises = x == JSON_EXTRACT_RAISES as c_int;
     unsafe { *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63) };
     s.has_raises |= raises;
     if x != JSON_EXTRACT_VALUE {

@@ -140,7 +140,7 @@ pub fn mut_apply(
     )?[0])
 }
 
-/// What a `walk_expr` visitor answers per node (`AP_WALK_*` in `agg_plan_pg_a.c`).
+/// What a `walk_expr` visitor answers per node (`AP_WALK_*` in `agg_plan_pg_ast.c`).
 #[repr(u32)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum WalkCtrl {

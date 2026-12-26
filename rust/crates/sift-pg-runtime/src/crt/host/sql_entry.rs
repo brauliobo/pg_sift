@@ -52,7 +52,7 @@ pub(crate) unsafe extern "C" fn sift_crt_index_format(
 }
 
 #[repr(C)]
-struct CPartRow {
+struct CPartResult {
     rsi: *mut c_void,
     v: [usize; 14],
     nulls: [bool; 14],
@@ -68,7 +68,7 @@ pub(crate) unsafe extern "C" fn sift_crt_parts(
     let mut desc: *mut c_void = ptr::null_mut();
     st_try!(unsafe { crt_ret_ptr(OP_SQL_DESC_EXTRACT, &[rsi], &[], &[1], &mut desc, err) });
     st_try!(unsafe { check_desc_inner(desc, &PART_TYPES, 14, 14, err) });
-    let mut row = CPartRow {
+    let mut row = CPartResult {
         rsi,
         v: [0; 14],
         nulls: [false; 14],

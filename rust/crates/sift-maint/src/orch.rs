@@ -15,7 +15,7 @@ pub const SIFT_HORIZON_SAMPLE_SECS: i64 = 15;
 /// Step result enum matching `SiftStepResult` in `core/maint/maint.h`.
 pub const SIFT_STEP_IDLE: i32 = 0;
 pub const SIFT_STEP_DONE: i32 = 1;
-pub const SIFT_STEP_FAILED: i32 = 2;
+pub use sift_abi::engine::SIFT_STEP_FAILED;
 pub const SIFT_STEP_BUSY: i32 = 3;
 
 /// Per-backend maintenance scheduler configuration state (`sched_pg.c`).

@@ -1,4 +1,4 @@
-//! Auto-generated field-descriptor IDs matching `ap_fds[]` in `src/host_pg/agg_plan_pg_a.c`.
+//! Auto-generated field-descriptor IDs matching `ap_fds[]` in `src/host_pg/agg_plan_pg_ast.c`.
 #![allow(dead_code)]
 
 #[cfg(feature = "host-pg")]

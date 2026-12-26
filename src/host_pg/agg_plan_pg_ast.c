@@ -1,9 +1,9 @@
 /*
- * host_pg/agg_plan_pg_a.c - Master unified PG leaf dispatcher (`sift_ap_query`,
+ * host_pg/agg_plan_pg_ast.c - Master unified PG leaf dispatcher (`sift_ap_query`,
  * `sift_ap_op`) with data-driven `FieldDesc` struct access, canonical nodeTag
  * decoding, List/Bitmapset/Memory/AST/Walker/Mutator/NodeBuilder/GUC leaves.
  *
- * Every throwing PG C-API call across `agg_plan_pg_{a,b,c,d,e}.c` runs inside
+ * Every throwing PG C-API call across `agg_plan_pg_*.c` runs inside
  * `sift_ap_op()`'s single `SIFT_HOST_TRY` boundary.
  */
 /* check-memory: allow-allocs planner AST/path nodes live in PG statement contexts */

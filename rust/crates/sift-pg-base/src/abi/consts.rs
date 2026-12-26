@@ -180,7 +180,7 @@ pub const SIFT_SEG_SCOPE: u16 = 0x0008;
 pub const SIFT_PT_SEGHEADER: u16 = 3;
 pub const SIFT_PT_WBUFDATA: u16 = 7;
 
-pub const SIFT_SB_PAGES: usize = if cfg!(feature = "sb-shift-3") { 8 } else { 256 };
+pub use super::engine::SUPERBLOCK_PAGES as SIFT_SB_PAGES;
 pub const SIFT_PAGEMASK_WORDS: usize = SIFT_SB_PAGES.div_ceil(64);
 
 // ---- Sift memory budget & write modes (`src/core/memtrack.h`, `src/core/page_io.h`) ----

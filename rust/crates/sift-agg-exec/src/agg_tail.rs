@@ -18,7 +18,7 @@ pub(crate) const F_INT8_JSONB: u32 = 3452;
 
 pub(crate) const SAGG_SRC_DIM: u32 = 1;
 const SAGG_V_NUMERIC: u32 = 5;
-pub(crate) const SAGG_V_INT2: u32 = 6;
+pub(crate) use sift_abi::agg::SAGG_V_INT2;
 pub(crate) const SAGG_V_INT4: u32 = 7;
 pub(crate) const SAGG_V_INT8: u32 = 8;
 

@@ -24,9 +24,7 @@ use super::{
     sift_dir_free,
 };
 
-pub(super) const SIFT_DIR_WIDE_MAX: c_int = 32_768;
 pub(super) use crate::abi::consts::SIFT_STEP_DONE;
-pub(super) const SIFT_STEP_FAILED: u32 = 2;
 
 thread_local! {
     static OPTIONS_INDEX: Cell<u32> = const { Cell::new(0) };

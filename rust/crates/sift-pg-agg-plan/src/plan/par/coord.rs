@@ -22,11 +22,11 @@ use crate::plan::consts::SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE;
 use sift_abi::agg::SAGG_AVG_DISTINCT;
 use sift_abi::agg::SAGG_SUM_DISTINCT;
 
-const SIFT_PAR_MIN_SHARE_BYTES: u64 = 64 * 1024;
+use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
 const SIFT_PAR_LOCAL_BYTES: u64 = 32 << 20;
-const SIFT_PAR_SCAN_BYTES: u64 = 3 * SIFT_PAR_MIN_SHARE_BYTES + 4 * 8192;
 use crate::plan::consts::SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE;
 use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES;
+use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
 const SIFT_PAR_POOL_BIG_GROUPS: f64 = 400_000.0;
 const SIFT_PAR_POOL_BIG: f64 = 1.5;
 const SIFT_PAR_POOL_SAFETY: f64 = 1.25;

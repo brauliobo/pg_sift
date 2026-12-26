@@ -34,7 +34,7 @@ pub use crate::consts::SIFT_KEY_HEAD;
 use crate::consts::SIFT_KEYTAB_NONE;
 pub use crate::consts::SIFT_PAR_GROUP_KEY_WORDS;
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
-pub const SIFT_ERR_WORK_MEM: u32 = 8;
+pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
 
 type DistFillFn = unsafe extern "C" fn(
     *mut c_void,

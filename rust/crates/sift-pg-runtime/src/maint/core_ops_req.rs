@@ -38,10 +38,12 @@ use super::{
 };
 
 use super::core_ops::{
-    CDirectoryHead, CMaintOpsHead, CMaintSwitch, CMetaPageHead, SIFT_DIR_WIDE_MAX,
-    SIFT_META_FAILURES_MASK, SIFT_STEP_DONE, SIFT_STEP_FAILED,
+    CDirectoryHead, CMaintOpsHead, CMaintSwitch, CMetaPageHead, SIFT_META_FAILURES_MASK,
+    SIFT_STEP_DONE,
 };
 use super::err_wrong_index;
+use sift_abi::engine::SIFT_STEP_FAILED;
+use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
 
 fn step_yields() -> Result<bool, SiftError> {
     let mut a = SiftPmLeafArgs::default();
@@ -107,7 +109,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
             sift_rs_maint_switch_segments(
                 d.segs.as_mut_ptr(),
                 c_int::from(d.nsegs),
-                SIFT_DIR_WIDE_MAX,
+                SIFT_DIR_WIDE_MAX as c_int,
                 sw.old,
                 sw.nold,
                 sw.neu,
@@ -742,7 +744,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
             leaf_op(1, &mut na)?;
         }
         begin_forced_steps()?;
-        while r != SIFT_STEP_FAILED && !yielded {
+        while r != SIFT_STEP_FAILED as u32 && !yielded {
             r = call_step(true)?;
             if r != SIFT_STEP_DONE as u32 {
                 break;

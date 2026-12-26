@@ -337,7 +337,7 @@ pub const fn two_plan_header_ok(
     outer_lock_k: i32,
 ) -> bool {
     const SIFT_TWO_CELLS_MAX_AGGS: i32 = 64;
-    const SIFT_AGG_MAX_KEYS: i32 = 32;
+    const SIFT_AGG_MAX_KEYS: i32 = sift_abi::agg::MAX_GROUP_KEYS as i32;
     outer_naggs >= 1
         && outer_naggs <= SIFT_TWO_CELLS_MAX_AGGS
         && outer_nkeys <= SIFT_AGG_MAX_KEYS

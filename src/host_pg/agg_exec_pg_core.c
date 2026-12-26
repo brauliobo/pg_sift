@@ -1,4 +1,4 @@
-/* host_pg/agg_exec_pg_a.c - PG C-API leaf primitives & CustomScan trampolines. */
+/* host_pg/agg_exec_pg_core.c - PG C-API leaf primitives & CustomScan trampolines. */
 /* check-memory: allow-allocs statement-scoped leaf primitives only */
 #include "postgres.h"
 #include "access/detoast.h"

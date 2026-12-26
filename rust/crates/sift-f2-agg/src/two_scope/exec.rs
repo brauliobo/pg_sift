@@ -603,7 +603,7 @@ pub fn fsum_of_double(sum: f64, count: i64) -> AggAccC {
 }
 
 /// `SiftTwoAggSrc` constants matching `src/agg/unnest/cells.h`.
-pub const STWO_AGG_FACT_COUNT: u32 = 1;
+pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub const STWO_AGG_FACT_NONNULL: u32 = 3;
 pub const STWO_AGG_FACT_AVG: u32 = 4;
 pub const STWO_AGG_ELEM_CNT_STAR: u32 = 8;
@@ -683,8 +683,8 @@ pub fn build_one_group_acc(
 }
 
 /// `SiftTwoBinOp` constants matching `src/agg/unnest/cells.h`.
-pub const STWO_BOP_IS_NULL: u8 = 0;
-pub const STWO_BOP_NOT_NULL: u8 = 1;
+pub use sift_abi::agg::STWO_BOP_IS_NULL;
+pub use sift_abi::agg::STWO_BOP_NOT_NULL;
 pub const STWO_BOP_LT: u8 = 2;
 pub const STWO_BOP_LE: u8 = 3;
 pub const STWO_BOP_EQ: u8 = 4;

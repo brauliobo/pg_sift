@@ -12,7 +12,7 @@ use crate::abi::vec::{
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 
-const SIFT_GATHER_NONE: u32 = u32::MAX;
+use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
 
 /// Byte width of one element of `SiftVecType` (`sift_gather_width`).
 #[unsafe(no_mangle)]

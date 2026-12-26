@@ -31,8 +31,8 @@ use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntr
 pub use crate::two::compile::two_phvs;
 
 const SIFT_AGG_ARM_TWO_LEVEL: u32 = 3;
+use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
 use sift_pg_base::abi::consts::AGG_REFUSE_NONE;
-const AGG_REFUSE_GROUP_MEMORY: u32 = 25;
 
 unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     if t.ndims == 0 {

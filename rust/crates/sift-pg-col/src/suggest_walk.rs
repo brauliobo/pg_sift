@@ -20,14 +20,14 @@ use crate::{
 use sift_pg_core::{c_host::sift_host_check_interrupts, c_host::sift_host_free};
 
 pub(super) const WJB_DONE: c_int = 0;
-pub(super) use crate::common::WJB_KEY;
-pub(super) const WJB_VALUE: c_int = 2;
 pub(super) use crate::common::WJB_ELEM;
+pub(super) use crate::common::WJB_KEY;
+pub(super) use sift_abi::pg::WJB_VALUE;
 pub(super) const WJB_BEGIN_ARRAY: c_int = 4;
 pub(super) const WJB_END_ARRAY: c_int = 5;
-pub(super) const WJB_BEGIN_OBJECT: c_int = 6;
-pub(super) const WJB_END_OBJECT: c_int = 7;
 use crate::shred::abi::SIFT_SHRED_MAX_STEPS;
+pub(super) use sift_abi::pg::WJB_BEGIN_OBJECT;
+pub(super) use sift_abi::pg::WJB_END_OBJECT;
 
 fn walk_container(
     tree: &mut SuggestTree,

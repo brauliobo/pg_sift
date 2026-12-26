@@ -20,7 +20,7 @@ use crate::f1::scan::check_status;
 
 pub(crate) use crate::abi::consts::SIFT_FORMAT2_MAJOR;
 use crate::abi::consts::SIFT_MAGIC;
-const SIFT_PT_META: u16 = 1;
+const SIFT_PT_META_SHORT: u16 = 1;
 const SIFT_F2_META_STATE_FLAGS_OFFSET: usize = 36;
 use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
 const SIFT_NEW_FORMAT_DEPTH: usize = 4;
@@ -78,7 +78,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_meta_peek_page(
     };
     // SAFETY: reads compile-time offset constant.
     let base_sz = unsafe { sift_r3_host_meta_base_size() };
-    if is_new || !layout_ok || page_type != SIFT_PT_META || used < base_sz || data.is_null() {
+    if is_new || !layout_ok || page_type != SIFT_PT_META_SHORT || used < base_sz || data.is_null() {
         return peek;
     }
     // SAFETY: `used >= base_sz` guarantees header prefix is readable.

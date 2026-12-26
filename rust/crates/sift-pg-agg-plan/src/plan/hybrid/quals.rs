@@ -48,7 +48,7 @@ const SIFT_ARR_INT8: u64 = 3;
 #[allow(unused_imports)]
 use crate::abi::consts::SK_ISNULL;
 use crate::plan::consts::SK_SEARCHNULL_WORD as SK_SEARCHNULL;
-const SK_SEARCHNOTNULL: u64 = 0x0080;
+const SK_SEARCHNOTNULL_WORD: u64 = sift_abi::pg::SK_SEARCHNOTNULL as u64;
 
 unsafe fn deconstruct_in_cxt<'a>(
     cxt: u64,
@@ -739,7 +739,7 @@ pub fn eval_quals(sh: u64, ptr: *mut RustHybState, work_mem_kb: i64) -> Result<b
 
     for k in 0..nkeys {
         let sk = s1_exec_6(50, [sh, keys, k as u64, store_index, 0, 0], 7, 0)?;
-        if (sk[0] & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL)) == SK_ISNULL {
+        if (sk[0] & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL_WORD)) == SK_ISNULL {
             return Ok(false);
         }
     }

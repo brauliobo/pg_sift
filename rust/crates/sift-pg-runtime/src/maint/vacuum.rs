@@ -40,7 +40,7 @@ use super::{
 };
 use crate::abi::consts::XACT_EVENT_PRE_COMMIT;
 
-const DEBUG1: c_int = 14;
+use sift_abi::pg::DEBUG1;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

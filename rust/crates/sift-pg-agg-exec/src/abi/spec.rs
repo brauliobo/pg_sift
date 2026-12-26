@@ -30,9 +30,9 @@ pub use sift_pg_base::abi::consts::SIFT_STAR_MAX_DIMS;
 pub use sift_pg_base::abi::consts::SIFT_STAR_MAX_KEYS;
 pub const SIFT_AGG_RESID_COLS: usize = 16;
 pub const SIFT_AGG_SERIES_DIM: usize = SIFT_STAR_MAX_DIMS + 1;
-pub const SIFT_AGG_XELEM_COLS: usize = 16;
 pub use crate::consts::SIFT_AGG_XTESTS;
-pub const SIFT_AGG_XSTREAMS: usize = 4;
+pub use sift_abi::agg::MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS;
+pub use sift_abi::agg::MAX_UNNEST_STREAMS as SIFT_AGG_XSTREAMS;
 pub const SIFT_AGG_XCMPS: usize = 4;
 
 /// C-ABI mirror of `SiftScanCacheStats` (`src/core/cachebudget.h`).

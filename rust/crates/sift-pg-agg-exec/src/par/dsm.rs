@@ -16,18 +16,18 @@ use crate::common::set_err;
 
 const BLOCK_ALIGN: usize = 256;
 use crate::abi::par::SIFT_RADIX_CHUNK_SIZE;
-const SIFT_RADIX_DSM_POOL_MAX_BYTES: u64 = 67_108_864;
+use sift_pg_base::abi::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD;
 const SIFT_RADIX_DSM_POOL_MAX_CHUNKS: u32 = 1024;
-const SIFT_RADIX_STAGE_MIN: u64 = 512;
 use crate::abi::par::SIFT_MIN_RADIX_PARTS;
 use crate::consts::SIFT_MAX_RADIX_PARTS;
+use sift_pg_base::abi::consts::SIFT_RADIX_STAGE_MIN;
 const SIFT_PAR_WIDE_WORKERS: i32 = 4;
 const SIFT_PAR_RADIX_PARTS_WIDE: u32 = 256;
 const SIFT_PAR_RADIX_PARTS: u32 = 64;
-const SIFT_PAR_SCAN_BYTES: u64 = 229_376;
-const SIFT_PAR_MIN_SHARE_BYTES: u64 = 65_536;
+use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
+use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
 const SIFT_PAR_LOCAL_GROUPS: usize = 65_536;
-const SIFT_RADIX_STAGE: usize = 8192;
+use sift_pg_base::abi::consts::SIFT_RADIX_STAGE;
 const SIFT_AGG_REC_HDR_SIZE: usize = 32;
 const SIFT_AGG_PAR_DIST_TOTAL_SIZE: usize = 128;
 const SIFT_AGG_PAR_WORKER_STATS_SIZE: usize = 512;
@@ -87,7 +87,7 @@ pub extern "C" fn sift_agg_par_radix_parts(strategy: u32, nworkers: c_int) -> u3
     let hash_lim = unsafe { get_hash_memory_limit() } as u64;
     // SAFETY: reads PG `parallel_leader_participation` bool GUC.
     let leader = i32::from(unsafe { parallel_leader_participation });
-    let pool_bytes = (hash_lim / 2).min(SIFT_RADIX_DSM_POOL_MAX_BYTES);
+    let pool_bytes = (hash_lim / 2).min(SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD);
     let pool_chunks = (pool_bytes / SIFT_RADIX_CHUNK_SIZE as u64).max(1) as u32;
     let participants = (nworkers + leader).max(1) as u64;
     let stage_budget = hash_lim / 2 / participants / 16;
@@ -119,7 +119,7 @@ pub fn sift_agg_par_chunks(strategy: u32, expected_bytes: f64) -> u32 {
     };
     // SAFETY: reads PG hash memory limit.
     let pool_cap =
-        (unsafe { get_hash_memory_limit() } as f64).min(SIFT_RADIX_DSM_POOL_MAX_BYTES as f64);
+        (unsafe { get_hash_memory_limit() } as f64).min(SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as f64);
     let capped = (expected_bytes * share).min(pool_cap);
     dsm_chunks((capped / SIFT_RADIX_CHUNK_SIZE as f64).max(1.0) as u32)
 }

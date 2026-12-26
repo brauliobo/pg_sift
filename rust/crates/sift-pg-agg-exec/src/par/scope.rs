@@ -232,14 +232,14 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                     .cast::<CSiftScopeMemberWeight>();
                 *w = CSiftScopeWeights {
                     col: (*wt).col,
-                    _pad0: [0; 4],
-                    cmp: ptr::null(),
-                    hash: ptr::null(),
+                    cmp: ptr::null_mut(),
+                    hash: ptr::null_mut(),
                     entries: entries_ptr,
                     mask: (*wt).mask,
                     typlen: (*wt).typlen,
                     byval: (*wt).byval,
-                    _pad1: [0; 17],
+                    sorted: ptr::null(),
+                    nsorted: 0,
                 };
                 if !(*wt).byval {
                     let tc = pg_op(

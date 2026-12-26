@@ -22,20 +22,7 @@ use sift_plan_ir::PgCostParams;
 // 1. Five-input cost model (`src/agg/cost/model.h`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftCostInputs` (`src/agg/cost/model.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCostInputs {
-    pub g_eff: f64,
-    pub b_dec: f64,
-    pub b_io: f64,
-    pub n_groups: f64,
-    pub f_join: f64,
-    pub r_bw_cpu: f64,
-    pub f_cold: f64,
-    pub n_ship: f64,
-    pub qual_row: f64,
-}
+pub use sift_pg_agg_exec::abi::cost::SiftCostInputs;
 
 /// C-ABI snapshot of PostgreSQL GUC cost parameters passed from `host_pg`.
 #[repr(C)]
@@ -78,22 +65,6 @@ impl From<SiftRsPbCostParams> for PgCostParams {
             max_parallel_workers_per_gather: p.max_parallel_workers,
             granule_rows: p.granule_rows,
             ..PgCostParams::default()
-        }
-    }
-}
-
-impl From<SiftCostInputs> for CostInputs {
-    fn from(i: SiftCostInputs) -> Self {
-        Self {
-            g_eff: i.g_eff,
-            b_dec: i.b_dec,
-            b_io: i.b_io,
-            n_groups: i.n_groups,
-            f_join: i.f_join,
-            r_bw_cpu: i.r_bw_cpu,
-            f_cold: i.f_cold,
-            n_ship: i.n_ship,
-            qual_row: i.qual_row,
         }
     }
 }

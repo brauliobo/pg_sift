@@ -33,7 +33,7 @@ pub const SAGG_SRC_DIM: u32 = 1;
 
 /// Virtual attribute range for array-element EXISTS/jsonpath test flags (`src/agg/engine.h`, `ext.h`).
 pub const SIFT_AGG_XFLAG_VATT: i32 = 3 << 12;
-pub const SIFT_AGG_XTESTS: i32 = 16;
+pub const SIFT_AGG_XTESTS: i32 = sift_abi::agg::MAX_UNNEST_TESTS as i32;
 
 /// PostgreSQL `BoolTestType` discriminants (`nodes/primnodes.h`).
 pub const PG_BOOLTEST_IS_TRUE: i32 = 0;

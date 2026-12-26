@@ -633,9 +633,9 @@ pub(crate) unsafe fn flip7_tz_next_dst(
 }
 
 pub(crate) unsafe fn flip7_tz_local_offset(tz: *const c_void, local: i64) -> i64 {
-    use sift_abi::pg::{USECS_PER_DAY, USECS_PER_SEC};
-    const USECS_PER_HOUR: i64 = 3_600_000_000;
     use crate::abi::consts::USECS_PER_MINUTE;
+    use sift_abi::pg::USECS_PER_HOUR;
+    use sift_abi::pg::{USECS_PER_DAY, USECS_PER_SEC};
     const PG_EPOCH_JDATE: i32 = 2_451_545;
     let days = local / USECS_PER_DAY - i64::from(local % USECS_PER_DAY < 0);
     let rem = local - days * USECS_PER_DAY;

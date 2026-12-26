@@ -6,13 +6,14 @@
 use std::collections::HashSet;
 
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 use sift_plan_ir::cte_policy_driver::{CtePolicyHost, RelIndexLeads};
 use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::leaf::{
-    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_ACCESS_SHARE_LOCK, PG_RTE_RELATION, fd_get, leaf,
-    node_tags, p_list_free, p_list_len, p_list_nth, p_list_nth_oid, pred, void_op,
+    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, leaf, node_tags, p_list_free,
+    p_list_len, p_list_nth, p_list_nth_oid, pred, void_op,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk, walk_expr};
 use crate::plan::host::client::read;
@@ -59,7 +60,7 @@ impl CtePolicyHost for PgCteHost {
     }
 
     fn rel_competing_index_leads(&mut self, relid: u32) -> Result<RelIndexLeads, SiftError> {
-        let rel = pred(142, u64::from(relid), PG_ACCESS_SHARE_LOCK, 0)?;
+        let rel = pred(142, u64::from(relid), ACCESS_SHARE_LOCK as u64, 0)?;
         let res = (|| -> Result<RelIndexLeads, SiftError> {
             let idxs = pred(143, rel, 0, 0)?;
             let n = p_list_len(idxs);

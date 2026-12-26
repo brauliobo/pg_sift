@@ -674,7 +674,6 @@ pub const PG_GSET_EMPTY: u64 = 0;
 pub const PG_GSET_SIMPLE: u64 = 1;
 pub const PG_GSET_SETS: u64 = 4;
 
-pub const PG_ACCESS_SHARE_LOCK: u64 = 1;
 pub const PG_HEAP_AM_OID: u64 = 2;
 pub const PG_BTREE_AM_OID: u64 = 403;
 

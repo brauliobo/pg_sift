@@ -42,7 +42,7 @@ const _: () = assert!(SIFT_PAR_RING_MAX == 2 * SIFT_PAR_MAX_THREADS);
 pub const SIFT_PAR_MODE_RING: u32 = 1;
 
 use crate::abi::consts::SIFT_ERR_SERIAL;
-const SIFT_ERR_WORK_MEM: u32 = 8;
+use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
 
 const RING_POLL_MS: u64 = 50;
 const RING_RUN: u8 = 0;

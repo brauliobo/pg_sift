@@ -440,7 +440,7 @@
 	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1) \
 	X(col_delta_fold_budget, "SIFT_COL_DELTA_HIGH_FOLD_BUDGET", "core/f2/col_delta/col_delta.h", 16777216, "bytes", \
 	  "write budget for high-watermark column delta folds per maintenance pass", "remaining folds stay queued", "-", 1) \
-	X(scope_member_array_max, "-", "host_pg/agg_plan_pg_a.c", MaxAllocSize - 24, "bytes", \
+	X(scope_member_array_max, "-", "host_pg/agg_plan_pg_ast.c", MaxAllocSize - 24, "bytes", \
 	  "serialized member array passed to a scope scan", "falls back to the join", "-", 1) \
 	X(probe_batch_bytes, "-", "host_pg/f2_root_pg_dml_maint.c", MaxAllocSize, "bytes", \
 	  "validation TID batch read from the heap-ordered sort", "a heap page shared by consecutive batches is read once", "maintenance_work_mem", 1) \
@@ -507,7 +507,7 @@
 	  "partition locks held on one sift_table before escalating to a relation lock", "the transaction locks the whole relation", "-", 1) \
 	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "rust/crates/sift-pg-table/src/lock/tier1_settle.rs", 4096, "rows", \
 	  "staged row lock entries held by one transaction in shared memory", "falls back to coarse partition/relation locks", "-", 1) \
-	X(agg_pattern_bytes, "-", "host_pg/agg_exec_pg_c.c", 4096, "bytes", \
+	X(agg_pattern_bytes, "-", "host_pg/agg_exec_pg_host.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \
 	X(cscan_limit_hint, "LIMIT_HINT_MAX", "bm25/cscan/int.h", 1048576, "rows", \
 	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1) \

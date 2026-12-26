@@ -10,7 +10,7 @@ use sift_vec::{BitMask2048, VEC_LEN, vec_word_count};
 pub use sift_abi::pg::USECS_PER_DAY;
 
 /// Microseconds per hour.
-pub const USECS_PER_HOUR: i64 = 3_600_000_000;
+pub use sift_abi::pg::USECS_PER_HOUR;
 /// Microseconds per minute.
 pub const USECS_PER_MINUTE: i64 = 60_000_000;
 /// Microseconds per second.

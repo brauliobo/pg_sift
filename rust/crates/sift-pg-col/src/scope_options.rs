@@ -7,7 +7,7 @@ use sift_scope_plan::decl::parse_scope_option_strict;
 
 use crate::ffi_guard;
 
-use crate::host::types::agg::{CScopeRel, CScopeSpec};
+use crate::host::types::agg::{CScopeRel, OwnedScopeSpec as CScopeSpec};
 pub use crate::host::types::agg::{SiftRsScopeParsed, SiftRsScopeRelView, SiftRsScopeSpecView};
 
 /// Strictly parses a scope option string via `sift_scope_plan::decl::parse_scope_option_strict`.

@@ -22,8 +22,8 @@ const SIFT_RADIX_MQ_WIDE_WORKERS: c_int = 8;
 const SIFT_RADIX_MQ_WIDE_SIZE: usize = 256 * 1024;
 const SIFT_RADIX_CHUNK_BATCH: u32 = 4;
 const SIFT_RADIX_BATCH_POOL: u32 = 32;
-const SIFT_RADIX_STAGE: u64 = 8192;
-const SIFT_RADIX_STAGE_MIN: u64 = 512;
+const SIFT_RADIX_STAGE_WORD: u64 = sift_pg_base::abi::consts::SIFT_RADIX_STAGE as u64;
+use sift_pg_base::abi::consts::SIFT_RADIX_STAGE_MIN;
 
 const PLEN_BIG: u32 = u16::MAX as u32;
 use sift_pg_agg_exec::abi::par::AGGREC_DIST_FUSED;
@@ -84,7 +84,7 @@ pub fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32 {
 /// Computes per-partition staging capacity (`sift_rs_par_stage_cap`).
 pub fn sift_rs_par_stage_cap(hash_mem_limit: u64, n_participants: u32, n_parts: u32) -> u32 {
     let per = hash_mem_limit / u64::from(n_participants) / 4 / u64::from(n_parts);
-    per.clamp(SIFT_RADIX_STAGE_MIN, SIFT_RADIX_STAGE) as u32
+    per.clamp(SIFT_RADIX_STAGE_MIN, SIFT_RADIX_STAGE_WORD) as u32
 }
 
 /// Atomically claims the next chunk index from `next_free_chunk` with local batching.

@@ -14,7 +14,7 @@ use crate::crt::test_pg::{SiftCoreTestArgs, ct_op, sift_core_test_guc_var};
 use crate::abi::consts::GUC_UNIT_KB;
 const SIFT_GROUPED_MIN_DF: i32 = 8192;
 const SIFT_INLINE_MAX: i32 = 2;
-const SIFT_SEGFMT_FMT11: i32 = 11;
+const SIFT_SEGFMT_FMT11_INT: i32 = sift_pg_bm25::seg_abi::SIFT_SEGFMT_FMT11 as i32;
 const SIFT_CONTRIB_MAX_LEVELS: i32 = 5;
 
 pub(crate) const CRASH_POINT_NAMES: &[&str] = &[
@@ -343,7 +343,7 @@ pub extern "C" fn sift_handler_test_gucs() {
         );
     }
     let hints_bounded: &[(u32, &str, i32, i32, i32, u32)] = &[
-        (52, "sift.test_segfmt", 0, 0, SIFT_SEGFMT_FMT11, 0),
+        (52, "sift.test_segfmt", 0, 0, SIFT_SEGFMT_FMT11_INT, 0),
         (
             53,
             "sift.test_prefix_gather",

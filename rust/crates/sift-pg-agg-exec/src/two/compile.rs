@@ -24,9 +24,9 @@ use crate::two::plan_exports::{
 };
 use crate::two::spine::two_side;
 
+use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
+use sift_pg_base::abi::consts::AGG_REFUSE_KEY;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
-const AGG_REFUSE_AGGREGATE: u32 = 4;
-const AGG_REFUSE_KEY: u32 = 5;
 pub const AGG_REFUSE_TWO_ARMS: u32 = 13;
 
 unsafe fn pg_strdup_msg(s: &str, eb: *mut SiftErrBuf) -> Result<*mut c_char, SiftStatus> {

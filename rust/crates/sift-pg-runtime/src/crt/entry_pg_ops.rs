@@ -121,52 +121,54 @@ pub(super) struct PgTm {
     pub(super) tm_zone: *const c_char,
 }
 
-pub(super) struct SyncCell<T>(pub(super) UnsafeCell<T>);
-unsafe impl<T> Sync for SyncCell<T> {}
+pub(super) struct BackendCell<T>(pub(super) UnsafeCell<T>);
+unsafe impl<T> Sync for BackendCell<T> {}
 
-pub(super) static CATALOG_CELL: SyncCell<CSiftCatalog> = SyncCell(UnsafeCell::new(CSiftCatalog {
-    am: 0,
-    col_am: 0,
-    proj_am: 0,
-    preagg_am: 0,
-    scope_am: 0,
-    tbl_am: 0,
-    match_op: 0,
-    match_func: 0,
-    match_idx_func: 0,
-    score_func: 0,
-    max_score_func: 0,
-    json_build_object_func: 0,
-}));
+pub(super) static CATALOG_CELL: BackendCell<CSiftCatalog> =
+    BackendCell(UnsafeCell::new(CSiftCatalog {
+        am: 0,
+        col_am: 0,
+        proj_am: 0,
+        preagg_am: 0,
+        scope_am: 0,
+        tbl_am: 0,
+        match_op: 0,
+        match_func: 0,
+        match_idx_func: 0,
+        score_func: 0,
+        max_score_func: 0,
+        json_build_object_func: 0,
+    }));
 
-pub(super) static DEFAULT_OPTS: SyncCell<CSiftOptions> = SyncCell(UnsafeCell::new(CSiftOptions {
-    maintenance: CSiftMaintOptions {
-        vl_len: 0,
-        enabled: true,
-        delay: -1,
-        wal_rate: -1,
-    },
-    k1: 1.2,
-    b: 0.75,
-    stemmer: 0,
-    case_folding: true,
-    accent_folding: true,
-    accent_folding_set: false,
-    _pad0: 0,
-    write_buffer_limit: 4096,
-    mutable_limit: 0,
-    vacuum_segments: 2,
-    merge_fanin: 4,
-    build_segments: 0,
-    prefix_index: 0,
-    fields: 0,
-    analyzer: 0,
-    positions: true,
-    _pad1: [0; 3],
-    dead_rewrite_pct: 25,
-    vacuum_truncate: true,
-    _pad2: [0; 3],
-}));
+pub(super) static DEFAULT_OPTS: BackendCell<CSiftOptions> =
+    BackendCell(UnsafeCell::new(CSiftOptions {
+        maintenance: CSiftMaintOptions {
+            vl_len: 0,
+            enabled: true,
+            delay: -1,
+            wal_rate: -1,
+        },
+        k1: 1.2,
+        b: 0.75,
+        stemmer: 0,
+        case_folding: true,
+        accent_folding: true,
+        accent_folding_set: false,
+        _pad0: 0,
+        write_buffer_limit: 4096,
+        mutable_limit: 0,
+        vacuum_segments: 2,
+        merge_fanin: 4,
+        build_segments: 0,
+        prefix_index: 0,
+        fields: 0,
+        analyzer: 0,
+        positions: true,
+        _pad1: [0; 3],
+        dead_rewrite_pct: 25,
+        vacuum_truncate: true,
+        _pad2: [0; 3],
+    }));
 
 static FORMAT_VERSION_OPTS: [PgConfigEnumEntry; 7] = [
     PgConfigEnumEntry {
@@ -232,10 +234,10 @@ pub(crate) use crate::abi::consts::PG_ERROR;
 pub(crate) use crate::abi::consts::PG_LOG;
 pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) const ERRCODE_INVALID_PARAM_VAL: i32 = 50856066;
-pub(crate) const ERRCODE_INSUFFICIENT_RES: i32 = 197;
+pub(crate) const OP_INSUFFICIENT_RESOURCES: i32 = 197;
 pub(crate) const ERRCODE_CONFIG_LIMIT_EXCEEDED: i32 = 16581;
 pub(crate) const ERRCODE_DISK_FULL_CODE: i32 = 4293;
-const GUC_UNIT_MB: i32 = 67108864;
+const PG_GUC_UNIT_MB: i32 = 67108864;
 
 unsafe extern "C" {
     pub(crate) fn sift_pg_core_op(
@@ -650,7 +652,7 @@ unsafe fn define_gucs() {
             c"sift.vacuum_rewrite_limit",
             c"Maximum MB of parts rewritten per non-aggressive background VACUUM pass (0 = unlimited).",
             Some(c"VACUUM FREEZE, anti-wraparound autovacuum and a VACUUM someone runs are never cut short; a round of the move of the end of the file into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much."),
-            &raw mut sift_vacuum_rewrite_limit, 0, 0, i32::MAX, PGC_SUSET, GUC_UNIT_MB, ptr::null_mut(), ptr::null_mut(),
+            &raw mut sift_vacuum_rewrite_limit, 0, 0, i32::MAX, PGC_SUSET, PG_GUC_UNIT_MB, ptr::null_mut(), ptr::null_mut(),
         );
         guc_enum(c"sift.format_version", c"On-disk Format Major 2 version written for new relations (2.4, 2.3, 2.2, 2.1, or 2.0).", Some(c"Existing Format 2.0-2.3 relations preserve their minor on-disk until explicitly upgraded."), &raw mut sift_format_version, 4, FORMAT_VERSION_OPTS.as_ptr(), PGC_USERSET);
         guc_enum(c"sift.format_write_ceiling", c"Cluster-wide maximum Format Major 2 minor version writers may emit (2.4, 2.3, 2.2, 2.1, or 2.0).", Some(c"Caps new relations and progressive online upgrades during rolling cluster upgrades."), &raw mut sift_format_write_ceiling, 4, FORMAT_VERSION_OPTS.as_ptr(), PGC_SIGHUP);

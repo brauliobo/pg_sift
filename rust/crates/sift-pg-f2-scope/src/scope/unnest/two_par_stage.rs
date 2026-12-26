@@ -61,7 +61,12 @@ impl StreamParState {
                 // SAFETY: emits outer partial batch on leader under `SIFT_HOST_TRY`.
                 crate::try_status!(unsafe {
                     crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
-                        self.fold, b.outer, self.codes, &mut ok, err,
+                        &mut self.outer_scratch,
+                        self.fold,
+                        b.outer,
+                        self.codes,
+                        &mut ok,
+                        err,
                     )
                 });
                 if ok {
@@ -97,6 +102,7 @@ impl StreamParState {
             // SAFETY: emits outer batch on leader under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
                 crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
+                    &mut self.outer_scratch,
                     self.fold,
                     b.outer,
                     self.codes,

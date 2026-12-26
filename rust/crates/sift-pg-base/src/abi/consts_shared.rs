@@ -7,6 +7,30 @@
 #[allow(unused_imports)]
 use core::ffi::c_char;
 
+pub const AGG_REFUSE_AGGREGATE: u32 = 4;
+pub const AGG_REFUSE_GROUP_MEMORY: u32 = 25;
+pub const AGG_REFUSE_KEY: u32 = 5;
+pub const SIFT_BIND_SCORE: i32 = 0x01;
+pub const SIFT_CUT_RANK: u32 = 2;
+pub const SIFT_ERR_WORK_MEM: u32 = 8;
+pub const SIFT_GATHER_NONE: u32 = u32::MAX;
+pub const SIFT_MEM_SOFT_PCT: u64 = 80;
+pub const SIFT_PAR_MIN_SHARE_BYTES: u64 = 65_536;
+pub const SIFT_PAR_SCAN_BYTES: u64 = 3 * SIFT_PAR_MIN_SHARE_BYTES + 4 * 8192;
+pub const SIFT_RADIX_DSM_POOL_MAX_BYTES: usize = 64 << 20;
+pub const SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD: u64 = SIFT_RADIX_DSM_POOL_MAX_BYTES as u64;
+pub const SIFT_RADIX_STAGE: usize = 8192;
+pub const SIFT_RADIX_STAGE_MIN: u64 = 512;
+pub const TAG_AGGREF_WORD: u64 = 12;
+pub const TAG_BOOLEXPR_WORD: u64 = 6;
+pub const TAG_COALESCE_WORD: u64 = 11;
+pub const TAG_CONST_WORD: u64 = 2;
+pub const TAG_FUNCEXPR_WORD: u64 = 5;
+pub const TAG_NULLTEST_WORD: u64 = 7;
+pub const TAG_OPEXPR_WORD: u64 = 4;
+pub const TAG_PARAM_WORD: u64 = 3;
+pub const TAG_VAR_WORD: u64 = 1;
+
 pub const ACCESS_SHARE: i64 = 1;
 pub const ACL_MAINTAIN: u64 = 0x4000;
 pub const AGGGEN_INIT: i64 = 1;

@@ -25,7 +25,7 @@ use sift_abi::agg::{
 };
 
 const SIFT_AGG_SCALE_DATUM: i32 = -1;
-const SIFT_AGG_JLEAF_VATT: i32 = 1 << 14;
+use sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as SIFT_AGG_JLEAF_VATT;
 const SIFT_AGG_JVIRT_VATT: i32 = 3 << 13;
 const SIFT_AGG_JVIRT_SPAN: i32 = 1024;
 const SIFT_AGG_JTYPE_VATT: i32 = SIFT_AGG_JVIRT_VATT;

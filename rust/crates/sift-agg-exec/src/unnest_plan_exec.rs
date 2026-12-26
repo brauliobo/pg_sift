@@ -27,10 +27,10 @@ use sift_abi::pg::TIMESTAMPOID;
 use sift_abi::pg::TIMESTAMPTZOID;
 use sift_abi::pg::VARCHAROID;
 const SIFT_AGG_SCALE_DATUM: i16 = -1;
-const SIFT_AGG_JLEAF_VATT: i16 = 1 << 14;
+const SIFT_AGG_JLEAF_VATT: i16 = sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as i16;
 const SIFT_AGG_JVIRT_VATT: i16 = 3 << 13;
 const SIFT_AGG_XFLAG_VATT: i16 = 3 << 12;
-const SIFT_AGG_XTESTS: i16 = 16;
+const SIFT_AGG_XTESTS: i16 = sift_abi::agg::MAX_UNNEST_TESTS as i16;
 const SIFT_AGG_ORD_LEAF: i32 = -2;
 
 const HEAVY_AGG_PAIR_FACTOR: f64 = 6.0;

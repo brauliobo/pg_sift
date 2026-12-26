@@ -65,6 +65,7 @@ pub(crate) struct StreamFoldState {
     pub(crate) outer_plan: Option<crate::f2::scope::unnest::two_plan::StreamOuterPlan>,
     pub(crate) outer: *mut c_void,
     pub(crate) outer_fact: u16,
+    pub(crate) outer_scratch: Option<Box<super::two_plan::helpers::OuterKvecScratch>>,
     pub(crate) fold: *mut c_void,
     pub(crate) inputs: *const c_void,
     pub(crate) spine: *mut c_void,
@@ -296,7 +297,12 @@ impl StreamFoldState {
                     // SAFETY: emits outer batch under `SIFT_HOST_TRY`.
                     let st = unsafe {
                         sift_rs_two_stream_outer_emit(
-                            self.fold, self.outer, self.codes, &mut ok, self.err,
+                            &mut self.outer_scratch,
+                            self.fold,
+                            self.outer,
+                            self.codes,
+                            &mut ok,
+                            self.err,
                         )
                     };
                     if st != SiftStatus::Ok {

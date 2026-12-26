@@ -1,5 +1,8 @@
 //! On-disk format codes and geometry shared by the storage crates.
 
+pub const MAX_DIRECTORY_SEGMENTS: usize = 32_768;
+pub const MAX_LOCKED_PAGES: usize = 32;
+
 pub const SIFT_F2_FMT_2_0: u16 = 0;
 pub const SIFT_F2_FMT_2_1: u16 = 1;
 pub const SIFT_F2_FMT_2_2: u16 = 2;

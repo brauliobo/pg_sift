@@ -7,11 +7,9 @@ use core::slice;
 
 use sift_plan_ir::{TimeGrain, pg_oid};
 
-/// Calendar grain cell bitmasks matching `src/agg/qual/grain.h`.
-const CELL_DAY: i32 = 0x1;
-const CELL_MONTH: i32 = 0x2;
-const CELL_YEAR: i32 = 0x4;
-const CELL_ALL: i32 = CELL_DAY | CELL_MONTH | CELL_YEAR;
+use sift_abi::agg::{CELL_DAY, CELL_MONTH, CELL_YEAR};
+
+pub const CELL_ALL: i32 = CELL_DAY | CELL_MONTH | CELL_YEAR;
 
 /// `date_trunc` stride encodings matching `src/core/calendar.h`.
 const DATEBIN_MINUTE: i64 = 60_000_000;

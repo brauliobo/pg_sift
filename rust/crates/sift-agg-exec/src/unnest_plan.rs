@@ -225,7 +225,7 @@ pub const SAGG_J_SEMI_EQUI: u32 = 3;
 pub const SAGG_J_RANGE_SMALL: u32 = 5;
 
 pub const SIFT_AGG_XFLAG_VATT: i32 = 3 << 12;
-pub const SIFT_AGG_XTESTS: i32 = 16;
+pub const SIFT_AGG_XTESTS: i32 = sift_abi::agg::MAX_UNNEST_TESTS as i32;
 
 /// Checks whether a scalar column leaf holds values of `(typid, typmod)` (`sift_agg_leaf_holds`).
 #[inline]

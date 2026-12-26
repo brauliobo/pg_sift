@@ -13,7 +13,7 @@ use sift_abi::pg::{
 /// Virtual attribute and store constants verified against C headers by `rust-abi.py`.
 pub const SIFT_AGG_IXPR_VATT: i32 = 8192;
 pub const SIFT_AGG_XFLAG_VATT: i32 = 12288;
-pub const SIFT_AGG_XTESTS: i32 = 16;
+pub const SIFT_AGG_XTESTS: i32 = sift_abi::agg::MAX_UNNEST_TESTS as i32;
 pub const INDEX_MAX_KEYS: i32 = 32;
 pub const SIFT_AGG_MAX_JMEMBERS: usize = 511;
 pub const SIFT_AGG_SCALE_DATUM: i32 = -1;

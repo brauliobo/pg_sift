@@ -1,8 +1,10 @@
 //! Object access, index retirement, and pending-delete xact hooks for `crt`.
 
+use crate::f1::ks::rel::sift_drop_stats;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use core::sync::atomic::Ordering;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -17,9 +19,9 @@ use super::pg_syms::{
     get_rel_relkind, pfree, relation_close, sift_am_oid_is_derived, sift_async_maintenance,
     sift_catalog, sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record,
     sift_col_track_dropping, sift_db_has_extension, sift_derived_allows_async_refresh,
-    sift_derived_options_async_refresh, sift_drop_stats, sift_keystore_follow_owner,
-    sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin,
-    sift_maint_rel_vacuum_end, sift_maint_table, smgrGetPendingDeletes, table_close,
+    sift_derived_options_async_refresh, sift_keystore_follow_owner, sift_lane_alter_refuse,
+    sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
+    sift_maint_table, smgrGetPendingDeletes, table_close,
 };
 use super::{SiftCrtLeafArgs, io_meta, misc_host, sift_crt_leaf_op, worker_par};
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
@@ -296,7 +298,7 @@ pub(crate) unsafe extern "C" fn r3_object_access(
         if access == OAT_DROP {
             if col {
                 let d = &*arg.cast::<CObjectAccessDrop>();
-                sift_drop_stats.owners = sift_drop_stats.owners.wrapping_add(1);
+                sift_drop_stats.owners.fetch_add(1, Ordering::Relaxed);
                 sift_col_track_dropping(
                     object_id,
                     IndexGetRelation(object_id, false),

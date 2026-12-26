@@ -1,7 +1,7 @@
 /*
  * host_pg/agg_plan_pg.h - Shared flat SIFT_HOST_TRY-guarded PG leaf protocol
  * (`SiftApArgs`, `sift_ap_query`, `sift_ap_op`) for the unified planner &
- * plan-bridge host modules (`agg_plan_pg_{a,b,c,d,e}.c`).
+ * plan-bridge host modules (`agg_plan_pg_*.c`).
  */
 #ifndef SIFT_HOST_PG_AGG_PLAN_PG_H
 #define SIFT_HOST_PG_AGG_PLAN_PG_H

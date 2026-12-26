@@ -117,11 +117,11 @@ pub use sift_pg_agg_exec::abi::par::SAGG_OUT_HEAP;
 pub use sift_pg_agg_exec::abi::par::SAGG_OUT_TOTAL;
 
 pub use crate::abi::consts::AGG_REFUSE_NONE;
+pub use crate::plan::consts::AGG_REFUSE_KEY;
 pub use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 pub use crate::plan::consts::AGG_REFUSE_OTHER;
 pub use crate::plan::consts::AGG_REFUSE_WHERE;
-pub const AGG_REFUSE_AGGREGATE: u32 = 4;
-pub use crate::plan::consts::AGG_REFUSE_KEY;
+pub use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
 pub const AGG_REFUSE_JSONB: u32 = 6;
 pub const AGG_REFUSE_JSON_ORDER: u32 = 7;
 pub const AGG_REFUSE_FORMAT: u32 = 8;

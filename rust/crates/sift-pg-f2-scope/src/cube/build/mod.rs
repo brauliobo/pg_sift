@@ -51,7 +51,7 @@ use crate::f2::cube::ent_month::{
 };
 use crate::f2::cube::ent_month_part::{sift_em_live, sift_rs_f2a_em_fold_rows};
 use crate::f2::cube::evict::{
-    ST_CUBE_READS, ST_GRANULES, ST_IMPURE, ST_PURE, ST_ROW_DECODES, ST_SKIPPED, ST_TAIL_READS,
+    CUBE_GRANULES, ST_CUBE_READS, ST_IMPURE, ST_PURE, ST_ROW_DECODES, ST_SKIPPED, ST_TAIL_READS,
     bld_spec, bld_view, sbld_l1_shape, sift_rs_f2a_sbld_account, sift_rs_f2a_sbld_cut_excl_rows,
     sift_rs_f2a_sbld_enforce_budget, sift_rs_f2a_sbld_fold_gran_cube,
     sift_rs_f2a_sbld_fold_members, sift_rs_f2a_sbld_free_member_folds, strinfo_init,

@@ -37,14 +37,14 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/first/first.h` `SIFT_AGG_FIRST_MAX_COLS` |
 | rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits) | `137,438,953,472 rows` | an error (the float8 sum is over more rows than the bins hold) | — | `agg/fsum.h` `SIFT_AGG_FSUM_MAX_ROWS` |
 | single allocation for wide aggregation keys | `1,073,741,823 (~1024 MiB) bytes` | groups spill before exceeding the cap | — | `agg/ht/spill.h` |
-| serialized member array passed to a scope scan | `1,073,741,799 (~1024 MiB) bytes` | falls back to the join | — | `host_pg/agg_plan_pg_a.c` |
+| serialized member array passed to a scope scan | `1,073,741,799 (~1024 MiB) bytes` | falls back to the join | — | `host_pg/agg_plan_pg_ast.c` |
 | query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/plan/cte_read.h` `SIFT_CTE_READ_MAX_STEPS` |
 | elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
 | host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `agg/vk/vk.h` `SIFT_VK_HOST_MAX_BYTES` |
 | arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
 | DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |
 | LIMIT + OFFSET of an ordered row Top-N that a parallel plan runs on compute threads | `1,024 rows` | the scan runs serially (the rows are the same) | — | `agg/par/rows.h` `SIFT_PAR_ROWS_K_MAX` |
-| regular expression pattern length assumed safe against compilation failure | `4,096 (4 KiB) bytes` | treated as potentially raising; normal plan when required | — | `host_pg/agg_exec_pg_c.c` |
+| regular expression pattern length assumed safe against compilation failure | `4,096 (4 KiB) bytes` | treated as potentially raising; normal plan when required | — | `host_pg/agg_exec_pg_host.c` |
 
 ## Column index (`src/col`)
 

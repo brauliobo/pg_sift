@@ -34,16 +34,16 @@ FX_agg/par/distinct = $(HOST)
 LIB_agg/par/derive = agg/par/derive.c
 LIB_agg/par/tseries = $(POOL_LIB) agg/par/tseries.c $(GROUP_LIB) $(WINDOW_LIB)
 FX_agg/par/tseries = $(HOST)
-LIB_agg/par/star = $(SINK_LIB) host_pg/agg_exec_pg_a.c agg/par/star.c host_pg/agg_exec_pg_c.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_host.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/plan_maint_pg.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
+LIB_agg/par/star = $(SINK_LIB) host_pg/agg_exec_pg_core.c agg/par/star.c host_pg/agg_exec_pg_host.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_host.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/plan_maint_pg.c host_pg/agg_plan_pg_ast.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
 FX_agg/par/star = $(HOST) $(FX_CONTEXT) $(B)/agg/par/pipe_stubs.o
-LIB_agg/par/unnest = $(SINK_LIB) host_pg/agg_exec_pg_a.c agg/par/unnest.c host_pg/agg_exec_pg_c.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_host.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/plan_maint_pg.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c agg/unnest/unnest.c agg/unnest/pairs.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
+LIB_agg/par/unnest = $(SINK_LIB) host_pg/agg_exec_pg_core.c agg/par/unnest.c host_pg/agg_exec_pg_host.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_host.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/plan_maint_pg.c host_pg/agg_plan_pg_ast.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c agg/unnest/unnest.c agg/unnest/pairs.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
 FX_agg/par/unnest = $(HOST) $(FX_CONTEXT) $(B)/agg/par/pipe_stubs.o
 LIB_agg/par/win = agg/par/winpart.c agg/window.c agg/win/frame.c $(WINDOW_LIB)
 FX_agg/par/win = $(HOST)
 
 TESTS += agg/group/topk
 AUTOSTUB += agg/group/topk
-LIB_agg/group/topk = agg/group/topk.c host_pg/agg_exec_pg_a.c host_pg/agg_exec_pg_group_spill.c
+LIB_agg/group/topk = agg/group/topk.c host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c
 
 
 
@@ -56,9 +56,9 @@ LIB_agg/star/exec = host_pg/plan_maint_pg.c agg/star/exec.c agg/star/probe.c agg
 
 TESTS += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
 AUTOSTUB += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
-LIB_agg/ht/core  = host_pg/agg_exec_pg_a.c host_pg/agg_exec_pg_group_spill.c
-LIB_agg/ht/spill = host_pg/agg_exec_pg_a.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
-LIB_agg/ht/twolevel = host_pg/agg_exec_pg_a.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
+LIB_agg/ht/core  = host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c
+LIB_agg/ht/spill = host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
+LIB_agg/ht/twolevel = host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
 LIB_agg/order/bsort = $(POOL_LIB) host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
 FX_agg/order/bsort = $(HOST)
 LIB_agg/osa/tdigest = agg/osa/tdigest.c

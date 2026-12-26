@@ -411,7 +411,7 @@ struct StoreOpsMemo {
 }
 
 impl StoreOpsMemo {
-    const EMPTY: Self = Self {
+    const EMPTY_SLOT: Self = Self {
         relid: 0,
         is_table: false,
         inval: 0,
@@ -430,7 +430,7 @@ struct StoreMemoRing {
 thread_local! {
     static STORE_MEMO: RefCell<StoreMemoRing> = const {
         RefCell::new(StoreMemoRing {
-            slots: [StoreOpsMemo::EMPTY; 8],
+            slots: [StoreOpsMemo::EMPTY_SLOT; 8],
             next: 0,
         })
     };

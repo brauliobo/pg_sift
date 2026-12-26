@@ -44,8 +44,8 @@ pub use sift_pg_agg_exec::consts::SIFT_AGG_ORD_LEAF;
 pub use sift_pg_agg_exec::consts::SIFT_AGG_XFLAG_VATT;
 pub const SIFT_AGG_XPARTS: usize = 8;
 pub use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
+pub use sift_abi::agg::UNNEST_BATCH_SIZE as SIFT_UN_BATCH;
 pub use sift_pg_agg_exec::vexpr::types::SIFT_VEXPR_MAX_REGS;
-pub const SIFT_UN_BATCH: usize = 1024;
 pub const SIFT_UN_SLOTS: usize = SIFT_VEXPR_MAX_REGS + SIFT_AGG_XELEM_COLS;
 pub use crate::abi::consts::SIFT_VEC_ALIGN;
 pub use crate::abi::consts::SIFT_VEC_PAD;
@@ -54,7 +54,7 @@ pub use sift_pg_f2_storage::consts::SIFT_DATEBIN_MONTH;
 pub const SIFT_DATEBIN_MONTH_DAY_MIN: i32 = -2_451_000;
 pub const SIFT_DATEBIN_MONTH_DAY_MAX: i32 = 106_751_000;
 pub const SIFT_TWO_CELLS_MAX_AGGS: usize = 64;
-pub const SIFT_TWO_BIN_MAX_CLAUSES: usize = 4;
+pub use sift_abi::agg::SIFT_TWO_BIN_MAX_CLAUSES;
 pub const SIFT_TWO_EXT_MAGIC: u32 = 0x5457_4F32;
 pub use crate::abi::consts::SIFT_CSTAT_HAS_NDV;
 pub use crate::plan::consts::SIFT_FUSED_MAX_ARMS_INT as SIFT_FUSED_MAX_ARMS;
@@ -76,21 +76,21 @@ pub use sift_planner::r3_fuse::SAGG_E_MEMBERS;
 
 pub const SAGG_V_NONE: u32 = 0;
 pub const SAGG_V_TEXT: u32 = 1;
-pub const SAGG_V_RAW: u32 = 2;
+pub use sift_abi::agg::SAGG_V_RAW;
 pub const SAGG_V_CAST: u32 = 3;
 pub const SAGG_V_NUMBER: u32 = 4;
 pub const SAGG_V_NUMERIC: u32 = 5;
-pub const SAGG_V_INT2: u32 = 6;
+pub use sift_abi::agg::SAGG_V_INT2;
 
 pub use crate::abi::consts::SAGG_J_INNER_EQUI;
 pub use crate::abi::consts::SAGG_J_LEFT_EQUI;
 
 pub use crate::plan::consts::SAGG_JX_VALUE_ID as SAGG_JX_VALUE;
-pub const SAGG_JX_RAISES: u32 = 2;
+pub use sift_abi::agg::JSON_EXTRACT_RAISES as SAGG_JX_RAISES;
 
 pub use crate::abi::consts::SVD_PG_EXPR;
 
-pub const SIFT_ELEM_KIND_VALUE: i64 = 1;
+pub use sift_abi::agg::ELEMENT_VALUE as SIFT_ELEM_KIND_VALUE;
 pub const SIFT_ELEM_KIND_JNULL: i64 = 7;
 
 pub use crate::abi::consts::AGG_REFUSE_COST;
@@ -110,7 +110,7 @@ pub use crate::plan::consts::SIFT_MUNIT_MONTH_ID as SIFT_MUNIT_MONTH;
 pub const SIFT_MUNIT_DAY: u32 = 3;
 pub const SIFT_MUNIT_WEEK: u32 = 4;
 
-pub const STWO_AGG_FACT_COUNT: u32 = 1;
+pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub const STWO_AGG_DIM_COUNT: u32 = 2;
 pub const STWO_AGG_FACT_NONNULL: u32 = 3;
 pub const STWO_AGG_ELEM_CNT_STAR: u32 = 8;
@@ -118,8 +118,8 @@ pub const STWO_AGG_BIN_COUNT: u32 = 10;
 pub const STWO_AGG_DIST_ATTR: u32 = 11;
 pub const STWO_AGG_GROUPING: u32 = 12;
 
-pub const STWO_BOP_IS_NULL: u8 = 0;
-pub const STWO_BOP_NOT_NULL: u8 = 1;
+pub use sift_abi::agg::STWO_BOP_IS_NULL;
+pub use sift_abi::agg::STWO_BOP_NOT_NULL;
 
 pub const STWO_KEY_ELEM: u8 = 1;
 pub use sift_pg_f2_storage::consts::STWO_KEY_RDIM_PAY;
@@ -248,11 +248,11 @@ pub use sift_pg_col::shred::pg::JBV_NULL;
 pub use sift_pg_col::shred::pg::JBV_NUMERIC;
 pub use sift_pg_col::shred::pg::JBV_STRING;
 
-pub use sift_pg_col::common::WJB_KEY;
-pub const WJB_VALUE: i32 = 2;
+pub use sift_abi::pg::WJB_BEGIN_OBJECT;
+pub use sift_abi::pg::WJB_END_OBJECT;
+pub use sift_abi::pg::WJB_VALUE;
 pub use sift_pg_col::common::WJB_ELEM;
-pub const WJB_BEGIN_OBJECT: i32 = 6;
-pub const WJB_END_OBJECT: i32 = 7;
+pub use sift_pg_col::common::WJB_KEY;
 
 /* Normalized JsonPathItemType from un_exec_json_jp */
 pub const UN_JPI_ROOT: i32 = 1;

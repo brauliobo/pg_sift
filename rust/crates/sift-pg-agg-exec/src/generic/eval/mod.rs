@@ -30,11 +30,11 @@ const AGGGEN_FILE: i64 = 32;
 
 const AGGGEN_MAX_COLS: usize = SIFT_AGG_MAX_DCOLS + 1;
 const FUNC_MAX_ARGS: usize = 100;
-#[allow(unused_imports)]
-use sift_pg_base::abi::consts::RECORDOID;
-const RECORDARRAYOID: u32 = 2287;
+use sift_abi::pg::RECORDARRAYOID;
 use sift_pg_base::abi::consts::AGGKIND_NORMAL;
 pub use sift_pg_base::abi::consts::INTERNALOID;
+#[allow(unused_imports)]
+use sift_pg_base::abi::consts::RECORDOID;
 
 const WHY_DISTINCT: &CStr = c"DISTINCT keeps the values of a group in one sort or set";
 const WHY_ORDER: &CStr = c"the ORDER BY of its inputs keeps the values of a group in one sort";

@@ -1,6 +1,6 @@
 //! Exact C-ABI mirror of `SiftAggState` fields following `CustomScanState css`
 //! (`src/agg/exec/int.h`), verified against C `offsetof` by `StaticAssertDecl`
-//! in `src/host_pg/agg_exec_pg_a.c`.
+//! in `src/host_pg/agg_exec_pg_core.c`.
 
 use core::ffi::{c_int, c_void};
 use sift_abi::HostMemCtx;

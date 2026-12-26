@@ -13,7 +13,7 @@ pub use sift_pg_table::types::SIFT_XID_CACHE_SIZE;
 const SIFT_XID_CACHE_PROBES: usize = 4;
 
 use crate::abi::consts::SIFT_XSTAT_COMMITTED;
-const SIFT_XSTAT_RUNNING: i32 = 5;
+use sift_abi::xid::XID_STATUS_RUNNING as SIFT_XSTAT_RUNNING;
 
 use crate::abi::consts::SIFT_H_ABORTED;
 use crate::abi::consts::SIFT_H_COMMITTED_NEW;

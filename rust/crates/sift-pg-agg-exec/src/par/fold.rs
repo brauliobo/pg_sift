@@ -54,7 +54,7 @@ use crate::par::units::{sift_agg_par_begin_unit, sift_agg_par_read_unit};
 use crate::pg::externs::{MemoryContextMemAllocated, pfree};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 
-pub const SEEN_ENTRY_BYTES: u64 = 64;
+pub const FOLD_SEEN_ENTRY_BYTES: u64 = 64;
 pub const PAR_TAIL_CHUNK: usize = 64 << 20;
 
 #[inline]
@@ -748,7 +748,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
                     sift_agg_par_dist_load(l.dist_out.cast())
                 } else {
                     (SIFT_DIST_CACHE_SLOTS as u64) * (SIFT_DIST_CACHE_ENTRY_BYTES as u64)
-                        + group_dist_dict_load(l.g) * SEEN_ENTRY_BYTES
+                        + group_dist_dict_load(l.g) * FOLD_SEEN_ENTRY_BYTES
                 };
         }
         for s in 0..(g.nsets as usize) {

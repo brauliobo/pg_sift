@@ -153,7 +153,7 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 );
                 let pt = fd_get(u2p(ec), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 // ScanState.ss_ScanTupleSlot: read via ap_op(404) or add FD_SCANSTATE_SS_SCANTUPLESLOT!
-                // Using ap_fds: let's add FD_SCANSTATE_SS_SCANTUPLESLOT in agg_plan_pg_a.c!
+                // Using ap_fds: let's add FD_SCANSTATE_SS_SCANTUPLESLOT in agg_plan_pg_ast.c!
                 let sl = fd_get(u2p(a), FD_SCANSTATE_SS_SCANTUPLESLOT);
                 out = [sl, cps, pi, pt];
             }

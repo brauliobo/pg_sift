@@ -34,7 +34,7 @@ use crate::plan::spill::set::{
 use sift_pg_core::st_try;
 
 use crate::abi::consts::SEEK_SET;
-const SEEK_CUR: i32 = 1;
+use sift_abi::pg::SEEK_CUR;
 
 #[derive(Copy, Clone, Debug)]
 pub struct SpillPartitionFrame {

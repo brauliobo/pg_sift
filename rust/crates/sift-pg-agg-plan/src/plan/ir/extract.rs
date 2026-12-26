@@ -55,10 +55,10 @@ pub const PG_CK_NUMBER: u8 = 0;
 pub const PG_CK_PLAIN: u8 = 1;
 pub const PG_CK_LOCAL: u8 = 2;
 pub const PG_CK_UTC: u8 = 3;
-pub const SIFT_AGG_CELL_DAY: i32 = 0x1;
-pub const SIFT_AGG_CELL_MONTH: i32 = 0x2;
-pub const SIFT_AGG_CELL_YEAR: i32 = 0x4;
-pub const ALL_CELLS: i32 = SIFT_AGG_CELL_DAY | SIFT_AGG_CELL_MONTH | SIFT_AGG_CELL_YEAR;
+pub use crate::plan::qual::normalize::CELL_ALL as ALL_CELLS;
+pub use sift_abi::agg::CELL_DAY as SIFT_AGG_CELL_DAY;
+pub use sift_abi::agg::CELL_MONTH as SIFT_AGG_CELL_MONTH;
+pub use sift_abi::agg::CELL_YEAR as SIFT_AGG_CELL_YEAR;
 
 pub const F_TIMEZONE_TEXT_TIMESTAMPTZ: u32 = 1159;
 #[allow(unused_imports)]

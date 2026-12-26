@@ -59,23 +59,23 @@ pub use sift_abi::pg::{
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
 
+pub use crate::abi::consts::RECORDOID;
 pub use crate::plan::consts::DEFAULT_COLLATION_OID;
 pub use crate::plan::consts::FIRST_NORMAL_OBJECT_ID;
 pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
-pub const CASHOID: u32 = 790;
-pub const BITOID: u32 = 1560;
-pub const VARBITOID: u32 = 1562;
-pub use crate::abi::consts::RECORDOID;
-pub const RECORDARRAYOID: u32 = 2287;
+pub use sift_abi::pg::BITOID;
+pub use sift_abi::pg::MONEY_OID as CASHOID;
+pub use sift_abi::pg::RECORDARRAYOID;
+pub use sift_abi::pg::VARBITOID;
 
-pub use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
-pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
-pub const SVD_EXTRACT: u32 = 3;
 pub use crate::abi::consts::SAGG_SRC_ATTR;
 pub use crate::abi::consts::SIFT_STAR_MAX_DIMS;
 pub use crate::abi::consts::SIFT_VEC_ALIGN;
 pub use crate::abi::consts::SIFT_VEC_PAD;
 pub use crate::abi::consts::SVD_PG_EXPR;
+pub use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
+pub use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
+pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
 pub use sift_pg_agg_exec::consts::SSO_SCAN;
 
 pub use sift_pg_agg_exec::shared::plan_node::CoreAArgs;

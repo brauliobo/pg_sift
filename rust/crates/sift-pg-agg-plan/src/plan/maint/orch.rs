@@ -21,12 +21,12 @@ use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::abi::engine::CSiftSegEntry;
 
 const MAX_MOPS_KINDS: usize = 4;
-pub use sift_pg_bm25::pg_b::maint::SIFT_JOB_PROMOTE;
-pub const SIFT_JOB_MERGE: c_int = 2;
-const SIFT_JOB_REWRITE: c_int = 3;
 use crate::abi::consts::SIFT_GOAL_ANY;
-const SIFT_GOAL_BACKGROUND: c_int = 1;
-const SIFT_GOAL_REWRITE: c_int = 3;
+use sift_abi::engine::GOAL_REWRITE as SIFT_GOAL_REWRITE;
+pub use sift_abi::engine::JOB_MERGE as SIFT_JOB_MERGE;
+use sift_abi::engine::JOB_REWRITE as SIFT_JOB_REWRITE;
+use sift_abi::engine::SIFT_GOAL_BACKGROUND;
+pub use sift_pg_bm25::pg_b::maint::SIFT_JOB_PROMOTE;
 
 static MAINT_WRITTEN: AtomicU64 = AtomicU64::new(0);
 

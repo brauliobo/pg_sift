@@ -36,14 +36,14 @@ use sift_pg_base::abi::consts::SPO_GT;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_NE;
 const FILTER_SPO_GE: u32 = 5;
+use sift_abi::agg::SPO_LIKE;
+use sift_abi::agg::SPO_NOT_IN;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_IN;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_IS_NULL;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_NOT_NULL;
-const SPO_NOT_IN: u32 = 9;
-const SPO_LIKE: u32 = 10;
 
 // `SiftPredKind` (`src/agg/filter/eval.h`).
 #[allow(unused_imports)]

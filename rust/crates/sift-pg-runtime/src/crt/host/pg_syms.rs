@@ -112,36 +112,7 @@ pub(crate) struct CSiftWriteTarget {
     pub npages: c_int,
 }
 
-#[repr(C)]
-pub(crate) struct CSiftStreamReader {
-    pub index: *mut c_void,
-    pub mcxt: *mut c_void,
-    pub extents: *const CSiftExtent,
-    pub nextents: c_int,
-    pub gen_id: u64,
-    pub buf: c_int,
-    pub blkno: u32,
-    pub locked: bool,
-    pub pin: [c_int; 8],
-    pub pin_blk: [u32; 8],
-    pub cur: c_int,
-    pub npages: u32,
-    pub pagestart: *mut u32,
-    pub stream: *mut c_void,
-    pub ahead: *mut c_void,
-    pub ahead_arg: *mut c_void,
-    pub cold: bool,
-    pub slow: c_int,
-    pub pf_cur: c_int,
-    pub pf_limit: u32,
-    pub pf_page: u32,
-    pub pf_end: u32,
-    pub pf_buf: c_int,
-    pub pf_buf_page: u32,
-    pub ra: u32,
-    pub miss_page: i64,
-    pub bas: *mut c_void,
-}
+pub(crate) use sift_pg_bm25::seg_abi::CSiftStreamReader;
 
 pub use sift_pg_f2_storage::host::CSiftParLeader;
 
@@ -213,20 +184,6 @@ pub(crate) struct CArgState {
     pub val_null: bool,
     pub cmp: usize,
     pub val: usize,
-}
-
-#[repr(C)]
-pub(crate) struct CSiftDropStats {
-    pub events: u64,
-    pub owners: u64,
-    pub deferred: u64,
-    pub unique_heaps: u64,
-    pub cleanups: u64,
-    pub runs: u64,
-    pub temp_read: u64,
-    pub temp_written: u64,
-    pub queued: u64,
-    pub peak_bytes: u64,
 }
 
 #[repr(C)]
@@ -376,7 +333,6 @@ unsafe extern "C" {
     pub(crate) static mut sift_maint_ring: *mut c_void;
     pub(crate) static mut sift_async_maintenance: bool;
     pub(crate) static mut sift_parallel_scan: bool;
-    pub(crate) static mut sift_drop_stats: CSiftDropStats;
     pub(crate) static mut sift_maintenance_work_mem: c_int;
     pub(crate) static mut sift_format_version: c_int;
     pub(crate) static mut sift_format_write_ceiling: c_int;

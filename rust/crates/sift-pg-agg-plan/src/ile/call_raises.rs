@@ -40,7 +40,7 @@ use crate::abi::consts::INT4ARRAYOID;
 const FLOAT8ARRAYOID: u32 = 1022;
 use crate::abi::consts::RECORDOID;
 const TYPTYPE_COMPOSITE: u64 = b'c' as u64;
-const TYPTYPE_ENUM: u64 = b'e' as u64;
+use sift_abi::pg::ENUM_TYPE_CODE as TYPTYPE_ENUM;
 const RTE_TABLEFUNC: u64 = 4;
 const COMPARED_DEPTH: i32 = 8;
 

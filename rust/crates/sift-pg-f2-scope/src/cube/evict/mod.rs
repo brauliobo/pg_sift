@@ -111,7 +111,7 @@ pub(crate) use sift_abi::pg::BLCKSZ;
 const SPILL_HEAD_BYTES: usize = 5 * 5 + 10;
 
 // Indices into `SiftBuildViewC.stats_core` (16 contiguous `u64` fields).
-pub(crate) const ST_GRANULES: usize = 0;
+pub(crate) const CUBE_GRANULES: usize = 0;
 pub(crate) const ST_SKIPPED: usize = 1;
 pub(crate) const ST_PURE: usize = 2;
 pub(crate) const ST_IMPURE: usize = 3;

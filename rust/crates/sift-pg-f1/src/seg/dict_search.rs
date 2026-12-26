@@ -28,7 +28,7 @@ use crate::table::col::dict::SiftColValueC;
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
 use crate::table::col::dict_ser::sift_cdict_hash;
 
-pub(super) const DICT_PARSE_THRESHOLD: u32 = 32;
+pub(super) use sift_abi::col::DICT_PARSE_THRESHOLD;
 pub(super) const HASH_WINDOW: u32 = 32;
 pub(super) const SIG_CHUNK: u32 = 64 * 1024;
 pub(super) const COUNT_PACKED_MAX: usize = DICT_BLOCK * 32 / 8;

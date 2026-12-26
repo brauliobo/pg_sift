@@ -29,7 +29,7 @@ pub const SIFT_MK_TRACK_PROBE: i32 = 12;
 pub const SIFT_MK_L0_SETTLE: i32 = 13;
 
 pub const SIFT_JOB_PROMOTE: i32 = 1;
-pub const SIFT_JOB_MERGE: i32 = 2;
+pub use sift_abi::engine::JOB_MERGE as SIFT_JOB_MERGE;
 pub const SIFT_JOB_VACUUM: i32 = 4;
 pub const SIFT_JOB_TRACK: i32 = 5;
 pub const SIFT_JOB_ROLLUP: i32 = 6;

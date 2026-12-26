@@ -29,10 +29,10 @@ use crate::plan::maint::orch::{
 };
 use sift_pg_base::abi::engine::CSiftSegEntry;
 
-const SIFT_GOAL_VACUUM: c_int = 2;
 use crate::plan::consts::SIFT_MSTEP_DEFERRED_INT as SIFT_MSTEP_DEFERRED;
 use crate::plan::consts::SIFT_MSTEP_DONE_INT as SIFT_MSTEP_DONE;
 use crate::plan::consts::SIFT_MSTEP_MORE_INT as SIFT_MSTEP_MORE;
+use sift_abi::engine::SIFT_GOAL_VACUUM;
 
 thread_local! {
     static SERVER_CFG: RefCell<MaintServerCfg> = const { RefCell::new(MaintServerCfg::new()) };

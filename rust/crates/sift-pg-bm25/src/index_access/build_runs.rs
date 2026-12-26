@@ -1,9 +1,9 @@
 //! BM25 build run compaction, segment writing, page buffering/sorting, and
 //! document analysis.
 
-const SIFT_DIR_WIDE_MAX: usize = 32768;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
 use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax_df_limit};
 use sift_bm25::mig_heavy::build_runs::{RunHost, compact_runs};
 use sift_host::SiftError;

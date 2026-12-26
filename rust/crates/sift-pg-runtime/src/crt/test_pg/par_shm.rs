@@ -29,8 +29,8 @@ use crate::pg::externs::kill;
 
 const KEY_SHARED: u64 = 0x5200_0000_0000_0003;
 const KEY_TEST: u64 = 0x5100_0000_0000_0101;
-const SIFT_PAR_SHM_ALIGN: usize = 256;
-const SIFT_PAR_GROUP_LOW: u32 = 4096;
+use sift_pg_agg_exec::abi::par::SIFT_PAR_SHM_ALIGN;
+use sift_pg_agg_exec::consts::SIFT_PAR_GROUP_LOW;
 const SIFT_DSM_DEFERRED_MAX: usize = 8;
 const SIFT_B0_SITES: usize = 4;
 use crate::abi::consts::SIFT_MK_COMPACT_PART;
@@ -65,15 +65,7 @@ struct MorselShared {
     // `sizes[parts]` follows immediately at offset `size_of::<Self>()` (256)
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CSiftMorsel {
-    part: u32,
-    first: u32,
-    n: u32,
-    stolen: bool,
-    _pad: [u8; 3],
-}
+use sift_pg_agg_exec::abi::par::CSiftMorsel;
 
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Default)]

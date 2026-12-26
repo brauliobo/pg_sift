@@ -46,7 +46,7 @@ use crate::topn::tourn::{sift_tourn_offer, sift_tourn_push, sift_tourn_theta};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 
 const BT_LESS_STRAT: i32 = 1;
-const BT_EQUAL_STRAT: i32 = 3;
+use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER as BT_EQUAL_STRAT;
 const BT_GREATER_STRAT: i32 = 5;
 const STOK_L0_SLAB: u32 = 0;
 pub use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;

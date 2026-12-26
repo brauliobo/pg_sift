@@ -27,7 +27,7 @@ use crate::col::types_host::sift_flip7_dc_retire_ring_slot;
 const CDICT_SLOT_BYTES: usize = 20;
 const CDICT_DEFAULT_BUDGET_BYTES: usize = 32 * 1024 * 1024;
 const DICT_ASKS_KEPT: usize = 1024;
-const DICT_PARSE_AFTER: u32 = 32;
+use sift_abi::col::DICT_PARSE_THRESHOLD as DICT_PARSE_AFTER;
 const RETIRE_MEMO: usize = 32;
 const BISECT_SLOTS_MAX: u32 = 8192;
 

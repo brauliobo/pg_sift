@@ -29,7 +29,7 @@ use super::{
 };
 
 use crate::plan::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE};
-const AGG_REFUSE_GROUP_MEMORY: u32 = 25;
+use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
 
 #[derive(Clone, Debug)]
 pub struct ArmPrice {

@@ -1,5 +1,19 @@
 //! PostgreSQL server constants mirrored by the engine crates.
 
+pub const BITOID: u32 = 1560;
+pub const MONEY_OID: u32 = 790;
+pub const NOT_EXPR: i64 = 2;
+pub const DEBUG1: i32 = 14;
+pub const RECORDARRAYOID: u32 = 2287;
+pub const SEEK_CUR: i32 = 1;
+pub const SK_SEARCHNOTNULL: u32 = 0x0080;
+pub const ENUM_TYPE_CODE: u64 = b'e' as u64;
+pub const USECS_PER_HOUR: i64 = 3_600 * USECS_PER_SEC;
+pub const VARBITOID: u32 = 1562;
+pub const WJB_BEGIN_OBJECT: i32 = 6;
+pub const WJB_END_OBJECT: i32 = 7;
+pub const WJB_VALUE: i32 = 2;
+
 pub const BLCKSZ: usize = crate::SIFT_RS_BLCKSZ;
 pub const NAMEDATALEN: usize = 64;
 pub const VARHDRSZ: i32 = 4;

@@ -517,7 +517,7 @@ pub(crate) unsafe fn dispatch_op_io(
                 let mut in_off = a.u[2] as usize;
                 let mut left = a.u[3] as usize;
                 let mut out_off = 0usize;
-                let (index, gen_id) = (sr.index, sr.gen_id);
+                let (index, gen_id) = (sr.index, sr.seg_gen);
                 sr_walk_range(sr, a.u[0] as u32, a.u[1] as u32, err, |buf, eb| {
                     let take = left.min(SIFT_PAGE_PAYLOAD - in_off);
                     let mut la = SiftCrtLeafArgs::default();
@@ -565,7 +565,7 @@ pub(crate) unsafe fn dispatch_op_io(
                 la.p[0] = sr.index;
                 la.i[0] = i64::from(sr.buf);
                 la.i[1] = 4; // SIFT_PT_SEGDATA
-                la.u[0] = sr.gen_id;
+                la.u[0] = sr.seg_gen;
                 la.u[2] = u64::from(!sr.locked);
                 la.u[3] = 1;
                 st_try!(leaf(98, &mut la, err));

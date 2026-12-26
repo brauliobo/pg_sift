@@ -257,16 +257,7 @@ pub use sift_pg_base::abi::engine::CSiftSpoolRef;
 
 pub use sift_pg_table::types::CSiftF2Bound;
 
-/// C-ABI mirror of `SiftAggAggPrice` (`src/agg/cost/card.h`, size 128).
-#[repr(C)]
-pub struct CSiftAggAggPrice {
-    _head: [u8; 88],
-    pub rows_in_units: f64,
-    pub budget_rows: f64,
-    pub granule_rows: f64,
-    pub answered: f64,
-    _tail: [u8; 8],
-}
+pub use super::cost::CSiftAggAggPrice;
 
 /// C-ABI mirror of `SiftColCardStats` (`src/agg/cost/card_est.h`, size 512).
 #[repr(C)]
@@ -300,18 +291,19 @@ pub struct CSiftScopeMemberWeight {
     pub _pad: u32,
 }
 
-/// C-ABI mirror of `SiftScopeWeights` (`src/agg/scope/scope.h`, size 96).
+/// C-ABI mirror of `SiftScopeWeights` (`src/agg/scope/scope.h`).
 #[repr(C)]
-pub struct CSiftScopeWeights {
-    pub col: CSiftAggCol,
-    pub _pad0: [u8; 4],
-    pub cmp: *const c_void,
-    pub hash: *const c_void,
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftScopeWeights<Col = CSiftAggCol> {
+    pub col: Col,
+    pub cmp: *mut c_void,
+    pub hash: *mut c_void,
     pub entries: *mut CSiftScopeMemberWeight,
     pub mask: u32,
     pub typlen: i16,
     pub byval: bool,
-    pub _pad1: [u8; 17],
+    pub sorted: *const i64,
+    pub nsorted: u32,
 }
 
 pub use crate::shared::plan_abi_unnest::CSiftAggInCol;

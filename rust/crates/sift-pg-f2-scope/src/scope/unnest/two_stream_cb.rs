@@ -354,7 +354,16 @@ unsafe extern "C" fn ts_finish_scan_cb(arg: *mut c_void) {
     if f.cb_status == SiftStatus::Ok && !f.outer.is_null() && !f.rejected {
         let mut ok = false;
         // SAFETY: emits final outer batch.
-        let st = unsafe { sift_rs_two_stream_outer_emit(f.fold, f.outer, f.codes, &mut ok, f.err) };
+        let st = unsafe {
+            sift_rs_two_stream_outer_emit(
+                &mut f.outer_scratch,
+                f.fold,
+                f.outer,
+                f.codes,
+                &mut ok,
+                f.err,
+            )
+        };
         if st != SiftStatus::Ok {
             f.cb_status = st;
         }
@@ -413,6 +422,7 @@ unsafe extern "C" fn stream_scan_entry(
         outer_plan: None,
         outer: ptr::null_mut(),
         outer_fact: 0,
+        outer_scratch: None,
         fold,
         inputs,
         spine,

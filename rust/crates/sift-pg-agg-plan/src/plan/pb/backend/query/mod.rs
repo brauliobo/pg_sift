@@ -1,4 +1,4 @@
-//! Non-throwing `PBQ_*` queries (ops 1..63) over `ap_host` (`agg_plan_pg_a.c`).
+//! Non-throwing `PBQ_*` queries (ops 1..63) over `ap_host` (`agg_plan_pg_ast.c`).
 
 #[cfg(feature = "host-pg")]
 pub mod node_fields;

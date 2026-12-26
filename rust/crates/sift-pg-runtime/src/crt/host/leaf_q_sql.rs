@@ -322,13 +322,7 @@ pub(crate) unsafe fn dispatch_q_part2_sql(
             }
             Q_PAR_LOG_SPAWNED => 0,
             Q_PAR_ARENA_INIT => {
-                #[repr(C)]
-                struct CArena {
-                    base: *mut u8,
-                    cap: usize,
-                    used: usize,
-                    high_water: usize,
-                }
+                use sift_pg_col::host::types::CArena;
                 let arenas = p0.cast_mut().cast::<CArena>();
                 let slab = p1.cast_mut().cast::<u8>();
                 let sz = core::slice::from_raw_parts(i0 as usize as *const usize, 3);

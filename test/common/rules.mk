@@ -76,9 +76,10 @@ define sift_rs_harness
 SIFT_SRCDIR := $(abspath $(ROOT))
 SIFT_OUT := $(abspath $(1))
 SIFT_RUST_HOST_FEATURE := $(if $(filter host-pg,$(2)),host-pg,host-embed)
+SIFT_TEST_INC += $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_HOST_PG)
 include $(ROOT)/scripts/build/rust.mk
 SIFT_RS_SHIM := $(1)/rs_shim.o $(if $(filter host-pg,$(2)),$(1)/rs_shim_pg.o $(1)/rs_shim_bm25.o $(1)/core_util_pg.o)
-SIFT_RS_SHIM_CFLAGS := -std=gnu17 $$(or $$(OPT_$$(MODE)),-O2) -g -fPIC $$(GC_CFLAGS) -D_GNU_SOURCE $$(SIFT_PREFIX_MAP) -Wall -Werror $$(SIFT_INC) $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_PG -DSIFT_RS_SHIM_HOST_PG -DSIFT_TESTING -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD $$(SIFT_TEST_INC) -I$$(PGINC) $$(SIFT_PGCPP),$(if $(filter pg,$(2)),-DSIFT_RS_SHIM_PG))
+SIFT_RS_SHIM_CFLAGS := -std=gnu17 $$(or $$(OPT_$$(MODE)),-O2) -g -fPIC $$(GC_CFLAGS) -D_GNU_SOURCE $$(SIFT_PREFIX_MAP) -Wall -Werror $$(SIFT_INC) $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_PG -DSIFT_TESTING -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD $$(SIFT_TEST_INC) -I$$(PGINC) $$(SIFT_PGCPP),$(if $(filter pg,$(2)),-DSIFT_RS_SHIM_PG))
 $(1)/rs_shim.o: $(COMMON)/rs_shim.c $(if $(filter host-pg,$(2)),$(COMMON)/rs_shim.h) $(SRC)/core/sift_rs_ffi.h $(if $(filter host-pg,$(2)),$(SRC)/host_pg/ffi_pg.h $(COMMON)/pgshim.h)
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<

@@ -649,7 +649,7 @@ unsafe fn vec_row_bytes(
             return SiftStatus::Ok;
         }
         if vtype == (SVEC_DICT32 as i32) {
-            let dict: *const c_void = rd(v, VEC_DICT);
+            let dict: *const c_void = rd(v, SPILL_VEC_DICT_OFFSET);
             let off: *const u32 = rd(dict, GDICT_OFF);
             let c: u32 = ptr::read(data.add((r as usize) * 4).cast::<u32>());
             *out = 4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64;

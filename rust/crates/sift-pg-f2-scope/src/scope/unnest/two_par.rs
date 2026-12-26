@@ -173,6 +173,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
         workers,
         pool,
         stage_idx: slots,
+        outer_scratch: None,
         fold,
         outer_plan_box,
         serial_cb,

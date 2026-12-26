@@ -54,6 +54,7 @@ pub const SWIN_ROW_NUMBER: u32 = 0;
 
 use core::ffi::c_int;
 
+pub use sift_abi::agg::MAX_GROUP_KEYS as SIFT_AGG_MAX_KEYS;
 pub use sift_abi::agg::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64,
     SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
@@ -64,7 +65,6 @@ pub use sift_abi::pg::{
     TIMESTAMPTZOID, VARCHAROID,
 };
 pub use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
-pub const SIFT_AGG_MAX_KEYS: usize = 32;
 pub const SIFT_AGG_MAX_DERIVE: usize = 64;
 pub const SIFT_AGG_CALL_SIZE: usize = 424;
 
@@ -148,7 +148,7 @@ pub const AGG_RESET_RECYCLE: u32 = 2;
 pub const CMP_MAX_WORDS: usize = 32;
 pub use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 pub const SIFT_AGG_XFLAG_VATT: i32 = 3 << 12;
-pub const SIFT_AGG_XTESTS: usize = 16;
+pub use sift_abi::agg::MAX_UNNEST_TESTS as SIFT_AGG_XTESTS;
 pub const SIFT_GPU_OFF: c_int = 0;
 pub const SIFT_HT_MIN_SLOTS: u32 = 64;
 pub const SIFT_MAX_RADIX_PARTS: usize = 256;

@@ -21,8 +21,7 @@ pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
 pub use crate::sys::common::SIFT_SB_SHIFT;
 
-pub const SIFT_BLK_SHIFT: u32 = if SIFT_SB_SHIFT < 4 { SIFT_SB_SHIFT } else { 4 };
-pub const SIFT_BLK_PAGES: usize = 1usize << SIFT_BLK_SHIFT;
+pub use sift_pg_base::abi::engine::{BLOCK_PAGES as SIFT_BLK_PAGES, SIFT_BLK_SHIFT};
 
 /// Allocates `bytes` (at least 1 byte) in host memory context `cx` (or `CurrentMemoryContext`
 /// when null) without ever `longjmp`ing across Rust frames.

@@ -40,19 +40,7 @@ const ERRCODE_DIVISION_BY_ZERO: i32 = 0x0200_0812;
 use crate::abi::vec::SIFT_HT_NO_EXT;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CSiftCostInputs {
-    g_eff: f64,
-    b_dec: f64,
-    b_io: f64,
-    n_groups: f64,
-    f_join: f64,
-    r_bw_cpu: f64,
-    f_cold: f64,
-    n_ship: f64,
-    qual_row: f64,
-}
+use crate::abi::cost::SiftCostInputs;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -423,7 +411,7 @@ pub fn run_agg_cost(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u6
     let par = fc_bool(fcinfo, 5, err)?;
     let store = fc_bool(fcinfo, 6, err)?;
     let workers = fc_i32(fcinfo, 7, err)?;
-    let mut inp = CSiftCostInputs {
+    let mut inp = SiftCostInputs {
         g_eff,
         b_dec,
         b_io: b_dec,
@@ -435,7 +423,7 @@ pub fn run_agg_cost(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u6
         qual_row: 0.0,
     };
     let mut a = SiftTestPgArgs {
-        p0: (&mut inp as *mut CSiftCostInputs).cast(),
+        p0: (&mut inp as *mut SiftCostInputs).cast(),
         n0: 0,
         n1: workers,
         f0: sel,

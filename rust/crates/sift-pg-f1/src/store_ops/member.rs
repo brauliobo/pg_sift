@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_rs_f1_member_doc(
                 )
             }
         })?;
-        if x == JSON_EXTRACT_RAISES {
+        if x == JSON_EXTRACT_RAISES as c_int {
             // SAFETY: `raises` and `has_raises` are valid.
             unsafe {
                 *raises.add((n >> 6) as usize) |= 1u64 << (n & 63);

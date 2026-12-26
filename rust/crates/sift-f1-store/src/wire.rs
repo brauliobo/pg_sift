@@ -77,7 +77,7 @@ pub const SIFT_SEG_ENTRY_SIZE: usize = 56;
 pub const SIFT_DIR_HDR_SIZE: usize = 8;
 pub const SIFT_DIR_FLAT_MAX: usize = 128;
 pub const SIFT_DIR_POLICY_MAX: usize = 1024;
-pub const SIFT_DIR_WIDE_MAX: usize = 32_768;
+pub use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
 pub const SIFT_DIR_CHAINED: u16 = 0x0001;
 pub const SIFT_CHAIN_REF_SIZE: usize = 64;
 pub const SIFT_CHAIN_ROOT_HDR_SIZE: usize = 16;

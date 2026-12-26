@@ -58,19 +58,7 @@ const F_REGEXNESEL: u64 = 1821;
 const F_ICREGEXEQSEL: u64 = 1820;
 const F_ICREGEXNESEL: u64 = 1823;
 
-/// C-ABI mirror of `SiftAggAggPrice` (`src/agg/cost/card.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggAggPrice {
-    pub inp: SiftCostInputs,
-    pub selectivity: f64,
-    pub open: f64,
-    pub rows_in_units: f64,
-    pub budget_rows: f64,
-    pub granule_rows: f64,
-    pub answered: f64,
-    pub range_prune: f64,
-}
+pub use sift_pg_agg_exec::abi::cost::CSiftAggAggPrice;
 
 /// Direct C-ABI replacement for `sift_agg_price_cost` (non-throwing).
 ///

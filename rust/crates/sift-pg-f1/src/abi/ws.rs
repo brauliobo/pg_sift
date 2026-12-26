@@ -82,7 +82,7 @@ pub use sift_abi::agg::{
 };
 
 pub const JSON_EXTRACT_VALUE: c_int = 1;
-pub const JSON_EXTRACT_RAISES: c_int = 2;
+pub use sift_abi::agg::JSON_EXTRACT_RAISES;
 pub const JSON_EXTRACT_INEXACT: c_int = 3;
 
 pub const ARRAY_ITER_END: c_int = 0;

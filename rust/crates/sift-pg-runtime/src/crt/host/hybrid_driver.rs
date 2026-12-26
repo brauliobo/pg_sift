@@ -40,7 +40,8 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 const SIFT_HYB_COL_TO_BM25: c_int = 1;
 const SIFT_HYB_BM25_TO_COL: c_int = 2;
-const SIFT_HYB_HOST_TABLE: c_int = 1;
+const SIFT_HYB_HOST_TABLE_INT: c_int =
+    sift_pg_agg_plan::plan::hybrid::state::SIFT_HYB_HOST_TABLE as c_int;
 const SIFT_TIDB_POINT_MAX: u64 = 256;
 const HYB_B_BYTES_PER_HIT: usize = 192;
 
@@ -49,32 +50,7 @@ fn hyb_b_first_hits(k: i64) -> u64 {
     (4u64.saturating_mul(k as u64)).max(256)
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftHybridStats {
-    pub dir: c_int,
-    pub host: c_int,
-    pub chunks: u64,
-    pub bridge_tids: u64,
-    pub pages_exact: u64,
-    pub pages_lossy: u64,
-    pub granules_seen: u64,
-    pub granules_skipped: u64,
-    pub granules_empty: u64,
-    pub granules_all: u64,
-    pub granules_sparse_sel: u64,
-    pub granules_sparse_excl: u64,
-    pub granules_dense: u64,
-    pub rows_probed: u64,
-    pub rows_emitted: u64,
-    pub bridge_rejects: u64,
-    pub lossy_rechecks: u64,
-    pub zero_heap_rows: u64,
-    pub heap_verifies: u64,
-    pub peak_bytes: usize,
-    pub point: bool,
-    pub empty: bool,
-}
+pub use sift_pg_agg_plan::plan::hybrid::state::CSiftHybridStats;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -368,7 +344,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
                 return set_invariant(eb, "sift: a hybrid run has a direction");
             }
             let st_ref = &*store;
-            if st_ref.host != SIFT_HYB_HOST_TABLE && heap_check.is_none() {
+            if st_ref.host != SIFT_HYB_HOST_TABLE_INT && heap_check.is_none() {
                 return set_invariant(eb, "sift: a store on a heap needs the heap's check");
             }
             let r = &mut *r_raw.cast::<CSiftHybridRun>();
@@ -379,8 +355,8 @@ pub unsafe extern "C" fn sift_hybrid_begin(
             r.heap_check = heap_check;
             r.check_arg = check_arg;
             r.stats = CSiftHybridStats {
-                dir,
-                host: st_ref.host,
+                dir: dir as u32,
+                host: st_ref.host as u32,
                 ..CSiftHybridStats::default()
             };
             *out = r_raw.cast();

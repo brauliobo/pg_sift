@@ -4,6 +4,7 @@ pub mod agg;
 pub mod bridges;
 #[cfg(feature = "host-pg")]
 pub mod core_args;
+pub mod cost;
 #[cfg(feature = "host-pg")]
 #[allow(missing_debug_implementations)]
 pub mod direct_calls;

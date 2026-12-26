@@ -6,9 +6,9 @@
 use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT};
 
 /// Calendar cell grain flags (`SIFT_AGG_CELL_*` in `src/agg/qual/grain.h`).
-pub const SIFT_AGG_CELL_DAY: i32 = 1;
-pub const SIFT_AGG_CELL_MONTH: i32 = 2;
-pub const SIFT_AGG_CELL_YEAR: i32 = 4;
+pub use sift_abi::agg::CELL_DAY as SIFT_AGG_CELL_DAY;
+pub use sift_abi::agg::CELL_MONTH as SIFT_AGG_CELL_MONTH;
+pub use sift_abi::agg::CELL_YEAR as SIFT_AGG_CELL_YEAR;
 
 const SDB_OK: i32 = 0;
 const SIFT_DATEBIN_MONTH: i64 = -1;

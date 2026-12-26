@@ -8,7 +8,6 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
-use sift_f1_store::dir_substrate::wire::SIFT_BOUND_BYTES;
 
 use sift_table_am::vac_order::{VacPartMeta, order_vac_chunks};
 use sift_table_am::vm_plan::{
@@ -23,19 +22,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 // 1. O(N log N) Vacuum Chunk Ordering (replaces `src/table/f2/vac_order.c`)
 // ============================================================================
 
-/// C-ABI prefix of `SiftPartDesc` matching `src/core/f2/manifest/manifest.h` (312 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartDesc {
-    pub part_gen: u64,
-    pub _hdr_and_dv: [u8; 24],
-    pub min_xid: u64,
-    pub _xid_rows_dead: [u8; 32],
-    pub nbytes: u64,
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub key_hi: [u8; SIFT_BOUND_BYTES],
-    pub _tail: [u8; 152],
-}
+pub use sift_pg_base::abi::CSiftPartDesc;
 
 const _: () = assert!(size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(offset_of!(CSiftPartDesc, part_gen) == 0);

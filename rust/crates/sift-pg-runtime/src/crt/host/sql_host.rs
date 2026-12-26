@@ -28,7 +28,7 @@ use crate::csys::sql_api::{
     sift_rs_api_ratio_str, sift_rs_maintain_f2,
 };
 use crate::csys::sql_status::{
-    CStatusCandidate, CStatusRow, ST_NCOLS, sift_rs_status_one, sift_rs_status_row_unreadable,
+    CStatusCandidate, CStatusResult, ST_NCOLS, sift_rs_status_one, sift_rs_status_row_unreadable,
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
@@ -521,7 +521,7 @@ pub(crate) unsafe fn sift_sql_host_derived_base_oid(
 }
 
 pub(crate) unsafe fn sift_sql_host_derived_status(
-    row: *mut CStatusRow,
+    row: *mut CStatusResult,
     heap: *mut c_void,
     base: *mut c_void,
     rel: *mut c_void,
@@ -539,7 +539,7 @@ pub(crate) unsafe fn sift_sql_host_derived_status(
 }
 
 pub(crate) unsafe fn sift_sql_host_inspect_status(
-    row: *mut CStatusRow,
+    row: *mut CStatusResult,
     r: *const CApiRel,
     sp: *const CApiSpace,
     err: *mut SiftErrBuf,
@@ -608,7 +608,7 @@ pub(crate) unsafe fn sift_sql_host_free_c_buf(ptr: *mut c_void) {
 
 pub(crate) unsafe extern "C" fn sift_crt_status_one(
     cand: *const CStatusCandidate,
-    row: *mut CStatusRow,
+    row: *mut CStatusResult,
     out_emit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -616,7 +616,7 @@ pub(crate) unsafe extern "C" fn sift_crt_status_one(
 }
 
 pub(crate) unsafe extern "C" fn sift_crt_status_row_unreadable(
-    row: *mut CStatusRow,
+    row: *mut CStatusResult,
     cand: *const CStatusCandidate,
     msg: *const c_char,
     err: *mut SiftErrBuf,
@@ -626,7 +626,7 @@ pub(crate) unsafe extern "C" fn sift_crt_status_row_unreadable(
 
 pub(crate) unsafe fn sift_sql_host_status_guarded(
     cand: *const CStatusCandidate,
-    row: *mut CStatusRow,
+    row: *mut CStatusResult,
     scratch: *mut c_void,
     out_emit: *mut bool,
     err: *mut SiftErrBuf,
@@ -645,7 +645,7 @@ pub(crate) unsafe fn sift_sql_host_status_guarded(
 
 pub(crate) unsafe fn sift_sql_host_status_emit_row(
     rsi: *mut c_void,
-    row: *const CStatusRow,
+    row: *const CStatusResult,
     with_health: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -14,7 +14,7 @@ use sift_col_am::preds::{
 
 use sift_pg_base::abi::consts_shared::SK_ISNULL;
 const SK_SEARCHNULL: u32 = 0x0040;
-const SK_SEARCHNOTNULL: u32 = 0x0080;
+use sift_abi::pg::SK_SEARCHNOTNULL;
 
 use crate::col_am::preds_core::{
     BYTEAOID, CColKeys, JSONBOID, SIFT_COLD_NOIMAGE, SIFT_COLOP_EQ, SIFT_COLOP_IN,

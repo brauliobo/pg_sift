@@ -4,8 +4,8 @@
 
 use crate::agg2_time_bounds::USECS_PER_MINUTE;
 use sift_abi::pg::USECS_PER_DAY;
+pub use sift_abi::pg::USECS_PER_HOUR;
 use sift_abi::pg::USECS_PER_SEC;
-pub const USECS_PER_HOUR: i64 = 3600 * USECS_PER_SEC;
 pub const DAYS_PER_YEAR: f64 = 365.25;
 pub const MONTHS_PER_YEAR: f64 = 12.0;
 pub const US_MONTH: f64 = (USECS_PER_DAY as f64) * DAYS_PER_YEAR / MONTHS_PER_YEAR;

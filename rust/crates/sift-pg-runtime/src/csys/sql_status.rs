@@ -53,7 +53,7 @@ const ST_FREE_BYTES: usize = 22;
 const ST_REUSABLE_BYTES: usize = 23;
 const ST_VBLOCKS_LEFT: usize = 34;
 const ST_MAINT_RUNNING: usize = 35;
-const ST_MAINT_FAILURES: usize = 37;
+use sift_abi::engine::MAINT_FAILURES_COLUMN as ST_MAINT_FAILURES;
 const ST_LAST_SHRINK_AT: usize = 39;
 const ST_SHRINK_BLOCKED_BY: usize = 40;
 pub use crate::abi::consts_shared::ST_NCOLS;
@@ -61,14 +61,14 @@ pub use crate::abi::consts_shared::ST_NCOLS;
 /// Exact C-ABI mirror of `StatusRow` in `src/core/sql/inspect_ops.h`.
 #[repr(C)]
 #[derive(Debug)]
-pub struct CStatusRow {
+pub struct CStatusResult {
     pub v: [usize; ST_NCOLS],
     pub nulls: [bool; ST_NCOLS],
     pub derived_lag: *const c_char,
     pub check_derived_lag: bool,
 }
 
-impl CStatusRow {
+impl CStatusResult {
     fn reset(&mut self) {
         self.v = [0usize; ST_NCOLS];
         self.nulls = [true; ST_NCOLS];
@@ -94,7 +94,7 @@ pub struct CStatusCandidate {
 }
 
 fn put_text_checked(
-    row: &mut CStatusRow,
+    row: &mut CStatusResult,
     col: usize,
     s: *const c_char,
     err: *mut SiftErrBuf,
@@ -108,7 +108,7 @@ fn put_text_checked(
     st
 }
 
-fn row_begin(row: &mut CStatusRow, c: &CStatusCandidate, err: *mut SiftErrBuf) -> SiftStatus {
+fn row_begin(row: &mut CStatusResult, c: &CStatusCandidate, err: *mut SiftErrBuf) -> SiftStatus {
     row.reset();
     row.put(ST_RELATION, c.relid as usize);
     row.put(ST_TABLE_NAME, c.heap as usize);
@@ -116,7 +116,7 @@ fn row_begin(row: &mut CStatusRow, c: &CStatusCandidate, err: *mut SiftErrBuf) -
 }
 
 fn fill_heap_bytes(
-    row: &mut CStatusRow,
+    row: &mut CStatusResult,
     c: &CStatusCandidate,
     size: i64,
     err: *mut SiftErrBuf,
@@ -155,7 +155,7 @@ fn fill_heap_bytes(
 }
 
 fn fill_common(
-    row: &mut CStatusRow,
+    row: &mut CStatusResult,
     c: &CStatusCandidate,
     r: &CApiRel,
     sp: &CApiSpace,
@@ -213,7 +213,7 @@ fn fill_common(
 }
 
 fn put_format(
-    row: &mut CStatusRow,
+    row: &mut CStatusResult,
     r: &CApiRel,
     size: i64,
     inspect_note: *const c_char,
@@ -278,7 +278,7 @@ fn state_of(busy: bool, failures: i64) -> *const c_char {
 /// `cand`, `row`, `out_emit`, and `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_status_one(
     cand: *const CStatusCandidate,
-    row: *mut CStatusRow,
+    row: *mut CStatusResult,
     out_emit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -499,7 +499,7 @@ fn close_derived_rels(base: *mut c_void, heap: *mut c_void) {
 /// # Safety
 /// `row`, `cand`, `msg`, and `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_status_row_unreadable(
-    row: *mut CStatusRow,
+    row: *mut CStatusResult,
     cand: *const CStatusCandidate,
     msg: *const c_char,
     err: *mut SiftErrBuf,
@@ -590,7 +590,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_run(
                 c.building = builds.contains(&c.relid);
             }
         }
-        let mut row = CStatusRow {
+        let mut row = CStatusResult {
             v: [0usize; ST_NCOLS],
             nulls: [true; ST_NCOLS],
             derived_lag: ptr::null(),
@@ -658,7 +658,7 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_lag(
         sift_sql_host_scratch_create(c"sift derived health".as_ptr(), &mut scratch, err)
     });
 
-    let mut row = CStatusRow {
+    let mut row = CStatusResult {
         v: [0usize; ST_NCOLS],
         nulls: [true; ST_NCOLS],
         derived_lag: ptr::null(),

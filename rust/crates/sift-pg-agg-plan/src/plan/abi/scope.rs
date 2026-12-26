@@ -410,20 +410,7 @@ pub struct CScopePlan {
 
 pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
 
-/// C-ABI mirror of `SiftScopeWeights` (`src/agg/scope/scope.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeWeights {
-    pub col: CSiftAggCol,
-    pub cmp: *mut c_void,
-    pub hash: *mut c_void,
-    pub entries: *mut CSiftScopeMemberWeight,
-    pub mask: u32,
-    pub typlen: i16,
-    pub byval: bool,
-    pub sorted: *const i64,
-    pub nsorted: u32,
-}
+pub type CSiftScopeWeights = sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights<CSiftAggCol>;
 
 /// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/scope/scope.h`).
 #[repr(C)]

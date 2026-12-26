@@ -125,7 +125,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
     }
 
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *v.stats_core.add(ST_GRANULES) += 1 };
+    unsafe { *v.stats_core.add(CUBE_GRANULES) += 1 };
     if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         status = unsafe { sift_rs_f2a_homes_runs(v.homes, src, gidx, &h, *v.caller_ptr, err) };

@@ -33,12 +33,12 @@ use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocate
 use crate::abi::consts::SIFT_BUDGET_HASH_MEM;
 
 const SIFT_MEM_OK: i32 = 0;
-const SIFT_MEM_SOFT: i32 = 1;
 use crate::abi::consts::SIFT_MEM_HARD;
+const SIFT_MEM_SOFT: i32 = 1;
 
 const SIFT_MEM_MIN_SORT_KB: i32 = 64;
 use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
-const SIFT_MEM_SOFT_PCT: usize = 80;
+const SIFT_MEM_SOFT_PCT_SIZE: usize = sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT as usize;
 const SIFT_MEM_HARD_PCT: usize = 95;
 const SIFT_MEM_ADMIT_STEP: usize = 64 * 1024;
 const TRIM_PEAK_BYTES: usize = 1024 * 1024;
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_mem_init_slice(
             root_cx: cx,
             cls,
             budget,
-            soft_limit: (budget / 100) * SIFT_MEM_SOFT_PCT,
+            soft_limit: (budget / 100) * SIFT_MEM_SOFT_PCT_SIZE,
             hard_limit: (budget / 100) * SIFT_MEM_HARD_PCT,
             peak_bytes: 0,
             checks: 0,

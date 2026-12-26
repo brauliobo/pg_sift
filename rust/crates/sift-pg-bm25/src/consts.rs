@@ -37,7 +37,7 @@ pub(crate) const RANGES_PER_PARTICIPANT: c_int = 4;
 pub(crate) const RANGE_QUEUE_BYTES: usize = 8 * 1024;
 pub(crate) const SIFT_ANALYZER_KEYWORD: c_int = 1;
 pub(crate) const SIFT_ATTR_MAXCOLS: usize = 8;
-pub(crate) const SIFT_BIND_SCORE: c_int = 0x01;
+pub(crate) use sift_pg_base::abi::consts::SIFT_BIND_SCORE;
 pub(crate) const SIFT_BIND_CAPPED: c_int = 0x02;
 pub(crate) use sift_pg_base::abi::engine::SIFT_SB_SHIFT;
 pub(crate) use sift_pg_core::sys::root::SIFT_BLK_PAGES;

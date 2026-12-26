@@ -100,7 +100,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             }
             18 => {
                 // AggInfo: aggrefs (List *), transno (int) — wait, check if AggInfo is in ap_fds!
-                // If not, add FD(AggInfo, aggrefs), FD(AggInfo, transno) to agg_plan_pg_a.c!
+                // If not, add FD(AggInfo, aggrefs), FD(AggInfo, transno) to agg_plan_pg_ast.c!
                 let [ar, tn] = fd_batch(p0, [FD_AGGINFO_AGGREFS, FD_AGGINFO_TRANSNO]);
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(list_ptr(u2p(ar), 0))])

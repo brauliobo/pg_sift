@@ -13,7 +13,7 @@ use crate::pipe_ops::{mode_keeps_fact, mode_preserves_dim};
 
 pub const SIFT_AGG_JVIRT_SPAN: i32 = 1024;
 pub const SIFT_AGG_ELEM_VATT: i32 = 8192;
-pub const SIFT_AGG_XELEM_COLS: i32 = 16;
+pub const SIFT_AGG_XELEM_COLS: i32 = sift_abi::agg::MAX_ELEMENT_COLUMNS as i32;
 pub const SIFT_AGG_PGX_INTS: usize = 5;
 
 #[derive(Copy, Clone, Debug, Default)]

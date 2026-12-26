@@ -13,7 +13,7 @@ pub use sift_abi::col::{
 };
 
 pub const SIFT_ELEM_KIND_ABSENT: i64 = 0;
-pub const SIFT_ELEM_KIND_VALUE: i64 = 1;
+pub use sift_abi::agg::ELEMENT_VALUE as SIFT_ELEM_KIND_VALUE;
 pub const SIFT_ELEM_KIND_JNULL: i64 = 7;
 
 /// Maps `(tag, isnull, jbase)` to the JSON type name returned by `jsonb_typeof`

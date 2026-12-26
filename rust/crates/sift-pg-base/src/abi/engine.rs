@@ -468,6 +468,9 @@ pub const UNIQUE_CHECK_YES: c_int = 1;
 pub const UNIQUE_CHECK_EXISTING: c_int = 3;
 
 pub const SIFT_SB_SHIFT: u32 = if cfg!(feature = "sb-shift-3") { 3 } else { 8 };
+pub const SIFT_BLK_SHIFT: u32 = if SIFT_SB_SHIFT < 4 { SIFT_SB_SHIFT } else { 4 };
+pub const SUPERBLOCK_PAGES: usize = 1 << SIFT_SB_SHIFT;
+pub const BLOCK_PAGES: usize = 1 << SIFT_BLK_SHIFT;
 
 pub const SIFT_WK_BM25_READ_PROMOTE: u32 = 1;
 

@@ -54,8 +54,8 @@ pub(super) use crate::abi::consts::{
 
 pub(super) const MAX_RANDOM_PIECE: usize = 3 * SIFT_PAGE_PAYLOAD;
 pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
-pub(super) const SIFT_ALLOC_MAX_LOCKED: usize = 32;
-pub(super) const SIFT_TOMB_DIR_LANE: usize = 1;
+pub(super) use sift_abi::format::MAX_LOCKED_PAGES as SIFT_ALLOC_MAX_LOCKED;
+pub(super) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 pub(super) const AHEAD_PIECES: usize = 40;
 
 #[derive(Clone, Default)]

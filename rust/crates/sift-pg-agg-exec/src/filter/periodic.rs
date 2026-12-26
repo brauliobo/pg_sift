@@ -8,12 +8,12 @@ use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 const PERIODIC_MAX_WINDOWS: i64 = 256;
 const PERIODIC_SHARE: f64 = 8.0;
 
-use sift_pg_base::abi::consts::USECS_PER_MINUTE;
-const USECS_PER_HOUR: i64 = 3_600_000_000;
 use sift_abi::pg::USECS_PER_DAY;
+use sift_abi::pg::USECS_PER_HOUR;
 use sift_pg_base::abi::consts::END_TIMESTAMP;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::MIN_TIMESTAMP;
+use sift_pg_base::abi::consts::USECS_PER_MINUTE;
 
 /// C-ABI mirror of `SiftAggBound` in `src/agg/vexpr.h`.
 #[repr(C)]

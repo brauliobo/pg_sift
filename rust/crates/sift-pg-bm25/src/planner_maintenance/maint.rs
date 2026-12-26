@@ -30,14 +30,14 @@ use crate::seg_abi::{CSiftScoreRef, CSiftSegment};
 use crate::segment::sift_seg_close;
 
 pub(crate) use crate::consts::SIFT_STEP_IDLE;
+pub use sift_abi::engine::SIFT_STEP_FAILED;
 pub(crate) use sift_pg_base::abi::consts::SIFT_STEP_DONE;
-pub const SIFT_STEP_FAILED: i32 = 2;
 pub(crate) const SIFT_STEP_BUSY: i32 = 3;
 
+pub(crate) use sift_abi::engine::SIFT_GOAL_BACKGROUND;
+pub(crate) use sift_abi::engine::SIFT_GOAL_VACUUM;
 #[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SIFT_GOAL_ANY;
-pub(crate) const SIFT_GOAL_BACKGROUND: i32 = 1;
-pub(crate) const SIFT_GOAL_VACUUM: i32 = 2;
 
 use crate::consts::{
     MAX_MERGE_FANIN, MAX_RANGES, RANGES_PER_PARTICIPANT, SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN,

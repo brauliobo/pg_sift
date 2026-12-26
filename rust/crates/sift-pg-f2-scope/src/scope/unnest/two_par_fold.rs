@@ -339,6 +339,7 @@ pub(crate) struct StreamParState {
     pub(crate) workers: Vec<Mutex<ParWorker>>,
     pub(crate) pool: Vec<Box<ParBatch>>,
     pub(crate) stage_idx: usize,
+    pub(crate) outer_scratch: Option<Box<super::two_plan::helpers::OuterKvecScratch>>,
     pub(crate) fold: *mut c_void,
     pub(crate) outer_plan_box: *mut c_void,
     pub(crate) serial_cb: unsafe extern "C" fn(

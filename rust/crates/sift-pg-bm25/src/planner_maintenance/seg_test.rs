@@ -204,7 +204,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
 pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
     const SQL_TEST_ATTR_DUMP_KINDS: [u8; 6] =
         [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
-    const NAMES: [&CStr; 3] = [c"value", c"null", c"unknown"];
+    const SEGMENT_COLUMN_NAMES: [&CStr; 3] = [c"value", c"null", c"unknown"];
     with_srf_segs(fcinfo, None, |index, _snap, cxt, _fm, segs| {
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
@@ -268,7 +268,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
                                     let (st, val) = unsafe {
                                         attr_block_get(&ab, pg % SIFT_BLK_PAGES, (off - 1) as c_int)
                                     };
-                                    let name = NAMES[(st as usize).min(2)];
+                                    let name = SEGMENT_COLUMN_NAMES[(st as usize).min(2)];
                                     let vals = [
                                         e.seg_gen,
                                         u64::from(dc.sb) * (SIFT_SB_PAGES as u64) + (pg as u64),

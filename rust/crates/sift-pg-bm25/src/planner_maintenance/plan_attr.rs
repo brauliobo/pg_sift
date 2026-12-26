@@ -34,7 +34,7 @@ use crate::host_ops::r3_host_pfree;
 use sift_pg_base::abi::consts::RELKIND_RELATION;
 use sift_pg_base::abi::engine::plan::IS_NULL;
 const PG_BLCKSZ: u32 = sift_abi::pg::BLCKSZ as u32;
-const NOT_EXPR: i64 = 2;
+use sift_abi::pg::NOT_EXPR;
 const WHOLE_HEAP: PushdownSpan = PushdownSpan { lo: 0.0, hi: 1.0 };
 
 pub(crate) fn scan_include_col(

@@ -632,15 +632,19 @@ pub(crate) unsafe fn dispatch_q_part1(
                 }
             }
             Q_TEST_MAX_EXTENTS => {
-                const SIFT_MAX_EXTENTS: u64 = 1002;
+                const SIFT_MAX_EXTENTS_WORD: u64 = sift_f1_store::wire::SIFT_MAX_EXTENTS as u64;
                 #[cfg(feature = "testing")]
                 {
                     let v = super::pg_syms::sift_test_max_extents;
-                    if v > 0 { v as u64 } else { SIFT_MAX_EXTENTS }
+                    if v > 0 {
+                        v as u64
+                    } else {
+                        SIFT_MAX_EXTENTS_WORD
+                    }
                 }
                 #[cfg(not(feature = "testing"))]
                 {
-                    SIFT_MAX_EXTENTS
+                    SIFT_MAX_EXTENTS_WORD
                 }
             }
             Q_SR_SH_BLKS_READ => pgBufferUsage.shared_blks_read as u64,

@@ -1,5 +1,27 @@
 //! Aggregate engine codes (`src/agg/engine.h`, `vclass.h`, `vec.h`, `kern/kern.h`, `core/scan_types.h`).
 
+pub const JSON_EXTRACT_RAISES: u32 = 2;
+pub const SAGG_V_INT2: u32 = 6;
+pub const SAGG_V_RAW: u32 = 2;
+pub const CELL_DAY: i32 = 0x1;
+pub const CELL_MONTH: i32 = 0x2;
+pub const CELL_YEAR: i32 = 0x4;
+pub const JSON_LEAF_VIRTUAL_ATT: i32 = 1 << 14;
+pub const MAX_GROUP_KEYS: usize = 32;
+pub const MAX_ELEMENT_COLUMNS: usize = 16;
+pub const MAX_UNNEST_STREAMS: usize = 4;
+pub const MAX_UNNEST_TESTS: usize = 16;
+pub const ELEMENT_VALUE: i64 = 1;
+pub const SIFT_TWO_BIN_MAX_CLAUSES: usize = 4;
+pub const UNNEST_BATCH_SIZE: usize = 1024;
+pub const SPO_LIKE: u32 = 10;
+pub const SPO_NOT_IN: u32 = 9;
+pub const FACT_COUNT: u32 = 1;
+pub const STWO_BOP_IS_NULL: u8 = 0;
+pub const STWO_BOP_NOT_NULL: u8 = 1;
+pub const DERIVE_ARITH: u32 = 5;
+pub const DERIVE_EXTRACT: u32 = 3;
+
 pub const SAGG_COUNT_STAR: u32 = 0;
 pub const SAGG_COUNT: u32 = 1;
 pub const SAGG_SUM: u32 = 2;

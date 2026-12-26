@@ -20,7 +20,7 @@ use sift_pg_agg_exec::s1_gen::{
 use sift_pg_agg_plan::plan::s1::host::{s1_ast_q, s1_exec_6, s1_exec_q};
 
 const INT4_LESS_OPERATOR: u32 = 97;
-const SIFT_CUT_RANK: i32 = 2;
+const SIFT_CUT_RANK_INT: i32 = sift_pg_base::abi::consts::SIFT_CUT_RANK as i32;
 const SIFT_CUT_DENSE: i32 = 3;
 
 /// Full Rust owner of `AggGenSort` (returned as opaque `AggGenSort *` to C callers).
@@ -550,7 +550,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             coll[nk] = pg_op(6, te_expr, 0, 2)? as u32;
             nf[nk] = nulls_first;
             nk += 1;
-            if weighted || distinct || cut_kind == SIFT_CUT_RANK || cut_kind == SIFT_CUT_DENSE {
+            if weighted || distinct || cut_kind == SIFT_CUT_RANK_INT || cut_kind == SIFT_CUT_DENSE {
                 let op_proc = s1_exec_q(7, u64::from(eqop), 0, 0, 0, 22)?[0];
                 let fi = s1_exec_q(5, scx, op_proc, 0, 0, 0)?[0];
                 let tb = s1_ast_q(21, u64::from(typids[k]), 0, 0, 0, 1)?[0];
