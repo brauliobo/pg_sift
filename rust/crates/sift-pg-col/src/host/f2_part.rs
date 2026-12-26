@@ -149,7 +149,7 @@ host_group! { f2_part: F2PartHost {
         cols: *const bool,
         r0_in: i32,
         r1_in: i32,
-        visit: unsafe extern "C" fn(*const crate::host::types::CGranuleView, i32, u16, *const i8, u32, *mut c_void) -> bool,
+        visit: unsafe extern "C" fn(*const crate::host::types::CGranuleView, i32, u16, *const core::ffi::c_char, u32, *mut c_void) -> bool,
         arg: *mut c_void,
         stopped_out: *mut bool,
         err: *mut SiftErrBuf
