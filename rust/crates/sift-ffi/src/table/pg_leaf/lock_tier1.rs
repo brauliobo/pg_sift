@@ -335,7 +335,7 @@ pub(crate) unsafe fn lrow_fetch_and_ack_try(
         if !found {
             return Err(SiftError::invariant("a locked row of table is gone"));
         }
-        host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, pk, 1, ptr::null_mut(), eb) })?;
+        host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, pk, 3, ptr::null_mut(), eb) })?;
         if at_latest
             && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0
             && unsafe { row_delta_ack_inner(rel, pk, cid)? }

@@ -291,6 +291,17 @@ pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_leave_loc(loc: *const RelF
     }
 }
 
+pub(crate) unsafe fn sift_crt_struct_epoch_release_hold(loc: *const RelFileLocator) {
+    let info = unsafe { epoch_info() };
+    if info.tbl.is_null() || info.mine_idx < 0 {
+        return;
+    }
+    let v = unsafe { mine_epoch_view(&info) };
+    if unsafe { (*v.count).load(core::sync::atomic::Ordering::Relaxed) } != 0 {
+        unsafe { sift_crt_struct_epoch_leave_loc(loc) };
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut c_void) {
     let loc = unsafe { rel_locator(rel) };

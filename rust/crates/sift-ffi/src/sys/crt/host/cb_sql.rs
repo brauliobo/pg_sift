@@ -109,8 +109,8 @@ pub unsafe extern "C" fn sift_crt_cb(
         24 => {
             // SAFETY: `p0` points to `R3EpochHold` whose `RelFileLocator` starts after `MemoryContextCallback` (24 bytes).
             let loc = unsafe { p0.cast::<u8>().add(24).cast::<sift_shm::RelFileLocator>() };
-            // SAFETY: leaves struct epoch for the locator.
-            unsafe { shm_host::sift_crt_struct_epoch_leave_loc(loc) };
+            // SAFETY: leaves struct epoch for the locator only if still active (abort may have cleared it).
+            unsafe { shm_host::sift_crt_struct_epoch_release_hold(loc) };
             0
         }
         26 => {

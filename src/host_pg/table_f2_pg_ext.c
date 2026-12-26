@@ -481,7 +481,17 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 			io->p1 = MakeSingleTupleTableSlot(RelationGetDescr(rel), io->b0 ? sift_f2_slot_ops() : &TTSOpsVirtual);
 		else if (op == 109) {
 			Form_pg_attribute at = TupleDescAttr(RelationGetDescr(rel), (int) io->a - 1);
-			io->b0 = io->b1 || io->b2 ? io->b1 == io->b2 : datumIsEqual((Datum) io->u0, (Datum) io->u1, at->attbyval, at->attlen);
+			if (io->b1 || io->b2)
+				io->b0 = io->b1 == io->b2;
+			else if (at->attlen == -1) {
+				struct varlena *da = PG_DETOAST_DATUM((Datum) io->u0), *db = PG_DETOAST_DATUM((Datum) io->u1);
+				io->b0 = datumIsEqual(PointerGetDatum(da), PointerGetDatum(db), false, -1);
+				if ((Datum) da != (Datum) io->u0)
+					pfree(da);
+				if ((Datum) db != (Datum) io->u1)
+					pfree(db);
+			} else
+				io->b0 = datumIsEqual((Datum) io->u0, (Datum) io->u1, at->attbyval, at->attlen);
 		} else if (op == 110)
 			sift_f2_cell_of_datum((const SiftF2Store *) io->cp0, TupleDescAttr(io->p1 ? ((TupleTableSlot *) io->p1)->tts_tupleDescriptor : RelationGetDescr(rel), (int) io->a - 1), (Datum) io->u0, CurrentMemoryContext, false, (SiftCell *) io->p2);
 		else if (op == 113) {

@@ -110,7 +110,7 @@ fn err_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
 
 #[inline]
 fn rel_locator(rel: *mut c_void) -> Result<RelFileLocator, SiftError> {
-    let a = tbl_call(OP_ROW_MISC, &[rel], &[], &[3])?;
+    let a = tbl_call(OP_ROW_MISC, &[rel], &[], &[2])?;
     Ok(RelFileLocator {
         spc_oid: a.u[0] as u32,
         db_oid: a.u[1] as u32,
