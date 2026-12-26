@@ -502,7 +502,7 @@ pub(crate) fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         26 => {
             ap_q(10, &mut ap);
-            let force = (ap.u[0] & (1 << 4)) != 0;
+            let force = (ap.u[0] & (1 << 1)) != 0;
             let [il, ps] = fd_batch(
                 u2p(a0),
                 [FD_RELOPTINFO_INDEXLIST, FD_RELOPTINFO_PART_SCHEME],

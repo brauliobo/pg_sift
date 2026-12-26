@@ -377,7 +377,7 @@ pub(crate) fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     ptr::null_mut(),
                 ],
                 u: [u64::from(sc != 0), oid, 0, 0, 0, 0, 0, 0],
-                i: [kr as i64, 0, 0, 0],
+                i: [f64::from_bits(kr) as i64, 0, 0, 0],
                 d: [kp, riu, gr, f64::from_bits(ks), 0.0, 0.0],
             };
         }

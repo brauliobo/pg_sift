@@ -360,7 +360,7 @@ pub(crate) fn jpg_ext_part(
                 u2p(a),
                 [
                     (FD_AGGPLAN_SPEC_KEY_SHARE, b),
-                    (FD_AGGPLAN_SPEC_KEY_RUNS, g(0)),
+                    (FD_AGGPLAN_SPEC_KEY_RUNS, f64::from(g(0) as i32).to_bits()),
                 ],
             ),
         },

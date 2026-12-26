@@ -389,7 +389,7 @@ pub(crate) fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let oc = u2p(tfn(21, sift_cte_enter_proof_cx as *mut c_void, &[p2u(wk)])?);
                 let mut g0 = SiftApArgs::default();
                 ap_q(10, &mut g0);
-                let scope_on = (g0.u[0] & (1 << 3)) != 0;
+                let scope_on = (g0.u[0] & (1 << 2)) != 0;
                 if !(scope_on
                     && tfn(
                         222,
