@@ -33,6 +33,8 @@ pub extern "C" fn sift_rs_register_host() {
     bm25_host_table::register();
     #[cfg(feature = "host-pg")]
     f2_scope_host::register();
+    #[cfg(feature = "host-pg")]
+    f2_agg_host::register();
     table_host::register();
     sift_pg_col::host::register(&col_host::COL_HOST);
     #[cfg(feature = "host-pg")]
@@ -40,6 +42,8 @@ pub extern "C" fn sift_rs_register_host() {
 }
 
 mod col_host;
+#[cfg(feature = "host-pg")]
+mod f2_agg_host;
 #[cfg(feature = "host-pg")]
 mod f2_scope_host;
 #[cfg(feature = "host-pg")]

@@ -318,6 +318,7 @@ dependencies = [
  "sift-pg-col",
  "sift-pg-core",
  "sift-pg-f1",
+ "sift-pg-f2-agg",
  "sift-pg-f2-scope",
  "sift-pg-f2-storage",
  "sift-pg-sys",
@@ -581,6 +582,30 @@ dependencies = [
  "sift-pg-table",
  "sift-scope-plan",
  "sift-table-f1",
+]
+
+[[package]]
+name = "sift-pg-f2-agg"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-f2-agg",
+ "sift-f2-manifest",
+ "sift-f2-part",
+ "sift-f2-preagg",
+ "sift-pg-agg-abi",
+ "sift-pg-agg-exec",
+ "sift-pg-agg-plan",
+ "sift-pg-base",
+ "sift-pg-col",
+ "sift-pg-core",
+ "sift-pg-f2-scope",
+ "sift-pg-f2-storage",
+ "sift-pg-sys",
+ "sift-pg-table",
+ "sift-plan-ir",
+ "sift-shred",
+ "sift-vec",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ members = [
     "crates/sift-pg-table",
     "crates/sift-pg-f2-storage",
     "crates/sift-pg-f2-scope",
+    "crates/sift-pg-f2-agg",
     "crates/sift-sketches",
     "crates/sift-codec",
     "crates/sift-shred",
@@ -71,6 +72,7 @@ default-members = [
     "crates/sift-pg-table",
     "crates/sift-pg-f2-storage",
     "crates/sift-pg-f2-scope",
+    "crates/sift-pg-f2-agg",
     "crates/sift-sketches",
     "crates/sift-codec",
     "crates/sift-shred",
@@ -158,6 +160,7 @@ sift-pg-col = { path = "crates/sift-pg-col" }
 sift-pg-table = { path = "crates/sift-pg-table" }
 sift-pg-f2-storage = { path = "crates/sift-pg-f2-storage" }
 sift-pg-f2-scope = { path = "crates/sift-pg-f2-scope" }
+sift-pg-f2-agg = { path = "crates/sift-pg-f2-agg" }
 sift-sketches = { path = "crates/sift-sketches" }
 sift-codec = { path = "crates/sift-codec" }
 sift-shred = { path = "crates/sift-shred" }

@@ -161,7 +161,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_r3_rs_pull_payload: crate::f2::agg::sink::granule::sift_r3_rs_pull_payload,
     sift_r3_rs_pull_unit: crate::f2::agg::sink::core::sift_r3_rs_pull_unit,
     sift_rs_map_preagg_begin: crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_begin,
-    sift_rs_map_preagg_cover: crate::f2::agg::map::cover::sift_rs_mc_cover,
+    sift_rs_map_preagg_cover: crate::f2::agg::map::cover::sift_rs_map_preagg_cover,
     sift_rs_map_preagg_end: crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_end,
     sift_rs_map_preagg_try_granule: crate::f2::agg::map::cover::sift_rs_mc_try_granule,
     sift_rs_par_run: crate::sys::csys::par_morsel::sift_rs_par_run,
