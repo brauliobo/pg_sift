@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -299,7 +300,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     unsafe {
         ptr::write_bytes(kv_out, 0, 1);
         let kv = &mut *kv_out;
-        if kind == 1 {
+        if kind == SIFT_CELL_INT as i32 {
             crate::f2::storage::granule::core::sift_rs_granule_point_ints(
                 v,
                 col,
@@ -309,7 +310,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
                 &mut kv.isnull,
                 err,
             )
-        } else if kind == 2 {
+        } else if kind == SIFT_CELL_F8 as i32 {
             crate::f2::storage::granule::core::sift_rs_granule_point_f8(
                 v,
                 col,

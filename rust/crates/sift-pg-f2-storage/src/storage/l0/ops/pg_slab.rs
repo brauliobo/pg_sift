@@ -16,7 +16,7 @@ use crate::f2::manifest::mf_rt_aux::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
 use crate::f2::manifest::mf_rt_write::commit_many_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
-use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_op, bl_op_res};
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_op, bl_op_res, l0_batch_rows};
 use crate::f2::storage::build::du_pg::{SiftF2DuReq, du_fast, unit_to_status};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::batch_codec::sift_l0_encode_batches;
@@ -102,7 +102,7 @@ unsafe fn slab_init_page(pg: *mut c_char, gen_num: u64, pid: u32, next: u32) {
 }
 
 unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nrows: u32) {
-    let b_nrows = unsafe { *rec.cast::<u32>() };
+    let b_nrows = unsafe { u32::from(l0_batch_rows(rec)) };
     let b_bytes = unsafe { *rec.cast::<u8>().add(4).cast::<u32>() };
     let b_xmin = unsafe { *rec.cast::<u8>().add(8).cast::<u32>() };
     let mut mp: u32 = 0;
@@ -180,7 +180,7 @@ unsafe fn slab_add_page(
     let m = unsafe { crate::f2::storage::l0::del_ops::pg_leaf::meta_new_inner(rel, guard.cast())? };
     let blk = m.blk;
     let pgen = m.gen_id;
-    let b_nrows = unsafe { *rec.cast::<u32>() };
+    let b_nrows = unsafe { u32::from(l0_batch_rows(rec)) };
     let nr = c.rows + b_nrows;
     let mut mp: u32 = 0;
     let mut fr: u32 = 0;
@@ -271,7 +271,7 @@ unsafe fn slab_place_or_add(
     anchor: u32,
     committed: *mut bool,
 ) -> Result<(), SiftError> {
-    let b_nrows = unsafe { *rec.cast::<u32>() };
+    let b_nrows = unsafe { u32::from(l0_batch_rows(rec)) };
     let b_bytes = unsafe { *rec.cast::<u8>().add(4).cast::<u32>() };
     let mut buf: c_int = 0;
     let mut pg_ptr: *mut c_char = ptr::null_mut();
@@ -556,7 +556,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                             if tv.pd_head != INVALID_BLOCK_NUMBER {
                                 let _ = unsafe { slab_pdel_place(rel, &e, &tv, dels, ndel, 0, x)? };
                             }
-                            let b_nrows = unsafe { *rec0.cast::<u32>() };
+                            let b_nrows = unsafe { u32::from(l0_batch_rows(rec0)) };
                             let b_bytes = unsafe { *rec0.cast::<u8>().add(4).cast::<u32>() };
                             if tv.l0_head == INVALID_BLOCK_NUMBER {
                                 let (nb, _) = unsafe {

@@ -227,6 +227,10 @@ pub unsafe fn bl_blk_open(
     Ok((r.i32s[4], r.p[1].cast()))
 }
 
+pub(crate) unsafe fn l0_batch_rows(batch: *const c_char) -> u16 {
+    unsafe { batch.cast::<u16>().read_unaligned() }
+}
+
 /// Shared L0 slab page batch writer used by both `sift_rs_l0_apply_page` and `slab_place_batch`.
 pub unsafe fn l0_write_batch_to_page(
     page: *mut c_char,
@@ -236,7 +240,7 @@ pub unsafe fn l0_write_batch_to_page(
     chain_rows: u32,
     seal: bool,
 ) {
-    let b_nrows = unsafe { *batch.cast::<u32>() };
+    let b_nrows = unsafe { l0_batch_rows(batch) };
     let used = unsafe { sift_r3_pf_page_get_used(page) };
     assert!(
         (used as usize) + (batch_bytes as usize) <= SIFT_PAGE_PAYLOAD,
@@ -251,7 +255,7 @@ pub unsafe fn l0_write_batch_to_page(
         );
         let nb = data.add(6).cast::<u16>();
         *nb = (*nb).wrapping_add(1);
-        let pr = data.add(16).cast::<u32>();
+        let pr = data.add(16).cast::<u16>();
         *pr = (*pr).wrapping_add(b_nrows);
         let min_x = data.add(24).cast::<u64>();
         let max_x = data.add(32).cast::<u64>();

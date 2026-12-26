@@ -28,7 +28,9 @@ use crate::f2::manifest::fsm_rt_reclaim::{
 use crate::f2::manifest::fsm_rt_slab::{
     alloc_meta_batch_inner, alloc_meta_page_inner, free_meta_batch_inner,
 };
-use crate::f2::manifest::fsm_rt_struct::prepare_struct_tail_inner;
+use crate::f2::manifest::fsm_rt_struct::{
+    prepare_struct_tail_inner, reclaim_struct_batch_inner, struct_release_room_inner,
+};
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_track_alloc;
 use crate::f2::manifest::fsm_slab_sweep::{
     sift_rs_fsm_meta_pool_forget, sift_rs_fsm_meta_pool_set_dry,
@@ -45,7 +47,9 @@ use crate::host::{
 };
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_f2_fsm::wire::{SIFT_FSM_POOL_SPAN, SIFT_FSM_QUEUE_CAP};
+use sift_f2_fsm::wire::{
+    SIFT_FSM_PAGE_CAP, SIFT_FSM_POOL_SPAN, SIFT_FSM_QUEUE_CAP, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES,
+};
 use sift_shm::RelFileLocator;
 const META_POOL_RETRY_EVERY: u32 = 8;
 
@@ -483,6 +487,24 @@ pub(crate) fn alloc_meta_page_top_inner(rel: *mut c_void) -> Result<u32, SiftErr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_meta_page(rel: *mut c_void) -> u32 {
     pg_call_res(rel, || alloc_meta_page_top_inner(rel))
+}
+
+pub(crate) fn prepare_struct_release_inner(rel: *mut c_void, n: c_int) -> Result<(), SiftError> {
+    if struct_release_room_inner(rel, n, true)? {
+        return Ok(());
+    }
+    let mut cg = CtxGuard(CFsmCtx {
+        rel,
+        ..CFsmCtx::default()
+    });
+    unsafe { ctx_lock_inner(&mut cg.0)? };
+    if super::fsm_rt_r3::peek_root(rel)?.struct_blocks + n as u64 > u64::from(SIFT_FSM_POOL_SPAN) {
+        reclaim_struct_batch_inner(&mut cg.0, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES)?;
+    }
+    if n as usize <= SIFT_FSM_PAGE_CAP {
+        prepare_struct_tail_inner(&mut cg.0, n)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn prepare_release_inner(rel: *mut c_void, n: c_int) -> Result<(), SiftError> {

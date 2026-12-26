@@ -22,7 +22,7 @@ use crate::plan::group::driver::{
 use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
-use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
+use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -301,7 +301,7 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             let g = unsafe { &mut *g_ptr };
             if a.flag_a {
                 let n = a.u32_a as usize;
-                let sbytes = n * size_of::<*mut CSiftAggSlot64>();
+                let sbytes = n * size_of::<CAggCodeSlot>();
                 let ebytes = n * size_of::<u32>();
                 g.code_slots = if g.code_slots.is_null() {
                     pg_alloc_cx(ptr::null_mut(), sbytes, 8, false)?.cast()

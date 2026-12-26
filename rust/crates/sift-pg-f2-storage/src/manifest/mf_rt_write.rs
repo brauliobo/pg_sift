@@ -22,7 +22,9 @@ use super::batch::{
     sift_manifest_batch_rewind,
 };
 use super::fsm_rt_reclaim::release_room_inner;
-use super::fsm_rt_release::{prepare_release_inner, reserve_release_inner};
+use super::fsm_rt_release::{
+    prepare_release_inner, prepare_struct_release_inner, reserve_release_inner,
+};
 use super::fsm_rt_struct::{attach_batches_inner, stage_batch_inner, struct_release_room_inner};
 use super::fsm_rt_sweep::sift_fsm_note_orphans;
 use super::mf_io::{
@@ -235,7 +237,10 @@ fn prepare_retire(
         }
     }
     let r = ch.retire.as_deref_mut().expect("retire initialized");
-    if r.structural.used > 0 {
+    if r.structural.count > 0 {
+        prepare_struct_release_inner(rel, r.structural.count)?;
+    }
+    if r.structural.head != INVALID_BLOCK_NUMBER {
         stage_batch(rel, &mut r.structural, created)?;
     }
     if r.payload.used > 0 && r.payload.head != INVALID_BLOCK_NUMBER {
