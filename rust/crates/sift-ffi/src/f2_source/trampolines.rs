@@ -1,0 +1,275 @@
+//! Direct C-ABI `#[unsafe(no_mangle)]` entrypoints backed by `pg_rs_call`,
+//! replacing the `SIFT_RS_CALL` trampolines previously in `src/host_pg/f2_agg_pg_f2as*.c`.
+
+use core::ffi::{c_char, c_void};
+use core::ptr;
+
+pub(crate) use super::trampolines_ext::*;
+
+use sift_abi::HostMemCtx;
+
+use super::agg_datum_sink::sift_r3_rs_f2_agg_sink;
+use super::agg_plan_injective::{
+    sift_r3_rs_agg_preagg_map_injective, sift_r3_rs_agg_scan_morsel_begin,
+    sift_r3_rs_agg_scan_morsel_set_cdview, sift_r3_rs_agg_scan_morsel_stream,
+    sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
+};
+use super::agg_small::{
+    sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache,
+    sift_r3_rs_derived_list_mvcc_cached,
+};
+use super::pg_leaf::CF2Batch;
+use super::preagg_live_elem::sift_r3_rs_preagg_elem_patch_matches_group;
+use super::proj_ctx_key::sift_r3_rs_proj_plan_rest_rows;
+use super::proj_host_store::{
+    sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals,
+    sift_r3_rs_f2_store_par_plan, sift_r3_rs_f2_store_par_stream,
+};
+use super::proj_sort_exec::sift_r3_rs_sort_part_next;
+use crate::agg_core::exec::CSiftGranuleDict;
+use crate::agg_core::exec::f2_proj::CSiftCell;
+use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftAggProjHost;
+use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::r3_f2_pc_ffi::pg_rs_call;
+
+/* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_price_preagg(
+    root: *mut c_void,
+    rel: *mut c_void,
+    base: u32,
+    spec: *mut c_void,
+    scan: *const c_void,
+    groups: f64,
+    input_rows: f64,
+    path: *mut c_void,
+    scale_out: *mut f64,
+) -> f64 {
+    let mut r = 0.0f64;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_agg_price_preagg(
+                root, rel, base, spec, scan, groups, input_rows, path, scale_out, &mut r, eb,
+            )
+        });
+    }
+    r
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_derived_list_mvcc_cached(
+    cache: *mut *mut c_void,
+    cache_cx: *mut HostMemCtx,
+    dlp: *mut c_void,
+    snap: *mut c_void,
+) -> bool {
+    let mut r = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_derived_list_mvcc_cached(cache, cache_cx, dlp, snap, &mut r, eb)
+        });
+    }
+    r
+}
+
+pub(crate) unsafe fn sift_derived_list_close_mvcc_cache(mvcc_cache: *mut c_void) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_derived_list_close_mvcc_cache(mvcc_cache, eb)
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_agg_sink(arg, b, eb));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_scan_plan_stream(
+    s: *mut c_void,
+    r: *const c_void,
+    b: usize,
+    e: *const c_void,
+    a: *mut c_void,
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_agg_scan_plan_stream(s, r, b, e, a, eb)
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_scan_morsel_stream(
+    s: *mut c_void,
+    l: *const c_void,
+    a: *mut c_void,
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_agg_scan_morsel_stream(s, l, a, eb)
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
+    s: *mut c_void,
+    rf: *const c_void,
+    a: *mut c_void,
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_agg_scan_morsel_set_cdview(s, rf, a, eb)
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_scan_plan(s: *mut c_void, r: *const c_void, o: *mut c_void) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_scan_plan(s, r, o, eb));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut c_void, d: *const u64, n: u32) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_agg_scan_morsel_begin(s, d, n, eb)
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_preagg_map_injective(
+    spec: *const c_void,
+    em: *mut c_void,
+    eev: *mut c_void,
+    pipe: *const c_void,
+    dict: *const CSiftGranuleDict,
+    pcx: *mut HostMemCtx,
+    keep: *mut u64,
+) -> bool {
+    let mut r = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_agg_preagg_map_injective(spec, em, eev, pipe, dict, pcx, keep, &mut r, eb)
+        });
+    }
+    r
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    p: *const c_void,
+) -> bool {
+    let mut r = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_preagg_elem_patch_matches_group(o, cd, p, &mut r, eb)
+        });
+    }
+    r
+}
+
+/* ---- proj_host_store / proj_ctx_key / proj_sort_ios / proj_sort_exec ---- */
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_f2_store_par_plan(s, out, eb)
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_store_par_stream(
+    s: *mut c_void,
+    bytes: usize,
+    emit: *const c_void,
+    arg: *mut c_void,
+) -> usize {
+    let mut r = 0usize;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_f2_store_par_stream(s, bytes, emit, arg, &mut r, eb)
+        });
+    }
+    r
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_store_compile_quals(
+    r: *mut c_void,
+    st: *const c_void,
+    q: *const c_void,
+    jq: *mut c_void,
+    cx: *mut HostMemCtx,
+    out: *mut c_void,
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_f2_store_compile_quals(r, st, q, jq, cx.cast(), out.cast(), eb)
+        });
+    }
+}
+
+pub(crate) unsafe extern "C" fn sift_f2_store_bind_quals(
+    r: *mut c_void,
+    st: *const c_void,
+    q: *mut c_void,
+    ec: *mut c_void,
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_f2_store_bind_quals(r, st, q.cast(), ec, eb)
+        });
+    }
+}
+
+pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(
+    h: CSiftAggProjHost,
+    name: *const c_char,
+    all: f64,
+) -> f64 {
+    let mut r = 0.0f64;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_proj_plan_rest_rows((&raw const h).cast(), name, all, &mut r, eb)
+        });
+    }
+    r
+}
+
+pub(crate) unsafe extern "C" fn sift_r3_pg_sort_part_next_cb(
+    arg: *mut c_void,
+    tid: *mut u64,
+    row: *mut *const CSiftCell,
+) -> bool {
+    let mut r = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_sort_part_next(arg, tid, row, &mut r, eb)
+        });
+    }
+    r
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_r3_rs_f2_card_view(relid: u32, is_table: bool) -> *const c_void {
+    let mut ctx = [0u64; 32];
+    unsafe {
+        crate::r3_core_ffi::errctx_extlock::sift_errctx_push(ctx.as_mut_ptr().cast(), relid);
+        let r = crate::f2e_f2agg_ffi::card_mstats::card::sift_f2_agg_card_view(relid, is_table);
+        crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(ctx.as_mut_ptr().cast());
+        r.cast()
+    }
+}

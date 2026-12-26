@@ -1,0 +1,852 @@
+//! Two-level preagg granule folding (`TwoFoldHost` directly in Rust) and granule-try
+//! pipeline (`two_preagg.c`).
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_abi::SiftErrBuf;
+use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
+use sift_f2_agg::two_preagg::fold_engine::{
+    TwoFoldHost, run_emit_reduced, run_fold_cells, run_fold_dist,
+};
+use sift_f2_agg::two_preagg::par_reduce::fill_dense_sel_mask;
+
+use crate::agg_core::exec::CSiftBatchSel;
+use crate::agg_core::exec::gather::sift_gather_width;
+use crate::f2_source::two_core::abi::{
+    CTwoKeyValue, CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_MAX_AGGS, TWO_PDIST_EMPTY,
+    TWO_PDIST_MODE_MASK, TWO_SAGG_C_I32, TWO_STAR_MAX_DIMS, TWO_SVEC_I32, TWO_SVEC_I64,
+    TWO_SVEC_STRVIEW, TWO_VEC_WORDS, agg_class, pag_bins, pag_dist_ref, pag_fact_bins, pag_group,
+    two_preagg_cell_fcnt, vec_cell_size,
+};
+use crate::f2_source::two_core::comp::{
+    two_preagg_lookup_init_mult, two_preagg_lookup_next, two_preagg_lookup_rows,
+};
+use crate::f2_source::two_core::pg::{
+    sift_f2pg_two_chunk_cx, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
+    sift_f2pg_two_gran_dist_read, sift_f2pg_two_pfree, sift_preagg_dist_values,
+};
+use crate::f2_source::two_core::spine::{
+    two_preagg_probe_spine, two_preagg_probe_spine_cached, two_preagg_put_ext_keys,
+    two_preagg_put_month_key,
+};
+use crate::f2_source::two_shared::cache::{two_preagg_dist_cap, two_preagg_month_matches};
+use crate::f2_source::{err_failed, sift_host_pg_mcxt_reset};
+use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
+use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_dist_dvals_grow;
+use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_dict_str_vec;
+use crate::f2e_f2agg_ffi::preagg_elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, sift_agg_preagg_range_set_period_row,
+};
+use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::r3_aex_ffi::group_cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
+use crate::r3_aex_ffi::two_hash::{CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at};
+
+use super::par::{TwoFoldGran, two_preagg_cell_accs, two_preagg_scale_accs};
+
+struct RsTwoFoldHost<'a> {
+    ctx: &'a mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    f: *const TwoFoldGran,
+    red_keys: *const CTwoKeyValue,
+    red_valid: *const u32,
+    red_acc: *const CAggAcc,
+    rows: *const u32,
+    first: [u32; TWO_STAR_MAX_DIMS],
+    sp_rows: *const i64,
+    sp_slot: *mut c_void,
+    scalar_val: i64,
+    cur_vals: *const i64,
+    cur_dict: *const CSiftKeyDict,
+    has_spine: bool,
+    spine_depends_expand: bool,
+    exact_float: bool,
+    err: *mut SiftErrBuf,
+}
+
+impl RsTwoFoldHost<'_> {
+    unsafe fn batch_reset_impl(&mut self) {
+        // SAFETY: `ctx.ev`, `ctx.kv_buf`, `ctx.rvalid` are valid per `two_preagg_ctx_init`.
+        unsafe {
+            if !self.ctx.sp.batch_cx.is_null() {
+                let _ = sift_host_pg_mcxt_reset(self.ctx.sp.batch_cx, self.err);
+            }
+            for c in 0..((*self.ctx.u).nel.max(0) as usize) {
+                ptr::write_bytes(self.ctx.ev[c].valid, 0, TWO_VEC_WORDS);
+            }
+            let nkeys = (*self.ctx.outer_spec).nkeys.max(0) as usize;
+            for i in 0..nkeys {
+                if !self.ctx.kv_buf[i].valid.is_null() {
+                    ptr::write_bytes(self.ctx.kv_buf[i].valid, 0, TWO_VEC_WORDS);
+                }
+            }
+            for i in 0..nkeys {
+                if self.ctx.rpay[i] >= 0 {
+                    self.ctx.rvec[i].all_valid = false;
+                    ptr::write_bytes(self.ctx.rvalid[i], 0, TWO_VEC_WORDS);
+                }
+            }
+        }
+    }
+
+    unsafe fn prep_batch_sel(&mut self, n: u32, bs: &mut CSiftBatchSel) {
+        // SAFETY: `ctx.ev` and `ctx.keyvec` are valid.
+        unsafe {
+            for c in 0..((*self.ctx.u).nel.max(0) as usize) {
+                self.ctx.ev[c].len = n as u16;
+            }
+            for i in 0..((*self.ctx.outer_spec).nkeys.max(0) as usize) {
+                (*self.ctx.keyvec[i]).len = n as u16;
+            }
+            *bs = core::mem::zeroed();
+            bs.n_raw = n as u16;
+            bs.n_active = n as u16;
+            bs.all_active = true;
+            fill_dense_sel_mask(n, &mut bs.mask);
+        }
+    }
+
+    unsafe fn cell_dims(
+        &mut self,
+        grp: &CSiftPreaggGroupHdr,
+        cell: u32,
+        sp_slot: *mut c_void,
+        n: u32,
+    ) {
+        // SAFETY: `self.f`, `self.o`, `self.ctx` are valid.
+        unsafe {
+            let f = &*self.f;
+            let nkeys = (*self.ctx.outer_spec).nkeys.max(0) as usize;
+            let mut staged = if !f.keys.is_null() { f.key_mask } else { 0 };
+            if staged != 0 {
+                if !*f.key_ok.add(cell as usize) {
+                    sift_f2pg_two_err_op(
+                        2,
+                        c"sift: a dictionary code is past its dictionary".as_ptr(),
+                        self.err,
+                    );
+                    return;
+                }
+                let mut src = f.keys.add((cell as usize) * (f.nkeys as usize));
+                let kv = *f.key_valid.add(cell as usize);
+                let mut m = staged;
+                while m != 0 {
+                    let i = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    if ((kv >> (i as u32)) & 1) != 0 {
+                        let dst = &mut *self.ctx.keyvec[i];
+                        let w = vec_cell_size(dst.r#type);
+                        ptr::copy_nonoverlapping(
+                            src.cast::<u8>(),
+                            dst.data.cast::<u8>().add((n as usize) * w),
+                            w,
+                        );
+                        *dst.valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
+                    }
+                    src = src.add(1);
+                }
+            } else {
+                for i in 0..nkeys {
+                    let sd_p = f.shared_dim[i];
+                    if sd_p.is_null() {
+                        continue;
+                    }
+                    let sd = &*sd_p;
+                    if !sd.ok {
+                        sift_f2pg_two_err_op(
+                            2,
+                            c"sift: a dictionary code is past its dictionary".as_ptr(),
+                            self.err,
+                        );
+                        return;
+                    }
+                    staged |= 1u32 << (i as u32);
+                    if sd.valid[cell as usize] != 0 {
+                        let dst = &mut *self.ctx.keyvec[i];
+                        let w = vec_cell_size(dst.r#type);
+                        ptr::copy_nonoverlapping(
+                            (&sd.vals[cell as usize] as *const CTwoKeyValue).cast::<u8>(),
+                            dst.data.cast::<u8>().add((n as usize) * w),
+                            w,
+                        );
+                        *dst.valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
+                    }
+                }
+            }
+            let nel = (*self.ctx.u).nel.max(0) as usize;
+            for c in 0..nel {
+                let d = self.ctx.pb.cdim[c];
+                if d < 0 {
+                    continue;
+                }
+                let mut need = staged == 0;
+                if !need {
+                    let evp = &raw mut self.ctx.ev[c];
+                    for i in 0..nkeys {
+                        if self.ctx.keyvec[i] == evp && ((staged >> (i as u32)) & 1) == 0 {
+                            need = true;
+                            break;
+                        }
+                    }
+                }
+                if !need || ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
+                    continue;
+                }
+                sift_agg_preagg_dict_str_vec(
+                    &raw mut self.ctx.ev[c],
+                    &self.ctx.pb.dict[d as usize],
+                    grp.keys[d as usize],
+                    n,
+                );
+                *self.ctx.ev[c].valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
+            }
+            if !self.ctx.ext.is_null() {
+                two_preagg_put_ext_keys(self.ctx, &*self.o, grp, sp_slot, n, staged, self.err);
+                return;
+            }
+            for i in 0..nkeys {
+                if ((staged >> (i as u32)) & 1) != 0 {
+                    continue;
+                }
+                if (i as c_int) == (*self.ctx.plan).month_key_idx {
+                    let dst = &raw mut self.ctx.kv_buf[i];
+                    two_preagg_put_month_key(self.ctx, grp, dst, n);
+                    continue;
+                }
+                let c = (*self.ctx.plan).key_ecol[i];
+                if c < 0 {
+                    continue;
+                }
+                let d = self.ctx.pb.cdim[c as usize];
+                if self.ctx.kv_buf[i].r#type != TWO_SVEC_I32
+                    || ((grp.dim_null_mask >> (d as u32)) & 1) != 0
+                {
+                    continue;
+                }
+                *self.ctx.kv_buf[i].data.cast::<i32>().add(n as usize) =
+                    grp.keys[d as usize] as i32;
+                *self.ctx.kv_buf[i].valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
+            }
+            if self.ctx.has_period_row {
+                sift_agg_preagg_range_set_period_row(
+                    (*(*self.ctx.u).pipe).dim[self.ctx.range_dim as usize].cast::<c_void>(),
+                    self.ctx.period_row,
+                    self.ctx.rpay.as_ptr(),
+                    (*self.ctx.outer_spec).nkeys,
+                    self.ctx.rvec.as_mut_ptr(),
+                    self.ctx.rvalid.as_mut_ptr(),
+                    n,
+                );
+            }
+        }
+    }
+
+    #[inline]
+    unsafe fn slot_for(&self, sp_idx: u32) -> *mut c_void {
+        if sp_idx != u32::MAX {
+            // SAFETY: `sp_rows` covers `sp_idx`.
+            unsafe {
+                sift_two_hash_slot_at(
+                    self.ctx.sp.hash.cast::<CTwoHash>(),
+                    *self.sp_rows.add(sp_idx as usize),
+                )
+            }
+        } else {
+            self.sp_slot
+        }
+    }
+}
+
+impl TwoFoldHost for RsTwoFoldHost<'_> {
+    #[inline]
+    fn has_err(&self) -> bool {
+        err_failed(self.err)
+    }
+
+    fn batch_reset(&mut self) {
+        // SAFETY: `self.ctx` is valid.
+        unsafe { self.batch_reset_impl() };
+    }
+
+    fn emit_cells(&mut self, n: u32) {
+        // SAFETY: `self.ctx` is valid.
+        unsafe {
+            let mut bs = core::mem::zeroed();
+            self.prep_batch_sel(n, &mut bs);
+            if bs.n_active > 0 {
+                let _ = sift_rs_cells_update(
+                    self.ctx.outer_group.cast(),
+                    &bs,
+                    0,
+                    false,
+                    self.ctx.keyvec.as_ptr().cast(),
+                    ptr::null(),
+                    self.ctx.acc.cast(),
+                    0,
+                    ptr::null(),
+                    self.err,
+                );
+            }
+        }
+    }
+
+    fn emit_dist_batch(&mut self, aggs: &[i32], n: u32) {
+        // SAFETY: `self.ctx` and `aggs` are valid.
+        unsafe {
+            let mut bs = core::mem::zeroed();
+            self.prep_batch_sel(n, &mut bs);
+            self.ctx.dv.len = n as u16;
+            let dvp = &raw mut self.ctx.dv;
+            for &a in aggs {
+                *self.ctx.argvec.add(a as usize) = dvp;
+            }
+            if bs.n_active > 0 {
+                let _ = sift_rs_cells_dist_update(
+                    self.ctx.outer_group.cast(),
+                    aggs.as_ptr(),
+                    aggs.len() as c_int,
+                    &bs,
+                    0,
+                    false,
+                    self.ctx.keyvec.as_ptr().cast(),
+                    self.ctx.argvec.cast(),
+                    ptr::null_mut(),
+                    0,
+                    self.err,
+                );
+            }
+            for &a in aggs {
+                *self.ctx.argvec.add(a as usize) = ptr::null_mut();
+            }
+        }
+    }
+
+    fn clear_period_row(&mut self) {
+        self.ctx.has_period_row = false;
+    }
+
+    fn copy_reduced_group(&mut self, g: u32, n: u32) {
+        // SAFETY: `red_valid`, `red_keys`, `red_acc` cover `g`.
+        unsafe {
+            let nkeys = (*self.ctx.outer_spec).nkeys.max(0) as usize;
+            let naggs = (*self.ctx.outer_spec).naggs.max(0) as usize;
+            let kv = *self.red_valid.add(g as usize);
+            for i in 0..nkeys {
+                if ((kv >> (i as u32)) & 1) != 0 {
+                    let dst = &mut *self.ctx.keyvec[i];
+                    let w = vec_cell_size(dst.r#type);
+                    ptr::copy_nonoverlapping(
+                        self.red_keys.add((g as usize) * nkeys + i).cast::<u8>(),
+                        dst.data.cast::<u8>().add((n as usize) * w),
+                        w,
+                    );
+                    *dst.valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
+                }
+            }
+            ptr::copy_nonoverlapping(
+                self.red_acc.add((g as usize) * naggs),
+                self.ctx.acc.add((n as usize) * naggs),
+                naggs,
+            );
+        }
+    }
+
+    fn match_cell(&mut self, c: u32, cmatch_out: &mut u32) -> bool {
+        self.rows = ptr::null();
+        // SAFETY: `self.f`, `self.cd`, `self.o`, `self.ctx` are valid.
+        unsafe {
+            let f = &*self.f;
+            if !*f.pass.add(c as usize) {
+                return false;
+            }
+            let grp_p = pag_group(&*self.cd, f.gran.cells, c);
+            *cmatch_out = 1;
+            if !f.month_count.is_null() {
+                *cmatch_out = *f.month_count.add(c as usize);
+                self.rows = f.month_rows.add((c as usize) * (f.month_stride as usize));
+            } else if f.use_month_cells {
+                self.rows = self.ctx.match_rows;
+                if !two_preagg_month_matches(
+                    self.ctx,
+                    &f.bind,
+                    grp_p,
+                    self.ctx.match_rows,
+                    cmatch_out,
+                ) {
+                    return false;
+                }
+            } else if self.ctx.range_dim >= 0 && f.nmatch > 0 {
+                *cmatch_out = f.nmatch;
+                self.rows = f.matches;
+            }
+            if !f.lookup.is_null() {
+                self.first = *f.lookup.add(c as usize);
+            } else if !two_preagg_lookup_rows(self.ctx, &f.bind, &*self.o, &*grp_p, &mut self.first)
+            {
+                return false;
+            }
+            two_preagg_lookup_init_mult(self.ctx, &self.first);
+            true
+        }
+    }
+
+    fn spine_probe_cached(&mut self, c: u32) -> Option<u32> {
+        if !self.ctx.sp.spine_cache_ok {
+            return None;
+        }
+        let mut n = 0u32;
+        // SAFETY: `self.cd`, `self.f`, `self.o` are valid.
+        unsafe {
+            let grp = &*pag_group(&*self.cd, (*self.f).gran.cells, c);
+            if two_preagg_probe_spine_cached(
+                self.ctx,
+                &*self.o,
+                grp,
+                &mut self.sp_rows,
+                &mut n,
+                self.err,
+            ) {
+                Some(n)
+            } else {
+                None
+            }
+        }
+    }
+
+    fn spine_probe_begin(&mut self, c: u32) {
+        // SAFETY: `self.cd`, `self.f`, `self.o` are valid.
+        unsafe {
+            let grp = &*pag_group(&*self.cd, (*self.f).gran.cells, c);
+            two_preagg_probe_spine(self.ctx, &*self.o, grp, self.err);
+        }
+    }
+
+    fn spine_probe_next(&mut self) -> bool {
+        self.sp_slot = ptr::null_mut();
+        // SAFETY: `self.ctx.sp.hash` is valid.
+        unsafe {
+            let _ = sift_rs_two_hash_next(
+                self.ctx.sp.hash.cast::<CTwoHash>(),
+                &mut self.sp_slot,
+                self.err,
+            );
+        }
+        !self.sp_slot.is_null()
+    }
+
+    fn set_period_idx(&mut self, p: u32) {
+        if !self.rows.is_null() {
+            self.ctx.has_period_row = true;
+            // SAFETY: `self.rows` covers `p`.
+            self.ctx.period_row = unsafe { *self.rows.add(p as usize) };
+        }
+    }
+
+    fn lookup_next(&mut self) -> bool {
+        // SAFETY: `self.ctx` and `self.first` are valid.
+        unsafe { two_preagg_lookup_next(self.ctx, &self.first) }
+    }
+
+    fn has_spine(&self) -> bool {
+        self.has_spine
+    }
+
+    fn spine_depends_expand(&self) -> bool {
+        self.spine_depends_expand
+    }
+
+    fn push_cell_row(&mut self, c: u32, spine_idx: u32, n: u32) {
+        // SAFETY: `self.cd`, `self.f`, `self.ctx` are valid.
+        unsafe {
+            let f = &*self.f;
+            let grp_p = pag_group(&*self.cd, f.gran.cells, c);
+            let slot = self.slot_for(spine_idx);
+            self.cell_dims(&*grp_p, c, slot, n);
+            if err_failed(self.err) {
+                return;
+            }
+            let naggs = (*self.ctx.outer_spec).naggs as usize;
+            let dst = self.ctx.acc.add((n as usize) * naggs);
+            let ok = if f.acc.is_null() {
+                let zm = if f.null_sub_zero_mask.is_null() {
+                    0
+                } else {
+                    *f.null_sub_zero_mask.add(c as usize)
+                };
+                two_preagg_cell_accs(
+                    self.ctx,
+                    &self.ctx.pb,
+                    &self.ctx.comp_ix,
+                    self.cd,
+                    grp_p,
+                    zm,
+                    self.exact_float,
+                    dst,
+                )
+            } else if *f.acc_ok.add(c as usize) {
+                ptr::copy_nonoverlapping(f.acc.add((c as usize) * naggs), dst, naggs);
+                true
+            } else {
+                false
+            };
+            if !ok {
+                sift_f2pg_two_err_op(1, ptr::null(), self.err);
+                return;
+            }
+            if self.ctx.lookup_mult > 1 {
+                two_preagg_scale_accs(self.ctx, dst, self.ctx.lookup_mult, self.err);
+            }
+        }
+    }
+
+    fn push_dist_chunk(&mut self, c: u32, spine_idx: u32, n: u32, val_off: u32, take: u32) {
+        // SAFETY: `self.cd`, `self.f`, `self.ctx`, `self.cur_vals` are valid.
+        unsafe {
+            let f = &*self.f;
+            let grp_p = pag_group(&*self.cd, f.gran.cells, c);
+            let slot = self.slot_for(spine_idx);
+            self.cell_dims(&*grp_p, c, slot, n);
+            if err_failed(self.err) {
+                return;
+            }
+            let vals = self.cur_vals.add(val_off as usize);
+            if take > 1 {
+                let nkeys = (*self.ctx.outer_spec).nkeys.max(0) as usize;
+                for k in 0..nkeys {
+                    let v = &mut *self.ctx.keyvec[k];
+                    let w = sift_gather_width(v.r#type);
+                    if ((*v.valid.add((n as usize) >> 6) >> (n & 63)) & 1) == 0 {
+                        continue;
+                    }
+                    let src_b = v.data.cast::<u8>().add((n as usize) * w);
+                    for r in (n + 1)..(n + take) {
+                        ptr::copy_nonoverlapping(
+                            src_b,
+                            v.data.cast::<u8>().add((r as usize) * w),
+                            w,
+                        );
+                        *v.valid.add((r as usize) >> 6) |= 1u64 << (r & 63);
+                    }
+                }
+            }
+            if self.ctx.dv.r#type == TWO_SVEC_I64 {
+                ptr::copy_nonoverlapping(
+                    vals,
+                    self.ctx.dv.data.cast::<i64>().add(n as usize),
+                    take as usize,
+                );
+            } else if self.ctx.dv.r#type == TWO_SVEC_I32 {
+                let dst = self.ctx.dv.data.cast::<i32>().add(n as usize);
+                for v in 0..(take as usize) {
+                    *dst.add(v) = *vals.add(v) as i32;
+                }
+            } else {
+                for v in 0..(take as usize) {
+                    sift_agg_preagg_dict_str_vec(
+                        &raw mut self.ctx.dv,
+                        self.cur_dict,
+                        *vals.add(v),
+                        n + (v as u32),
+                    );
+                }
+            }
+        }
+    }
+
+    fn dist_set_vtype(&mut self, vtype: u32) {
+        self.ctx.dv.r#type = vtype;
+    }
+
+    fn dist_zone_const(&mut self, agg_j: usize) -> Option<i64> {
+        // SAFETY: `dist_zones[agg_j]` and `o.gd` are valid for zone-const dist aggs.
+        unsafe {
+            let offer = &*self.o;
+            let z = &*self.ctx.pb.dist_zones[agg_j].add(offer.g as usize);
+            let nrows = crate::f2e_f2agg_ffi::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
+            if z.nnull == nrows {
+                None
+            } else {
+                Some(z.lo_bits as i64)
+            }
+        }
+    }
+
+    fn dist_prepare_list(&mut self, agg_j: usize) -> u32 {
+        let cap = two_preagg_dist_cap(&self.ctx.pb, agg_j);
+        // SAFETY: `self.f` and `self.ctx.acc` are valid.
+        unsafe {
+            if (*self.f).sets.is_null() {
+                let cx = sift_f2pg_two_chunk_cx(self.ctx.acc.cast::<c_void>());
+                sift_agg_preagg_dist_dvals_grow(
+                    cx,
+                    &mut self.ctx.dvals,
+                    &mut self.ctx.dvals_cap,
+                    cap,
+                );
+            }
+        }
+        cap
+    }
+
+    fn dist_prep_scalar_cell(
+        &mut self,
+        c: u32,
+        mode: u8,
+        d: i32,
+        has_bin: bool,
+        bin_mask: u8,
+        zval: i64,
+    ) -> bool {
+        // SAFETY: `self.cd`, `self.f`, `self.ctx` are valid.
+        unsafe {
+            let cdr = &*self.cd;
+            let grp_p = pag_group(cdr, (*self.f).gran.cells, c);
+            let grp = &*grp_p;
+            if mode == TWO_DIST_SRC_DIM && ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
+                return false;
+            }
+            if has_bin {
+                let bins = if self.ctx.pb.is_list {
+                    &*pag_fact_bins(cdr, grp_p)
+                } else {
+                    &*pag_bins(cdr, grp_p)
+                };
+                if two_bin_count_sum(
+                    bins,
+                    bin_mask,
+                    two_preagg_cell_fcnt(cdr, &self.ctx.pb, grp_p),
+                ) == 0
+                {
+                    return false;
+                }
+            }
+            self.scalar_val = if mode == TWO_DIST_SRC_DIM {
+                grp.keys[d as usize]
+            } else {
+                zval
+            };
+            self.cur_vals = &raw const self.scalar_val;
+            self.cur_dict = ptr::null();
+            if mode == TWO_DIST_SRC_DIM {
+                let na = (*self.ctx.plan).naggs.max(0) as usize;
+                for k in 0..na {
+                    if self.ctx.pb.dist_mode[k] == TWO_DIST_SRC_DIM && self.ctx.pb.dist[k] == d {
+                        self.cur_dict = if self.ctx.pb.dist_str[k] {
+                            &raw const self.ctx.pb.dict[d as usize]
+                        } else {
+                            ptr::null()
+                        };
+                        break;
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    fn dist_prep_list_cell(&mut self, c: u32, d: i32, bin: i32, is_str: bool, cap: u32) -> u32 {
+        // SAFETY: `self.cd`, `self.f`, `self.ctx` are valid.
+        unsafe {
+            let cdr = &*self.cd;
+            let f = &*self.f;
+            let grp_p = pag_group(cdr, f.gran.cells, c);
+            let dref = &*pag_dist_ref(cdr, grp_p, d, bin);
+            if (dref.mode & TWO_PDIST_MODE_MASK) == TWO_PDIST_EMPTY {
+                return 0;
+            }
+            let slot = f.set_slot[d as usize][bin as usize];
+            let n = if slot >= 0 && !f.shared_dist[slot as usize].is_null() {
+                let sd = &*f.shared_dist[slot as usize];
+                let set = &sd.sets[c as usize];
+                self.cur_vals = sd.values.as_ptr().add(set.offset as usize);
+                if set.count == u32::MAX {
+                    sift_f2pg_two_err_op(
+                        2,
+                        c"sift: a list of distinct values is longer than its bytes".as_ptr(),
+                        self.err,
+                    );
+                    return 0;
+                }
+                set.count
+            } else if !f.sets.is_null() {
+                let set = &*f
+                    .sets
+                    .add((c as usize) * (f.nsets as usize) + (slot as usize));
+                self.cur_vals = f.values.add(set.offset as usize);
+                if set.count == u32::MAX {
+                    sift_f2pg_two_err_op(
+                        2,
+                        c"sift: a list of distinct values is longer than its bytes".as_ptr(),
+                        self.err,
+                    );
+                    return 0;
+                }
+                set.count
+            } else {
+                let mut read: *mut u8 = ptr::null_mut();
+                let bytes = if dref.len != 0 {
+                    if !f.dist_bytes.is_null() {
+                        f.dist_bytes
+                            .add((u64::from(dref.off) - f.dist_off) as usize)
+                    } else {
+                        read = sift_f2pg_two_gran_dist_read(f.gran.rel, &f.gran, dref, self.err);
+                        if err_failed(self.err) {
+                            return 0;
+                        }
+                        read as *const u8
+                    }
+                } else {
+                    ptr::null()
+                };
+                let cnt = sift_preagg_dist_values(dref, bytes, self.ctx.dvals, cap);
+                if !read.is_null() {
+                    sift_f2pg_two_pfree(read.cast::<c_void>());
+                }
+                self.cur_vals = self.ctx.dvals;
+                cnt
+            };
+            if n > cap {
+                sift_f2pg_two_err_op(
+                    2,
+                    c"sift: a set of distinct values names more codes than its dictionary holds"
+                        .as_ptr(),
+                    self.err,
+                );
+                return 0;
+            }
+            self.cur_dict = if is_str {
+                &raw const self.ctx.pb.ddict[d as usize]
+            } else {
+                ptr::null()
+            };
+            n
+        }
+    }
+}
+
+pub(crate) unsafe fn two_preagg_emit_reduced(
+    ctx: &mut CTwoPreaggCtx,
+    keys: *const CTwoKeyValue,
+    valid: *const u32,
+    acc: *const CAggAcc,
+    ngroups: u32,
+    err: *mut SiftErrBuf,
+) {
+    let exact_float = unsafe { sift_f2pg_two_exact_float() };
+    let mut host = RsTwoFoldHost {
+        ctx,
+        o: ptr::null(),
+        cd: ptr::null(),
+        f: ptr::null(),
+        red_keys: keys,
+        red_valid: valid,
+        red_acc: acc,
+        rows: ptr::null(),
+        first: [0; TWO_STAR_MAX_DIMS],
+        sp_rows: ptr::null(),
+        sp_slot: ptr::null_mut(),
+        scalar_val: 0,
+        cur_vals: ptr::null(),
+        cur_dict: ptr::null(),
+        has_spine: false,
+        spine_depends_expand: false,
+        exact_float,
+        err,
+    };
+    run_emit_reduced(&mut host, ngroups);
+}
+
+impl<'a> RsTwoFoldHost<'a> {
+    fn new_for_gran(
+        ctx: &'a mut CTwoPreaggCtx,
+        o: *const CSiftF2GranOffer,
+        cd: *const CSiftPreaggCubeDesc,
+        f: *const TwoFoldGran,
+        err: *mut SiftErrBuf,
+    ) -> Self {
+        let has_spine = !ctx.sp.hash.is_null();
+        let spine_depends_expand = ctx.sp.spine_depends_expand;
+        let exact_float = unsafe { sift_f2pg_two_exact_float() };
+        Self {
+            ctx,
+            o,
+            cd,
+            f,
+            red_keys: ptr::null(),
+            red_valid: ptr::null(),
+            red_acc: ptr::null(),
+            rows: ptr::null(),
+            first: [0; TWO_STAR_MAX_DIMS],
+            sp_rows: ptr::null(),
+            sp_slot: ptr::null_mut(),
+            scalar_val: 0,
+            cur_vals: ptr::null(),
+            cur_dict: ptr::null(),
+            has_spine,
+            spine_depends_expand,
+            exact_float,
+            err,
+        }
+    }
+}
+
+pub(crate) unsafe fn two_preagg_fold_cells(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    f: *const TwoFoldGran,
+    err: *mut SiftErrBuf,
+) {
+    let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
+    // SAFETY: `f` covers `nsel` entries in `sel`.
+    let sel_s = unsafe { core::slice::from_raw_parts((*f).sel, (*f).nsel as usize) };
+    let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, err);
+    run_fold_cells(&mut host, sel_s, has_period);
+}
+
+pub(crate) unsafe fn two_preagg_fold_dist(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    f: *const TwoFoldGran,
+    err: *mut SiftErrBuf,
+) {
+    // SAFETY: `ctx`, `cd`, `f` are valid.
+    unsafe {
+        let pb = ctx.pb;
+        let cdr = &*cd;
+        let nb = if cdr.bin_meas != 0 { 6 } else { 1 };
+        let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
+        let mut vtypes = [0u32; TWO_MAX_AGGS];
+        let mut has_bins = [false; TWO_MAX_AGGS];
+        for k in 0..na {
+            vtypes[k] = if pb.dist_str[k] {
+                TWO_SVEC_STRVIEW
+            } else if agg_class((*(*ctx.outer_spec).agg.add(k)).arg.typid) == TWO_SAGG_C_I32 {
+                TWO_SVEC_I32
+            } else {
+                TWO_SVEC_I64
+            };
+            has_bins[k] = (*ctx.plan).agg[k].has_bin;
+        }
+        let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
+        let sel_s = core::slice::from_raw_parts((*f).sel, (*f).nsel as usize);
+        let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, err);
+        run_fold_dist(
+            &mut host,
+            sel_s,
+            nb,
+            cdr.bin_meas,
+            has_period,
+            &pb.dist_mode[..na],
+            &pb.dist[..na],
+            &pb.dist_str[..na],
+            &vtypes[..na],
+            &has_bins[..na],
+            &pb.bin_mask[..na],
+        );
+    }
+}
+
+pub(crate) use super::try_gran_exec::*;

@@ -5,11 +5,12 @@ pub(crate) mod pg;
 
 #[cfg(feature = "host-pg")]
 pub mod agg1_exec_ffi;
+pub mod agg_core;
 #[cfg(feature = "host-pg")]
-pub mod agg2_planner_ffi;
+pub use agg_core::plan as agg2_planner_ffi;
 #[cfg(feature = "host-pg")]
 pub mod agg_core_b_ffi;
-pub mod agg_exec_f2_ffi;
+pub use agg_core::exec as agg_exec_f2_ffi;
 pub mod agg_plan_ffi;
 #[cfg(feature = "host-pg")]
 pub mod agg_plan_pl_rest_ffi;
@@ -17,11 +18,12 @@ pub mod agg_plan_pl_rest_ffi;
 pub mod agg_pwt_ffi;
 pub mod alloc;
 pub mod am_table_ffi;
+pub mod bm25;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod bm25_avx2;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod bm25_avx512;
-pub mod bm25_engine;
+pub use bm25 as bm25_engine;
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod bm25_neon;
 mod bm25_scalar;
@@ -32,6 +34,8 @@ pub mod codec;
 pub mod codec_policy;
 pub mod core_runtime;
 pub mod f1_tbl_dml_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2_source;
 pub mod f2_store;
 #[cfg(feature = "host-pg")]
 pub use f2_store::compat::derived_compact as f2_derived_compact_ffi;
@@ -52,15 +56,15 @@ pub mod f2d_storage_ffi;
 pub mod f2e_f2agg_ffi;
 #[cfg(feature = "host-pg")]
 pub mod f2f_scope_unnest_ffi;
-pub mod flip1_bm25;
+pub use bm25 as flip1_bm25;
 pub mod flip2_f1;
 pub use f2_store::compat::flip3 as flip3_f2_storage;
 #[cfg(feature = "host-pg")]
 pub mod flip4_table_f2;
 #[cfg(feature = "host-pg")]
-pub mod flip5_agg_exec;
+pub use agg_core::exec as flip5_agg_exec;
 #[cfg(feature = "host-pg")]
-pub mod flip6_planner;
+pub use agg_core::plan as flip6_planner;
 pub mod flip7_core_root;
 pub mod guard;
 pub mod hll_ffi;
@@ -72,15 +76,15 @@ pub mod kll_wire;
 pub mod maint_pg_ffi;
 pub mod plan_cache_ffi;
 #[cfg(feature = "host-pg")]
-pub mod plan_pg_ffi;
+pub use agg_core::plan as plan_pg_ffi;
 pub mod planner_ir_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_aex_ffi;
-pub mod r3_agv_ffi;
+pub use agg_core::exec as r3_agv_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_ajsp_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_apc_ffi;
+pub use agg_core::plan as r3_apc_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_apv_ffi;
 pub mod r3_bm25_ffi;
@@ -100,9 +104,9 @@ pub mod r3_f2_fm_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_f2_gp_ffi;
 #[cfg(feature = "host-pg")]
-pub use f2_store::compat::pc as r3_f2_pc_ffi;
+pub use f2_source as r3_f2as_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_f2as_ffi;
+pub use f2_store::compat::pc as r3_f2_pc_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_f2su_ffi;
 #[cfg(feature = "host-pg")]
@@ -148,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBu
         })?;
         sift_simd::rebind(cpu_ref);
         shred::rebind_like_simd();
-        bm25_engine::rebind_bm25_simd();
+        bm25::rebind_bm25_simd();
         Ok(())
     })
 }
@@ -163,6 +167,6 @@ pub unsafe extern "C" fn sift_rs_cpu_rebind(cpu: *const SiftRsCpu) {
     if let Some(cpu_ref) = unsafe { cpu.as_ref() } {
         sift_simd::rebind(cpu_ref);
         shred::rebind_like_simd();
-        bm25_engine::rebind_bm25_simd();
+        bm25::rebind_bm25_simd();
     }
 }
