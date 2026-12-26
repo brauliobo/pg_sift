@@ -34,10 +34,16 @@ pub mod c_host;
 pub mod codec;
 pub mod codec_policy;
 pub use sys::compat::core_runtime;
-pub(crate) mod f1_dml;
-pub use f1_dml::compat as f1_tbl_dml_ffi;
+pub(crate) mod f1;
+pub(crate) use f1::compat::f1_dml;
+pub use f1::compat::f1_tbl_dml_ffi;
 pub(crate) mod f2;
+#[cfg(feature = "host-pg")]
+pub use agg_core::exec as flip5_agg_exec;
+#[cfg(feature = "host-pg")]
+pub use agg_core::plan as flip6_planner;
 pub use bm25 as flip1_bm25;
+pub use f1::compat::flip2_f1;
 #[cfg(feature = "host-pg")]
 pub use f2::agg::compat::f2_source;
 #[cfg(feature = "host-pg")]
@@ -61,15 +67,10 @@ pub use f2::storage as f2_store;
 pub use f2::storage::compat::derived_compact as f2_derived_compact_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::f2d_storage_ffi;
+pub use f2::storage::compat::flip3 as flip3_f2_storage;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::part_l0 as f2_part_l0_ffi;
 pub use f2::storage::compat::storage as f2_storage;
-pub mod flip2_f1;
-#[cfg(feature = "host-pg")]
-pub use agg_core::exec as flip5_agg_exec;
-#[cfg(feature = "host-pg")]
-pub use agg_core::plan as flip6_planner;
-pub use f2::storage::compat::flip3 as flip3_f2_storage;
 pub use sys::compat::flip7_core_root;
 #[cfg(feature = "host-pg")]
 pub use table::compat::f2 as flip4_table_f2;
@@ -98,21 +99,21 @@ pub use agg_core::plan as r3_apc_ffi;
 pub mod r3_apv_ffi;
 pub use col::compat as r3_col_ffi;
 #[cfg(feature = "host-pg")]
-pub use sys::compat::r3_core_ffi;
+pub(crate) use f1::compat::r3_f1_bm_ffi;
 #[cfg(feature = "host-pg")]
-pub use sys::compat::r3_csys_ffi;
+pub(crate) use f1::compat::r3_f1_ct_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_f1_bm_ffi;
-#[cfg(feature = "host-pg")]
-pub mod r3_f1_ct_ffi;
-#[cfg(feature = "host-pg")]
-pub mod r3_f1_ws_ffi;
+pub(crate) use f1::compat::r3_f1_ws_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::agg::compat::f2_source as r3_f2as_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::pc as r3_f2_pc_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::r3_f2_gp_ffi;
+#[cfg(feature = "host-pg")]
+pub use sys::compat::r3_core_ffi;
+#[cfg(feature = "host-pg")]
+pub use sys::compat::r3_csys_ffi;
 #[cfg(feature = "host-pg")]
 pub use table::compat::r3_tbl2 as r3_tbl2_ffi;
 pub mod shred;

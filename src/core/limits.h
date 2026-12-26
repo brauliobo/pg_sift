@@ -88,16 +88,16 @@
 	  "one segment dictionary", "the unit stores its strings inline", "-", 1) \
 	X(owner_run, "OWNER_RUN", "rust/crates/sift-f2-manifest/src/owners_ops.rs", 256, "edits", \
 	  "packed slot changes per sorted run", "merge runs from temporary files", "-", 1) \
-	X(par_build_rows, "PAR_BUILD_ROWS", "rust/crates/sift-ffi/src/r3_f1_bm_ffi/build/pg_par_build.rs", 150000, "rows", \
+	X(par_build_rows, "PAR_BUILD_ROWS", "rust/crates/sift-ffi/src/f1/build/pg_par_build.rs", 150000, "rows", \
 	  "rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table)", \
 	  "fewer workers are launched, down to the build of the leader alone: one segment", "max_parallel_maintenance_workers, the parallel_workers option of the table", 1) \
-	X(pre_census_units, "-", "rust/crates/sift-ffi/src/r3_f1_bm_ffi/root/rel_cache.rs", 16, "units", \
+	X(pre_census_units, "-", "rust/crates/sift-ffi/src/f1/root/rel_cache.rs", 16, "units", \
 	  "units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment)", \
 	  "the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole", "-", 1) \
 	X(dict_lookup_min, "CDICT_LOOKUP_MIN", "col/f1/seg_write/int.h", 1024, "strings", \
 	  "strings a segment dictionary needs before it is written in blocks (and with the codes in byte order for a lookup structure), so that a fetch or a lookup reads it in place (column format minor 14)", \
 	  "the dictionary is written in the compact form and a fetch or a lookup loads it whole", "dict_lookup option", 1) \
-	X(dict_tsig_min, "CDICT_TSIG_MIN_KB", "rust/crates/sift-ffi/src/r3_f1_bm_ffi/seg_write/dict.rs", 1024, "kB", \
+	X(dict_tsig_min, "CDICT_TSIG_MIN_KB", "rust/crates/sift-ffi/src/f1/seg_write/dict.rs", 1024, "kB", \
 	  "bytes of the strings a segment dictionary in blocks needs before it is written with a trigram signature of each block, once the dictionary of its leaf, scaled to the index, no longer fits the parsed ones a backend keeps (dict_cache_kb), so that a substring test reads the blocks that may hold the part and not all of them (column format minor 29)", \
 	  "no signature: a substring test reads every block of the dictionary", "-", 1) \
 	X(lst_min_units, "LST_MIN_UNITS", "col/f1/seg_write/int.h", 64, "units", \
@@ -106,7 +106,7 @@
 	X(mirror_bytes, "SEG_MIRROR_BYTES", "col/f1/seg_write/int.h", 6144, "bytes", \
 	  "bytes of the header page of a segment that keep a copy of the small structures a plan and a first read of the segment open (the schema and the unit directory, the point directories, the order headers, the headers of the pre-aggregates), so that they cost no pages of their own", \
 	  "no copy: each of them is read from its own page of the segment", "-", 1) \
-	X(lst_share_div, "LST_SHARE_DIV", "rust/crates/sift-ffi/src/r3_f1_bm_ffi/seg_write/finish.rs", 33, "1/n of a segment", \
+	X(lst_share_div, "LST_SHARE_DIV", "rust/crates/sift-ffi/src/f1/seg_write/finish.rs", 33, "1/n of a segment", \
 	  "the share of its segment a leaf statistics block may take: a segment whose block would take more than 1/n of its bytes (3% at 33; units of a few rows and many leaves) keeps none", \
 	  "no statistics block: the plan reads the zone arrays of the segment", "-", 1) \
 	X(int_digits, "SIFT_COL_MAX_SCALE", "col/api/leaf.h", SIFT_COL_MAX_SCALE, "digits", \
@@ -156,7 +156,7 @@
 	X(eset_rows, "SIFT_ESET_ROWS", "col/f1/spool.h", SIFT_ESET_ROWS, "entries", \
 	  "the entries of one order array that a segment writer keeps in memory (16 bytes each, a leaf holds the entries of its values and of its NULL rows apart) before it writes them to a temp file as a sorted run", \
 	  "none: past it the entries go to temp files (an error only from temp_file_limit or a full disk)", "-", 1) \
-	X(wide_dict_bytes, "-", "rust/crates/sift-ffi/src/f1_dml/reader_io.rs", 1073741823, "bytes", \
+	X(wide_dict_bytes, "-", "rust/crates/sift-ffi/src/f1/dml/reader_io.rs", 1073741823, "bytes", \
 	  "the distinct values of a wide column (a numeric past 18 digits, an unconstrained numeric, money, an interval) in the rows of one unit of a sift_table, as the scan keeps them to compare and group", \
 	  "ERROR 54000 naming the column", "-", 1) \
 	X(max_segments, "SIFT_DIR_POLICY_MAX", "core/f1/page.h", SIFT_DIR_POLICY_MAX, "segments", \
@@ -176,7 +176,7 @@
 	  "prefix_index option", "option rejected at CREATE INDEX", "prefix_index option", 1) \
 	X(write_buffer_kb, "SIFT_DEFAULT_WRITE_BUFFER_LIMIT", "core/sift.h", SIFT_DEFAULT_WRITE_BUFFER_LIMIT, "kB", \
 	  "default write buffer; a sift_table row that does not fit it is accepted with sift.table_wide_rows (on)", "ERROR 54000 for a larger sift_table row only when sift.table_wide_rows is off (on, the default: up to 1 GB)", "sift.table_wide_rows", 1) \
-	X(table_vblocks, "-", "rust/crates/sift-ffi/src/f1_dml/load_exec.rs", 4294967294, "blocks", \
+	X(table_vblocks, "-", "rust/crates/sift-ffi/src/f1/dml/load_exec.rs", 4294967294, "blocks", \
 	  "virtual blocks of TIDs of a sift_table, never reused (sift.table_space: vblocks_left)", "ERROR 54000, VACUUM FULL renumbers them", "-", 1) \
 	X(query_bytes, "SIFT_QUERY_MAX_BYTES", "bm25/query/query.h", SIFT_QUERY_MAX_BYTES, "bytes", \
 	  "length of a search query", "ERROR 54000", "-", 1) \
@@ -243,7 +243,7 @@
 	X(rollup_workers, "ROLLUP_WORKERS", "host_pg/f1_pg_store_ops.c", 8, "databases", \
 	  "databases with a rollup refresh worker running", \
 	  "no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session", "-", 1) \
-	X(par_build_workers, "PAR_MAX_WORKERS", "rust/crates/sift-ffi/src/r3_f1_bm_ffi/build/pg_par_build.rs", 15, "workers", \
+	X(par_build_workers, "PAR_MAX_WORKERS", "rust/crates/sift-ffi/src/f1/build/pg_par_build.rs", 15, "workers", \
 	  "workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16)", \
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
 	X(blob_keep_min, "BLOB_KEEP_MIN", "rust/crates/sift-ffi/src/bm25/posting_api.rs", 8192, "bytes", \

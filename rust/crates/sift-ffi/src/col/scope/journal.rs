@@ -26,7 +26,7 @@ pub(super) const ACCESS_SHARE_LOCK: i64 = 1;
 
 /// C-ABI mirror of `SiftConnStamp` (`src/col/api/meta.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftConnStampC {
     pub lineage: u64,
     pub xmin: u32,

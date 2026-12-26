@@ -390,8 +390,6 @@ unsafe extern "C" {
 
     // ---- Untouched C-module functions & globals ----
     pub(crate) static mut sift_catalog_state: c_int;
-    pub(crate) fn sift_col_track_init();
-    pub(crate) fn sift_col_track_dropping(indexid: u32, heapid: u32, concurrent: bool);
     pub(crate) fn sift_tbl_is_table(rel: *mut c_void) -> bool;
     pub(crate) static sift_f2_inspect_ops: u8;
     pub(crate) static sift_f1_table_inspect_ops: u8;
@@ -408,6 +406,8 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_segfmt: c_int;
 }
+
+pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};
 
 pub(crate) use crate::f2::preagg::derived_maint_api::maint_step::sift_derived_wants_restart;
 pub(crate) use crate::f2::preagg::pdl_pg::derived_am::{

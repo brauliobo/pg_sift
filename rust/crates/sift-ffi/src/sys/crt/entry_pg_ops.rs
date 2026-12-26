@@ -15,6 +15,12 @@ pub(crate) use crate::abi::consts::PG_NOTICE;
 use crate::abi::consts::{GUC_UNIT_KB, GUC_UNIT_MS, PGC_SIGHUP, PGC_SUSET, PGC_USERSET};
 pub use crate::abi::sift_types::CSiftCatalog;
 pub use crate::abi::sift_types::CSiftMaintOptions;
+use crate::f1::leaf::leaf_b3::sift_col_rollup_worker_main;
+use crate::f1::maint::b2_mrg_exports::{
+    sift_col_maint_init, sift_col_maint_worker_main, sift_col_read_promote_worker_main,
+    sift_col_track_worker_main,
+};
+use crate::f1::track::b2_drop_worker::sift_col_track_orphans_main;
 pub(crate) use crate::pg::externs::{
     GetCurrentStatementStartTimestamp, get_rel_name, get_rel_relkind,
 };
@@ -294,14 +300,8 @@ unsafe extern "C" {
     fn sift_quarantine_plan_init();
     fn sift_col_init();
     fn sift_bm25_maint_init();
-    fn sift_col_maint_init();
     fn sift_tier_define_gucs();
     fn sift_pushdown_init();
-    fn sift_col_maint_worker_main(arg: usize);
-    fn sift_col_read_promote_worker_main(arg: usize);
-    fn sift_col_track_worker_main(arg: usize);
-    fn sift_col_rollup_worker_main(arg: usize);
-    fn sift_col_track_orphans_main(arg: usize);
     fn sift_quarantine_main(arg: usize);
     fn sift_planner_init();
     fn sift_hybrid_init();

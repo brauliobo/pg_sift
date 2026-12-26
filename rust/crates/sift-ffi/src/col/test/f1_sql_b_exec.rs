@@ -627,7 +627,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
                 let st = SiftConnStampC {
                     lineage: unsafe { sift_cpg_arg_i64(fcinfo, 1) } as u64,
                     xmin: unsafe { sift_cpg_arg_xid(fcinfo, 2) },
-                    _pad: 0,
+                    reserved: 0,
                 };
                 let cap = unsafe { sift_cpg_arg_i32(fcinfo, 3) } as u32;
                 let mut why = 0;
@@ -687,7 +687,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
             let st = SiftConnStampC {
                 lineage: unsafe { sift_cpg_arg_i64(fcinfo, 1) } as u64,
                 xmin: unsafe { sift_cpg_arg_xid(fcinfo, 2) },
-                _pad: 0,
+                reserved: 0,
             };
             let mut rows = 0u64;
             let r = host_try(|eb| unsafe {

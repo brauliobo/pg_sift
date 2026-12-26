@@ -55,16 +55,41 @@ use crate::col::types_host::{
     sift_flip7_shape_range_elem_oid,
 };
 
-unsafe extern "C" {
-    fn sift_col_filter(
-        unit: *const c_void,
-        preds: *const SiftColPred,
-        npreds: c_int,
-        sel: *mut SiftColSel,
-    ) -> bool;
-    fn sift_col_read(unit: *const c_void, col: c_int, sel: *const SiftColSel, vec: *mut SiftColVec);
-    fn sift_colw_sel_copy(unit: *const c_void, base: *const SiftColSel) -> *mut SiftColSel;
-    fn sift_colw_ovf_rows(unit: *const c_void, col: c_int, sel: *const SiftColSel, out: *mut u64);
+#[inline]
+unsafe fn sift_col_filter(
+    unit: *const c_void,
+    preds: *const SiftColPred,
+    npreds: c_int,
+    sel: *mut SiftColSel,
+) -> bool {
+    unsafe {
+        crate::f1::leaf::b3_exports::sift_col_filter(unit.cast(), preds.cast(), npreds, sel.cast())
+    }
+}
+
+#[inline]
+unsafe fn sift_col_read(
+    unit: *const c_void,
+    col: c_int,
+    sel: *const SiftColSel,
+    vec: *mut SiftColVec,
+) {
+    unsafe { crate::f1::leaf::b3_exports::sift_col_read(unit.cast(), col, sel.cast(), vec.cast()) };
+}
+
+#[inline]
+unsafe fn sift_colw_sel_copy(unit: *const c_void, base: *const SiftColSel) -> *mut SiftColSel {
+    unsafe { crate::f1::leaf::b3_exports::sift_colw_sel_copy(unit.cast(), base.cast()).cast() }
+}
+
+#[inline]
+unsafe fn sift_colw_ovf_rows(
+    unit: *const c_void,
+    col: c_int,
+    sel: *const SiftColSel,
+    out: *mut u64,
+) {
+    unsafe { crate::f1::leaf::b3_exports::sift_colw_ovf_rows(unit.cast(), col, sel.cast(), out) };
 }
 
 fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePlan) {

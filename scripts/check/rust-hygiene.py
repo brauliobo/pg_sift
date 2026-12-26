@@ -43,9 +43,6 @@ INFLIGHT_SELF_FFI_PREFIXES = (
     "rust/crates/sift-ffi/src/agg_pwt_ffi/",
     "rust/crates/sift-ffi/src/planner_ir_ffi/",
     "rust/crates/sift-ffi/src/r3_ajsp_ffi/",
-    "rust/crates/sift-ffi/src/r3_f1_bm_ffi/",
-    "rust/crates/sift-ffi/src/r3_f1_ct_ffi/",
-    "rust/crates/sift-ffi/src/r3_f1_ws_ffi/",
 )
 
 KEYWORDS = """as async await break const continue crate dyn else enum extern false fn for if impl
