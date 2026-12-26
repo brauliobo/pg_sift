@@ -265,17 +265,7 @@ pub fn make_var(
     coll: u32,
     lvl: u32,
 ) -> Result<u64, SiftError> {
-    Ok(pg_try(
-        22,
-        &[
-            u64::from(varno),
-            attno as i64 as u64,
-            u64::from(typ),
-            typmod as i64 as u64,
-            u64::from(coll),
-            u64::from(lvl),
-        ],
-    )?[0])
+    Ok(pg_try(22, &var_args(varno, attno, typ, typmod, coll, lvl))?[0])
 }
 
 #[inline]
@@ -577,4 +567,22 @@ where
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), cb);
     }
     out
+}
+
+pub(crate) fn var_args(
+    varno: u32,
+    attno: i16,
+    typ: u32,
+    typmod: i32,
+    coll: u32,
+    lvl: u32,
+) -> [u64; 6] {
+    [
+        u64::from(varno),
+        attno as i64 as u64,
+        u64::from(typ),
+        typmod as i64 as u64,
+        u64::from(coll),
+        u64::from(lvl),
+    ]
 }

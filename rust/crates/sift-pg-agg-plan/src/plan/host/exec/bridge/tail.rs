@@ -1,8 +1,10 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::{
+    alloc_bytes, guc_args, host_op, new_node, pack, read_fields, scalar_op,
+};
 
 pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    let k = a.u[1];
     let k = a.u[1];
     match k {
         9 => {
@@ -19,13 +21,11 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 FD_FORMDATA_PG_INDEX_INDRELID,
             );
             let hp = u2p(tfn(214, table_open as *mut c_void, &[indrelid, 1])?);
-            let [ord, mcol, mks] = fd_batch(
+            read_fields!(
                 m,
-                [
-                    FD_SIFTAGGMARKER_ORD,
-                    FD_SIFTAGGMARKER_MEMBER_COL,
-                    FD_SIFTAGGMARKER_KEYS,
-                ],
+                ord = FD_SIFTAGGMARKER_ORD,
+                mcol = FD_SIFTAGGMARKER_MEMBER_COL,
+                mks = FD_SIFTAGGMARKER_KEYS
             );
             let mut td = SiftApArgs::default();
             td.u[0] = 10;
@@ -35,30 +35,19 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let (at_ty, at_tm, at_coll) = (td.u[0], td.u[1], td.u[2]);
             let [kty, kval] = fd_batch(u2p(mks), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
             let (ks, nk) = if kty != 1016 {
-                let p = mem_op(
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    8,
-                    0,
-                    0,
-                )?;
+                let p = alloc_bytes(0, 8)?;
                 unsafe { *p.cast::<u64>() = kval };
                 (p, 1i64)
             } else {
-                let mut da = SiftApArgs::default();
-                da.u[0] = 0;
-                da.u[1] = kval;
-                ap_op(107, &mut da)?;
+                let da = scalar_op(107, &[0, kval])?;
                 let mut dc = SiftApArgs::default();
-                dc.u[0] = 1;
-                dc.p[0] = da.p[0];
-                dc.u[1] = 20;
-                dc.i[0] = 8;
-                dc.i[1] = 1;
-                dc.i[2] = i64::from(b'd');
-                ap_op(107, &mut dc)?;
+                host_op!(
+                    dc,
+                    107,
+                    u = [1, 20],
+                    p = [da.p[0]],
+                    i = [8, 1, i64::from(b'd')]
+                )?;
                 (dc.p[0], dc.i[0])
             };
             let ops = u2p(tfn(27, sift_store_ops_require as *mut c_void, &[relid, 0])?);
@@ -89,8 +78,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     p2u(fd_addr(m, FD_SIFTAGGMARKER_ROUTER)),
                 ],
             )?;
-            let mut g0 = SiftApArgs::default();
-            ap_q(10, &mut g0);
+            let g0 = guc_args(0);
             let wm = g0.i[0];
             let nd = (mm.n as usize) * 12;
             let chk = if mm.n > 0 && mm.member.is_null() {
@@ -109,36 +97,26 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             fd_set(m, FD_SIFTAGGMARKER_MEMBERS, u64::from(mm.n));
             let mut tc = SiftApArgs::default();
-            tc.u[0] = 1;
-            tc.u[1] = at_ty;
-            tc.i[0] = 1;
-            ap_op(103, &mut tc)?;
+            host_op!(tc, 103, u = [1, at_ty], i = [1])?;
             let eq = tc.u[0];
-            let mut oc = SiftApArgs::default();
-            oc.u[0] = 4;
-            oc.u[1] = eq;
-            ap_op(102, &mut oc)?;
+            let oc = scalar_op(102, &[4, eq])?;
             let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
             let mut mv = SiftApArgs::default();
-            mv.u[0] = 1;
-            mv.u[1] = idx_var;
-            mv.i[0] = mcol as i64;
-            mv.u[2] = at_ty;
-            mv.i[1] = at_tm as i64;
-            mv.u[3] = at_coll;
+            pack!(
+                mv,
+                u = [1, idx_var, at_ty, at_coll],
+                i = [mcol as i64, at_tm as i64]
+            );
             let vr = make_node_op(&mut mv)?;
-            let mut ti = SiftApArgs::default();
-            ti.u[0] = 0;
-            ti.u[1] = at_ty;
-            ap_op(101, &mut ti)?;
+            let ti = scalar_op(101, &[0, at_ty])?;
             let mut ca = SiftApArgs::default();
-            ca.u[0] = 2;
-            ca.p[0] = mm.member.cast();
-            ca.i[0] = i64::from(mm.n);
-            ca.u[1] = at_ty;
-            ca.i[1] = ti.i[0];
-            ca.u[2] = (ti.u[0] & 1) | ((ti.u[1] & 0xFF) << 8);
-            ap_op(107, &mut ca)?;
+            host_op!(
+                ca,
+                107,
+                u = [2, at_ty, (ti.u[0] & 1) | ((ti.u[1] & 0xFF) << 8)],
+                p = [mm.member.cast()],
+                i = [i64::from(mm.n), ti.i[0]]
+            )?;
             let arr_ty = tfn(60, get_array_type as *mut c_void, &[at_ty])?;
             let mut mc = SiftApArgs::default();
             mc.u[0] = 2;
@@ -148,19 +126,15 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             mc.u[3] = p2u(ca.p[0]);
             let cn = make_node_op(&mut mc)?;
             let args = list_op(6, vr, cn, 0, 0)?.p[0];
-            let mut ms = SiftApArgs::default();
-            ms.u[0] = 0;
-            ms.u[1] = 11; // ScalarArrayOpExpr
-            let sa = make_node_op(&mut ms)?;
-            fd_set_batch(
-                sa,
+            let sa = new_node(
+                11,
                 [
                     (FD_SCALARARRAYOPEXPR_OPNO, eq),
                     (FD_SCALARARRAYOPEXPR_OPFUNCID, oc.u[0]),
                     (FD_SCALARARRAYOPEXPR_USEOR, 1),
                     (FD_SCALARARRAYOPEXPR_INPUTCOLLID, at_coll),
                 ],
-            );
+            )?;
             fd_set(sa, FD_SCALARARRAYOPEXPR_ARGS, p2u(args));
             fd_set(m, FD_SIFTAGGMARKER_QUAL, p2u(sa));
             let iq = list_op(0, u2p(fd_get(s, FD_SIFTAGGSPEC_INDEXQUAL)), sa, 0, 0)?.p[0];
@@ -224,15 +198,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let nk = a.i[0] as usize;
             let ix = a.p[1];
             let sk_sz = struct_size(SZ_SCANKEYDATA) as usize;
-            let out = mem_op(
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ((nk + 3 * np).max(1) * sk_sz) as u64,
-                0,
-                0,
-            )?;
+            let out = alloc_bytes(0, ((nk + 3 * np).max(1) * sk_sz) as u64)?;
             if nk > 0 {
                 unsafe {
                     ptr::copy_nonoverlapping(a.p[2].cast::<u8>(), out.cast::<u8>(), nk * sk_sz)
@@ -240,13 +206,11 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             let mut no = nk;
             let mut fl = ptr::null_mut::<c_void>();
-            let [rix, opfs, colls] = fd_batch(
+            read_fields!(
                 ix,
-                [
-                    FD_RELATIONDATA_RD_INDEX,
-                    FD_RELATIONDATA_RD_OPFAMILY,
-                    FD_RELATIONDATA_RD_INDCOLLATION,
-                ],
+                rix = FD_RELATIONDATA_RD_INDEX,
+                opfs = FD_RELATIONDATA_RD_OPFAMILY,
+                colls = FD_RELATIONDATA_RD_INDCOLLATION
             );
             let indnatts = fd_get(u2p(rix), FD_FORMDATA_PG_INDEX_INDNATTS) as i64;
             for i in 0..np {
@@ -282,12 +246,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         return Ok(0);
                     }
                     let mut oa = SiftApArgs::default();
-                    oa.u[0] = 10;
-                    oa.u[1] = fm;
-                    oa.u[2] = ty;
-                    oa.u[3] = ty;
-                    oa.i[0] = st;
-                    ap_op(102, &mut oa)?;
+                    host_op!(oa, 102, u = [10, fm, ty, ty], i = [st])?;
                     Ok(oa.u[0])
                 };
                 let (eq, ge, le) = (opf_mem(3)?, opf_mem(4)?, opf_mem(2)?);
@@ -298,56 +257,31 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 let coll = arr_rw(u2p(colls), 4, (at - 1) as u64, false, 0);
                 let opcode = |opno: u64| -> Result<u64, SiftError> {
-                    let mut oa = SiftApArgs::default();
-                    oa.u[0] = 4;
-                    oa.u[1] = opno;
-                    ap_op(102, &mut oa)?;
+                    let oa = scalar_op(102, &[4, opno])?;
                     Ok(oa.u[0])
                 };
                 if bd {
-                    tfn(
-                        367,
-                        ScanKeyEntryInitialize as *mut c_void,
-                        &[
-                            p2u(out) + (no * sk_sz) as u64,
-                            0,
-                            at as u64,
-                            4,
-                            ty,
-                            coll,
-                            opcode(ge)?,
-                            int_key_datum(ty as u32, ps[i].lo),
-                        ],
-                    )?;
-                    no += 1;
-                    tfn(
-                        367,
-                        ScanKeyEntryInitialize as *mut c_void,
-                        &[
-                            p2u(out) + (no * sk_sz) as u64,
-                            0,
-                            at as u64,
-                            2,
-                            ty,
-                            coll,
-                            opcode(le)?,
-                            int_key_datum(ty as u32, ps[i].hi),
-                        ],
-                    )?;
-                    no += 1;
+                    for (strategy, operator, value) in [(4, ge, ps[i].lo), (2, le, ps[i].hi)] {
+                        tfn(
+                            367,
+                            ScanKeyEntryInitialize as *mut c_void,
+                            &[
+                                p2u(out) + (no * sk_sz) as u64,
+                                0,
+                                at as u64,
+                                strategy,
+                                ty,
+                                coll,
+                                opcode(operator)?,
+                                int_key_datum(ty as u32, value),
+                            ],
+                        )?;
+                        no += 1;
+                    }
                 }
                 if in_ok {
                     let nks = ps[i].nkeys as usize;
-                    let vl = mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (nks.max(1) * 8) as u64,
-                        0,
-                        0,
-                    )?
-                    .cast::<u64>();
+                    let vl = alloc_bytes(0, (nks.max(1) * 8) as u64)?.cast::<u64>();
                     let nat = if !ii {
                         crate::plan::node::datum::type_native(ty as u32)?
                     } else {
@@ -358,30 +292,16 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     } else {
                         0
                     };
-                    let col_arr = if !ii {
-                        u2p(arr_rw(
-                            fd_addr(dm[i].cast_mut(), FD_SIFTSTARDIM_COL),
-                            8,
-                            ki,
-                            false,
-                            0,
-                        ))
-                        .cast::<u64>()
-                    } else {
-                        ptr::null()
+                    let column = |field| {
+                        if ii {
+                            ptr::null()
+                        } else {
+                            u2p(arr_rw(fd_addr(dm[i].cast_mut(), field), 8, ki, false, 0))
+                                .cast_const()
+                        }
                     };
-                    let len_arr = if !ii {
-                        u2p(arr_rw(
-                            fd_addr(dm[i].cast_mut(), FD_SIFTSTARDIM_LEN),
-                            8,
-                            ki,
-                            false,
-                            0,
-                        ))
-                        .cast::<u32>()
-                    } else {
-                        ptr::null()
-                    };
+                    let col_arr = column(FD_SIFTSTARDIM_COL).cast::<u64>();
+                    let len_arr = column(FD_SIFTSTARDIM_LEN).cast::<u32>();
                     for j in 0..nks {
                         let d = if ii {
                             int_key_datum(ty as u32, unsafe { *ps[i].keys.add(j) })
@@ -400,18 +320,15 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         };
                         unsafe { *vl.add(j) = d };
                     }
-                    let mut ti = SiftApArgs::default();
-                    ti.u[0] = 0;
-                    ti.u[1] = ty;
-                    ap_op(101, &mut ti)?;
+                    let ti = scalar_op(101, &[0, ty])?;
                     let mut ca = SiftApArgs::default();
-                    ca.u[0] = 2;
-                    ca.p[0] = vl.cast();
-                    ca.i[0] = nks as i64;
-                    ca.u[1] = ty;
-                    ca.i[1] = ti.i[0];
-                    ca.u[2] = (ti.u[0] & 1) | ((ti.u[1] & 0xFF) << 8);
-                    ap_op(107, &mut ca)?;
+                    host_op!(
+                        ca,
+                        107,
+                        u = [2, ty, (ti.u[0] & 1) | ((ti.u[1] & 0xFF) << 8)],
+                        p = [vl.cast()],
+                        i = [nks as i64, ti.i[0]]
+                    )?;
                     // SK_SEARCHARRAY == 0x0020
                     tfn(
                         367,
@@ -494,21 +411,13 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     } else {
                         0
                     };
-                    let ans = if pa != 0 {
-                        fd_get(u2p(pa), FD_SIFTPREAGGOPS_ANSWERED)
-                    } else {
-                        0
-                    };
+                    let ans = fd_get(u2p(pa), FD_SIFTPREAGGOPS_ANSWERED);
                     let jb = if !ops.is_null() {
                         fd_get(ops, FD_SIFTSTOREOPS_JSONB)
                     } else {
                         0
                     };
-                    let utl = if jb != 0 {
-                        fd_get(u2p(jb), FD_SIFTJSONBOPS_UNNEST_TWO_LEVEL)
-                    } else {
-                        0
-                    };
+                    let utl = fd_get(u2p(jb), FD_SIFTJSONBOPS_UNNEST_TWO_LEVEL);
                     a.u[0] = if ans != 0 {
                         1 | (u64::from(utl != 0) << 1)
                     } else {
@@ -530,13 +439,11 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         0
                     };
                     a.u[0] = if jb != 0 {
-                        let [pc, ic, ev] = fd_batch(
+                        read_fields!(
                             u2p(jb),
-                            [
-                                FD_SIFTJSONBOPS_PATH_CASTS,
-                                FD_SIFTJSONBOPS_INT_CASTS,
-                                FD_SIFTJSONBOPS_EXACT_VALUES,
-                            ],
+                            pc = FD_SIFTJSONBOPS_PATH_CASTS,
+                            ic = FD_SIFTJSONBOPS_INT_CASTS,
+                            ev = FD_SIFTJSONBOPS_EXACT_VALUES
                         );
                         u64::from(pc != 0) | (u64::from(ic != 0) << 1) | (u64::from(ev != 0) << 2)
                     } else {
@@ -547,24 +454,5 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         _ => return Ok(false),
     }
-    let _ = (
-        SiftScopeMembers {
-            n: 0,
-            member: ptr::null_mut(),
-            nkeys: ptr::null_mut(),
-        }
-        .n,
-        sift_store_ops_require as *const c_void,
-        index_open as *const c_void,
-        table_open as *const c_void,
-        index_close as *const c_void,
-        table_close as *const c_void,
-        get_array_type as *const c_void,
-        ap_op as *const c_void,
-        ap_q as *const c_void,
-        arr_rw as *const c_void,
-        list_op as *const c_void,
-        make_node_op as *const c_void,
-    );
     Ok(true)
 }

@@ -1,6 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::read;
+use crate::plan::host::inlines::{guc_args, read_fields};
 
 pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
     let p0 = a.p[0];
@@ -40,13 +41,11 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             9 => fd_get(p0, FD_PLACEHOLDERVAR_PHID),
             10 => read::param_kind(p0 as u64),
             11 => {
-                let [arg, ar, nt] = fd_batch(
+                read_fields!(
                     p0,
-                    [
-                        FD_NULLTEST_ARG,
-                        FD_NULLTEST_ARGISROW,
-                        FD_NULLTEST_NULLTESTTYPE,
-                    ],
+                    arg = FD_NULLTEST_ARG,
+                    ar = FD_NULLTEST_ARGISROW,
+                    nt = FD_NULLTEST_NULLTESTTYPE
                 );
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(arg)])
@@ -121,15 +120,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 0
             }
             21 => {
-                let [la, ra, q, jt] = fd_batch(
-                    p0,
-                    [
-                        FD_JOINEXPR_LARG,
-                        FD_JOINEXPR_RARG,
-                        FD_JOINEXPR_QUALS,
-                        FD_JOINEXPR_JOINTYPE,
-                    ],
-                );
+                let [la, ra, q, jt] = fd_batch(p0, JOIN_EXPR_FIELDS);
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(la), u2p(ra), u2p(q)])
                     .with_u(&[jt]);
@@ -144,28 +135,16 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 let [ptl, parse] =
                     fd_batch(p0, [FD_PLANNERINFO_PROCESSED_TLIST, FD_PLANNERINFO_PARSE]);
                 let hq = fd_get(u2p(parse), FD_QUERY_HAVINGQUAL);
-                let mut g8 = SiftApArgs::default();
-                g8.u[0] = 8;
-                ap_q(10, &mut g8);
+                let g8 = guc_args(8);
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(ptl), u2p(hq)])
                     .with_u(&[g8.u[5], g8.u[6]]);
                 0
             }
             24 => {
-                let [so, eo, oc, pc, wr, fo] = fd_batch(
-                    p0,
-                    [
-                        FD_WINDOWCLAUSE_STARTOFFSET,
-                        FD_WINDOWCLAUSE_ENDOFFSET,
-                        FD_WINDOWCLAUSE_ORDERCLAUSE,
-                        FD_WINDOWCLAUSE_PARTITIONCLAUSE,
-                        FD_WINDOWCLAUSE_WINREF,
-                        FD_WINDOWCLAUSE_FRAMEOPTIONS,
-                    ],
-                );
+                let [so, eo, oc, pc, wr, fo] = fd_batch(p0, WINDOW_BOUNDS_FIELDS);
                 *a = SiftPbLeafArgs::default()
-                    .with_p(&[u2p(so), u2p(eo), u2p(oc), u2p(pc)])
+                    .with_p(&[so, eo, oc, pc].map(u2p))
                     .with_u(&[wr])
                     .with_i(&[fo as i64]);
                 0
@@ -181,21 +160,17 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 0
             }
             27 => {
-                let [nc, ik, ot] = fd_batch(
+                read_fields!(
                     p1,
-                    [
-                        FD_INDEXOPTINFO_NCOLUMNS,
-                        FD_INDEXOPTINFO_INDEXKEYS,
-                        FD_INDEXOPTINFO_OPCINTYPE,
-                    ],
+                    nc = FD_INDEXOPTINFO_NCOLUMNS,
+                    ik = FD_INDEXOPTINFO_INDEXKEYS,
+                    ot = FD_INDEXOPTINFO_OPCINTYPE
                 );
-                let [ma, mna, aw] = fd_batch(
+                read_fields!(
                     p0,
-                    [
-                        FD_RELOPTINFO_MAX_ATTR,
-                        FD_RELOPTINFO_MIN_ATTR,
-                        FD_RELOPTINFO_ATTR_WIDTHS,
-                    ],
+                    ma = FD_RELOPTINFO_MAX_ATTR,
+                    mna = FD_RELOPTINFO_MIN_ATTR,
+                    aw = FD_RELOPTINFO_ATTR_WIDTHS
                 );
                 let w = if i0 >= 0 && i0 < nc as i64 {
                     let att = arr_rw(u2p(ik), 4, i0 as u64, false, 1) as i64;
@@ -250,13 +225,11 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
         }
         51 => {
             if u0 == 0 {
-                let [rg, st, n] = fd_batch(
+                read_fields!(
                     p0,
-                    [
-                        FD_SIFTSCOPEMEMORING_RING,
-                        FD_SIFTSCOPEMEMORING_STRIDE,
-                        FD_SIFTSCOPEMEMORING_N,
-                    ],
+                    rg = FD_SIFTSCOPEMEMORING_RING,
+                    st = FD_SIFTSCOPEMEMORING_STRIDE,
+                    n = FD_SIFTSCOPEMEMORING_N
                 );
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(rg)])
@@ -276,18 +249,16 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         52 => {
-            let [rt, rl, out, xs, stl, kb, inf, bo] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_AGGPLAN_ROOT,
-                    FD_AGGPLAN_REL,
-                    FD_AGGPLAN_OUT,
-                    FD_AGGPLAN_XSEED,
-                    FD_AGGPLAN_SCAN_TLIST,
-                    FD_AGGPLAN_KEY_BIT,
-                    FD_AGGPLAN_IN_FILTER,
-                    FD_AGGPLAN_BATCH_OK,
-                ],
+                rt = FD_AGGPLAN_ROOT,
+                rl = FD_AGGPLAN_REL,
+                out = FD_AGGPLAN_OUT,
+                xs = FD_AGGPLAN_XSEED,
+                stl = FD_AGGPLAN_SCAN_TLIST,
+                kb = FD_AGGPLAN_KEY_BIT,
+                inf = FD_AGGPLAN_IN_FILTER,
+                bo = FD_AGGPLAN_BATCH_OK
             );
             let sp = fd_addr(p0, FD_AGGPLAN_SPEC);
             let (un, nd) = if xs != 0 {
@@ -303,18 +274,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         53 => {
-            let [sm, tr, tl, th, nk, na, ns] = fd_batch(
-                p0,
-                [
-                    FD_SIFTAGGSPEC_SET_MASK,
-                    FD_SIFTAGGSPEC_TID_RANGE,
-                    FD_SIFTAGGSPEC_TID_LO,
-                    FD_SIFTAGGSPEC_TID_HI,
-                    FD_SIFTAGGSPEC_NKEYS,
-                    FD_SIFTAGGSPEC_NAGGS,
-                    FD_SIFTAGGSPEC_NSETS,
-                ],
-            );
+            let [sm, tr, tl, th, nk, na, ns] = fd_batch(p0, AGG_SETS_FIELDS);
             *a = SiftPbLeafArgs::default()
                 .with_p(&[u2p(sm)])
                 .with_u(&[0, 0, 0, tr, tl, th])
@@ -333,15 +293,13 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         55 => {
-            let [io_, am, co, cv, lr] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_SIFTREFUSALCANDIDATE_INDEXOID,
-                    FD_SIFTREFUSALCANDIDATE_AMOID,
-                    FD_SIFTREFUSALCANDIDATE_CUBE_ORDINAL,
-                    FD_SIFTREFUSALCANDIDATE_COVERAGE,
-                    FD_SIFTREFUSALCANDIDATE_LINKED_RATIO,
-                ],
+                io_ = FD_SIFTREFUSALCANDIDATE_INDEXOID,
+                am = FD_SIFTREFUSALCANDIDATE_AMOID,
+                co = FD_SIFTREFUSALCANDIDATE_CUBE_ORDINAL,
+                cv = FD_SIFTREFUSALCANDIDATE_COVERAGE,
+                lr = FD_SIFTREFUSALCANDIDATE_LINKED_RATIO
             );
             *a = SiftPbLeafArgs::default()
                 .with_u(&[io_, am])
@@ -357,15 +315,13 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             ap.u[3] >> 32
         }
         57 => {
-            let [lk, ng, sh, by, ln] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_SIFTTEXTQUAL_LIKE,
-                    FD_SIFTTEXTQUAL_NEGATE,
-                    FD_SIFTTEXTQUAL_SHAPE,
-                    FD_SIFTTEXTQUAL_BYTES,
-                    FD_SIFTTEXTQUAL_LEN,
-                ],
+                lk = FD_SIFTTEXTQUAL_LIKE,
+                ng = FD_SIFTTEXTQUAL_NEGATE,
+                sh = FD_SIFTTEXTQUAL_SHAPE,
+                by = FD_SIFTTEXTQUAL_BYTES,
+                ln = FD_SIFTTEXTQUAL_LEN
             );
             let nd = fd_addr(p0, FD_SIFTTEXTQUAL_NEEDLE);
             *a = SiftPbLeafArgs::default()
@@ -388,13 +344,11 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         60 => {
-            let [k, ty, jl] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_SIFTAGGCALL_KIND,
-                    FD_SIFTAGGCALL_ARG_TYPID,
-                    FD_SIFTAGGCALL_ARG_JLEAF,
-                ],
+                k = FD_SIFTAGGCALL_KIND,
+                ty = FD_SIFTAGGCALL_ARG_TYPID,
+                jl = FD_SIFTAGGCALL_ARG_JLEAF
             );
             *a = SiftPbLeafArgs::default()
                 .with_u(&[k, ty])
@@ -434,3 +388,27 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
         _ => 0,
     }
 }
+
+const JOIN_EXPR_FIELDS: [u16; 4] = [
+    FD_JOINEXPR_LARG,
+    FD_JOINEXPR_RARG,
+    FD_JOINEXPR_QUALS,
+    FD_JOINEXPR_JOINTYPE,
+];
+const WINDOW_BOUNDS_FIELDS: [u16; 6] = [
+    FD_WINDOWCLAUSE_STARTOFFSET,
+    FD_WINDOWCLAUSE_ENDOFFSET,
+    FD_WINDOWCLAUSE_ORDERCLAUSE,
+    FD_WINDOWCLAUSE_PARTITIONCLAUSE,
+    FD_WINDOWCLAUSE_WINREF,
+    FD_WINDOWCLAUSE_FRAMEOPTIONS,
+];
+const AGG_SETS_FIELDS: [u16; 7] = [
+    FD_SIFTAGGSPEC_SET_MASK,
+    FD_SIFTAGGSPEC_TID_RANGE,
+    FD_SIFTAGGSPEC_TID_LO,
+    FD_SIFTAGGSPEC_TID_HI,
+    FD_SIFTAGGSPEC_NKEYS,
+    FD_SIFTAGGSPEC_NAGGS,
+    FD_SIFTAGGSPEC_NSETS,
+];

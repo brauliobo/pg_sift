@@ -1,6 +1,7 @@
 //! `s1_exec` leaf ops (`1..=7, 20, 22, 23`) over `ap_host`.
 
 use crate::hooks::{sift_agg_pct_cont_of, sift_agg_pct_disc_of};
+use crate::plan::host::inlines::{guc_args, host_op, pack, pointer_op, read_fields, unary_ast};
 #[cfg(feature = "host-pg")]
 pub mod star_lazy;
 #[cfg(feature = "host-pg")]
@@ -14,8 +15,8 @@ use sift_host::SiftError;
 use super::{op_e, p2u, tfn, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, ast_op, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_op, list_ptr, list_q, mem_op, node_tags, read,
+    SiftApArgs, ap_q, arr_rw, ast_op, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
+    list_ptr, list_q, mem_op, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -98,57 +99,42 @@ use crate::plan::s1::exec::star_lazy::star_lazy_leaf;
 use crate::plan::s1::exec::star_leaves::{star_leaves_leaf, star_run_leaf};
 
 fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
-    let sub = io.i[0];
-    let i1 = io.i[1];
+    let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, a5] = io.a;
     let mut ap = SiftApArgs::default();
     match sub {
         1 => {
-            ap.p[0] = u2p(a0);
-            ap.i[0] = 1;
+            pack!(ap, p = [u2p(a0)], i = [1]);
             Ok(p2u(op_e(407, 6, ap)?.p[0]))
         }
         2 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.u[1] = a2;
-            ap.u[2] = a3;
+            pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a2, a3]);
             Ok(p2u(op_e(407, 0, ap)?.p[0]))
         }
         4 => match i1 {
             0 => {
-                let [rbv, rl, inl, tt, st, hc, srt] = fd_batch(
+                read_fields!(
                     u2p(a0),
-                    [
-                        FD_AGGGENAGG_RBYVAL,
-                        FD_AGGGENAGG_RLEN,
-                        FD_AGGGENAGG_INITNULL,
-                        FD_AGGGENAGG_TRANSTYPE,
-                        FD_AGGGENAGG_STRICT,
-                        FD_AGGGENAGG_HAS_COMBINE,
-                        FD_AGGGENAGG_SORT,
-                    ],
+                    rbv = FD_AGGGENAGG_RBYVAL,
+                    rl = FD_AGGGENAGG_RLEN,
+                    inl = FD_AGGGENAGG_INITNULL,
+                    tt = FD_AGGGENAGG_TRANSTYPE,
+                    st = FD_AGGGENAGG_STRICT,
+                    hc = FD_AGGGENAGG_HAS_COMBINE,
+                    srt = FD_AGGGENAGG_SORT
                 );
                 ap.p[0] = u2p(a0);
                 let ex = op_e(407, 6, ap)?;
-                io.out[1] = rbv | ((rl as u16 as u64) << 16) | (inl << 32);
-                io.out[2] = tt;
-                io.out[3] = st | (ex.u[0] << 1) | (hc << 2) | (ex.u[1] << 3);
+                io.out[1..4].copy_from_slice(&[
+                    rbv | ((rl as u16 as u64) << 16) | (inl << 32),
+                    tt,
+                    st | (ex.u[0] << 1) | (hc << 2) | (ex.u[1] << 3),
+                ]);
                 Ok(srt)
             }
             1 => {
-                let [md, ns, iv, dr] = fd_batch(
-                    u2p(a0),
-                    [
-                        FD_AGGGENAGG_MODE,
-                        FD_AGGGENAGG_NSID,
-                        FD_AGGGENAGG_INITVAL,
-                        FD_AGGGENAGG_DIR,
-                    ],
-                );
-                io.out[1] = md;
-                io.out[2] = ns;
-                io.out[3] = iv;
+                let [md, ns, iv, dr] = fd_batch(u2p(a0), AGG_MODE_FIELDS);
+                io.out[1..4].copy_from_slice(&[md, ns, iv]);
                 Ok(dr)
             }
             2 => {
@@ -183,27 +169,23 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             _ => Ok(fd_get(u2p(a0), FD_AGGGENAGG_CX)),
         },
         5 => {
-            let [rf, ord, dist, rbv] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_AGGGENAGG_REF,
-                    FD_AGGGENAGG_ORDERED,
-                    FD_AGGGENAGG_DISTINCT,
-                    FD_AGGGENAGG_RBYVAL,
-                ],
+                rf = FD_AGGGENAGG_REF,
+                ord = FD_AGGGENAGG_ORDERED,
+                dist = FD_AGGGENAGG_DISTINCT,
+                rbv = FD_AGGGENAGG_RBYVAL
             );
             ap.p[0] = u2p(a0);
             let ex = op_e(407, 6, ap)?;
             let varies = ex.u[2] != 0;
             let ty0 = ex.u[3];
-            let [fnoid, da, dd, ao] = fd_batch(
+            read_fields!(
                 u2p(rf),
-                [
-                    FD_AGGREF_AGGFNOID,
-                    FD_AGGREF_AGGDIRECTARGS,
-                    FD_AGGREF_AGGDISTINCT,
-                    FD_AGGREF_AGGORDER,
-                ],
+                fnoid = FD_AGGREF_AGGFNOID,
+                da = FD_AGGREF_AGGDIRECTARGS,
+                dd = FD_AGGREF_AGGDISTINCT,
+                ao = FD_AGGREF_AGGORDER
             );
             let mut pd = false;
             let w = fnoid == 3984 && varies; // F_MODE == 3984
@@ -251,69 +233,59 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 | (rbv << 6))
         }
         6 => {
-            let [so, eo, nf] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_SORTGROUPCLAUSE_SORTOP,
-                    FD_SORTGROUPCLAUSE_EQOP,
-                    FD_SORTGROUPCLAUSE_NULLS_FIRST,
-                ],
+                so = FD_SORTGROUPCLAUSE_SORTOP,
+                eo = FD_SORTGROUPCLAUSE_EQOP,
+                nf = FD_SORTGROUPCLAUSE_NULLS_FIRST
             );
-            ap.u[0] = 29;
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap_op(200, &mut ap)?;
+            host_op!(ap, 200, u = [29], p = [u2p(a0), u2p(a1)])?;
             let tle = ap.p[0];
-            io.out[1] = so | (eo << 32);
-            io.out[2] = read::tle_expr(tle as u64);
-            io.out[3] = nf;
+            io.out[1..4].copy_from_slice(&[so | (eo << 32), read::tle_expr(tle as u64), nf]);
             Ok(p2u(tle))
         }
         8 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
-            ap.u[1] = if i1 == 3 { a3 } else { a2 };
-            ap.u[2] = if i1 == 3 { a4 } else { a3 };
-            ap.u[3] = a4;
-            ap.i[0] = i1;
-            ap.i[1] = a5 as i64;
+            pack!(
+                ap,
+                p = [a0, a1, a2].map(u2p),
+                u[1] = [
+                    if i1 == 3 { a3 } else { a2 },
+                    if i1 == 3 { a4 } else { a3 },
+                    a4
+                ],
+                i = [i1, a5 as i64]
+            );
             Ok(op_e(407, 1, ap)?.u[0])
         }
         9 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
-            ap.u[1] = if i1 == 1 { a2 } else { a4 };
-            ap.i[0] = i1;
+            pack!(
+                ap,
+                p = [a0, a1, a2].map(u2p),
+                u[1] = [if i1 == 1 { a2 } else { a4 }],
+                i = [i1]
+            );
             let r = op_e(407, 2, ap)?;
-            io.out[1] = r.u[1];
-            io.out[2] = r.u[2];
+            io.out[1..3].copy_from_slice(&[r.u[1], r.u[2]]);
             Ok(r.u[0])
         }
         10 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(if i1 == 0 { a3 } else { a2 });
-            ap.u[1] = a2;
-            ap.i[0] = i1;
+            pack!(
+                ap,
+                p = [u2p(a0), u2p(a1), u2p(if i1 == 0 { a3 } else { a2 })],
+                u[1] = [a2],
+                i = [i1]
+            );
             let r = op_e(407, 3, ap)?;
             io.out[1] = p2u(r.p[0]);
             Ok(r.u[0])
         }
         11 => {
-            ap.p[0] = u2p(a0);
-            ap.u[1] = a1;
-            ap.u[2] = a2;
-            ap.u[3] = a3;
-            ap.i[0] = i1;
+            pack!(ap, p = [u2p(a0)], u[1] = [a1, a2, a3], i = [i1]);
             let r = op_e(407, 5, ap)?;
             if i1 < 0 {
                 Ok(r.u[0])
             } else if i1 == 0 {
-                io.out[1] = p2u(r.p[0]);
-                io.out[2] = r.u[1];
-                io.out[3] = r.u[2];
+                io.out[1..4].copy_from_slice(&[p2u(r.p[0]), r.u[1], r.u[2]]);
                 Ok(r.u[0])
             } else if r.u[0] != 0 {
                 io.out[1] = r.u[1];
@@ -323,9 +295,7 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         }
         12 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.u[1] = a2;
+            pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a2]);
             let r = op_e(407, 4, ap)?;
             io.out[1] = r.u[1];
             Ok(r.u[0])
@@ -341,34 +311,24 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         14 => tfn(1, agg_osa_takes as *mut c_void, &[a0, a1]),
         15 => tfn(163, agg_mode_take as *mut c_void, &[a0, a1, a2]),
         16 => {
-            ap.u[0] = 16;
-            ap.u[1] = a0;
-            ap.i[0] = 1;
-            ap_op(106, &mut ap)?;
+            host_op!(ap, 106, u = [16, a0], i = [1])?;
             Ok(ap.u[0])
         }
         17 => tfn(164, agg_osa_put as *mut c_void, &[a1, a2, a3, a4]),
         18 => tfn(29, agg_osa_take as *mut c_void, &[a0, a1, a2, a3]),
         19 => {
             tfn(31, agg_osa_release as *mut c_void, &[a0])?;
-            ap.p[0] = u2p(fd_get(u2p(a0), FD_AGGGENAGG_CX));
-            ap.i[0] = 5;
-            let _ = op_e(408, 1, ap)?;
-            Ok(0)
+            pack!(ap, p = [u2p(fd_get(u2p(a0), FD_AGGGENAGG_CX))], i = [5]);
+            op_e(408, 1, ap).map(|_| 0)
         }
         20 => {
             tfn(32, agg_osa_hold as *mut c_void, &[a0, a1])?;
             fd_set(u2p(a1), FD_AGGGENAGG_NSID, 0);
             Ok(0)
         }
-        21 => {
-            tfn(165, agg_mode_finish as *mut c_void, &[a0, a1, a2, a3])?;
-            Ok(0)
-        }
+        21 => tfn(165, agg_mode_finish as *mut c_void, &[a0, a1, a2, a3]).map(|_| 0),
         _ => {
-            ap.u[0] = 4;
-            ap.u[1] = a0;
-            ap_op(102, &mut ap)?;
+            host_op!(ap, 102, u = [4, a0])?;
             Ok(ap.u[0])
         }
     }
@@ -411,16 +371,7 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             }
             4 => Ok(p2u(mem_op(13, u2p(a0), u2p(a1), ptr::null_mut(), 0, 0, 0)?)),
             5 => {
-                let _ = ast_op(
-                    33,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?;
+                let _ = unary_ast(33, ptr::null_mut(), 0)?;
                 Ok(0)
             }
             6 => Ok(p2u(mem_op(20, u2p(a0), u2p(a1), ptr::null_mut(), 0, 0, 0)?)),
@@ -434,10 +385,7 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 0,
             )?)),
             8 => {
-                ap.u[0] = 19;
-                ap.p[0] = u2p(a0);
-                ap.u[1] = a1;
-                ap_op(3, &mut ap)?;
+                host_op!(ap, 3, u = [19, a1], p = [u2p(a0)])?;
                 Ok(ap.u[0])
             }
             9 => {
@@ -445,8 +393,7 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             }
             11 => {
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 Ok(p2u(g0.p[0]))
             }
             _ => Ok(p2u(mem_op(
@@ -461,198 +408,106 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         },
         2 => match i0 {
             0 => {
-                ap.u[0] = 23;
-                ap.i[0] = a0 as i64;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [23], i = [a0 as i64])?;
                 Ok(p2u(ap.p[0]))
             }
             1 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a2);
-                ap.u[1] = a1;
-                ap.u[2] = a3;
-                ap.i[0] = 9;
-                ap.i[1] = i1;
-                let _ = op_e(408, 1, ap)?;
-                Ok(0)
+                pack!(ap, p = [u2p(a0), u2p(a2)], u[1] = [a1, a3], i = [9, i1]);
+                op_e(408, 1, ap).map(|_| 0)
             }
             2 => {
-                ap.p[0] = u2p(a0);
-                ap.u[1] = a1;
-                ap.u[2] = a2;
-                ap.i[0] = 0;
-                let _ = op_e(408, 1, ap)?;
-                Ok(0)
+                pack!(ap, p = [u2p(a0)], u[1] = [a1, a2], i = [0]);
+                op_e(408, 1, ap).map(|_| 0)
             }
-            3 => {
-                ap.u[0] = 25;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(0)
-            }
+            3 => pointer_op(404, 25, &[a0]).map(|_| 0),
             4 => {
-                ap.u[0] = 19;
-                ap.p[0] = u2p(a0);
-                ap.i[0] = a1 as i64;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [19], p = [u2p(a0)], i = [a1 as i64])?;
                 Ok(p2u(ap.p[0]))
             }
-            5 => {
-                ap.u[0] = 20;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(0)
-            }
-            6 => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(0)
-            }
-            7 => {
-                ap.u[0] = 11;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(p2u(ap.p[0]))
-            }
+            5 => pointer_op(404, 20, &[a0]).map(|_| 0),
+            6 => pointer_op(404, 10, &[a0]).map(|_| 0),
+            7 => pointer_op(404, 11, &[a0]),
             8 => {
-                ap.u[0] = 15;
-                ap.p[0] = u2p(a0);
-                ap.i[0] = a1 as i64;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [15], p = [u2p(a0)], i = [a1 as i64])?;
                 io.out[1] = ap.u[1];
                 Ok(ap.u[0])
             }
             9 => {
-                ap.u[0] = 14;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [14], p = [u2p(a0)])?;
                 arr_rw(ap.p[0], 8, a1, true, a2);
                 arr_rw(ap.p[1], 1, a1, true, u64::from(a3 != 0));
                 Ok(0)
             }
             10 => {
-                ap.u[0] = 14;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [14], p = [u2p(a0)])?;
                 let n = ap.u[1] as usize;
                 // SAFETY: `ap.p[1]` is `tts_isnull[natts]`.
                 unsafe { ptr::write_bytes(ap.p[1].cast::<u8>(), 1, n) };
                 Ok(0)
             }
-            11 => {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap_op(404, &mut ap)?;
-                Ok(p2u(ap.p[0]))
-            }
-            12 => {
-                ap.p[0] = u2p(a0);
-                ap.i[0] = 1;
-                Ok(p2u(op_e(408, 1, ap)?.p[0]))
-            }
-            13 => {
-                ap.p[0] = u2p(a0);
-                ap.i[0] = 2;
+            11 => pointer_op(404, 12, &[a0, a1]),
+            12 | 13 => {
+                pack!(ap, p = [u2p(a0)], i = [i0 - 11]);
                 Ok(p2u(op_e(408, 1, ap)?.p[0]))
             }
             14 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.p[2] = u2p(a2);
-                ap.p[3] = u2p(a3);
-                ap.p[4] = u2p(a4);
-                ap.i[0] = 3;
+                pack!(ap, p = [a0, a1, a2, a3, a4].map(u2p), i = [3]);
                 Ok(p2u(op_e(408, 1, ap)?.p[0]))
             }
             16 => {
-                ap.u[0] = 14;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [14], p = [u2p(a0)])?;
                 Ok(ap.u[0])
             }
-            _ => {
-                ap.u[0] = 13;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(p2u(ap.p[0]))
-            }
+            _ => pointer_op(404, 13, &[a0]),
         },
         3 => match i0 {
             0 => {
                 if a0 != 0 {
-                    ap.u[0] = 28;
-                    ap.p[0] = u2p(fd_get(u2p(a0), FD_PLANSTATE_STATE));
-                    ap_op(404, &mut ap)?;
+                    host_op!(
+                        ap,
+                        404,
+                        u = [28],
+                        p = [u2p(fd_get(u2p(a0), FD_PLANSTATE_STATE))]
+                    )?;
                     Ok(p2u(ap.p[0]))
                 } else {
                     ap.i[0] = 4;
                     Ok(p2u(op_e(408, 1, ap)?.p[0]))
                 }
             }
-            1 => {
-                ap.u[0] = 29;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(0)
+            1 => pointer_op(404, 29, &[a0]).map(|_| 0),
+            2 | 3 => {
+                pack!(ap, p = [u2p(a0)], i = [i0 + 3]);
+                op_e(408, 1, ap).map(|_| 0)
             }
-            2 => {
-                ap.p[0] = u2p(a0);
-                ap.i[0] = 5;
-                let _ = op_e(408, 1, ap)?;
-                Ok(0)
-            }
-            3 => {
-                ap.p[0] = u2p(a0);
-                ap.i[0] = 6;
-                let _ = op_e(408, 1, ap)?;
-                Ok(0)
-            }
-            4 => {
-                ap.u[0] = 4;
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap_op(404, &mut ap)?;
-                Ok(p2u(ap.p[0]))
-            }
-            5 => {
-                ap.u[0] = 5;
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap_op(404, &mut ap)?;
-                Ok(p2u(ap.p[0]))
-            }
+            4 => pointer_op(404, 4, &[a0, a1]),
+            5 => pointer_op(404, 5, &[a0, a1]),
             6 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.i[0] = 7;
+                pack!(ap, p = [u2p(a0), u2p(a1)], i = [7]);
                 let r = op_e(408, 1, ap)?;
                 io.out[1] = r.u[1];
                 Ok(r.u[0])
             }
             7 => {
-                ap.u[0] = 7;
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [7], p = [u2p(a0), u2p(a1)])?;
                 Ok(ap.u[0])
             }
             8 => {
-                ap.u[0] = 1;
-                ap.u[1] = a0;
-                ap.i[0] = i64::from(a1 != 0);
-                ap.i[1] = (a2 as u16 as i16) as i64;
-                ap_op(106, &mut ap)?;
+                host_op!(
+                    ap,
+                    106,
+                    u = [1, a0],
+                    i = [i64::from(a1 != 0), (a2 as u16 as i16) as i64]
+                )?;
                 Ok(ap.u[0])
             }
             9 => {
-                ap.u[0] = 16;
-                ap.u[1] = a0;
-                ap.u[2] = u64::from(a1 != 0);
-                ap.i[0] = 0;
-                ap.i[1] = (a2 as u16 as i16) as i64;
-                ap_op(106, &mut ap)?;
+                host_op!(
+                    ap,
+                    106,
+                    u = [16, a0, u64::from(a1 != 0)],
+                    i = [0, (a2 as u16 as i16) as i64]
+                )?;
                 Ok(ap.u[0])
             }
             11 => {
@@ -662,39 +517,20 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     fd_set(u2p(a0), FD_EXPRCONTEXT_ECXT_OUTERTUPLE, a1);
                 }
                 let cx = fd_get(u2p(a0), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-                ap.u[0] = 19;
-                ap.p[0] = u2p(cx);
-                ap.u[1] = 0;
-                ap_op(3, &mut ap)?;
+                host_op!(ap, 3, u = [19, 0], p = [u2p(cx)])?;
                 io.out[1] = ap.u[0];
                 Ok(cx)
             }
             12 => {
-                ap.u[0] = 6;
-                ap.u[1] = a0;
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [6, a0])?;
                 io.out[1] = ap.u[0];
                 Ok(p2u(ap.p[0]))
             }
-            13 => {
-                ap.u[0] = 3;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(p2u(ap.p[0]))
-            }
-            _ => {
-                ap.u[0] = 2;
-                ap.p[0] = u2p(a0);
-                ap_op(404, &mut ap)?;
-                Ok(0)
-            }
+            13 => pointer_op(404, 3, &[a0]),
+            _ => pointer_op(404, 2, &[a0]).map(|_| 0),
         },
         4 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.u[1] = a1;
-            ap.u[2] = a2;
-            ap.i[0] = i0;
+            pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a1, a2], i = [i0]);
             let r = op_e(408, 0, ap)?;
             if i0 == 0 {
                 Ok(p2u(r.p[0]))
@@ -707,17 +543,11 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         }
         5 => match i0 {
             0 => {
-                ap.p[0] = u2p(a0);
-                ap.u[1] = a1;
-                ap.i[0] = 8;
+                pack!(ap, p = [u2p(a0)], u[1] = [a1], i = [8]);
                 Ok(p2u(op_e(408, 1, ap)?.p[0]))
             }
             1 => {
-                ap.p[0] = u2p(a0);
-                ap.u[1] = a1;
-                ap.u[2] = a2;
-                ap.u[3] = a3;
-                ap.i[0] = 10;
+                pack!(ap, p = [u2p(a0)], u[1] = [a1, a2, a3], i = [10]);
                 Ok(op_e(408, 1, ap)?.u[0])
             }
             2 => {
@@ -742,22 +572,17 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 &[a0, a1, a2, a3 as i32 as i64 as u64],
             ),
             4 => {
-                ap.p[0] = u2p(a1);
-                ap.p[2] = u2p(a4);
-                ap.u[1] = a0;
-                ap.u[2] = a2;
-                ap.u[3] = a3;
-                ap.i[0] = 15;
-                let _ = op_e(408, 1, ap)?;
-                Ok(0)
+                pack!(
+                    ap,
+                    p = [u2p(a1)],
+                    p[2] = [u2p(a4)],
+                    u[1] = [a0, a2, a3],
+                    i = [15]
+                );
+                op_e(408, 1, ap).map(|_| 0)
             }
             5 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.p[2] = u2p(a2);
-                ap.p[3] = u2p(a3);
-                ap.p[4] = u2p(a4);
-                ap.i[0] = 11;
+                pack!(ap, p = [a0, a1, a2, a3, a4].map(u2p), i = [11]);
                 Ok(op_e(408, 1, ap)?.u[0])
             }
             6 => {
@@ -771,19 +596,11 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             }
             7 => tfn(127, sift_agg_numeric_nan as *mut c_void, &[]),
             13 => {
-                ap.u[0] = 16;
-                ap.i[0] = 4;
-                ap.d[0] = f64::from_bits(a0);
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [16], i = [4], d = [f64::from_bits(a0)])?;
                 Ok(ap.u[0])
             }
             14 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.u[1] = a2;
-                ap.u[2] = a3;
-                ap.i[0] = 14;
-                ap.i[1] = i1;
+                pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a2, a3], i = [14, i1]);
                 Ok(p2u(op_e(408, 1, ap)?.p[0]))
             }
             _ => {
@@ -793,61 +610,33 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         },
         6 => match i0 {
             0 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a2);
-                ap.p[2] = u2p(a3);
-                ap.u[1] = a1;
-                ap.i[0] = 17;
+                pack!(ap, p = [a0, a2, a3].map(u2p), u[1] = [a1], i = [17]);
                 Ok(p2u(op_e(408, 1, ap)?.p[0]))
             }
-            1 => {
-                tfn(186, sift_bsort_put_raw as *mut c_void, &[a0, a1, a2, a3])?;
-                Ok(0)
-            }
-            2 => {
-                tfn(31, sift_bsort_finish as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            1 => tfn(186, sift_bsort_put_raw as *mut c_void, &[a0, a1, a2, a3]).map(|_| 0),
+            2 => tfn(31, sift_bsort_finish as *mut c_void, &[a0]).map(|_| 0),
             3 => {
-                ap.p[0] = u2p(a0);
-                ap.i[0] = 12;
+                pack!(ap, p = [u2p(a0)], i = [12]);
                 let r = op_e(408, 1, ap)?;
                 io.out[1] = p2u(r.p[0]);
                 Ok(r.u[0])
             }
-            4 => {
-                tfn(183, sift_bsort_skip as *mut c_void, &[a0, i1 as u64])?;
-                Ok(0)
-            }
+            4 => tfn(183, sift_bsort_skip as *mut c_void, &[a0, i1 as u64]).map(|_| 0),
             5 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.p[2] = u2p(a2);
-                ap.p[3] = u2p(a3);
-                ap.p[4] = u2p(a4);
-                ap.p[5] = u2p(a5);
-                ap.i[0] = 16;
-                ap.i[1] = i1;
+                pack!(ap, p = [a0, a1, a2, a3, a4, a5].map(u2p), i = [16, i1]);
                 Ok(p2u(op_e(408, 1, ap)?.p[0]))
             }
-            6 => {
-                tfn(32, sift_bsort_put_slot as *mut c_void, &[a0, a1])?;
-                Ok(0)
-            }
+            6 => tfn(32, sift_bsort_put_slot as *mut c_void, &[a0, a1]).map(|_| 0),
             7 => tfn(188, sift_bsort_get_slot as *mut c_void, &[a0, 1, a1]),
-            8 => {
-                tfn(31, sift_bsort_end as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            8 => tfn(31, sift_bsort_end as *mut c_void, &[a0]).map(|_| 0),
             9 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.u[1] = a2;
-                ap.u[2] = a3;
-                ap.i[0] = 13;
-                ap.i[1] = a4 as i64;
-                let _ = op_e(408, 1, ap)?;
-                Ok(0)
+                pack!(
+                    ap,
+                    p = [u2p(a0), u2p(a1)],
+                    u[1] = [a2, a3],
+                    i = [13, a4 as i64]
+                );
+                op_e(408, 1, ap).map(|_| 0)
             }
             10 => Ok(p2u(mem_op(14, u2p(a0), u2p(a1), u2p(a2), 0, 0, 0)?)),
             _ => {
@@ -861,4 +650,20 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         23 => star_run_leaf(io),
         _ => Ok(0),
     }
+}
+
+const AGG_MODE_FIELDS: [u16; 4] = [
+    FD_AGGGENAGG_MODE,
+    FD_AGGGENAGG_NSID,
+    FD_AGGGENAGG_INITVAL,
+    FD_AGGGENAGG_DIR,
+];
+
+fn scan_state(io: &mut S1Io, kind: i64) -> Result<u64, SiftError> {
+    let args = SiftApArgs::default()
+        .with_p(&[u2p(io.a[0])])
+        .with_i(&[kind]);
+    let r = op_e(408, 2, args)?;
+    io.out[1..].copy_from_slice(&[p2u(r.p[0]), p2u(r.p[1]), p2u(r.p[2])]);
+    Ok(r.u[0])
 }

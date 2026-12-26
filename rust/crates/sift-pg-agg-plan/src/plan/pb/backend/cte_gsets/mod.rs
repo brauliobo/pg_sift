@@ -5,6 +5,9 @@ pub mod cte_b;
 #[cfg(feature = "host-pg")]
 pub mod gsets;
 
+use crate::plan::host::inlines::{
+    alloc_bytes, guc_args, host_op, read_fields, set_pointers, unary_ast,
+};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
@@ -14,7 +17,7 @@ use sift_host::SiftError;
 use super::{op_d, op_e, p2u, pb_cb, tfn, u2p};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
+    SiftApArgs, ap_op, ap_q, arr_rw, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
     fd_set_batch, list_length, list_op, list_ptr, list_q, make_node_op, mem_op, node_tags,
     struct_size,
 };
@@ -105,7 +108,7 @@ pub unsafe extern "C" fn advice_qual_mut(
             let q = &mut *ctx.cast::<AdviceCtx>();
             let tg = node_tags(n, false).1;
             if tg == 6 {
-                let v = ast_op(20, n, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let v = unary_ast(20, n, 0)?.p[0];
                 let [lvl, mut att] = fd_batch(v, [FD_VAR_VARLEVELSUP, FD_VAR_VARATTNO]);
                 let mut att_i = att as i64;
                 if lvl != 0 || att_i <= 0 || (q.remap && att_i > q.natts) {
@@ -131,12 +134,12 @@ pub unsafe extern "C" fn advice_qual_mut(
                 q.valid = false;
             }
             let mut wa = SiftApArgs::default();
-            wa.u[0] = 3;
-            wa.u[1] = 0;
-            wa.p[0] = n;
-            wa.p[1] = advice_qual_mut as *mut c_void;
-            wa.p[2] = ctx;
-            ap_op(5, &mut wa)?;
+            host_op!(
+                wa,
+                5,
+                u = [3, 0],
+                p = [n, advice_qual_mut as *mut c_void, ctx]
+            )?;
             out = wa.p[0];
             Ok(())
         })
@@ -149,14 +152,12 @@ pub unsafe extern "C" fn advice_qual_mut(
 
 pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
     let sp = fd_addr(p, FD_AGGPLAN_SPEC);
-    let [jm, vq, nf, ext] = fd_batch(
+    read_fields!(
         sp,
-        [
-            FD_SIFTAGGSPEC_JMEMBERS,
-            FD_SIFTAGGSPEC_VQUAL,
-            FD_SIFTAGGSPEC_NFILTERS,
-            FD_SIFTAGGSPEC_EXT,
-        ],
+        jm = FD_SIFTAGGSPEC_JMEMBERS,
+        vq = FD_SIFTAGGSPEC_VQUAL,
+        nf = FD_SIFTAGGSPEC_NFILTERS,
+        ext = FD_SIFTAGGSPEC_EXT
     );
     let [ops, txt] = fd_batch(p, [FD_AGGPLAN_OPS, FD_AGGPLAN_TEXT]);
     let mut oa = SiftApArgs::default();
@@ -279,24 +280,8 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             let [bcs, copies] = fd_batch(rd, [FD_CTEREAD_BODY_COPIES, FD_CTEREAD_COPIES]);
             let n = list_length(u2p(bcs)) as usize;
-            let bc = mem_op(
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                (n.max(1) * 4) as u64,
-                0,
-                0,
-            )?;
-            let be = mem_op(
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                (n.max(1) * 4) as u64,
-                0,
-                0,
-            )?;
+            let bc = alloc_bytes(0, (n.max(1) * 4) as u64)?;
+            let be = alloc_bytes(0, (n.max(1) * 4) as u64)?;
             for i in 0..n {
                 let e = u2p(list_ptr(u2p(bcs), i as i64));
                 let [ec, er] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
@@ -314,50 +299,26 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let mc = a.i[0];
             let pagg = (a.u[1] & 1) != 0;
             let er = (a.u[1] & 2) != 0;
-            let [body, rec, mat_m, rcnt, cnm] = fd_batch(
+            read_fields!(
                 cte,
-                [
-                    FD_COMMONTABLEEXPR_CTEQUERY,
-                    FD_COMMONTABLEEXPR_CTERECURSIVE,
-                    FD_COMMONTABLEEXPR_CTEMATERIALIZED,
-                    FD_COMMONTABLEEXPR_CTEREFCOUNT,
-                    FD_COMMONTABLEEXPR_CTENAME,
-                ],
+                body = FD_COMMONTABLEEXPR_CTEQUERY,
+                rec = FD_COMMONTABLEEXPR_CTERECURSIVE,
+                mat_m = FD_COMMONTABLEEXPR_CTEMATERIALIZED,
+                rcnt = FD_COMMONTABLEEXPR_CTEREFCOUNT,
+                cnm = FD_COMMONTABLEEXPR_CTENAME
             );
-            let [b_ct, b_rm, b_so, b_ha, b_gc, b_gs, b_hq] = fd_batch(
-                u2p(body),
-                [
-                    FD_QUERY_COMMANDTYPE,
-                    FD_QUERY_ROWMARKS,
-                    FD_QUERY_SETOPERATIONS,
-                    FD_QUERY_HASAGGS,
-                    FD_QUERY_GROUPCLAUSE,
-                    FD_QUERY_GROUPINGSETS,
-                    FD_QUERY_HAVINGQUAL,
-                ],
-            );
-            let [r_sc, r_map, r_dp, r_rz, r_rzb, r_bc] = fd_batch(
-                rd,
-                [
-                    FD_CTEREAD_SCANNABLE,
-                    FD_CTEREAD_MAT_AGG_PRODUCER,
-                    FD_CTEREAD_DEPS,
-                    FD_CTEREAD_RAISES,
-                    FD_CTEREAD_RAISES_BELOW,
-                    FD_CTEREAD_BODY_COPIES,
-                ],
-            );
-            let [w_so, w_top, w_uc, w_sq, w_jo, w_sl, w_lse] = fd_batch(
+            let [b_ct, b_rm, b_so, b_ha, b_gc, b_gs, b_hq] =
+                fd_batch(u2p(body), QUERY_SHAPE_FIELDS);
+            let [r_sc, r_map, r_dp, r_rz, r_rzb, r_bc] = fd_batch(rd, CTE_READ_FIELDS);
+            read_fields!(
                 wk,
-                [
-                    FD_CTEWALK_SCOPE_ONLY,
-                    FD_CTEWALK_TOP,
-                    FD_CTEWALK_UNION_COLLAPSED,
-                    FD_CTEWALK_SAFE_QUERIES,
-                    FD_CTEWALK_JOIN_ORIGINS,
-                    FD_CTEWALK_SHARE_LATERAL,
-                    FD_CTEWALK_LATERAL_SHARE_ELIGIBLE,
-                ],
+                w_so = FD_CTEWALK_SCOPE_ONLY,
+                w_top = FD_CTEWALK_TOP,
+                w_uc = FD_CTEWALK_UNION_COLLAPSED,
+                w_sq = FD_CTEWALK_SAFE_QUERIES,
+                w_jo = FD_CTEWALK_JOIN_ORIGINS,
+                w_sl = FD_CTEWALK_SHARE_LATERAL,
+                w_lse = FD_CTEWALK_LATERAL_SHARE_ELIGIBLE
             );
             let (mut bar, mut fn_, mut df, mut es) = (
                 ptr::null_mut(),
@@ -384,8 +345,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 && rcnt_i <= mc
             {
                 let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 let scope_on = (g0.u[0] & (1 << 2)) != 0;
                 if !(scope_on
                     && tfn(
@@ -469,7 +429,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 && (r_sc != 0 || r_map != 0)
                 && r_rz == 0
                 && r_rzb == 0
-                && ast_op(6, u2p(body), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0] == 0;
+                && unary_ast(6, u2p(body), 0)?.u[0] == 0;
             if w_so == 0 && !sh && !sk && !mat && (w_sl != 0 || w_lse == 0) {
                 let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
                 le = tfn(
@@ -510,13 +470,13 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     )?
                     .p[0];
                     let hr2 = list_op(0, u2p(fd_get(wk, FD_CTEWALK_HOIST_READS)), rd, 0, 0)?.p[0];
-                    fd_set_batch(
+                    set_pointers(
                         wk,
                         [
-                            (FD_CTEWALK_SAFE_QUERIES, p2u(sq2)),
-                            (FD_CTEWALK_KEEP_MATERIALIZED, p2u(km2)),
-                            (FD_CTEWALK_FENCE_RTES, p2u(fr2)),
-                            (FD_CTEWALK_DEFERRED_FENCE_RTES, p2u(df2)),
+                            (FD_CTEWALK_SAFE_QUERIES, sq2),
+                            (FD_CTEWALK_KEEP_MATERIALIZED, km2),
+                            (FD_CTEWALK_FENCE_RTES, fr2),
+                            (FD_CTEWALK_DEFERRED_FENCE_RTES, df2),
                         ],
                     );
                     fd_set(wk, FD_CTEWALK_HOIST_READS, p2u(hr2));
@@ -595,3 +555,21 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
 pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     if op == 1021 { op_cte(a) } else { op_gsets(a) }
 }
+
+const QUERY_SHAPE_FIELDS: [u16; 7] = [
+    FD_QUERY_COMMANDTYPE,
+    FD_QUERY_ROWMARKS,
+    FD_QUERY_SETOPERATIONS,
+    FD_QUERY_HASAGGS,
+    FD_QUERY_GROUPCLAUSE,
+    FD_QUERY_GROUPINGSETS,
+    FD_QUERY_HAVINGQUAL,
+];
+const CTE_READ_FIELDS: [u16; 6] = [
+    FD_CTEREAD_SCANNABLE,
+    FD_CTEREAD_MAT_AGG_PRODUCER,
+    FD_CTEREAD_DEPS,
+    FD_CTEREAD_RAISES,
+    FD_CTEREAD_RAISES_BELOW,
+    FD_CTEREAD_BODY_COPIES,
+];

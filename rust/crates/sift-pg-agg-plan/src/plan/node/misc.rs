@@ -2,6 +2,7 @@
 //! pg_exec lifecycle, builtin proc syscache, cube/linear/numeric-paths, and
 //! OSA mode/ship (replaces `src/host_pg/agg_exec_misc.c`).
 
+use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -26,19 +27,12 @@ use sift_pg_agg_abi::externs::{
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
 const PROVOLATILE_IMMUTABLE: i8 = b'i' as i8;
-const PROVOLATILE_VOLATILE: i8 = b'v' as i8;
 const BUILTIN_NEVER_RAISES: u8 = 1;
 const BUILTIN_ALWAYS_RAISES: u8 = 2;
 
 /* ---- 1. Tuplestore FIFO (agg/fifo.h) ---- */
 
-/// C-ABI mirror of `SiftAggFifo` (`src/agg/fifo.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggFifo {
-    pub row_cx: *mut c_void,
-    pub store: *mut c_void,
-}
+pub use sift_pg_agg_abi::stream_exec::CSiftAggFifo;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut c_void) {
@@ -434,7 +428,7 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
     rs_out(|| {
         let e = lookup_builtin_proc(fid)?;
         if unrun {
-            let vol_bad = (e.provolatile as i8) == PROVOLATILE_VOLATILE
+            let vol_bad = (e.provolatile as i32) == PROVOLATILE_VOLATILE
                 && !(e.vol_quiet_noargs && args.is_null());
             if vol_bad {
                 return Ok(true);

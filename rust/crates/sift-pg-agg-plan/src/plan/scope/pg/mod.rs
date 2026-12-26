@@ -14,6 +14,7 @@ pub mod exec;
 pub mod nodes;
 
 use crate::plan::consts::LIMIT_OPTION_COUNT;
+use crate::plan::host::inlines::{host_op, read_fields};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -23,8 +24,8 @@ use sift_host::SiftError;
 use crate::ffi_guard;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_batch, fd_get, fd_set, list_length, list_ptr,
-    list_q, node_tags,
+    SiftApArgs, ap_q, bms_op, bms_q, fd_batch, fd_get, fd_set, list_length, list_ptr, list_q,
+    node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -46,10 +47,8 @@ pub fn scope_tag_code(n: *const c_void) -> u64 {
     }
     let (_, ast, plan, path, _) = node_tags(n, false);
     match ast {
-        6 => 1,        // Var
-        7 => 2,        // Const
-        9 => 3,        // OpExpr
-        10 => 4,       // FuncExpr
+        6 | 7 => u64::from(ast - 5),
+        9 | 10 => u64::from(ast - 6),
         14 => 5,       // ScalarArrayOpExpr
         11 => 6,       // NullTest
         12 => 7,       // BoolExpr
@@ -218,22 +217,24 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     ],
                 );
             } else {
-                let [ty, tm, co] =
-                    fd_batch(u2p(a), [FD_VAR_VARTYPE, FD_VAR_VARTYPMOD, FD_VAR_VARCOLLID]);
+                read_fields!(
+                    u2p(a),
+                    ty = FD_VAR_VARTYPE,
+                    tm = FD_VAR_VARTYPMOD,
+                    co = FD_VAR_VARCOLLID
+                );
                 out = [ty, tm, co, 0];
             }
         }
         5 => {
-            let [nl, ty, val, bv, len, co] = fd_batch(
+            read_fields!(
                 u2p(a),
-                [
-                    FD_CONST_CONSTISNULL,
-                    FD_CONST_CONSTTYPE,
-                    FD_CONST_CONSTVALUE,
-                    FD_CONST_CONSTBYVAL,
-                    FD_CONST_CONSTLEN,
-                    FD_CONST_CONSTCOLLID,
-                ],
+                nl = FD_CONST_CONSTISNULL,
+                ty = FD_CONST_CONSTTYPE,
+                val = FD_CONST_CONSTVALUE,
+                bv = FD_CONST_CONSTBYVAL,
+                len = FD_CONST_CONSTLEN,
+                co = FD_CONST_CONSTCOLLID
             );
             out = [
                 if c == 1 { co } else { u64::from(nl != 0) },
@@ -248,42 +249,9 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
             let q = u2p(a);
             match c {
                 0 => {
-                    let [cmd, ha, hw, hs, hm, gc, gs, hv] = fd_batch(
-                        q,
-                        [
-                            FD_QUERY_COMMANDTYPE,
-                            FD_QUERY_HASAGGS,
-                            FD_QUERY_HASWINDOWFUNCS,
-                            FD_QUERY_HASTARGETSRFS,
-                            FD_QUERY_HASMODIFYINGCTE,
-                            FD_QUERY_GROUPCLAUSE,
-                            FD_QUERY_GROUPINGSETS,
-                            FD_QUERY_HAVINGQUAL,
-                        ],
-                    );
-                    let [dc, sc, lc, lo, rm, hdo, hsl, hrs] = fd_batch(
-                        q,
-                        [
-                            FD_QUERY_DISTINCTCLAUSE,
-                            FD_QUERY_SORTCLAUSE,
-                            FD_QUERY_LIMITCOUNT,
-                            FD_QUERY_LIMITOFFSET,
-                            FD_QUERY_ROWMARKS,
-                            FD_QUERY_HASDISTINCTON,
-                            FD_QUERY_HASSUBLINKS,
-                            FD_QUERY_HASROWSECURITY,
-                        ],
-                    );
-                    let [so, ct, jt, rt, tl] = fd_batch(
-                        q,
-                        [
-                            FD_QUERY_SETOPERATIONS,
-                            FD_QUERY_CTELIST,
-                            FD_QUERY_JOINTREE,
-                            FD_QUERY_RTABLE,
-                            FD_QUERY_TARGETLIST,
-                        ],
-                    );
+                    let [cmd, ha, hw, hs, hm, gc, gs, hv] = fd_batch(q, QUERY_GROUPING_FIELDS);
+                    let [dc, sc, lc, lo, rm, hdo, hsl, hrs] = fd_batch(q, QUERY_OPTIONS_FIELDS);
+                    let [so, ct, jt, rt, tl] = fd_batch(q, SCOPE_QUERY_TREE_FIELDS);
                     let base = cmd == 1
                         && ha == 0
                         && hw == 0
@@ -329,25 +297,21 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     )
                 }
                 2 => {
-                    let [ha, hw, hs, hrs, hdo, hsl, hm] = fd_batch(
+                    read_fields!(
                         q,
-                        [
-                            FD_QUERY_HASAGGS,
-                            FD_QUERY_HASWINDOWFUNCS,
-                            FD_QUERY_HASTARGETSRFS,
-                            FD_QUERY_HASROWSECURITY,
-                            FD_QUERY_HASDISTINCTON,
-                            FD_QUERY_HASSUBLINKS,
-                            FD_QUERY_HASMODIFYINGCTE,
-                        ],
+                        ha = FD_QUERY_HASAGGS,
+                        hw = FD_QUERY_HASWINDOWFUNCS,
+                        hs = FD_QUERY_HASTARGETSRFS,
+                        hrs = FD_QUERY_HASROWSECURITY,
+                        hdo = FD_QUERY_HASDISTINCTON,
+                        hsl = FD_QUERY_HASSUBLINKS,
+                        hm = FD_QUERY_HASMODIFYINGCTE
                     );
-                    let [gc, gs, dc] = fd_batch(
+                    read_fields!(
                         q,
-                        [
-                            FD_QUERY_GROUPCLAUSE,
-                            FD_QUERY_GROUPINGSETS,
-                            FD_QUERY_DISTINCTCLAUSE,
-                        ],
+                        gc = FD_QUERY_GROUPCLAUSE,
+                        gs = FD_QUERY_GROUPINGSETS,
+                        dc = FD_QUERY_DISTINCTCLAUSE
                     );
                     out = [
                         u64::from(ha != 0)
@@ -363,14 +327,12 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     ];
                 }
                 _ => {
-                    let [lc, lo, lopt, rm] = fd_batch(
+                    read_fields!(
                         q,
-                        [
-                            FD_QUERY_LIMITCOUNT,
-                            FD_QUERY_LIMITOFFSET,
-                            FD_QUERY_LIMITOPTION,
-                            FD_QUERY_ROWMARKS,
-                        ],
+                        lc = FD_QUERY_LIMITCOUNT,
+                        lo = FD_QUERY_LIMITOFFSET,
+                        lopt = FD_QUERY_LIMITOPTION,
+                        rm = FD_QUERY_ROWMARKS
                     );
                     out = [lc, lo, u64::from(lopt == LIMIT_OPTION_COUNT), rm];
                 }
@@ -378,18 +340,16 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
         }
         9 => {
             let r = u2p(a);
-            let [rk_raw, lat, sqs, sr, sb, vl, subq, clvl] = fd_batch(
+            read_fields!(
                 r,
-                [
-                    FD_RANGETBLENTRY_RTEKIND,
-                    FD_RANGETBLENTRY_LATERAL,
-                    FD_RANGETBLENTRY_SECURITYQUALS,
-                    FD_RANGETBLENTRY_SELF_REFERENCE,
-                    FD_RANGETBLENTRY_SECURITY_BARRIER,
-                    FD_RANGETBLENTRY_VALUES_LISTS,
-                    FD_RANGETBLENTRY_SUBQUERY,
-                    FD_RANGETBLENTRY_CTELEVELSUP,
-                ],
+                rk_raw = FD_RANGETBLENTRY_RTEKIND,
+                lat = FD_RANGETBLENTRY_LATERAL,
+                sqs = FD_RANGETBLENTRY_SECURITYQUALS,
+                sr = FD_RANGETBLENTRY_SELF_REFERENCE,
+                sb = FD_RANGETBLENTRY_SECURITY_BARRIER,
+                vl = FD_RANGETBLENTRY_VALUES_LISTS,
+                subq = FD_RANGETBLENTRY_SUBQUERY,
+                clvl = FD_RANGETBLENTRY_CTELEVELSUP
             );
             let k = match rk_raw {
                 5 => 1,
@@ -420,18 +380,7 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 let [rid, rkd] = fd_batch(r, [FD_RANGETBLENTRY_RELID, FD_RANGETBLENTRY_RELKIND]);
                 out = [rid, rkd & 0xFF, 0, 0];
             } else {
-                let [inh, ts, fo, jt, fns, cn, jav] = fd_batch(
-                    r,
-                    [
-                        FD_RANGETBLENTRY_INH,
-                        FD_RANGETBLENTRY_TABLESAMPLE,
-                        FD_RANGETBLENTRY_FUNCORDINALITY,
-                        FD_RANGETBLENTRY_JOINTYPE,
-                        FD_RANGETBLENTRY_FUNCTIONS,
-                        FD_RANGETBLENTRY_CTENAME,
-                        FD_RANGETBLENTRY_JOINALIASVARS,
-                    ],
-                );
+                let [inh, ts, fo, jt, fns, cn, jav] = fd_batch(r, RTE_JOINS_FIELDS);
                 out = [
                     u64::from(inh != 0)
                         | (u64::from(ts != 0) << 1)
@@ -453,28 +402,24 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 ra.i[0] = i64::from(c - 100);
                 out[0] = ap_q(11, &mut ra);
             } else if c == 0 {
-                let [rid, bri, lrel, hej] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_RELOPTINFO_RELID,
-                        FD_RELOPTINFO_BASERESTRICTINFO,
-                        FD_RELOPTINFO_LATERAL_RELIDS,
-                        FD_RELOPTINFO_HAS_ECLASS_JOINS,
-                    ],
+                    rid = FD_RELOPTINFO_RELID,
+                    bri = FD_RELOPTINFO_BASERESTRICTINFO,
+                    lrel = FD_RELOPTINFO_LATERAL_RELIDS,
+                    hej = FD_RELOPTINFO_HAS_ECLASS_JOINS
                 );
                 out = [rid, bri, lrel, u64::from(hej != 0)];
             } else if c == 3 {
-                let [rok, rk, cp, ma, rids, ji, ctp] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_RELOPTINFO_RELOPTKIND,
-                        FD_RELOPTINFO_RTEKIND,
-                        FD_RELOPTINFO_CONSIDER_PARALLEL,
-                        FD_RELOPTINFO_MAX_ATTR,
-                        FD_RELOPTINFO_RELIDS,
-                        FD_RELOPTINFO_JOININFO,
-                        FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-                    ],
+                    rok = FD_RELOPTINFO_RELOPTKIND,
+                    rk = FD_RELOPTINFO_RTEKIND,
+                    cp = FD_RELOPTINFO_CONSIDER_PARALLEL,
+                    ma = FD_RELOPTINFO_MAX_ATTR,
+                    rids = FD_RELOPTINFO_RELIDS,
+                    ji = FD_RELOPTINFO_JOININFO,
+                    ctp = FD_RELOPTINFO_CHEAPEST_TOTAL_PATH
                 );
                 out = [
                     u64::from(rok == 0)
@@ -514,16 +459,9 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
             } else if c == 9 {
                 let mut ap = SiftApArgs::default();
                 if b == 0 {
-                    ap.u[0] = 12;
-                    ap.u[1] = 32;
-                    ap.p[0] = p;
-                    ap.p[1] = ctx;
-                    ap_op(300, &mut ap)?;
+                    host_op!(ap, 300, u = [12, 32], p = [p, ctx])?;
                 } else {
-                    ap.u[0] = 3;
-                    ap.p[0] = p;
-                    ap.u[1] = b;
-                    ap_op(201, &mut ap)?;
+                    host_op!(ap, 201, u = [3, b], p = [p])?;
                 }
                 out[0] = ap.p[0] as usize as u64;
             } else if c == 1 {
@@ -568,22 +506,16 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 );
                 out = [u_ga, u_ord, gpk, spk];
             } else {
-                let [qsl, glob, sz, lt, rm, arl] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_PLANNERINFO_QUAL_SECURITY_LEVEL,
-                        FD_PLANNERINFO_GLOB,
-                        FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-                        FD_PLANNERINFO_LIMIT_TUPLES,
-                        FD_PLANNERINFO_ROWMARKS,
-                        FD_PLANNERINFO_APPEND_REL_LIST,
-                    ],
+                    qsl = FD_PLANNERINFO_QUAL_SECURITY_LEVEL,
+                    glob = FD_PLANNERINFO_GLOB,
+                    sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
+                    lt = FD_PLANNERINFO_LIMIT_TUPLES,
+                    rm = FD_PLANNERINFO_ROWMARKS,
+                    arl = FD_PLANNERINFO_APPEND_REL_LIST
                 );
-                let pmok = if glob != 0 {
-                    fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK)
-                } else {
-                    0
-                };
+                let pmok = fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK);
                 out = [
                     (qsl & 0xFFFF_FFFF) | (u64::from(pmok != 0) << 32) | ((sz & 0xFFFF_FFFF) << 33),
                     lt,
@@ -595,15 +527,13 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
         11 => {
             let p = u2p(a);
             if c == 0 {
-                let [bk, hc, hv, rids, co] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_EQUIVALENCECLASS_EC_BROKEN,
-                        FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                        FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
-                        FD_EQUIVALENCECLASS_EC_RELIDS,
-                        FD_EQUIVALENCECLASS_EC_COLLATION,
-                    ],
+                    bk = FD_EQUIVALENCECLASS_EC_BROKEN,
+                    hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
+                    hv = FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
+                    rids = FD_EQUIVALENCECLASS_EC_RELIDS,
+                    co = FD_EQUIVALENCECLASS_EC_COLLATION
                 );
                 let mut pa = SiftApArgs::default();
                 pa.u[0] = 4;
@@ -624,14 +554,12 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 );
                 out = [opf, ms, 0, 0];
             } else {
-                let [ex, ic, ich, rids] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_EQUIVALENCEMEMBER_EM_EXPR,
-                        FD_EQUIVALENCEMEMBER_EM_IS_CONST,
-                        FD_EQUIVALENCEMEMBER_EM_IS_CHILD,
-                        FD_EQUIVALENCEMEMBER_EM_RELIDS,
-                    ],
+                    ex = FD_EQUIVALENCEMEMBER_EM_EXPR,
+                    ic = FD_EQUIVALENCEMEMBER_EM_IS_CONST,
+                    ich = FD_EQUIVALENCEMEMBER_EM_IS_CHILD,
+                    rids = FD_EQUIVALENCEMEMBER_EM_RELIDS
                 );
                 out = [ex, u64::from(ic != 0) | (u64::from(ich != 0) << 1), rids, 0];
             }
@@ -665,3 +593,40 @@ pub unsafe extern "C" fn sift_scope_pg_cb(
         Ok(())
     })
 }
+
+const QUERY_GROUPING_FIELDS: [u16; 8] = [
+    FD_QUERY_COMMANDTYPE,
+    FD_QUERY_HASAGGS,
+    FD_QUERY_HASWINDOWFUNCS,
+    FD_QUERY_HASTARGETSRFS,
+    FD_QUERY_HASMODIFYINGCTE,
+    FD_QUERY_GROUPCLAUSE,
+    FD_QUERY_GROUPINGSETS,
+    FD_QUERY_HAVINGQUAL,
+];
+const QUERY_OPTIONS_FIELDS: [u16; 8] = [
+    FD_QUERY_DISTINCTCLAUSE,
+    FD_QUERY_SORTCLAUSE,
+    FD_QUERY_LIMITCOUNT,
+    FD_QUERY_LIMITOFFSET,
+    FD_QUERY_ROWMARKS,
+    FD_QUERY_HASDISTINCTON,
+    FD_QUERY_HASSUBLINKS,
+    FD_QUERY_HASROWSECURITY,
+];
+const SCOPE_QUERY_TREE_FIELDS: [u16; 5] = [
+    FD_QUERY_SETOPERATIONS,
+    FD_QUERY_CTELIST,
+    FD_QUERY_JOINTREE,
+    FD_QUERY_RTABLE,
+    FD_QUERY_TARGETLIST,
+];
+const RTE_JOINS_FIELDS: [u16; 7] = [
+    FD_RANGETBLENTRY_INH,
+    FD_RANGETBLENTRY_TABLESAMPLE,
+    FD_RANGETBLENTRY_FUNCORDINALITY,
+    FD_RANGETBLENTRY_JOINTYPE,
+    FD_RANGETBLENTRY_FUNCTIONS,
+    FD_RANGETBLENTRY_CTENAME,
+    FD_RANGETBLENTRY_JOINALIASVARS,
+];

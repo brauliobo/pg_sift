@@ -3,6 +3,9 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
+use crate::plan::host::inlines::{
+    guc_args, host_op, new_node, pack, pointer_op, scalar_op, unary_ast,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -82,17 +85,22 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ap_q(9, &mut ap);
                 out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
             } else if c == 2 {
-                ap.u[0] = 12;
-                ap.p[0] = inp.as_ptr().cast_mut().cast();
-                ap.i[0] = inp.len() as i64;
-                ap_op(2, &mut ap)?;
+                host_op!(
+                    ap,
+                    2,
+                    u = [12],
+                    p = [inp.as_ptr().cast_mut().cast()],
+                    i = [inp.len() as i64]
+                )?;
                 out[0] = p2u(ap.p[0]);
             } else {
-                ap.u[0] = 32;
-                ap.p[0] = inp.as_ptr().cast_mut().cast();
-                ap.i[0] = inp.len() as i64;
-                ap.u[1] = u64::from(c == 1);
-                ap_op(1, &mut ap)?;
+                host_op!(
+                    ap,
+                    1,
+                    u = [32, u64::from(c == 1)],
+                    p = [inp.as_ptr().cast_mut().cast()],
+                    i = [inp.len() as i64]
+                )?;
                 out[0] = p2u(ap.p[0]);
             }
         }
@@ -104,24 +112,17 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                             .p[0],
                     )
             }
-            1 => {
-                ap.u[0] = 2;
-                ap.p[0] = u2p(a);
-                ap_op(5, &mut ap)?;
-                out[0] = p2u(ap.p[0]);
-            }
+            1 => out[0] = pointer_op(5, 2, &[a])?,
             2..=5 => {
                 let v = if c == 2 {
-                    ap.u[0] = 1;
-                    ap.u[1] = a;
-                    ap.i[0] = b as i64;
-                    ap.u[2] = g(0);
-                    ap.i[1] = i64::from(g(1) as i32);
-                    ap.u[3] = g(2);
-                    ap.u[4] = g(3);
+                    pack!(
+                        ap,
+                        u = [1, a, g(0), g(2), g(3)],
+                        i = [b as i64, i64::from(g(1) as i32)]
+                    );
                     make_node_op(&mut ap)?
                 } else {
-                    ap_host::ast_op(20, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
+                    unary_ast(20, u2p(a), 0)?.p[0]
                 };
                 if c == 2 && inp.len() >= 5 && g(4) != 0 {
                     fd_set_batch(v, [(FD_VAR_VARNOSYN, a), (FD_VAR_VARATTNOSYN, b)]);
@@ -139,18 +140,15 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             }
             6 | 7 => {
                 let pa = if c == 6 {
-                    ap.u[0] = 0;
-                    ap.u[1] = 8; // Param
-                    let p = make_node_op(&mut ap)?;
-                    fd_set_batch(
-                        p,
+                    let p = new_node(
+                        8,
                         [
                             (FD_PARAM_PARAMKIND, 0),
                             (FD_PARAM_PARAMID, a),
                             (FD_PARAM_PARAMTYPE, b),
                             (FD_PARAM_PARAMTYPMOD, g(0)),
                         ],
-                    );
+                    )?;
                     fd_set_batch(
                         p,
                         [
@@ -160,34 +158,20 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                     );
                     p
                 } else {
-                    let p =
-                        ap_host::ast_op(20, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?
-                            .p[0];
+                    let p = unary_ast(20, u2p(a), 0)?.p[0];
                     fd_set(p, FD_PARAM_PARAMID, b);
                     p
                 };
                 out[0] = p2u(pa);
             }
             8 => {
-                let cp =
-                    ap_host::ast_op(20, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let cp = unary_ast(20, u2p(a), 0)?.p[0];
                 fd_set(cp, FD_NULLTEST_ARG, b);
                 out[0] = p2u(cp);
             }
             9 => {
-                let [kd, ord, da, va, flt, ds, lvl, args] = fd_batch(
-                    u2p(a),
-                    [
-                        FD_AGGREF_AGGKIND,
-                        FD_AGGREF_AGGORDER,
-                        FD_AGGREF_AGGDIRECTARGS,
-                        FD_AGGREF_AGGVARIADIC,
-                        FD_AGGREF_AGGFILTER,
-                        FD_AGGREF_AGGDISTINCT,
-                        FD_AGGREF_AGGLEVELSUP,
-                        FD_AGGREF_ARGS,
-                    ],
-                );
+                let [kd, ord, da, va, flt, ds, lvl, args] =
+                    fd_batch(u2p(a), JOIN_AGG_PROPERTIES_FIELDS);
                 let [ty, ic] = fd_batch(u2p(a), [FD_AGGREF_AGGTYPE, FD_AGGREF_INPUTCOLLID]);
                 ap.u[0] = 6;
                 ap.i[0] = 0;
@@ -219,19 +203,12 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ];
             }
             _ => {
-                let gr =
-                    ap_host::ast_op(20, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let gr = unary_ast(20, u2p(a), 0)?.p[0];
                 fd_set(gr, FD_AGGREF_AGGFILTER, 0);
-                ap.u[0] = 1;
-                ap.u[1] = 1;
-                ap.i[0] = b as i64;
-                ap.u[2] = g(0);
-                ap.i[1] = -1;
+                pack!(ap, u = [1, 1, g(0)], i = [b as i64, -1]);
                 let v = make_node_op(&mut ap)?;
                 let mut ta = SiftApArgs::default();
-                ta.u[0] = 8;
-                ta.p[0] = v;
-                ta.i[0] = 1;
+                pack!(ta, u = [8], p = [v], i = [1]);
                 let tle = make_node_op(&mut ta)?;
                 let l1 = ap_host::list_op(5, tle, ptr::null_mut(), 0, 0)?.p[0];
                 fd_set(gr, FD_AGGREF_ARGS, p2u(l1));
@@ -249,9 +226,7 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ap.i[0] = 1; // set_opfuncid
                 let e = make_node_op(&mut ap)?;
                 if g(3) == 1 || g(3) == 2 {
-                    let mut g6 = SiftApArgs::default();
-                    g6.u[0] = 6;
-                    ap_q(10, &mut g6);
+                    let g6 = guc_args(6);
                     let tag = if g(3) == 1 {
                         g6.u[2] as u32
                     } else {
@@ -267,11 +242,10 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             }
             1 | 4 => {
                 let cx = if c == 1 {
-                    ap.u[0] = 0;
-                    ap.u[1] = 11; // CaseExpr
+                    pack!(ap, u = [0, 11]);
                     make_node_op(&mut ap)?
                 } else {
-                    ap_host::ast_op(20, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
+                    unary_ast(20, u2p(a), 0)?.p[0]
                 };
                 fd_set_batch(
                     cx,
@@ -286,18 +260,14 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                     let mut args = ptr::null_mut();
                     let mut i = 1usize;
                     while i + 1 < inp.len() {
-                        let mut wa = SiftApArgs::default();
-                        wa.u[0] = 0;
-                        wa.u[1] = 12; // CaseWhen
-                        let w = make_node_op(&mut wa)?;
-                        fd_set_batch(
-                            w,
+                        let w = new_node(
+                            12,
                             [
                                 (FD_CASEWHEN_EXPR, g(i)),
                                 (FD_CASEWHEN_RESULT, g(i + 1)),
                                 (FD_CASEWHEN_LOCATION, (-1i64) as u64),
                             ],
-                        );
+                        )?;
                         args = ap_host::list_op(0, args, w, 0, 0)?.p[0];
                         i += 2;
                     }
@@ -306,28 +276,21 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 out[0] = p2u(cx);
             }
             2 => {
-                ap.u[0] = 0;
-                ap.u[1] = 34; // CoerceViaIO
-                let co = make_node_op(&mut ap)?;
-                fd_set_batch(
-                    co,
+                let co = new_node(
+                    34,
                     [
                         (FD_COERCEVIAIO_ARG, a),
                         (FD_COERCEVIAIO_RESULTTYPE, 25),
                         (FD_COERCEVIAIO_RESULTCOLLID, 950),
                         (FD_COERCEVIAIO_COERCEFORMAT, 2),
                     ],
-                );
+                )?;
                 out[0] = p2u(co);
             }
             _ => {
-                ap.u[0] = 0;
-                ap.u[1] = 18; // ScalarArrayOpExpr
+                pack!(ap, u = [0, 18]);
                 let q = make_node_op(&mut ap)?;
-                let mut oc = SiftApArgs::default();
-                oc.u[0] = 4;
-                oc.u[1] = a;
-                ap_op(102, &mut oc)?;
+                let oc = scalar_op(102, &[4, a])?;
                 let l2 = ap_host::list_op(6, u2p(b), u2p(g(0)), 0, 0)?.p[0];
                 fd_set_batch(
                     q,
@@ -344,16 +307,11 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
         },
         503 => match c {
             0 => {
-                ap.u[0] = 0;
-                ap.u[1] = a;
-                ap_op(101, &mut ap)?;
+                host_op!(ap, 101, u = [0, a])?;
                 out = [ap.i[0] as u64, ap.u[0], ap.u[1], ap.u[2]];
             }
             1 => {
-                ap.u[0] = 1;
-                ap.u[1] = a;
-                ap.i[0] = 0x800 | 0x200 | 2;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [1, a], i = [0x800 | 0x200 | 2])?;
                 out = [
                     ap.u[3],
                     ap.u[1],
@@ -362,64 +320,41 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ];
             }
             2 => {
-                ap.u[0] = 2;
-                ap.u[1] = a;
-                ap.u[2] = b;
-                ap_op(102, &mut ap)?;
+                host_op!(ap, 102, u = [2, a, b])?;
                 out = [ap.u[0], ap.u[1], ap.u[2], 0];
             }
-            3 => {
-                ap.u[0] = 2;
-                ap.u[1] = a;
-                ap_op(101, &mut ap)?;
-                out[0] = ap.u[0];
-            }
+            3 => out[0] = scalar_op(101, &[2, a])?.u[0],
             4 => {
                 if b == 0 {
-                    ap.u[0] = 1;
-                    ap.u[1] = a;
-                    ap_op(101, &mut ap)?;
-                    out[0] = ap.u[2];
+                    out[0] = scalar_op(101, &[1, a])?.u[2]
                 } else {
-                    ap.u[0] = 0;
-                    ap.u[1] = a;
-                    ap.i[0] = b as i64;
-                    ap_op(103, &mut ap)?;
+                    host_op!(ap, 103, u = [0, a], i = [b as i64])?;
                     let (t1, tm, co) = (ap.u[0], ap.i[0] as u64, ap.u[1]);
                     ap = SiftApArgs::default();
-                    ap.u[0] = 4;
-                    ap.u[1] = a;
-                    ap.i[0] = b as i64;
-                    ap_op(103, &mut ap)?;
+                    host_op!(ap, 103, u = [4, a], i = [b as i64])?;
                     out = [t1, tm, co, ap.u[0]];
                 }
             }
             5 => {
-                ap.u[0] = 2;
-                ap.u[1] = a;
-                ap.u[2] = b;
-                ap_op(108, &mut ap)?;
+                host_op!(ap, 108, u = [2, a, b])?;
                 out = [ap.u[0], ap.u[1], ap.u[2], 0];
             }
             6 => {
-                ap.u[0] = 3;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(b);
-                ap.p[2] = u2p(g(0));
-                ap.i[0] = g(1) as i64;
-                ap_op(108, &mut ap)?;
+                host_op!(
+                    ap,
+                    108,
+                    u = [3],
+                    p = [u2p(a), u2p(b), u2p(g(0))],
+                    i = [g(1) as i64]
+                )?;
                 out[0] = if g(1) == 0 { ap.i[0] as u64 } else { ap.u[0] };
             }
             7 => {
-                ap.u[0] = 1;
-                ap.u[1] = a;
-                ap_op(102, &mut ap)?;
+                host_op!(ap, 102, u = [1, a])?;
                 out = [u64::from(ap.u[0] != 0), ap.u[1], 0, 0];
             }
             _ => {
-                ap.u[0] = 6;
-                ap.u[1] = a;
-                ap_op(108, &mut ap)?;
+                host_op!(ap, 108, u = [6, a])?;
                 out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
             }
         },
@@ -428,3 +363,14 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
     let _ = bms_q;
     Ok(out)
 }
+
+const JOIN_AGG_PROPERTIES_FIELDS: [u16; 8] = [
+    FD_AGGREF_AGGKIND,
+    FD_AGGREF_AGGORDER,
+    FD_AGGREF_AGGDIRECTARGS,
+    FD_AGGREF_AGGVARIADIC,
+    FD_AGGREF_AGGFILTER,
+    FD_AGGREF_AGGDISTINCT,
+    FD_AGGREF_AGGLEVELSUP,
+    FD_AGGREF_ARGS,
+];

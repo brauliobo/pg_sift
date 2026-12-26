@@ -433,17 +433,8 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
     let empty = CSiftVec {
         data: data.cast_mut(),
         valid: valid.cast_mut(),
-        sel: ptr::null_mut(),
-        len: 0,
-        all_valid: false,
-        dense: false,
         r#type: vtype,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 0,
-        typlen: 0,
-        typbyval: false,
+        ..crate::plan::group::genkeys::EMPTY_KEY_VECTOR
     };
     pg_call_ret(empty, || {
         // SAFETY: `e_ptr` is valid.

@@ -7,6 +7,7 @@ pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
 
+use crate::plan::host::inlines::{pack, read_fields};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -29,6 +30,7 @@ pub fn p2u(p: *const c_void) -> u64 {
 }
 
 fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
+    let field_ptr = |id| u2p(fd_get(n, id));
     let plan_sk = match plan_tag {
         17 => 1,
         18 => 2,
@@ -52,7 +54,12 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
         _ => 0,
     };
     if hint == 1 || plan_sk != 0 {
-        let [cost, tl, ql] = fd_batch(n, [FD_PLAN_TOTAL_COST, FD_PLAN_TARGETLIST, FD_PLAN_QUAL]);
+        read_fields!(
+            n,
+            cost = FD_PLAN_TOTAL_COST,
+            tl = FD_PLAN_TARGETLIST,
+            ql = FD_PLAN_QUAL
+        );
         let a1 = match plan_sk {
             1..=4 | 8 => fd_get(n, FD_SCAN_SCANRELID) as i32,
             5 => fd_get(n, FD_JOIN_JOINTYPE) as i32,
@@ -60,7 +67,7 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
             _ => 0,
         };
         let p2 = match plan_sk {
-            2 => u2p(fd_get(n, FD_INDEXSCAN_INDEXQUALORIG)),
+            2 => field_ptr(FD_INDEXSCAN_INDEXQUALORIG),
             3 => {
                 let [rc, iq] = fd_batch(
                     n,
@@ -68,39 +75,33 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
                 );
                 u2p(if rc != 0 { rc } else { iq })
             }
-            4 => u2p(fd_get(n, FD_BITMAPHEAPSCAN_BITMAPQUALORIG)),
-            5 => u2p(fd_get(n, FD_NESTLOOP_NESTPARAMS)),
-            6 => u2p(fd_get(n, FD_LIMIT_LIMITCOUNT)),
-            7 => u2p(fd_get(n, FD_RESULT_RESCONSTANTQUAL)),
+            4 => field_ptr(FD_BITMAPHEAPSCAN_BITMAPQUALORIG),
+            5 => field_ptr(FD_NESTLOOP_NESTPARAMS),
+            6 => field_ptr(FD_LIMIT_LIMITCOUNT),
+            7 => field_ptr(FD_RESULT_RESCONSTANTQUAL),
             _ => ptr::null_mut(),
         };
         let p3 = match plan_sk {
-            3 => u2p(fd_get(n, FD_INDEXONLYSCAN_INDEXTLIST)),
-            5 => u2p(fd_get(n, FD_JOIN_JOINQUAL)),
-            6 => u2p(fd_get(n, FD_LIMIT_LIMITOFFSET)),
+            3 => field_ptr(FD_INDEXONLYSCAN_INDEXTLIST),
+            5 => field_ptr(FD_JOIN_JOINQUAL),
+            6 => field_ptr(FD_LIMIT_LIMITOFFSET),
             _ => ptr::null_mut(),
         };
         out.tag = 42;
         out.f64 = f64::from_bits(cost);
-        out.i32s[0] = plan_sk;
-        out.i32s[1] = a1;
-        out.ptrs[0] = u2p(tl);
-        out.ptrs[1] = u2p(ql);
-        out.ptrs[2] = p2;
-        out.ptrs[3] = p3;
+        pack!(out, i32s = [plan_sk, a1]);
+        pack!(out, ptrs = [u2p(tl), u2p(ql), p2, p3]);
     } else if hint == 2 || state_sk != 0 {
-        let [pl, lt, rt] = fd_batch(
+        read_fields!(
             n,
-            [
-                FD_PLANSTATE_PLAN,
-                FD_PLANSTATE_LEFTTREE,
-                FD_PLANSTATE_RIGHTTREE,
-            ],
+            pl = FD_PLANSTATE_PLAN,
+            lt = FD_PLANSTATE_LEFTTREE,
+            rt = FD_PLANSTATE_RIGHTTREE
         );
         let p3 = match state_sk {
-            1 => u2p(fd_get(n, FD_SUBQUERYSCANSTATE_SUBPLAN)),
+            1 => field_ptr(FD_SUBQUERYSCANSTATE_SUBPLAN),
             2 => {
-                let cps = u2p(fd_get(n, FD_CUSTOMSCANSTATE_CUSTOM_PS));
+                let cps = field_ptr(FD_CUSTOMSCANSTATE_CUSTOM_PS);
                 if !cps.is_null() {
                     u2p(list_ptr(cps, 0))
                 } else {
@@ -110,23 +111,23 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
             _ => ptr::null_mut(),
         };
         let p4 = match state_sk {
-            3 | 4 | 6 => u2p(fd_get(n, FD_SCANSTATE_SS_CURRENTRELATION)),
+            3 | 4 | 6 => field_ptr(FD_SCANSTATE_SS_CURRENTRELATION),
             _ => ptr::null_mut(),
         };
-        let p5 = match state_sk {
-            3 => u2p(fd_get(n, FD_INDEXSCANSTATE_ISS_RELATIONDESC)),
-            4 => u2p(fd_get(n, FD_INDEXONLYSCANSTATE_IOSS_RELATIONDESC)),
-            5 => u2p(fd_get(n, FD_BITMAPINDEXSCANSTATE_BISS_RELATIONDESC)),
-            _ => ptr::null_mut(),
+        let p5 = if (3..=5).contains(&state_sk) {
+            field_ptr(
+                [
+                    FD_INDEXSCANSTATE_ISS_RELATIONDESC,
+                    FD_INDEXONLYSCANSTATE_IOSS_RELATIONDESC,
+                    FD_BITMAPINDEXSCANSTATE_BISS_RELATIONDESC,
+                ][(state_sk - 3) as usize],
+            )
+        } else {
+            ptr::null_mut()
         };
         out.tag = 43;
         out.i32s[0] = state_sk;
-        out.ptrs[0] = u2p(pl);
-        out.ptrs[1] = u2p(lt);
-        out.ptrs[2] = u2p(rt);
-        out.ptrs[3] = p3;
-        out.ptrs[4] = p4;
-        out.ptrs[5] = p5;
+        pack!(out, ptrs = [u2p(pl), u2p(lt), u2p(rt), p3, p4, p5]);
     } else {
         out.tag = 44;
     }
@@ -143,339 +144,40 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         return Ok(out);
     }
     match ast_tag {
-        6 => {
-            let [vno, att, lvl, tm, ty, co, nr] = fd_batch(
-                n,
-                [
-                    FD_VAR_VARNO,
-                    FD_VAR_VARATTNO,
-                    FD_VAR_VARLEVELSUP,
-                    FD_VAR_VARTYPMOD,
-                    FD_VAR_VARTYPE,
-                    FD_VAR_VARCOLLID,
-                    FD_VAR_VARNULLINGRELS,
-                ],
-            );
-            out.tag = 1;
-            out.i32s[0..4].copy_from_slice(&[vno as i32, att as i32, lvl as i32, tm as i32]);
-            out.u32s[0..2].copy_from_slice(&[ty as u32, co as u32]);
-            out.ptrs[0] = u2p(nr);
-        }
-        7 => {
-            let [tm, len, nul, bv, ty, co, val] = fd_batch(
-                n,
-                [
-                    FD_CONST_CONSTTYPMOD,
-                    FD_CONST_CONSTLEN,
-                    FD_CONST_CONSTISNULL,
-                    FD_CONST_CONSTBYVAL,
-                    FD_CONST_CONSTTYPE,
-                    FD_CONST_CONSTCOLLID,
-                    FD_CONST_CONSTVALUE,
-                ],
-            );
-            out.tag = 2;
-            out.i32s[0..4].copy_from_slice(&[tm as i32, len as i32, nul as i32, bv as i32]);
-            out.u32s[0..2].copy_from_slice(&[ty as u32, co as u32]);
-            out.u64s[0] = val;
-        }
-        8 => {
-            let [kd, id, tm, ty, co] = fd_batch(
-                n,
-                [
-                    FD_PARAM_PARAMKIND,
-                    FD_PARAM_PARAMID,
-                    FD_PARAM_PARAMTYPMOD,
-                    FD_PARAM_PARAMTYPE,
-                    FD_PARAM_PARAMCOLLID,
-                ],
-            );
-            out.tag = 3;
-            out.i32s[0..3].copy_from_slice(&[kd as i32, id as i32, tm as i32]);
-            out.u32s[0..2].copy_from_slice(&[ty as u32, co as u32]);
-        }
-        9 => {
-            let [loc, op, fnid, rt, ic, args] = fd_batch(
-                n,
-                [
-                    FD_OPEXPR_LOCATION,
-                    FD_OPEXPR_OPNO,
-                    FD_OPEXPR_OPFUNCID,
-                    FD_OPEXPR_OPRESULTTYPE,
-                    FD_OPEXPR_INPUTCOLLID,
-                    FD_OPEXPR_ARGS,
-                ],
-            );
-            out.tag = 4;
-            out.i32s[0] = loc as i32;
-            out.u32s[0..4].copy_from_slice(&[op as u32, fnid as u32, rt as u32, ic as u32]);
-            out.ptrs[0] = u2p(args);
-        }
-        10 => {
-            let [fmt, var, loc, fid, rt, ic, args] = fd_batch(
-                n,
-                [
-                    FD_FUNCEXPR_FUNCFORMAT,
-                    FD_FUNCEXPR_FUNCVARIADIC,
-                    FD_FUNCEXPR_LOCATION,
-                    FD_FUNCEXPR_FUNCID,
-                    FD_FUNCEXPR_FUNCRESULTTYPE,
-                    FD_FUNCEXPR_INPUTCOLLID,
-                    FD_FUNCEXPR_ARGS,
-                ],
-            );
-            out.tag = 5;
-            out.i32s[0..3].copy_from_slice(&[fmt as i32, var as i32, loc as i32]);
-            out.u32s[0..3].copy_from_slice(&[fid as u32, rt as u32, ic as u32]);
-            out.ptrs[0] = u2p(args);
-        }
-        12 => {
-            let [bop, loc, args] = fd_batch(
-                n,
-                [FD_BOOLEXPR_BOOLOP, FD_BOOLEXPR_LOCATION, FD_BOOLEXPR_ARGS],
-            );
-            out.tag = 6;
-            out.i32s[0..2].copy_from_slice(&[bop as i32, loc as i32]);
-            out.ptrs[0] = u2p(args);
-        }
-        11 => {
-            let [nt, isr, loc, arg] = fd_batch(
-                n,
-                [
-                    FD_NULLTEST_NULLTESTTYPE,
-                    FD_NULLTEST_ARGISROW,
-                    FD_NULLTEST_LOCATION,
-                    FD_NULLTEST_ARG,
-                ],
-            );
-            out.tag = 7;
-            out.i32s[0..3].copy_from_slice(&[nt as i32, isr as i32, loc as i32]);
-            out.ptrs[0] = u2p(arg);
-        }
-        13 => {
-            let [bt, loc, arg] = fd_batch(
-                n,
-                [
-                    FD_BOOLEANTEST_BOOLTESTTYPE,
-                    FD_BOOLEANTEST_LOCATION,
-                    FD_BOOLEANTEST_ARG,
-                ],
-            );
-            out.tag = 8;
-            out.i32s[0..2].copy_from_slice(&[bt as i32, loc as i32]);
-            out.ptrs[0] = u2p(arg);
-        }
-        30 => {
-            let [loc, ct, cc, arg, args, def] = fd_batch(
-                n,
-                [
-                    FD_CASEEXPR_LOCATION,
-                    FD_CASEEXPR_CASETYPE,
-                    FD_CASEEXPR_CASECOLLID,
-                    FD_CASEEXPR_ARG,
-                    FD_CASEEXPR_ARGS,
-                    FD_CASEEXPR_DEFRESULT,
-                ],
-            );
-            out.tag = 9;
-            out.i32s[0] = loc as i32;
-            out.u32s[0..2].copy_from_slice(&[ct as u32, cc as u32]);
-            out.ptrs[0..3].copy_from_slice(&[u2p(arg), u2p(args), u2p(def)]);
-        }
+        6 => decode(n, &mut out, 1, VAR_NODE),
+        7 => decode(n, &mut out, 2, CONST_NODE),
+        8 => decode(n, &mut out, 3, PARAM_NODE),
+        9 => decode(n, &mut out, 4, OPEXPR_NODE),
+        10 => decode(n, &mut out, 5, FUNCEXPR_NODE),
+        12 => decode(n, &mut out, 6, BOOLEXPR_NODE),
+        11 => decode(n, &mut out, 7, NULLTEST_NODE),
+        13 => decode(n, &mut out, 8, BOOLEANTEST_NODE),
+        30 => decode(n, &mut out, 9, CASEEXPR_NODE),
         31 => {
-            let [e, res] = fd_batch(n, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]);
-            out.tag = 10;
-            out.ptrs[0..2].copy_from_slice(&[u2p(e), u2p(res)]);
+            decode(
+                n,
+                &mut out,
+                10,
+                [Ptr(FD_CASEWHEN_EXPR), Ptr(FD_CASEWHEN_RESULT)],
+            );
         }
         32 => out.tag = 11,
-        14 => {
-            let [uo, loc, op, fnid, ic, args] = fd_batch(
-                n,
-                [
-                    FD_SCALARARRAYOPEXPR_USEOR,
-                    FD_SCALARARRAYOPEXPR_LOCATION,
-                    FD_SCALARARRAYOPEXPR_OPNO,
-                    FD_SCALARARRAYOPEXPR_OPFUNCID,
-                    FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-                    FD_SCALARARRAYOPEXPR_ARGS,
-                ],
-            );
-            out.tag = 12;
-            out.i32s[0..2].copy_from_slice(&[uo as i32, loc as i32]);
-            out.u32s[0..3].copy_from_slice(&[op as u32, fnid as u32, ic as u32]);
-            out.ptrs[0] = u2p(args);
-        }
-        38 => {
-            let [op, fnid, ic, args] = fd_batch(
-                n,
-                [
-                    FD_DISTINCTEXPR_OPNO,
-                    FD_DISTINCTEXPR_OPFUNCID,
-                    FD_DISTINCTEXPR_INPUTCOLLID,
-                    FD_DISTINCTEXPR_ARGS,
-                ],
-            );
-            out.tag = 13;
-            out.u32s[0..3].copy_from_slice(&[op as u32, fnid as u32, ic as u32]);
-            out.ptrs[0] = u2p(args);
-        }
-        16 => {
-            let [tm, rt, rc, arg] = fd_batch(
-                n,
-                [
-                    FD_RELABELTYPE_RESULTTYPMOD,
-                    FD_RELABELTYPE_RESULTTYPE,
-                    FD_RELABELTYPE_RESULTCOLLID,
-                    FD_RELABELTYPE_ARG,
-                ],
-            );
-            out.tag = 14;
-            out.i32s[0] = tm as i32;
-            out.u32s[0..2].copy_from_slice(&[rt as u32, rc as u32]);
-            out.ptrs[0] = u2p(arg);
-        }
-        33 => {
-            let [rt, rc, arg] = fd_batch(
-                n,
-                [
-                    FD_COERCEVIAIO_RESULTTYPE,
-                    FD_COERCEVIAIO_RESULTCOLLID,
-                    FD_COERCEVIAIO_ARG,
-                ],
-            );
-            out.tag = 15;
-            out.u32s[0..2].copy_from_slice(&[rt as u32, rc as u32]);
-            out.ptrs[0] = u2p(arg);
-        }
-        21 => {
-            let [lvl, id, ex, nr] = fd_batch(
-                n,
-                [
-                    FD_PLACEHOLDERVAR_PHLEVELSUP,
-                    FD_PLACEHOLDERVAR_PHID,
-                    FD_PLACEHOLDERVAR_PHEXPR,
-                    FD_PLACEHOLDERVAR_PHNULLINGRELS,
-                ],
-            );
-            out.tag = 16;
-            out.i32s[0..2].copy_from_slice(&[lvl as i32, id as i32]);
-            out.ptrs[0..2].copy_from_slice(&[u2p(ex), u2p(nr)]);
-        }
-        15 => {
-            let [st, loc, te, ss] = fd_batch(
-                n,
-                [
-                    FD_SUBLINK_SUBLINKTYPE,
-                    FD_SUBLINK_LOCATION,
-                    FD_SUBLINK_TESTEXPR,
-                    FD_SUBLINK_SUBSELECT,
-                ],
-            );
-            out.tag = 17;
-            out.i32s[0..2].copy_from_slice(&[st as i32, loc as i32]);
-            out.ptrs[0..2].copy_from_slice(&[u2p(te), u2p(ss)]);
-        }
-        27 => {
-            let [st, uh, pid, te, pp, args, sp, pids] = fd_batch(
-                n,
-                [
-                    FD_SUBPLAN_SUBLINKTYPE,
-                    FD_SUBPLAN_USEHASHTABLE,
-                    FD_SUBPLAN_PLAN_ID,
-                    FD_SUBPLAN_TESTEXPR,
-                    FD_SUBPLAN_PARPARAM,
-                    FD_SUBPLAN_ARGS,
-                    FD_SUBPLAN_SETPARAM,
-                    FD_SUBPLAN_PARAMIDS,
-                ],
-            );
-            out.tag = 18;
-            out.i32s[0..3].copy_from_slice(&[st as i32, uh as i32, pid as i32]);
-            out.ptrs[0..5].copy_from_slice(&[u2p(te), u2p(pp), u2p(args), u2p(sp), u2p(pids)]);
-        }
+        14 => decode(n, &mut out, 12, SCALARARRAYOPEXPR_NODE),
+        38 => decode(n, &mut out, 13, DISTINCTEXPR_NODE),
+        16 => decode(n, &mut out, 14, RELABELTYPE_NODE),
+        33 => decode(n, &mut out, 15, COERCEVIAIO_NODE),
+        21 => decode(n, &mut out, 16, PLACEHOLDERVAR_NODE),
+        15 => decode(n, &mut out, 17, SUBLINK_NODE),
+        27 => decode(n, &mut out, 18, SUBPLAN_NODE),
         28 => out.tag = 19,
-        17 => {
-            let [fnid, ty, args, flt, ord, dst] = fd_batch(
-                n,
-                [
-                    FD_AGGREF_AGGFNOID,
-                    FD_AGGREF_AGGTYPE,
-                    FD_AGGREF_ARGS,
-                    FD_AGGREF_AGGFILTER,
-                    FD_AGGREF_AGGORDER,
-                    FD_AGGREF_AGGDISTINCT,
-                ],
-            );
-            out.tag = 20;
-            out.u32s[0..2].copy_from_slice(&[fnid as u32, ty as u32]);
-            out.ptrs[0..4].copy_from_slice(&[u2p(args), u2p(flt), u2p(ord), u2p(dst)]);
-        }
+        17 => decode(n, &mut out, 20, AGGREF_NODE),
         29 => out.tag = 21,
-        19 => {
-            let [rn, rj, ex] = fd_batch(
-                n,
-                [
-                    FD_TARGETENTRY_RESNO,
-                    FD_TARGETENTRY_RESJUNK,
-                    FD_TARGETENTRY_EXPR,
-                ],
-            );
-            out.tag = 22;
-            out.i32s[0..2].copy_from_slice(&[rn as i32, rj as i32]);
-            out.ptrs[0] = u2p(ex);
-        }
-        42 => {
-            let [pc, pd, cl, clause, orel, rrel] = fd_batch(
-                n,
-                [
-                    FD_RESTRICTINFO_PSEUDOCONSTANT,
-                    FD_RESTRICTINFO_IS_PUSHED_DOWN,
-                    FD_RESTRICTINFO_IS_CLONE,
-                    FD_RESTRICTINFO_CLAUSE,
-                    FD_RESTRICTINFO_OUTER_RELIDS,
-                    FD_RESTRICTINFO_REQUIRED_RELIDS,
-                ],
-            );
-            out.tag = 23;
-            out.i32s[0..3].copy_from_slice(&[pc as i32, pd as i32, cl as i32]);
-            out.ptrs[0..3].copy_from_slice(&[u2p(clause), u2p(orel), u2p(rrel)]);
-        }
+        19 => decode(n, &mut out, 22, TARGETENTRY_NODE),
+        42 => decode(n, &mut out, 23, RESTRICTINFO_NODE),
         1 => {
-            let [cmd, jt, rt, tl, hv, cte, pm, gc] = fd_batch(
-                n,
-                [
-                    FD_QUERY_COMMANDTYPE,
-                    FD_QUERY_JOINTREE,
-                    FD_QUERY_RTABLE,
-                    FD_QUERY_TARGETLIST,
-                    FD_QUERY_HAVINGQUAL,
-                    FD_QUERY_CTELIST,
-                    FD_QUERY_RTEPERMINFOS,
-                    FD_QUERY_GROUPCLAUSE,
-                ],
-            );
-            let [ha, hw, hs, hf, hm, hsl, gs, lc] = fd_batch(
-                n,
-                [
-                    FD_QUERY_HASAGGS,
-                    FD_QUERY_HASWINDOWFUNCS,
-                    FD_QUERY_HASTARGETSRFS,
-                    FD_QUERY_HASFORUPDATE,
-                    FD_QUERY_HASMODIFYINGCTE,
-                    FD_QUERY_HASSUBLINKS,
-                    FD_QUERY_GROUPINGSETS,
-                    FD_QUERY_LIMITCOUNT,
-                ],
-            );
-            let [lo, dc, rm, so] = fd_batch(
-                n,
-                [
-                    FD_QUERY_LIMITOFFSET,
-                    FD_QUERY_DISTINCTCLAUSE,
-                    FD_QUERY_ROWMARKS,
-                    FD_QUERY_SETOPERATIONS,
-                ],
-            );
+            let [cmd, jt, rt, tl, hv, cte, pm, gc] = fd_batch(n, UNNEST_QUERY_TREE_FIELDS);
+            let [ha, hw, hs, hf, hm, hsl, gs, lc] = fd_batch(n, UNNEST_QUERY_FLAGS_FIELDS);
+            let [lo, dc, rm, so] = fd_batch(n, QUERY_LIMITS_FIELDS);
             let fl = (u32::from(ha != 0))
                 | (u32::from(hw != 0) << 1)
                 | (u32::from(hs != 0) << 2)
@@ -494,63 +196,20 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.tag = 24;
             out.i32s[0] = cmd as i32;
             out.u32s[0] = fl;
-            out.ptrs[0..7].copy_from_slice(&[
-                u2p(jt),
-                u2p(rt),
-                u2p(tl),
-                u2p(hv),
-                u2p(cte),
-                u2p(pm),
-                u2p(gc),
-            ]);
+            out.ptrs[0..7].copy_from_slice(&[jt, rt, tl, hv, cte, pm, gc].map(u2p));
         }
         3 => {
-            let [fl, ql] = fd_batch(n, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS]);
-            out.tag = 25;
-            out.ptrs[0..2].copy_from_slice(&[u2p(fl), u2p(ql)]);
-        }
-        4 => {
-            let [jt, rti, l, r, q] = fd_batch(
+            decode(
                 n,
-                [
-                    FD_JOINEXPR_JOINTYPE,
-                    FD_JOINEXPR_RTINDEX,
-                    FD_JOINEXPR_LARG,
-                    FD_JOINEXPR_RARG,
-                    FD_JOINEXPR_QUALS,
-                ],
+                &mut out,
+                25,
+                [Ptr(FD_FROMEXPR_FROMLIST), Ptr(FD_FROMEXPR_QUALS)],
             );
-            out.tag = 26;
-            out.i32s[0..2].copy_from_slice(&[jt as i32, rti as i32]);
-            out.ptrs[0..3].copy_from_slice(&[u2p(l), u2p(r), u2p(q)]);
         }
+        4 => decode(n, &mut out, 26, JOINEXPR_NODE),
         23 => {
-            let [rk, rkd, fo, sb, inh, lat, ifc, pi] = fd_batch(
-                n,
-                [
-                    FD_RANGETBLENTRY_RTEKIND,
-                    FD_RANGETBLENTRY_RELKIND,
-                    FD_RANGETBLENTRY_FUNCORDINALITY,
-                    FD_RANGETBLENTRY_SECURITY_BARRIER,
-                    FD_RANGETBLENTRY_INH,
-                    FD_RANGETBLENTRY_LATERAL,
-                    FD_RANGETBLENTRY_INFROMCL,
-                    FD_RANGETBLENTRY_PERMINFOINDEX,
-                ],
-            );
-            let [rid, jt, fns, sq, ts, sqls, al, er] = fd_batch(
-                n,
-                [
-                    FD_RANGETBLENTRY_RELID,
-                    FD_RANGETBLENTRY_JOINTYPE,
-                    FD_RANGETBLENTRY_FUNCTIONS,
-                    FD_RANGETBLENTRY_SUBQUERY,
-                    FD_RANGETBLENTRY_TABLESAMPLE,
-                    FD_RANGETBLENTRY_SECURITYQUALS,
-                    FD_RANGETBLENTRY_ALIAS,
-                    FD_RANGETBLENTRY_EREF,
-                ],
-            );
+            let [rk, rkd, fo, sb, inh, lat, ifc, pi] = fd_batch(n, UNNEST_RTE_FLAGS_FIELDS);
+            let [rid, jt, fns, sq, ts, sqls, al, er] = fd_batch(n, RTE_CONTENT_FIELDS);
             out.tag = 27;
             out.i32s = [
                 rk as i32,
@@ -563,30 +222,9 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
                 pi as i32,
             ];
             out.u32s[0..2].copy_from_slice(&[rid as u32, jt as u32]);
-            out.ptrs[0..6].copy_from_slice(&[
-                u2p(fns),
-                u2p(sq),
-                u2p(ts),
-                u2p(sqls),
-                u2p(al),
-                u2p(er),
-            ]);
+            out.ptrs[0..6].copy_from_slice(&[fns, sq, ts, sqls, al, er].map(u2p));
         }
-        26 => {
-            let [cc, fe, cn, ct, cm] = fd_batch(
-                n,
-                [
-                    FD_RANGETBLFUNCTION_FUNCCOLCOUNT,
-                    FD_RANGETBLFUNCTION_FUNCEXPR,
-                    FD_RANGETBLFUNCTION_FUNCCOLNAMES,
-                    FD_RANGETBLFUNCTION_FUNCCOLTYPES,
-                    FD_RANGETBLFUNCTION_FUNCCOLTYPMODS,
-                ],
-            );
-            out.tag = 28;
-            out.i32s[0] = cc as i32;
-            out.ptrs[0..4].copy_from_slice(&[u2p(fe), u2p(cn), u2p(ct), u2p(cm)]);
-        }
+        26 => decode(n, &mut out, 28, RANGETBLFUNCTION_NODE),
         2 => {
             out.tag = 29;
             out.i32s[0] = fd_get(n, FD_RANGETBLREF_RTINDEX) as i32;
@@ -608,25 +246,24 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         44 => out.tag = 33,
         40 => {
-            let [la, ra] = fd_batch(n, [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS]);
-            out.tag = 34;
-            out.ptrs[0..2].copy_from_slice(&[u2p(la), u2p(ra)]);
+            decode(
+                n,
+                &mut out,
+                34,
+                [Ptr(FD_ROWCOMPAREEXPR_LARGS), Ptr(FD_ROWCOMPAREEXPR_RARGS)],
+            );
         }
         45 => {
-            let [fe, ps, pv, oe, oer] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_JSONEXPR_FORMATTED_EXPR,
-                    FD_JSONEXPR_PATH_SPEC,
-                    FD_JSONEXPR_PASSING_VALUES,
-                    FD_JSONEXPR_ON_EMPTY,
-                    FD_JSONEXPR_ON_ERROR,
-                ],
+                fe = FD_JSONEXPR_FORMATTED_EXPR,
+                ps = FD_JSONEXPR_PATH_SPEC,
+                pv = FD_JSONEXPR_PASSING_VALUES,
+                oe = FD_JSONEXPR_ON_EMPTY,
+                oer = FD_JSONEXPR_ON_ERROR
             );
             out.tag = 35;
-            out.ptrs[0] = u2p(fe);
-            out.ptrs[1] = u2p(ps);
-            out.ptrs[2] = u2p(pv);
+            pack!(out, ptrs = [u2p(fe), u2p(ps), u2p(pv)]);
             out.ptrs[3] = if oe != 0 {
                 u2p(fd_get(u2p(oe), FD_JSONBEHAVIOR_EXPR))
             } else {
@@ -673,3 +310,234 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
     }
     Ok(out)
 }
+
+enum NodeField {
+    Int(u16),
+    Oid(u16),
+    Word(u16),
+    Ptr(u16),
+}
+
+fn decode<const N: usize>(
+    n: *const c_void,
+    out: &mut SiftUnPgNode,
+    tag: u16,
+    fields: [NodeField; N],
+) {
+    const {
+        assert!(N <= 8);
+    }
+    let ids = fields.each_ref().map(|field| match field {
+        Int(id) | Oid(id) | Word(id) | Ptr(id) => *id,
+    });
+    out.tag = tag;
+    let mut ints = out.i32s.iter_mut();
+    let mut oids = out.u32s.iter_mut();
+    let mut words = out.u64s.iter_mut();
+    let mut pointers = out.ptrs.iter_mut();
+    for (field, value) in fields.into_iter().zip(fd_batch(n, ids)) {
+        match field {
+            Int(_) => *ints.next().unwrap() = value as i32,
+            Oid(_) => *oids.next().unwrap() = value as u32,
+            Word(_) => *words.next().unwrap() = value,
+            Ptr(_) => *pointers.next().unwrap() = u2p(value),
+        }
+    }
+}
+
+const UNNEST_QUERY_TREE_FIELDS: [u16; 8] = [
+    FD_QUERY_COMMANDTYPE,
+    FD_QUERY_JOINTREE,
+    FD_QUERY_RTABLE,
+    FD_QUERY_TARGETLIST,
+    FD_QUERY_HAVINGQUAL,
+    FD_QUERY_CTELIST,
+    FD_QUERY_RTEPERMINFOS,
+    FD_QUERY_GROUPCLAUSE,
+];
+const UNNEST_QUERY_FLAGS_FIELDS: [u16; 8] = [
+    FD_QUERY_HASAGGS,
+    FD_QUERY_HASWINDOWFUNCS,
+    FD_QUERY_HASTARGETSRFS,
+    FD_QUERY_HASFORUPDATE,
+    FD_QUERY_HASMODIFYINGCTE,
+    FD_QUERY_HASSUBLINKS,
+    FD_QUERY_GROUPINGSETS,
+    FD_QUERY_LIMITCOUNT,
+];
+const QUERY_LIMITS_FIELDS: [u16; 4] = [
+    FD_QUERY_LIMITOFFSET,
+    FD_QUERY_DISTINCTCLAUSE,
+    FD_QUERY_ROWMARKS,
+    FD_QUERY_SETOPERATIONS,
+];
+const UNNEST_RTE_FLAGS_FIELDS: [u16; 8] = [
+    FD_RANGETBLENTRY_RTEKIND,
+    FD_RANGETBLENTRY_RELKIND,
+    FD_RANGETBLENTRY_FUNCORDINALITY,
+    FD_RANGETBLENTRY_SECURITY_BARRIER,
+    FD_RANGETBLENTRY_INH,
+    FD_RANGETBLENTRY_LATERAL,
+    FD_RANGETBLENTRY_INFROMCL,
+    FD_RANGETBLENTRY_PERMINFOINDEX,
+];
+const RTE_CONTENT_FIELDS: [u16; 8] = [
+    FD_RANGETBLENTRY_RELID,
+    FD_RANGETBLENTRY_JOINTYPE,
+    FD_RANGETBLENTRY_FUNCTIONS,
+    FD_RANGETBLENTRY_SUBQUERY,
+    FD_RANGETBLENTRY_TABLESAMPLE,
+    FD_RANGETBLENTRY_SECURITYQUALS,
+    FD_RANGETBLENTRY_ALIAS,
+    FD_RANGETBLENTRY_EREF,
+];
+
+use NodeField::*;
+const VAR_NODE: [NodeField; 7] = [
+    Int(FD_VAR_VARNO),
+    Int(FD_VAR_VARATTNO),
+    Int(FD_VAR_VARLEVELSUP),
+    Int(FD_VAR_VARTYPMOD),
+    Oid(FD_VAR_VARTYPE),
+    Oid(FD_VAR_VARCOLLID),
+    Ptr(FD_VAR_VARNULLINGRELS),
+];
+const CONST_NODE: [NodeField; 7] = [
+    Int(FD_CONST_CONSTTYPMOD),
+    Int(FD_CONST_CONSTLEN),
+    Int(FD_CONST_CONSTISNULL),
+    Int(FD_CONST_CONSTBYVAL),
+    Oid(FD_CONST_CONSTTYPE),
+    Oid(FD_CONST_CONSTCOLLID),
+    Word(FD_CONST_CONSTVALUE),
+];
+const PARAM_NODE: [NodeField; 5] = [
+    Int(FD_PARAM_PARAMKIND),
+    Int(FD_PARAM_PARAMID),
+    Int(FD_PARAM_PARAMTYPMOD),
+    Oid(FD_PARAM_PARAMTYPE),
+    Oid(FD_PARAM_PARAMCOLLID),
+];
+const OPEXPR_NODE: [NodeField; 6] = [
+    Int(FD_OPEXPR_LOCATION),
+    Oid(FD_OPEXPR_OPNO),
+    Oid(FD_OPEXPR_OPFUNCID),
+    Oid(FD_OPEXPR_OPRESULTTYPE),
+    Oid(FD_OPEXPR_INPUTCOLLID),
+    Ptr(FD_OPEXPR_ARGS),
+];
+const FUNCEXPR_NODE: [NodeField; 7] = [
+    Int(FD_FUNCEXPR_FUNCFORMAT),
+    Int(FD_FUNCEXPR_FUNCVARIADIC),
+    Int(FD_FUNCEXPR_LOCATION),
+    Oid(FD_FUNCEXPR_FUNCID),
+    Oid(FD_FUNCEXPR_FUNCRESULTTYPE),
+    Oid(FD_FUNCEXPR_INPUTCOLLID),
+    Ptr(FD_FUNCEXPR_ARGS),
+];
+const BOOLEXPR_NODE: [NodeField; 3] = [
+    Int(FD_BOOLEXPR_BOOLOP),
+    Int(FD_BOOLEXPR_LOCATION),
+    Ptr(FD_BOOLEXPR_ARGS),
+];
+const NULLTEST_NODE: [NodeField; 4] = [
+    Int(FD_NULLTEST_NULLTESTTYPE),
+    Int(FD_NULLTEST_ARGISROW),
+    Int(FD_NULLTEST_LOCATION),
+    Ptr(FD_NULLTEST_ARG),
+];
+const BOOLEANTEST_NODE: [NodeField; 3] = [
+    Int(FD_BOOLEANTEST_BOOLTESTTYPE),
+    Int(FD_BOOLEANTEST_LOCATION),
+    Ptr(FD_BOOLEANTEST_ARG),
+];
+const CASEEXPR_NODE: [NodeField; 6] = [
+    Int(FD_CASEEXPR_LOCATION),
+    Oid(FD_CASEEXPR_CASETYPE),
+    Oid(FD_CASEEXPR_CASECOLLID),
+    Ptr(FD_CASEEXPR_ARG),
+    Ptr(FD_CASEEXPR_ARGS),
+    Ptr(FD_CASEEXPR_DEFRESULT),
+];
+const SCALARARRAYOPEXPR_NODE: [NodeField; 6] = [
+    Int(FD_SCALARARRAYOPEXPR_USEOR),
+    Int(FD_SCALARARRAYOPEXPR_LOCATION),
+    Oid(FD_SCALARARRAYOPEXPR_OPNO),
+    Oid(FD_SCALARARRAYOPEXPR_OPFUNCID),
+    Oid(FD_SCALARARRAYOPEXPR_INPUTCOLLID),
+    Ptr(FD_SCALARARRAYOPEXPR_ARGS),
+];
+const DISTINCTEXPR_NODE: [NodeField; 4] = [
+    Oid(FD_DISTINCTEXPR_OPNO),
+    Oid(FD_DISTINCTEXPR_OPFUNCID),
+    Oid(FD_DISTINCTEXPR_INPUTCOLLID),
+    Ptr(FD_DISTINCTEXPR_ARGS),
+];
+const RELABELTYPE_NODE: [NodeField; 4] = [
+    Int(FD_RELABELTYPE_RESULTTYPMOD),
+    Oid(FD_RELABELTYPE_RESULTTYPE),
+    Oid(FD_RELABELTYPE_RESULTCOLLID),
+    Ptr(FD_RELABELTYPE_ARG),
+];
+const COERCEVIAIO_NODE: [NodeField; 3] = [
+    Oid(FD_COERCEVIAIO_RESULTTYPE),
+    Oid(FD_COERCEVIAIO_RESULTCOLLID),
+    Ptr(FD_COERCEVIAIO_ARG),
+];
+const PLACEHOLDERVAR_NODE: [NodeField; 4] = [
+    Int(FD_PLACEHOLDERVAR_PHLEVELSUP),
+    Int(FD_PLACEHOLDERVAR_PHID),
+    Ptr(FD_PLACEHOLDERVAR_PHEXPR),
+    Ptr(FD_PLACEHOLDERVAR_PHNULLINGRELS),
+];
+const SUBLINK_NODE: [NodeField; 4] = [
+    Int(FD_SUBLINK_SUBLINKTYPE),
+    Int(FD_SUBLINK_LOCATION),
+    Ptr(FD_SUBLINK_TESTEXPR),
+    Ptr(FD_SUBLINK_SUBSELECT),
+];
+const SUBPLAN_NODE: [NodeField; 8] = [
+    Int(FD_SUBPLAN_SUBLINKTYPE),
+    Int(FD_SUBPLAN_USEHASHTABLE),
+    Int(FD_SUBPLAN_PLAN_ID),
+    Ptr(FD_SUBPLAN_TESTEXPR),
+    Ptr(FD_SUBPLAN_PARPARAM),
+    Ptr(FD_SUBPLAN_ARGS),
+    Ptr(FD_SUBPLAN_SETPARAM),
+    Ptr(FD_SUBPLAN_PARAMIDS),
+];
+const AGGREF_NODE: [NodeField; 6] = [
+    Oid(FD_AGGREF_AGGFNOID),
+    Oid(FD_AGGREF_AGGTYPE),
+    Ptr(FD_AGGREF_ARGS),
+    Ptr(FD_AGGREF_AGGFILTER),
+    Ptr(FD_AGGREF_AGGORDER),
+    Ptr(FD_AGGREF_AGGDISTINCT),
+];
+const TARGETENTRY_NODE: [NodeField; 3] = [
+    Int(FD_TARGETENTRY_RESNO),
+    Int(FD_TARGETENTRY_RESJUNK),
+    Ptr(FD_TARGETENTRY_EXPR),
+];
+const RESTRICTINFO_NODE: [NodeField; 6] = [
+    Int(FD_RESTRICTINFO_PSEUDOCONSTANT),
+    Int(FD_RESTRICTINFO_IS_PUSHED_DOWN),
+    Int(FD_RESTRICTINFO_IS_CLONE),
+    Ptr(FD_RESTRICTINFO_CLAUSE),
+    Ptr(FD_RESTRICTINFO_OUTER_RELIDS),
+    Ptr(FD_RESTRICTINFO_REQUIRED_RELIDS),
+];
+const JOINEXPR_NODE: [NodeField; 5] = [
+    Int(FD_JOINEXPR_JOINTYPE),
+    Int(FD_JOINEXPR_RTINDEX),
+    Ptr(FD_JOINEXPR_LARG),
+    Ptr(FD_JOINEXPR_RARG),
+    Ptr(FD_JOINEXPR_QUALS),
+];
+const RANGETBLFUNCTION_NODE: [NodeField; 5] = [
+    Int(FD_RANGETBLFUNCTION_FUNCCOLCOUNT),
+    Ptr(FD_RANGETBLFUNCTION_FUNCEXPR),
+    Ptr(FD_RANGETBLFUNCTION_FUNCCOLNAMES),
+    Ptr(FD_RANGETBLFUNCTION_FUNCCOLTYPES),
+    Ptr(FD_RANGETBLFUNCTION_FUNCCOLTYPMODS),
+];

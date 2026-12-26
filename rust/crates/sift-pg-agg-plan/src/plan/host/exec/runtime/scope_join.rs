@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::plan::host::client::{list_ptr, read};
+use crate::plan::host::inlines::{alloc_bytes, guc_args, read_fields};
 
 pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let (sub, b) = (a.u[0], a.u[1]);
@@ -103,7 +104,7 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         in_u(2),
                         in_u(3),
                         1,
-                        p2u((&mut n as *mut u32).cast()),
+                        p2u((&raw mut n).cast()),
                     ],
                 )?);
                 a.u[0] = u64::from(n);
@@ -194,21 +195,13 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             a.u[0] = tfn(
                 184,
                 sift_agg_vec_datum as *mut c_void,
-                &[p0, b, in_u(0), 0, p2u((&mut nl as *mut bool).cast())],
+                &[p0, b, in_u(0), 0, p2u((&raw mut nl).cast())],
             )?;
             a.u[1] = u64::from(nl);
         }
         5 => {
             let ops = u2p(in_u(1));
-            let src = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                struct_size(SZ_SIFTAGGSCANSRC),
-                0,
-                0,
-            )?;
+            let src = alloc_bytes(1, struct_size(SZ_SIFTAGGSCANSRC))?;
             let m = in_u(2);
             let nk = in_u(4) as i64;
             let nkeys = nk + i64::from(m != 0);
@@ -239,23 +232,14 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     &[sk_n, in_u(8), m],
                 )?;
             }
+            let scan_args = || [p0, in_u(9), p1, in_u(0), in_u(5), nkeys as u64, in_u(10)];
             if in_u(12) != 0 {
                 let jb = u2p(fd_get(ops, FD_SIFTSTOREOPS_JSONB));
+                let [src, ix, plan, spec, rel, count, keys] = scan_args();
                 tfn(
                     329,
                     u2p(fd_get(jb, FD_SIFTJSONBOPS_UNNEST_RUN)),
-                    &[
-                        p0,
-                        in_u(9),
-                        p1,
-                        in_u(0),
-                        in_u(5),
-                        nkeys as u64,
-                        in_u(10),
-                        in_u(3),
-                        in_u(13),
-                        0,
-                    ],
+                    &[src, ix, plan, spec, rel, count, keys, in_u(3), in_u(13), 0],
                 )?;
                 a.u[0] = 0;
                 return Ok(true);
@@ -280,17 +264,18 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             };
             if w == 0 {
                 let zn = u2p(fd_get(ops, FD_SIFTSTOREOPS_ZONE));
+                let [src, ix, plan, spec, rel, count, keys] = scan_args();
                 tfn(
                     338,
                     u2p(fd_get(zn, FD_SIFTZONEOPS_SCAN_RUN)),
                     &[
-                        p0,
-                        in_u(9),
-                        p1,
-                        in_u(0),
-                        in_u(5),
-                        nkeys as u64,
-                        in_u(10),
+                        src,
+                        ix,
+                        plan,
+                        spec,
+                        rel,
+                        count,
+                        keys,
                         0,
                         0,
                         in_u(3),
@@ -323,18 +308,16 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let mut m = 0u64;
                 if sc != 0 {
                     let s = u2p(sc);
-                    let [br, bmr, rc, ri, re, rk, rm, kr] = fd_batch(
+                    read_fields!(
                         s,
-                        [
-                            FD_SIFTSCOPEOPS_BUILD_ROUTER,
-                            FD_SIFTSCOPEOPS_BUILD_MEMBER_ROUTER,
-                            FD_SIFTSCOPEOPS_ROUTER_COUNTS,
-                            FD_SIFTSCOPEOPS_ROUTER_INTERSECT,
-                            FD_SIFTSCOPEOPS_ROUTER_EQUAL,
-                            FD_SIFTSCOPEOPS_ROUTE_KEY,
-                            FD_SIFTSCOPEOPS_ROUTE_MEMBER,
-                            FD_SIFTSCOPEOPS_KEY_ROWS,
-                        ],
+                        br = FD_SIFTSCOPEOPS_BUILD_ROUTER,
+                        bmr = FD_SIFTSCOPEOPS_BUILD_MEMBER_ROUTER,
+                        rc = FD_SIFTSCOPEOPS_ROUTER_COUNTS,
+                        ri = FD_SIFTSCOPEOPS_ROUTER_INTERSECT,
+                        re = FD_SIFTSCOPEOPS_ROUTER_EQUAL,
+                        rk = FD_SIFTSCOPEOPS_ROUTE_KEY,
+                        rm = FD_SIFTSCOPEOPS_ROUTE_MEMBER,
+                        kr = FD_SIFTSCOPEOPS_KEY_ROWS
                     );
                     let rse = fd_get(s, FD_SIFTSCOPEOPS_ROUTE_SHARE_EST);
                     m |= 1
@@ -349,13 +332,11 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         | (u64::from(rse != 0) << 9);
                 }
                 if jb != 0 {
-                    let [ev, ic, kl] = fd_batch(
+                    read_fields!(
                         u2p(jb),
-                        [
-                            FD_SIFTJSONBOPS_EXACT_VALUES,
-                            FD_SIFTJSONBOPS_INT_CASTS,
-                            FD_SIFTJSONBOPS_KEY_LEAF,
-                        ],
+                        ev = FD_SIFTJSONBOPS_EXACT_VALUES,
+                        ic = FD_SIFTJSONBOPS_INT_CASTS,
+                        kl = FD_SIFTJSONBOPS_KEY_LEAF
                     );
                     m |= (u64::from(ev != 0) << 10)
                         | (u64::from(ic != 0) << 11)
@@ -372,19 +353,8 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         FD_SIFTSCOPEOPS_BUILD_ROUTER
                     },
                 );
-                a.u[0] = tfn(
-                    321,
-                    u2p(fp),
-                    &[
-                        in_u(0),
-                        in_u(1),
-                        in_u(2),
-                        in_u(3),
-                        in_u(4),
-                        in_u(5),
-                        in_u(6),
-                    ],
-                )?;
+                let [a0, a1, a2, a3, a4, a5, a6] = core::array::from_fn(in_u);
+                a.u[0] = tfn(321, u2p(fp), &[a0, a1, a2, a3, a4, a5, a6])?;
             } else if b == 2 {
                 a.u[0] = tfn(
                     25,
@@ -421,17 +391,11 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let kr = fd_get(u2p(scp), FD_SIFTSCOPEOPS_KEY_ROWS);
                 let mut rw = 0u64;
                 a.u[0] = if kr != 0 {
+                    let [a0, a1, a2, a3, a4] = core::array::from_fn(in_u);
                     tfn(
                         322,
                         u2p(kr),
-                        &[
-                            in_u(0),
-                            in_u(1),
-                            in_u(2),
-                            in_u(3),
-                            in_u(4),
-                            p2u((&mut rw as *mut u64).cast()),
-                        ],
+                        &[a0, a1, a2, a3, a4, p2u((&raw mut rw).cast())],
                     )?
                 } else {
                     0
@@ -449,7 +413,7 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             in_u(1),
                             in_u(2),
                             in_u(3),
-                            p2u((&mut ex as *mut f64).cast()),
+                            p2u((&raw mut ex).cast()),
                         ],
                     )?
                 } else {
@@ -469,9 +433,9 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         in_u(3),
                         in_u(4),
                         in_u(5),
-                        p2u((&mut ord_v as *mut c_int).cast()),
+                        p2u((&raw mut ord_v).cast()),
                         p2u((&mut ks as *mut *mut c_void).cast()),
-                        p2u((&mut sm as *mut u32).cast()),
+                        p2u((&raw mut sm).cast()),
                     ],
                 )?;
                 a.u[1] = i64::from(ord_v) as u64;
@@ -493,9 +457,9 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             in_u(2),
                             in_u(3),
                             in_u(4),
-                            p2u((&mut pub_v as *mut bool).cast()),
-                            p2u((&mut dm as *mut c_int).cast()),
-                            p2u((&mut dlp as *mut f64).cast()),
+                            p2u((&raw mut pub_v).cast()),
+                            p2u((&raw mut dm).cast()),
+                            p2u((&raw mut dlp).cast()),
                         ],
                     )?
                 } else {
@@ -521,19 +485,8 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     1 => {
                         let fp = fd_get(a.p[0], FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH);
                         if fp != 0 {
-                            tfn(
-                                326,
-                                u2p(fp),
-                                &[
-                                    in_u(0),
-                                    in_u(1),
-                                    in_u(2),
-                                    in_u(3),
-                                    in_u(4),
-                                    in_u(5),
-                                    in_u(6),
-                                ],
-                            )?
+                            let [a0, a1, a2, a3, a4, a5, a6] = core::array::from_fn(in_u);
+                            tfn(326, u2p(fp), &[a0, a1, a2, a3, a4, a5, a6])?
                         } else {
                             2
                         }
@@ -706,8 +659,7 @@ pub fn op_406(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let ops = [in_u(2) as u32, in_u(3) as u32];
             let colls = [0u32, 0u32];
             let nf = [false, false];
-            let mut g0 = SiftApArgs::default();
-            ap_q(10, &mut g0);
+            let g0 = guc_args(0);
             a.p[0] = u2p(tfn(
                 331,
                 tuplesort_begin_heap as *mut c_void,
@@ -742,14 +694,12 @@ pub fn op_406(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         5 => {
             tfn(31, InstrEndLoop as *mut c_void, &[p0])?;
-            let [nt, nf1, nf2, nl] = fd_batch(
+            read_fields!(
                 a.p[0],
-                [
-                    FD_INSTRUMENTATION_NTUPLES,
-                    FD_INSTRUMENTATION_NFILTERED1,
-                    FD_INSTRUMENTATION_NFILTERED2,
-                    FD_INSTRUMENTATION_NLOOPS,
-                ],
+                nt = FD_INSTRUMENTATION_NTUPLES,
+                nf1 = FD_INSTRUMENTATION_NFILTERED1,
+                nf2 = FD_INSTRUMENTATION_NFILTERED2,
+                nl = FD_INSTRUMENTATION_NLOOPS
             );
             *a = SiftApArgs::default().with_d(&[
                 f64::from_bits(nt),
@@ -805,17 +755,11 @@ pub fn op_406(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             if a.i[0] == 0 {
                 let mut pidx: u32 = 0;
                 let fp = fd_get(u2p(fd_get(ops, FD_SIFTSTOREOPS_CONN)), FD_SIFTCONNOPS_CONN);
+                let [a0, a1, a2, a3, a4] = core::array::from_fn(in_u);
                 a.i[0] = tfn(
                     336,
                     u2p(fp),
-                    &[
-                        in_u(0),
-                        in_u(1),
-                        in_u(2),
-                        in_u(3),
-                        in_u(4),
-                        p2u((&mut pidx as *mut u32).cast()),
-                    ],
+                    &[a0, a1, a2, a3, a4, p2u((&raw mut pidx).cast())],
                 )? as i64;
                 a.u[0] = u64::from(pidx);
             } else if a.i[0] == 1 {
@@ -824,12 +768,7 @@ pub fn op_406(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 a.p[0] = u2p(tfn(
                     142,
                     u2p(fp),
-                    &[
-                        in_u(0),
-                        in_u(1),
-                        in_u(2),
-                        p2u((&mut bf as *mut bool).cast()),
-                    ],
+                    &[in_u(0), in_u(1), in_u(2), p2u((&raw mut bf).cast())],
                 )?);
                 a.u[0] = u64::from(bf);
             } else if a.i[0] == 2 {
@@ -838,8 +777,7 @@ pub fn op_406(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     u2p(in_u(0)),
                     [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_JSONQUAL],
                 );
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 let sq = tfn(
                     29,
                     u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
@@ -885,9 +823,9 @@ pub fn op_406(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         iq,
                         0,
                         p2u((&mut keys as *mut *mut c_void).cast()),
-                        p2u((&mut nkeys as *mut c_int).cast()),
+                        p2u((&raw mut nkeys).cast()),
                         p2u((&mut rtkeys as *mut *mut c_void).cast()),
-                        p2u((&mut nrt as *mut c_int).cast()),
+                        p2u((&raw mut nrt).cast()),
                     ],
                 )?;
                 if nrt > 0 {

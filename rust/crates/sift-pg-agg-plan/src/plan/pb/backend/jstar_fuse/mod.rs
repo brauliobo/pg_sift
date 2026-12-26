@@ -5,6 +5,7 @@ pub mod fuse;
 #[cfg(feature = "host-pg")]
 pub mod jstar_b;
 
+use crate::plan::host::inlines::{host_op, new_node, pack, read_fields, scalar_op};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -46,22 +47,17 @@ use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
 use crate::plan::unnest::path::sift_agg_unnest_path_doc;
 use crate::plan::unnest::path::sift_agg_unnest_path_members;
 
-unsafe extern "C" {}
-
 use crate::plan::pb::backend::jstar_fuse::fuse::op_qual_fuse;
 
 pub fn make_null_test(arg: *mut c_void, ntt: u64) -> Result<*mut c_void, SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.u[1] = 9; // NullTest
-    let nt = make_node_op(&mut ap)?;
-    fd_set_batch(
-        nt,
+    let nt = new_node(
+        9,
         [
             (FD_NULLTEST_ARG, p2u(arg)),
             (FD_NULLTEST_NULLTESTTYPE, ntt),
             (FD_NULLTEST_LOCATION, (-1i64) as u64),
         ],
-    );
+    )?;
     Ok(nt)
 }
 
@@ -98,10 +94,7 @@ pub fn member_flags(
 pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
     if !tb {
         let mut r2 = SiftApArgs::default();
-        r2.u[0] = 2;
-        r2.p[0] = rel;
-        r2.i[0] = 2;
-        ap_op(408, &mut r2)?;
+        host_op!(r2, 408, u = [2], p = [rel], i = [2])?;
         return Ok(arr_rw(r2.p[3], 4, (att - 1) as u64, false, 0));
     }
     let mut td = SiftApArgs::default();
@@ -127,10 +120,7 @@ pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
         }
     }
     let mut tc = SiftApArgs::default();
-    tc.u[0] = 1;
-    tc.u[1] = ty;
-    tc.i[0] = 0x200;
-    ap_op(103, &mut tc)?;
+    host_op!(tc, 103, u = [1, ty], i = [0x200])?;
     Ok(tc.u[3])
 }
 
@@ -138,10 +128,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
-            let mut ti = SiftApArgs::default();
-            ti.u[0] = 1;
-            ti.u[1] = a.u[1];
-            ap_op(101, &mut ti)?;
+            let ti = scalar_op(101, &[1, a.u[1]])?;
             a.u[0] =
                 u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)? || ti.i[0] > 0);
         }
@@ -191,9 +178,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             let root = fd_get(p, FD_AGGPLAN_ROOT);
             let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
-            let mut col_sz_a = SiftApArgs::default();
-            col_sz_a.u[0] = 3;
-            ap_q(10, &mut col_sz_a);
+
             for sd in 0..2 {
                 let bd = u2p(list_ptr(u2p(args), sd));
                 let e = u2p(tfn(
@@ -265,13 +250,11 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [rt, ot, ex] = [a.p[0], a.p[1], a.p[2]];
             let ctp = u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH));
             let sj = u2p(fd_get(ex, FD_JOINPATHEXTRADATA_SJINFO));
-            let [sre, sop, sr] = fd_batch(
+            read_fields!(
                 sj,
-                [
-                    FD_SPECIALJOININFO_SEMI_RHS_EXPRS,
-                    FD_SPECIALJOININFO_SEMI_OPERATORS,
-                    FD_SPECIALJOININFO_SYN_RIGHTHAND,
-                ],
+                sre = FD_SPECIALJOININFO_SEMI_RHS_EXPRS,
+                sop = FD_SPECIALJOININFO_SEMI_OPERATORS,
+                sr = FD_SPECIALJOININFO_SYN_RIGHTHAND
             );
             let mut sm = SiftApArgs::default();
             sm.u[0] = 5;
@@ -300,23 +283,13 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let on = list_q(3, u2p(sop), i, ptr::null_mut(), 0);
                 let e = u2p(list_ptr(u2p(sre), i));
                 let mut et = SiftApArgs::default();
-                et.p[0] = e;
-                ap_op(100, &mut et)?;
-                let mut hc = SiftApArgs::default();
-                hc.u[0] = 3;
-                hc.u[1] = on;
-                ap_op(102, &mut hc)?;
+                host_op!(et, 100, p = [e])?;
+                let hc = scalar_op(102, &[3, on])?;
                 let eq = hc.u[2];
                 let mut tc = SiftApArgs::default();
-                tc.u[0] = 1;
-                tc.u[1] = et.u[0];
-                tc.i[0] = 1;
-                ap_op(103, &mut tc)?;
+                host_op!(tc, 103, u = [1, et.u[0]], i = [1])?;
                 let det = if et.u[1] != 0 {
-                    let mut da = SiftApArgs::default();
-                    da.u[0] = 5;
-                    da.u[1] = et.u[1];
-                    ap_op(101, &mut da)?;
+                    let da = scalar_op(101, &[5, et.u[1]])?;
                     da.u[0] != 0
                 } else {
                     true
@@ -358,24 +331,16 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
             let mut mk = SiftApArgs::default();
-            mk.u[1] = 26; // RelOptInfo
+            pack!(mk, u[1] = [26]);
             let ks = make_node_op(&mut mk)?;
-            let mut et = SiftApArgs::default();
-            et.u[0] = 10;
-            ap_op(200, &mut et)?;
+            let et = scalar_op(200, &[10])?;
             let krt = et.p[0];
             for i in 0..list_length(sre) as i64 {
                 let mut ac = SiftApArgs::default();
-                ac.u[0] = 12;
-                ac.p[0] = krt;
-                ac.p[1] = u2p(list_ptr(sre, i));
-                ap_op(200, &mut ac)?;
+                host_op!(ac, 200, u = [12], p = [krt, u2p(list_ptr(sre, i))])?;
             }
             let mut sc = SiftApArgs::default();
-            sc.u[0] = 13;
-            sc.p[0] = rt;
-            sc.p[1] = krt;
-            ap_op(200, &mut sc)?;
+            host_op!(sc, 200, u = [13], p = [rt, krt])?;
             fd_set_batch(
                 ks,
                 [
@@ -388,40 +353,33 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 ],
             );
             let mut msb = SiftApArgs::default();
-            msb.u[1] = 35;
-            msb.p[0] = rt;
+            pack!(msb, u[1] = [35], p = [rt]);
             let sb = make_node_op(&mut msb)?;
             let mut mq = SiftApArgs::default();
-            mq.u[1] = 1;
-            mq.p[0] = u2p(read::planner_parse(rt as u64));
+            pack!(mq, u[1] = [1], p = [u2p(read::planner_parse(rt as u64))]);
             let q = make_node_op(&mut mq)?;
-            fd_set_batch(
-                q,
+            for fields in [
                 [
-                    (FD_QUERY_GROUPCLAUSE, 0),
-                    (FD_QUERY_GROUPINGSETS, 0),
-                    (FD_QUERY_SORTCLAUSE, 0),
-                    (FD_QUERY_DISTINCTCLAUSE, 0),
+                    FD_QUERY_GROUPCLAUSE,
+                    FD_QUERY_GROUPINGSETS,
+                    FD_QUERY_SORTCLAUSE,
+                    FD_QUERY_DISTINCTCLAUSE,
                 ],
-            );
-            fd_set_batch(
-                q,
                 [
-                    (FD_QUERY_WINDOWCLAUSE, 0),
-                    (FD_QUERY_LIMITCOUNT, 0),
-                    (FD_QUERY_LIMITOFFSET, 0),
-                    (FD_QUERY_HAVINGQUAL, 0),
+                    FD_QUERY_WINDOWCLAUSE,
+                    FD_QUERY_LIMITCOUNT,
+                    FD_QUERY_LIMITOFFSET,
+                    FD_QUERY_HAVINGQUAL,
                 ],
-            );
-            fd_set_batch(
-                q,
                 [
-                    (FD_QUERY_HASAGGS, 0),
-                    (FD_QUERY_HASWINDOWFUNCS, 0),
-                    (FD_QUERY_HASDISTINCTON, 0),
-                    (FD_QUERY_HASTARGETSRFS, 0),
+                    FD_QUERY_HASAGGS,
+                    FD_QUERY_HASWINDOWFUNCS,
+                    FD_QUERY_HASDISTINCTON,
+                    FD_QUERY_HASTARGETSRFS,
                 ],
-            );
+            ] {
+                fd_set_batch(q, fields.map(|field| (field, 0)));
+            }
             fd_set_batch(
                 sb,
                 [
@@ -439,9 +397,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
             let mut ch = SiftApArgs::default();
-            ch.u[0] = 2;
-            ch.p[0] = ks;
-            ap_op(200, &mut ch)?;
+            host_op!(ch, 200, u = [2], p = [ks])?;
             let (ou, inn) = if a.u[1] == 9 {
                 (
                     u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
@@ -467,14 +423,12 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let mut cl = ptr::null_mut();
             for i in 0..list_length(u2p(rlist)) as i64 {
                 let ri = u2p(list_ptr(u2p(rlist), i));
-                let [cj, ho, lr, rr] = fd_batch(
+                read_fields!(
                     ri,
-                    [
-                        FD_RESTRICTINFO_CAN_JOIN,
-                        FD_RESTRICTINFO_HASHJOINOPERATOR,
-                        FD_RESTRICTINFO_LEFT_RELIDS,
-                        FD_RESTRICTINFO_RIGHT_RELIDS,
-                    ],
+                    cj = FD_RESTRICTINFO_CAN_JOIN,
+                    ho = FD_RESTRICTINFO_HASHJOINOPERATOR,
+                    lr = FD_RESTRICTINFO_LEFT_RELIDS,
+                    rr = FD_RESTRICTINFO_RIGHT_RELIDS
                 );
                 if cj == 0 || ho == 0 || ho >= fno {
                     continue;
@@ -490,20 +444,9 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             if !cl.is_null() {
                 let mut hj = SiftApArgs::default();
-                hj.u[0] = 21;
-                hj.p[0] = rt;
-                hj.p[1] = jr;
-                hj.p[2] = ou;
-                hj.p[3] = inn;
-                hj.p[4] = ex;
-                hj.p[5] = cl;
-                hj.p[6] = u2p(rlist);
-                ap_op(200, &mut hj)?;
+                host_op!(hj, 200, u = [21], p = [rt, jr, ou, inn, ex, cl, u2p(rlist)])?;
                 let mut add = SiftApArgs::default();
-                add.u[0] = 0;
-                add.p[0] = jr;
-                add.p[1] = hj.p[0];
-                ap_op(200, &mut add)?;
+                host_op!(add, 200, u = [0], p = [jr, hj.p[0]])?;
             }
         }
         8 => {
@@ -523,13 +466,11 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let (mut cl, mut rz) = (ptr::null_mut(), false);
             for i in 0..list_length(ecs) as i64 {
                 let ec = u2p(list_ptr(ecs, i));
-                let [srcs, hc, opfs] = fd_batch(
+                read_fields!(
                     ec,
-                    [
-                        FD_EQUIVALENCECLASS_EC_SOURCES,
-                        FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                        FD_EQUIVALENCECLASS_EC_OPFAMILIES,
-                    ],
+                    srcs = FD_EQUIVALENCECLASS_EC_SOURCES,
+                    hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
+                    opfs = FD_EQUIVALENCECLASS_EC_OPFAMILIES
                 );
                 let ms = if srcs != 0 {
                     let mut ma = SiftApArgs::default();
@@ -554,14 +495,12 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 }
                 for j in 0..list_length(u2p(srcs)) as i64 {
                     let ri = u2p(list_ptr(u2p(srcs), j));
-                    let [cr, pc, rr, r_cl] = fd_batch(
+                    read_fields!(
                         ri,
-                        [
-                            FD_RESTRICTINFO_CLAUSE_RELIDS,
-                            FD_RESTRICTINFO_PSEUDOCONSTANT,
-                            FD_RESTRICTINFO_REQUIRED_RELIDS,
-                            FD_RESTRICTINFO_CLAUSE,
-                        ],
+                        cr = FD_RESTRICTINFO_CLAUSE_RELIDS,
+                        pc = FD_RESTRICTINFO_PSEUDOCONSTANT,
+                        rr = FD_RESTRICTINFO_REQUIRED_RELIDS,
+                        r_cl = FD_RESTRICTINFO_CLAUSE
                     );
                     if bms_q(7, u2p(cr), rl, 0) != 0 && (pc == 0 || bms_q(7, u2p(rr), rl, 0) != 0) {
                         cl = list_op(0, cl, u2p(r_cl), 0, 0)?.p[0];

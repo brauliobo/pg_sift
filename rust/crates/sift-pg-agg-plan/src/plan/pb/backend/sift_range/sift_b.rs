@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::{guc_args, host_op, pack, read_fields, scalar_op};
 
 pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -24,20 +25,14 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )? as i64
         }
         37 => {
-            let mut g7 = SiftApArgs::default();
-            g7.u[0] = 7;
-            ap_q(10, &mut g7);
-            let mut hm = SiftApArgs::default();
-            hm.u[0] = 9;
-            ap_op(201, &mut hm)?;
-            let [rid, it, nk, na] = fd_batch(
+            let g7 = guc_args(7);
+            let hm = scalar_op(201, &[9])?;
+            read_fields!(
                 a.p[0],
-                [
-                    FD_SIFTAGGSPEC_RELID,
-                    FD_SIFTAGGSPEC_IS_TABLE,
-                    FD_SIFTAGGSPEC_NKEYS,
-                    FD_SIFTAGGSPEC_NAGGS,
-                ],
+                rid = FD_SIFTAGGSPEC_RELID,
+                it = FD_SIFTAGGSPEC_IS_TABLE,
+                nk = FD_SIFTAGGSPEC_NKEYS,
+                na = FD_SIFTAGGSPEC_NAGGS
             );
             *a = SiftPbLeafArgs::default()
                 .with_u(&[g7.u[1] & 0xFFFF, (g7.u[1] >> 16) & 0xFFFF, rid, it])
@@ -55,8 +50,7 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             } else {
                 ptr::null_mut()
             };
-            ap.p[0] = ops;
-            ap.u[2] = 1;
+            pack!(ap, p = [ops], u[2] = [1]);
             let r = op_e(1, 13, ap)?;
             let ext = fd_get(sp, FD_SIFTAGGSPEC_EXT);
             a.u[0] = u64::from(
@@ -64,13 +58,11 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     && if ext != 0 {
                         fd_get(u2p(ext), FD_SIFTAGGEXT_UNNEST) != 0 && (r.u[0] & 2) != 0
                     } else {
-                        let [rok, tpr, rids] = fd_batch(
+                        read_fields!(
                             rl,
-                            [
-                                FD_RELOPTINFO_RELOPTKIND,
-                                FD_RELOPTINFO_TOP_PARENT_RELIDS,
-                                FD_RELOPTINFO_RELIDS,
-                            ],
+                            rok = FD_RELOPTINFO_RELOPTKIND,
+                            tpr = FD_RELOPTINFO_TOP_PARENT_RELIDS,
+                            rids = FD_RELOPTINFO_RELIDS
                         );
                         // RELOPT_OTHER_MEMBER_REL == 2
                         bms_q(
@@ -109,17 +101,15 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         47 => a.u[0] = tfn(7, sift_store_ops_may_own as *mut c_void, &[a.u[1], 0])?,
         48 => {
             let [rt, sp] = [a.p[0], a.p[1]];
-            let [np, mk, ti, iq, vq, r_, ext] = fd_batch(
+            read_fields!(
                 sp,
-                [
-                    FD_SIFTAGGSPEC_NPARTS,
-                    FD_SIFTAGGSPEC_MARKER,
-                    FD_SIFTAGGSPEC_TEXT_INDEXOID,
-                    FD_SIFTAGGSPEC_INDEXQUAL,
-                    FD_SIFTAGGSPEC_VQUAL,
-                    FD_SIFTAGGSPEC_ROUTE,
-                    FD_SIFTAGGSPEC_EXT,
-                ],
+                np = FD_SIFTAGGSPEC_NPARTS,
+                mk = FD_SIFTAGGSPEC_MARKER,
+                ti = FD_SIFTAGGSPEC_TEXT_INDEXOID,
+                iq = FD_SIFTAGGSPEC_INDEXQUAL,
+                vq = FD_SIFTAGGSPEC_VQUAL,
+                r_ = FD_SIFTAGGSPEC_ROUTE,
+                ext = FD_SIFTAGGSPEC_EXT
             );
             let ok = np == 0
                 && mk == 0
@@ -132,13 +122,11 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ) == 0
                 && fd_get(rt, FD_PLANNERINFO_INIT_PLANS) == 0;
             let (un, each) = if ext != 0 {
-                let [u, ef, gl] = fd_batch(
+                read_fields!(
                     u2p(ext),
-                    [
-                        FD_SIFTAGGEXT_UNNEST,
-                        FD_SIFTAGGEXT_ELEM_FN,
-                        FD_SIFTAGGEXT_ELEM_GROUP_LEAF,
-                    ],
+                    u = FD_SIFTAGGEXT_UNNEST,
+                    ef = FD_SIFTAGGEXT_ELEM_FN,
+                    gl = FD_SIFTAGGEXT_ELEM_GROUP_LEAF
                 );
                 // SAGG_E_EACH == 7
                 (u != 0, u != 0 && ef == 7 && (gl as i64) >= 0)
@@ -215,9 +203,7 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         51 => {
             let ext = u2p(fd_get(a.p[0], FD_SIFTAGGSPEC_EXT));
-            let mut g3 = SiftApArgs::default();
-            g3.u[0] = 3;
-            ap_q(10, &mut g3);
+            let g3 = guc_args(3);
             let xdim_sz = (g3.u[6] >> 16) & 0xFFFF;
             let xd = (p2u(fd_addr(ext, FD_SIFTAGGEXT_DIM)) + (a.i[0] as u64) * xdim_sz) as usize
                 as *mut c_void;
@@ -249,26 +235,18 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 .with_d(&[f64::from_bits(lr)]);
         }
         55 => {
-            ap.u[0] = 18;
-            ap.u[1] = a.u[1];
-            ap.i[0] = 0;
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [18, a.u[1]], i = [0])?;
             let rel = ap.p[0];
             a.d[0] = tfn(199, sift_vis_nblocks as *mut c_void, &[p2u(rel)])? as f64;
             let mut cl = SiftApArgs::default();
-            cl.u[0] = 10;
-            cl.p[0] = rel;
-            cl.i[0] = 0;
-            ap_op(103, &mut cl)?;
+            host_op!(cl, 103, u = [10], p = [rel], i = [0])?;
         }
         56 => {
-            let [ioid, nc, ik] = fd_batch(
+            read_fields!(
                 a.p[0],
-                [
-                    FD_INDEXOPTINFO_INDEXOID,
-                    FD_INDEXOPTINFO_NCOLUMNS,
-                    FD_INDEXOPTINFO_INDEXKEYS,
-                ],
+                ioid = FD_INDEXOPTINFO_INDEXOID,
+                nc = FD_INDEXOPTINFO_NCOLUMNS,
+                ik = FD_INDEXOPTINFO_INDEXKEYS
             );
             let ops = u2p(tfn(27, sift_store_ops_for_oid as *mut c_void, &[ioid, 0])?);
             let mut oa = SiftApArgs::default();
@@ -311,10 +289,7 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 0
             };
             let ty = if at > 0 {
-                ap.u[0] = 4;
-                ap.u[1] = a.u[1];
-                ap.i[0] = at;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [4, a.u[1]], i = [at])?;
                 ap.u[0]
             } else {
                 0
@@ -323,37 +298,24 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = SiftPbLeafArgs::default();
                 return Ok(());
             }
-            let mut ti = SiftApArgs::default();
-            ti.u[0] = 1;
-            ti.u[1] = ty;
-            ap_op(101, &mut ti)?;
+            let ti = scalar_op(101, &[1, ty])?;
             // Check type_is_range via TYPECACHE_RANGE_INFO (0x800)
             let mut rg = SiftApArgs::default();
-            rg.u[0] = 1;
-            rg.u[1] = ty;
-            rg.i[0] = 0x800;
-            ap_op(103, &mut rg)?;
+            host_op!(rg, 103, u = [1, ty], i = [0x800])?;
             if rg.u[6] != 0 {
                 *a = SiftPbLeafArgs::default().with_u(&[1]);
             } else if ti.u[5] != 0 {
                 let mut va = SiftApArgs::default();
-                va.u[0] = 1;
-                va.u[1] = fd_get(a.p[1], FD_RELOPTINFO_RELID);
-                va.u[2] = ty;
-                va.i[0] = at;
-                va.i[1] = -1;
+                pack!(
+                    va,
+                    u = [1, fd_get(a.p[1], FD_RELOPTINFO_RELID), ty],
+                    i = [at, -1]
+                );
                 let v = make_node_op(&mut va)?;
                 let mut sa = SiftApArgs::default();
-                sa.u[0] = 6;
-                sa.p[0] = a.p[0];
-                sa.p[1] = v;
-                ap_op(105, &mut sa)?;
+                host_op!(sa, 105, u = [6], p = [a.p[0], v])?;
                 let mut aw = SiftApArgs::default();
-                aw.u[0] = 6;
-                aw.u[1] = a.u[1];
-                aw.u[2] = at as u64;
-                aw.i[0] = 5;
-                ap_op(104, &mut aw)?;
+                host_op!(aw, 104, u = [6, a.u[1], at as u64], i = [5])?;
                 *a = SiftPbLeafArgs::default()
                     .with_u(&[2, sa.u[1]])
                     .with_d(&[sa.d[0], aw.i[0] as f64]);
@@ -405,13 +367,11 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         64 => {
             let rl = a.p[0];
             let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
-            let [rid, bri, rtg] = fd_batch(
+            read_fields!(
                 rl,
-                [
-                    FD_RELOPTINFO_RELID,
-                    FD_RELOPTINFO_BASERESTRICTINFO,
-                    FD_RELOPTINFO_RELTARGET,
-                ],
+                rid = FD_RELOPTINFO_RELID,
+                bri = FD_RELOPTINFO_BASERESTRICTINFO,
+                rtg = FD_RELOPTINFO_RELTARGET
             );
             let mut f = if a.i[0] > 0 {
                 bms_op(0, ptr::null_mut(), ptr::null_mut(), a.i[0] - low, 0)?
@@ -459,11 +419,9 @@ pub fn op_sift_call_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         65 => {
             let mut t0 = SiftApArgs::default();
-            t0.p[0] = a.p[0];
-            ap_op(100, &mut t0)?;
+            host_op!(t0, 100, p = [a.p[0]])?;
             let mut t1 = SiftApArgs::default();
-            t1.p[0] = a.p[1];
-            ap_op(100, &mut t1)?;
+            host_op!(t1, 100, p = [a.p[1]])?;
             a.u[0] = u64::from(
                 t0.u[0] == t1.u[0] || crate::plan::host::inlines::sift_int_pair(t0.u[0], t1.u[0]),
             );

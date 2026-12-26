@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::{host_op, new_node, pack, read_fields, unary_ast};
 
 pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -34,13 +35,11 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             )? != 0),
                 );
             } else if pt == 11 {
-                let [ou, inn, jri] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_JOINPATH_OUTERJOINPATH,
-                        FD_JOINPATH_INNERJOINPATH,
-                        FD_JOINPATH_JOINRESTRICTINFO,
-                    ],
+                    ou = FD_JOINPATH_OUTERJOINPATH,
+                    inn = FD_JOINPATH_INNERJOINPATH,
+                    jri = FD_JOINPATH_JOINRESTRICTINFO
                 );
                 let blk = nb
                     || tfn(
@@ -52,14 +51,12 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     .with_p(&[u2p(ou)])
                     .with_u(&[2, u64::from(blk)]);
             } else if pt == 13 {
-                let [ou, inn, jri, jt] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_JOINPATH_OUTERJOINPATH,
-                        FD_JOINPATH_INNERJOINPATH,
-                        FD_JOINPATH_JOINRESTRICTINFO,
-                        FD_JOINPATH_JOINTYPE,
-                    ],
+                    ou = FD_JOINPATH_OUTERJOINPATH,
+                    inn = FD_JOINPATH_INNERJOINPATH,
+                    jri = FD_JOINPATH_JOINRESTRICTINFO,
+                    jt = FD_JOINPATH_JOINTYPE
                 );
                 if !crate::plan::host::inlines::sift_agg_join_hash_outer_first(p) {
                     *a = SiftPbLeafArgs::default().with_p(&[u2p(inn)]).with_u(&[2]);
@@ -105,14 +102,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 ptr::null_mut()
             };
             let mut qs = if !jq.is_null() {
-                list_op(
-                    12,
-                    ast_op(23, jq, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                    ptr::null_mut(),
-                    0,
-                    0,
-                )?
-                .p[0]
+                list_op(12, unary_ast(23, jq, 0)?.p[0], ptr::null_mut(), 0, 0)?.p[0]
             } else {
                 ptr::null_mut()
             };
@@ -121,11 +111,11 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 FD_RELOPTINFO_BASERESTRICTINFO,
             ));
             if !bri.is_null() {
-                let ac = ast_op(54, bri, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let ac = unary_ast(54, bri, 0)?.p[0];
                 qs = list_op(15, qs, ac, 0, 0)?.p[0];
             }
             a.p[0] = if !qs.is_null() {
-                ast_op(24, qs, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
+                unary_ast(24, qs, 0)?.p[0]
             } else {
                 ptr::null_mut()
             };
@@ -151,13 +141,11 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.u[0] = u64::from(rz);
         }
         14 => {
-            let [el, elem, resid] = fd_batch(
+            read_fields!(
                 a.p[0],
-                [
-                    FD_SIFTAGGJOINSHAPE_ELEM_LEFT,
-                    FD_SIFTAGGJOINSHAPE_ELEM,
-                    FD_SIFTAGGJOINSHAPE_RESID,
-                ],
+                el = FD_SIFTAGGJOINSHAPE_ELEM_LEFT,
+                elem = FD_SIFTAGGJOINSHAPE_ELEM,
+                resid = FD_SIFTAGGJOINSHAPE_RESID
             );
             let bri = fd_get(u2p(elem), FD_RELOPTINFO_BASERESTRICTINFO);
             let ok = !(el != 0 && bri != 0);
@@ -174,8 +162,8 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(arg)])
                     .with_u(&[1, bt]);
-            } else if ast_op(3, n, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0] != 0 {
-                let arg = ast_op(39, n, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            } else if unary_ast(3, n, 0)?.u[0] != 0 {
+                let arg = unary_ast(39, n, 0)?.p[0];
                 *a = SiftPbLeafArgs::default().with_p(&[arg]);
             } else {
                 *a = SiftPbLeafArgs::default();
@@ -209,20 +197,12 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let [opno, fargs] = fd_batch(f, [FD_OPEXPR_OPNO, FD_OPEXPR_ARGS]);
                 let fa0 = u2p(list_ptr(u2p(fargs), 0));
                 let mut bc = SiftApArgs::default();
-                bc.u[0] = 5;
-                bc.u[1] = 0;
+                pack!(bc, u = [5, 0]);
                 let bf = make_node_op(&mut bc)?;
                 let mut oc = SiftApArgs::default();
-                oc.u[0] = 3;
-                oc.u[1] = opno;
-                oc.u[2] = 16;
-                oc.p[0] = fa0;
-                oc.p[1] = bf;
+                pack!(oc, u = [3, opno, 16], p = [fa0, bf]);
                 let eqf = make_node_op(&mut oc)?;
-                let nt = make_null_test(
-                    ast_op(20, fa0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                    0,
-                )?;
+                let nt = make_null_test(unary_ast(20, fa0, 0)?.p[0], 0)?;
                 let l2 = list_op(6, eqf, nt, 0, 0)?.p[0];
                 let mut be = SiftApArgs::default();
                 be.u[0] = 7;
@@ -232,23 +212,13 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 ar = list_op(0, ar, make_node_op(&mut be)?, 0, 0)?.p[0];
             }
             a.p[0] = if ps == 6 {
-                list_op(
-                    5,
-                    ast_op(26, ar, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                    ptr::null_mut(),
-                    0,
-                    0,
-                )?
-                .p[0]
+                list_op(5, unary_ast(26, ar, 0)?.p[0], ptr::null_mut(), 0, 0)?.p[0]
             } else if ps == 2 {
-                let orc = ast_op(26, ar, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let orc = unary_ast(26, ar, 0)?.p[0];
                 if !nb {
                     list_op(5, orc, ptr::null_mut(), 0, 0)?.p[0]
                 } else {
-                    let nt = make_null_test(
-                        ast_op(20, dc, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                        1,
-                    )?;
+                    let nt = make_null_test(unary_ast(20, dc, 0)?.p[0], 1)?;
                     let q = u2p(tfn(
                         22,
                         sift_agg_index_qual as *mut c_void,
@@ -264,10 +234,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let ws = fd_get(p, FD_AGGPLAN_IN_FILTER);
                 fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
                 let q = if nb {
-                    let nt = make_null_test(
-                        ast_op(20, dc, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                        0,
-                    )?;
+                    let nt = make_null_test(unary_ast(20, dc, 0)?.p[0], 0)?;
                     u2p(tfn(
                         22,
                         sift_agg_index_qual as *mut c_void,
@@ -280,22 +247,8 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 if !nb {
                     fl
                 } else if !q.is_null() {
-                    let l2 = list_op(
-                        6,
-                        ast_op(24, fl, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                        q,
-                        0,
-                        0,
-                    )?
-                    .p[0];
-                    list_op(
-                        5,
-                        ast_op(26, l2, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                        ptr::null_mut(),
-                        0,
-                        0,
-                    )?
-                    .p[0]
+                    let l2 = list_op(6, unary_ast(24, fl, 0)?.p[0], q, 0, 0)?.p[0];
+                    list_op(5, unary_ast(26, l2, 0)?.p[0], ptr::null_mut(), 0, 0)?.p[0]
                 } else {
                     ptr::null_mut()
                 }
@@ -336,20 +289,14 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             } else {
                 pt
             };
-            let mut bta = SiftApArgs::default();
-            bta.u[1] = 10; // BooleanTest
-            let hd = make_node_op(&mut bta)?;
-            fd_set_batch(
-                hd,
+            let hd = new_node(
+                10,
                 [
-                    (
-                        FD_BOOLEANTEST_ARG,
-                        p2u(ast_op(24, lst, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]),
-                    ),
+                    (FD_BOOLEANTEST_ARG, p2u(unary_ast(24, lst, 0)?.p[0])),
                     (FD_BOOLEANTEST_BOOLTESTTYPE, 0),
                     (FD_BOOLEANTEST_LOCATION, (-1i64) as u64),
                 ],
-            );
+            )?;
             let rel_nn = fd_get(u2p(fd_get(p, FD_AGGPLAN_REL)), FD_RELOPTINFO_NOTNULLATTNUMS);
             let res = if node_tags(dc, false).1 == 6
                 && bms_q(
@@ -362,17 +309,12 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 hd
             } else {
                 let mut cwa = SiftApArgs::default();
-                cwa.u[1] = 12;
+                pack!(cwa, u[1] = [12]);
                 let nd = make_node_op(&mut cwa)?;
                 let mut nca = SiftApArgs::default();
-                nca.u[0] = 6;
-                nca.u[1] = 16;
-                nca.i[0] = -1;
+                pack!(nca, u = [6, 16], i = [-1]);
                 let nc = make_node_op(&mut nca)?;
-                let nt = make_null_test(
-                    ast_op(20, dc, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0],
-                    0,
-                )?;
+                let nt = make_null_test(unary_ast(20, dc, 0)?.p[0], 0)?;
                 fd_set_batch(
                     nd,
                     [
@@ -382,7 +324,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     ],
                 );
                 let mut cea = SiftApArgs::default();
-                cea.u[1] = 11;
+                pack!(cea, u[1] = [11]);
                 let vl = make_node_op(&mut cea)?;
                 fd_set_batch(
                     vl,
@@ -401,10 +343,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             *a = SiftPbLeafArgs::default().with_p(&[res]).with_u(&[1]);
         }
         18 => {
-            ap.u[0] = 2;
-            ap.p[0] = a.p[0];
-            ap.i[0] = 2;
-            ap_op(408, &mut ap)?;
+            host_op!(ap, 408, u = [2], p = [a.p[0]], i = [2])?;
             let idx = a.i[0] as u64;
             *a = SiftPbLeafArgs::default()
                 .with_u(&[
@@ -414,24 +353,21 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 .with_i(&[arr_rw(ap.p[0], 2, idx, false, 1) as i64]);
         }
         19 => {
-            let [cv, bv, cl] = fd_batch(
+            read_fields!(
                 a.p[1],
-                [FD_CONST_CONSTVALUE, FD_CONST_CONSTBYVAL, FD_CONST_CONSTLEN],
+                cv = FD_CONST_CONSTVALUE,
+                bv = FD_CONST_CONSTBYVAL,
+                cl = FD_CONST_CONSTLEN
             );
             let mut dc = SiftApArgs::default();
-            dc.u[0] = 1;
-            dc.u[1] = cv;
-            dc.i[0] = bv as i64;
-            dc.i[1] = cl as i64;
-            ap_op(106, &mut dc)?;
-            ap.p[0] = a.p[0];
-            ap.u[2] = 0;
-            ap.i[0] = a.i[0];
-            ap.i[1] = 3;
-            ap.u[3] = 0;
-            ap.u[4] = a.u[2];
-            ap.u[5] = a.u[1];
-            ap.u[6] = dc.u[0];
+            host_op!(dc, 106, u = [1, cv], i = [bv as i64, cl as i64])?;
+            pack!(
+                ap,
+                p = [a.p[0]],
+                u[2] = [0],
+                i = [a.i[0], 3],
+                u[3] = [0, a.u[2], a.u[1], dc.u[0]]
+            );
             let _ = op_e(0, 9, ap)?;
         }
         20 => {
@@ -461,10 +397,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
         }
         21 => {
-            ap.u[0] = 2;
-            ap.p[0] = a.p[0];
-            ap.i[0] = 2;
-            ap_op(408, &mut ap)?;
+            host_op!(ap, 408, u = [2], p = [a.p[0]], i = [2])?;
             *a = SiftPbLeafArgs::default()
                 .with_p(&[ap.p[0], ap.p[2], pb_cb(12)])
                 .with_i(&[(ap.u[0] & 0xFFFF_FFFF) as i32 as i64]);
@@ -473,10 +406,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [lz, ix, ic, ep, cs] = [a.p[0], a.p[1], a.p[2], a.p[3], a.p[4]];
             let [ci, oix] = fd_batch(lz, [FD_SIFTSTARLAZY_CLOSE_INDEX, FD_SIFTSTARLAZY_INDEX]);
             if ci != 0 && oix != 0 {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(oix);
-                ap.i[0] = 1;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [12], p = [u2p(oix)], i = [1])?;
             }
             let nk = fd_get(fd_addr(lz, FD_SIFTSTARLAZY_SPEC), FD_SIFTAGGSPEC_NKEYS) as usize; // wait: SiftStarLazy.spec.nkeys!
             let _ = nk;
@@ -522,20 +452,18 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )?)
         }
         25 => {
-            let [rs, fc, sr, el, nd] = fd_batch(
+            read_fields!(
                 a.p[0],
-                [
-                    FD_SIFTAGGJOINSHAPE_RESID,
-                    FD_SIFTAGGJOINSHAPE_FACT,
-                    FD_SIFTAGGJOINSHAPE_SERIES,
-                    FD_SIFTAGGJOINSHAPE_ELEM,
-                    FD_SIFTAGGJOINSHAPE_ND,
-                ],
+                rs = FD_SIFTAGGJOINSHAPE_RESID,
+                fc = FD_SIFTAGGJOINSHAPE_FACT,
+                sr = FD_SIFTAGGJOINSHAPE_SERIES,
+                el = FD_SIFTAGGJOINSHAPE_ELEM,
+                nd = FD_SIFTAGGJOINSHAPE_ND
             );
             let ji = fd_get(u2p(fc), FD_RELOPTINFO_JOININFO);
             let sa = if sr != 0 { read::func_args(sr) } else { 0 };
             *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(rs), u2p(ji), u2p(sa), u2p(el)])
+                .with_p(&[rs, ji, sa, el].map(u2p))
                 .with_i(&[nd as i64]);
         }
         26 => {
@@ -551,19 +479,13 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ));
             let d = (dim_base + (a.i[0] as u64) * 384) as usize as *mut c_void;
             if a.u[0] == 27 {
-                let [on, rel, nk] = fd_batch(
+                read_fields!(
                     d,
-                    [
-                        FD_SIFTAGGJOINDIM_ON,
-                        FD_SIFTAGGJOINDIM_REL,
-                        FD_SIFTAGGJOINDIM_NKEYS,
-                    ],
+                    on = FD_SIFTAGGJOINDIM_ON,
+                    rel = FD_SIFTAGGJOINDIM_REL,
+                    nk = FD_SIFTAGGJOINDIM_NKEYS
                 );
-                let ji = if rel != 0 {
-                    fd_get(u2p(rel), FD_RELOPTINFO_JOININFO)
-                } else {
-                    0
-                };
+                let ji = fd_get(u2p(rel), FD_RELOPTINFO_JOININFO);
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(on), u2p(ji)])
                     .with_i(&[nk as i64]);

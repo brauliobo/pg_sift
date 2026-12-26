@@ -2,6 +2,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::inlines::{guc_args, host_op, pointer_op, read_fields};
 use core::ptr;
 
 use sift_host::SiftError;
@@ -32,9 +33,7 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 let rpc = ap.d[4].to_bits();
                 let psc = ap.d[5].to_bits();
                 let csb = ap.u[2];
-                let mut g2 = SiftApArgs::default();
-                g2.u[0] = 2;
-                ap_q(10, &mut g2);
+                let g2 = guc_args(2);
                 out = [rpc, psc, g2.u[4], csb];
             } else {
                 ap_q(10, &mut ap);
@@ -42,13 +41,9 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 let pg_ver = ap.u[5] & 0xFFFF_FFFF;
                 let wm = ap.i[0] as u64;
                 let mpw = ap.i[1] as u64;
-                let mut g2 = SiftApArgs::default();
-                g2.u[0] = 2;
-                ap_q(10, &mut g2);
+                let g2 = guc_args(2);
                 let rme = g2.u[3];
-                let mut g3 = SiftApArgs::default();
-                g3.u[0] = 3;
-                ap_q(10, &mut g3);
+                let g3 = guc_args(3);
                 let juo = g3.u[4] & 0xFFFF;
                 let bits = ((fl >> 2) & 1)
                     | ((fl & 1) << 1)
@@ -106,8 +101,7 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 )?)
             }
             6 => {
-                ap.u[0] = 33;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [33])?;
                 let cb = ap.p[0];
                 mem_op(16, u2p(a), cb, u2p(a), 0, 0, 0)?;
             }
@@ -125,12 +119,13 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
             _ => out[0] = p2u(mem_op(14, u2p(a), u2p(g(0)), u2p(g(1)), 0, 0, 0)?),
         },
         16 => {
-            ap.u[0] = g(7);
-            ap.p[0] = u2p(a);
-            ap.p[1] = u2p(b);
-            ap.p[2] = u2p(g(0));
-            ap.i[0] = g(0) as i64;
-            ap_op(404, &mut ap)?;
+            host_op!(
+                ap,
+                404,
+                u = [g(7)],
+                p = [u2p(a), u2p(b), u2p(g(0))],
+                i = [g(0) as i64]
+            )?;
             match g(7) {
                 0 | 3 | 4 | 5 => out[0] = p2u(ap.p[0]),
                 6 => out = [ap.u[0], ap.u[1], ap.u[2], 0],
@@ -140,31 +135,23 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
         }
         17 => match b {
             0 => {
-                let [ec, st, pl] = fd_batch(
+                read_fields!(
                     u2p(a),
-                    [
-                        FD_PLANSTATE_PS_EXPRCONTEXT,
-                        FD_PLANSTATE_STATE,
-                        FD_PLANSTATE_PLAN,
-                    ],
+                    ec = FD_PLANSTATE_PS_EXPRCONTEXT,
+                    st = FD_PLANSTATE_STATE,
+                    pl = FD_PLANSTATE_PLAN
                 );
                 let [sn, qc] = fd_batch(u2p(st), [FD_ESTATE_ES_SNAPSHOT, FD_ESTATE_ES_QUERY_CXT]);
                 out = [ec, sn, qc, pl];
             }
             1 => {
-                let [cps, pi, ec] = fd_batch(
+                read_fields!(
                     u2p(a),
-                    [
-                        FD_CUSTOMSCANSTATE_CUSTOM_PS,
-                        FD_PLANSTATE_PS_PROJINFO,
-                        FD_PLANSTATE_PS_EXPRCONTEXT,
-                    ],
+                    cps = FD_CUSTOMSCANSTATE_CUSTOM_PS,
+                    pi = FD_PLANSTATE_PS_PROJINFO,
+                    ec = FD_PLANSTATE_PS_EXPRCONTEXT
                 );
-                let pt = if ec != 0 {
-                    fd_get(u2p(ec), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY)
-                } else {
-                    0
-                };
+                let pt = fd_get(u2p(ec), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 // ScanState.ss_ScanTupleSlot: read via ap_op(404) or add FD_SCANSTATE_SS_SCANTUPLESLOT!
                 // Using ap_fds: let's add FD_SCANSTATE_SS_SCANTUPLESLOT in agg_plan_pg_a.c!
                 let sl = fd_get(u2p(a), FD_SCANSTATE_SS_SCANTUPLESLOT);
@@ -180,33 +167,29 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 if a == 0 {
                     out[0] = 1;
                 } else {
-                    ap.u[0] = 14;
-                    ap.p[0] = u2p(a);
-                    ap_op(404, &mut ap)?;
+                    host_op!(ap, 404, u = [14], p = [u2p(a)])?;
                     out = [ap.u[0], ap.u[1], p2u(ap.p[0]), p2u(ap.p[1])];
                 }
             }
             4 => {
                 if a != 0 {
-                    ap.u[0] = 14;
-                    ap.p[0] = u2p(a);
-                    ap_op(404, &mut ap)?;
+                    host_op!(ap, 404, u = [14], p = [u2p(a)])?;
                     out[0] = p2u(ap.p[2]);
                 }
                 if g(0) != 0 {
                     ap = SiftApArgs::default();
-                    ap.u[0] = 30;
-                    ap.p[0] = u2p(g(0));
-                    ap_op(404, &mut ap)?;
+                    host_op!(ap, 404, u = [30], p = [u2p(g(0))])?;
                     out[1] = ap.u[0];
                 }
             }
             5 | 6 => {
-                ap.u[0] = 32;
-                ap.p[0] = u2p(a);
-                ap.i[0] = i64::from(g(0) != 0);
-                ap.p[1] = u2p(g(1));
-                ap_op(404, &mut ap)?;
+                host_op!(
+                    ap,
+                    404,
+                    u = [32],
+                    p = [u2p(a), u2p(g(1))],
+                    i = [i64::from(g(0) != 0)]
+                )?;
                 out[0] = p2u(ap.p[0]);
             }
             7 => {
@@ -215,11 +198,7 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
             }
             8 => {
                 let ext = fd_get(u2p(a), FD_SIFTAGGSPEC_EXT);
-                out[0] = if ext != 0 {
-                    fd_get(u2p(ext), FD_SIFTAGGEXT_UNNEST)
-                } else {
-                    0
-                };
+                out[0] = fd_get(u2p(ext), FD_SIFTAGGEXT_UNNEST);
             }
             _ => match g(0) {
                 0 => fd_set(u2p(a), FD_SIFTAGGSPEC_RELID, g(1)),
@@ -233,34 +212,13 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
         },
         18 => match b {
             0 => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [10], p = [u2p(a)])?;
             }
-            1 => {
-                ap.u[0] = 11;
-                ap.p[0] = u2p(a);
-                ap_op(404, &mut ap)?;
-                out[0] = p2u(ap.p[0]);
-            }
-            2 => {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(g(0));
-                ap_op(404, &mut ap)?;
-                out[0] = p2u(ap.p[0]);
-            }
-            3 => {
-                ap.u[0] = 13;
-                ap.p[0] = u2p(a);
-                ap_op(404, &mut ap)?;
-                out[0] = p2u(ap.p[0]);
-            }
+            1 => out[0] = pointer_op(404, 11, &[a])?,
+            2 => out[0] = pointer_op(404, 12, &[a, g(0)])?,
+            3 => out[0] = pointer_op(404, 13, &[a])?,
             4 => {
-                ap.u[0] = 14;
-                ap.p[0] = u2p(a);
-                ap.i[0] = 1;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [14], p = [u2p(a)], i = [1])?;
             }
             5 => fd_set_batch(
                 u2p(a),
@@ -270,32 +228,25 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 ],
             ),
             6 => {
-                ap.u[0] = 15;
-                ap.p[0] = u2p(a);
-                ap.i[0] = g(0) as i64;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [15], p = [u2p(a)], i = [g(0) as i64])?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
             10 => out[0] = fd_get(u2p(a), FD_EXPLAINSTATE_ANALYZE),
             11 => {
-                ap.u[0] = 20;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(g(0));
-                ap.p[2] = u2p(g(1));
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [20], p = [u2p(a), u2p(g(0)), u2p(g(1))])?;
             }
             12 => {
-                ap.u[0] = 21;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(g(0));
-                ap.i[0] = g(1) as i64;
-                ap_op(201, &mut ap)?;
+                host_op!(
+                    ap,
+                    201,
+                    u = [21],
+                    p = [u2p(a), u2p(g(0))],
+                    i = [g(1) as i64]
+                )?;
             }
             13 => {
-                ap.u[0] = 16;
-                ap.p[0] = u2p(a);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [16], p = [u2p(a)])?;
             }
             14 | 15 => {
                 ap.u[0] = 0;
@@ -307,11 +258,12 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
             _ => {}
         },
         24 => {
-            ap.u[0] = 1;
-            ap.p[0] = u2p(a);
-            ap.p[1] = u2p(b);
-            ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-            ap_op(405, &mut ap)?;
+            host_op!(
+                ap,
+                405,
+                u = [1],
+                p = [u2p(a), u2p(b), in_u64.as_ptr().cast_mut().cast()]
+            )?;
             if g(0) == 1 {
                 out[0] = p2u(ap.p[0]);
                 out[1] = p2u(ap.p[1]);
@@ -346,11 +298,12 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 40 => 6,
                 _ => 7,
             };
-            ap.u[1] = b;
-            ap.p[0] = u2p(a);
-            ap.p[1] = u2p(b);
-            ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-            ap_op(405, &mut ap)?;
+            host_op!(
+                ap,
+                405,
+                u[1] = [b],
+                p = [u2p(a), u2p(b), in_u64.as_ptr().cast_mut().cast()]
+            )?;
             out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
         }
         _ => {}

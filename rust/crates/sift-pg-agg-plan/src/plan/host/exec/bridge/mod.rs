@@ -3,6 +3,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
+use crate::plan::host::inlines::{alloc_bytes, read_fields, set_pointers};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -10,7 +11,7 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
+    SiftApArgs, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
     make_node_op, mem_op, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
@@ -183,9 +184,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         match k {
             0 => {
                 let [us, zn] = fd_batch(a.p[0], [FD_SIFTAGGSTEP_US, FD_SIFTAGGSTEP_ZONE]);
-                let [vdata, av, vval] = fd_batch(
+                read_fields!(
                     a.p[1],
-                    [FD_SIFTVEC_DATA, FD_SIFTVEC_ALL_VALID, FD_SIFTVEC_VALID],
+                    vdata = FD_SIFTVEC_DATA,
+                    av = FD_SIFTVEC_ALL_VALID,
+                    vval = FD_SIFTVEC_VALID
                 );
                 let nraw = fd_get(a.p[2], FD_SIFTBATCHSEL_N_RAW);
                 let bmask = fd_addr(a.p[2], FD_SIFTBATCHSEL_MASK).cast::<u64>();
@@ -196,7 +199,6 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     [
                         (FD_SIFTBATCHSEL_N_RAW, nraw),
                         (FD_SIFTBATCHSEL_N_ACTIVE, 0),
-                        (FD_SIFTBATCHSEL_ALL_ACTIVE, 0),
                         (FD_SIFTBATCHSEL_ALL_ACTIVE, 0),
                     ],
                 );
@@ -228,16 +230,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     if lo <= hi {
                         tfn(373, zone_cover as *mut c_void, &[zn, lo as u64, hi as u64])?;
                     }
-                    let ob = mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        2048 * 8,
-                        0,
-                        0,
-                    )?
-                    .cast::<i64>();
+                    let ob = alloc_bytes(0, 2048 * 8)?.cast::<i64>();
                     for w in 0..nw {
                         let mut b = unsafe { *bmask.add(w) };
                         while b != 0 {
@@ -362,15 +355,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let old = mem_op(6, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
                 let ty = a.u[2] as u32;
                 if a.u[3] != 0 {
-                    let jb = mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        a.u[4],
-                        0,
-                        0,
-                    )?;
+                    let jb = alloc_bytes(0, a.u[4])?;
                     unsafe {
                         ptr::copy_nonoverlapping(
                             a.p[0].cast::<u8>(),
@@ -424,25 +409,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             4 => {
                 let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-                let sp = mem_op(
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ssz as u64,
-                    0,
-                    0,
-                )?;
+                let sp = alloc_bytes(0, ssz as u64)?;
                 unsafe { ptr::copy_nonoverlapping(a.p[2].cast::<u8>(), sp.cast::<u8>(), ssz) };
-                let gt = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    struct_size(SZ_SIFTCLAUSE),
-                    0,
-                    0,
-                )?;
+                let gt = alloc_bytes(1, struct_size(SZ_SIFTCLAUSE))?;
                 a.u[0] = tfn(
                     151,
                     sift_agg_clause_make as *mut c_void,
@@ -453,17 +422,15 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let ps = a.p[0];
                 let sr = a.p[2];
                 let nk_p = a.p[4].cast::<c_int>();
-                let [ix, hp, ops, sp, ks_cur, nk_cur, sq_cur] = fd_batch(
+                read_fields!(
                     sr,
-                    [
-                        FD_SIFTAGGSCANSRC_INDEX,
-                        FD_SIFTAGGSCANSRC_HEAP,
-                        FD_SIFTAGGSCANSRC_OPS,
-                        FD_SIFTAGGSCANSRC_SPEC,
-                        FD_SIFTAGGSCANSRC_KEYS,
-                        FD_SIFTAGGSCANSRC_NKEYS,
-                        FD_SIFTAGGSCANSRC_QUALS,
-                    ],
+                    ix = FD_SIFTAGGSCANSRC_INDEX,
+                    hp = FD_SIFTAGGSCANSRC_HEAP,
+                    ops = FD_SIFTAGGSCANSRC_OPS,
+                    sp = FD_SIFTAGGSCANSRC_SPEC,
+                    ks_cur = FD_SIFTAGGSCANSRC_KEYS,
+                    nk_cur = FD_SIFTAGGSCANSRC_NKEYS,
+                    sq_cur = FD_SIFTAGGSCANSRC_QUALS
                 );
                 let mut ks: *mut c_void = ptr::null_mut();
                 if a.u[2] != 0 {
@@ -578,8 +545,6 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         [
                             (FD_SIFTAGGSCANARM_SPEC, p2u(ps)),
                             (FD_SIFTAGGSCANARM_GATE, p2u(gt)),
-                            (FD_SIFTAGGSCANARM_GATE, p2u(gt)),
-                            (FD_SIFTAGGSCANARM_GATE, p2u(gt)),
                         ],
                     );
                 }
@@ -635,17 +600,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         2 => {
             let s = a.p[0];
             let (np, no, nf) = (a.i[0] as usize, a.i[1] as usize, a.i[2] as usize);
-            let pa = |n: usize| {
-                mem_op(
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    n as u64,
-                    0,
-                    0,
-                )
-            };
+            let pa = |n: usize| alloc_bytes(0, n as u64);
             fd_set_batch(
                 s,
                 [
@@ -658,13 +613,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             if fd_get(s, FD_SIFTAGGWINDOWSPEC_PARTSORT) != 0 {
                 let ord_p = pa(no * struct_size(SZ_SIFTWINPSKEY) as usize)?;
                 let ps_p = pa(np * 4)?;
-                fd_set_batch(
+                set_pointers(
                     s,
                     [
-                        (FD_SIFTAGGWINDOWSPEC_PS_ORD, p2u(ord_p)),
-                        (FD_SIFTAGGWINDOWSPEC_PS_PART_SLOT, p2u(ps_p)),
-                        (FD_SIFTAGGWINDOWSPEC_PS_PART_SLOT, p2u(ps_p)),
-                        (FD_SIFTAGGWINDOWSPEC_PS_PART_SLOT, p2u(ps_p)),
+                        (FD_SIFTAGGWINDOWSPEC_PS_ORD, ord_p),
+                        (FD_SIFTAGGWINDOWSPEC_PS_PART_SLOT, ps_p),
                     ],
                 );
             }
@@ -726,125 +679,47 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let ec = a.p[1].cast::<c_int>();
             let e = |i: usize| unsafe { *ec.add(i) as usize };
             if a.u[2] == 0 {
-                let p0 = if e(0) > 0 {
-                    mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (e(0) as u64) * struct_size(SZ_SCOPEKEYGROUP),
-                        0,
-                        0,
-                    )?
-                } else {
-                    ptr::null_mut()
+                let alloc = |i, mode, size| {
+                    if e(i) == 0 {
+                        Ok(ptr::null_mut())
+                    } else {
+                        alloc_bytes(mode, e(i) as u64 * struct_size(size))
+                    }
                 };
-                let p1 = if e(1) > 0 {
-                    mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (e(1) as u64) * struct_size(SZ_SCOPETOPKDIM),
-                        0,
-                        0,
-                    )?
-                } else {
-                    ptr::null_mut()
-                };
-                let p2 = if e(2) > 0 {
-                    mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (e(2) as u64) * struct_size(SZ_INTERVAL),
-                        0,
-                        0,
-                    )?
-                } else {
-                    ptr::null_mut()
-                };
-                let p3 = if e(3) > 0 {
-                    mem_op(
-                        1,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (e(3) as u64) * struct_size(SZ_SCOPELOOKUPJOIN),
-                        0,
-                        0,
-                    )?
-                } else {
-                    ptr::null_mut()
-                };
-                let p4 = if e(4) > 0 {
-                    mem_op(
-                        1,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (e(4) as u64) * struct_size(SZ_SCOPELOOKUPGROUP),
-                        0,
-                        0,
-                    )?
-                } else {
-                    ptr::null_mut()
-                };
-                fd_set_batch(
+                let p0 = alloc(0, 0, SZ_SCOPEKEYGROUP)?;
+                let p1 = alloc(1, 0, SZ_SCOPETOPKDIM)?;
+                let p2 = alloc(2, 0, SZ_INTERVAL)?;
+                let p3 = alloc(3, 1, SZ_SCOPELOOKUPJOIN)?;
+                let p4 = alloc(4, 1, SZ_SCOPELOOKUPGROUP)?;
+                set_pointers(
                     s,
                     [
-                        (FD_SCOPESPEC_KEY_REL_GROUPS, p2u(p0)),
-                        (FD_SCOPESPEC_TOPK_DIMS, p2u(p1)),
-                        (FD_SCOPESPEC_PERIOD_SHIFT, p2u(p2)),
-                        (FD_SCOPESPEC_LOOKUPS, p2u(p3)),
+                        (FD_SCOPESPEC_KEY_REL_GROUPS, p0),
+                        (FD_SCOPESPEC_TOPK_DIMS, p1),
+                        (FD_SCOPESPEC_PERIOD_SHIFT, p2),
+                        (FD_SCOPESPEC_LOOKUPS, p3),
                     ],
                 );
                 fd_set(s, FD_SCOPESPEC_LOOKUP_GROUPS, p2u(p4));
                 *a = SiftApArgs::default().with_p(&[p0, p1, p2, p3, p4]);
             } else if a.u[2] == 1 {
                 let p0 = if e(0) > 0 {
-                    mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (e(0) * 4) as u64,
-                        0,
-                        0,
-                    )?
+                    alloc_bytes(0, (e(0) * 4) as u64)?
                 } else {
                     ptr::null_mut()
                 };
                 let p1 = if e(1) > 0 {
-                    mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (e(1) * 4) as u64,
-                        0,
-                        0,
-                    )?
+                    alloc_bytes(0, (e(1) * 4) as u64)?
                 } else {
                     ptr::null_mut()
                 };
-                let p2 = mem_op(
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    (e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL),
-                    0,
-                    0,
-                )?;
-                fd_set_batch(
+                let p2 = alloc_bytes(0, (e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL))?;
+                set_pointers(
                     s,
                     [
-                        (FD_SCOPESPEC_COL, p2u(p0)),
-                        (FD_SCOPESPEC_BOUND_STRAT, p2u(p1)),
-                        (FD_SCOPESPEC_AGG, p2u(p2)),
-                        (FD_SCOPESPEC_AGG, p2u(p2)),
+                        (FD_SCOPESPEC_COL, p0),
+                        (FD_SCOPESPEC_BOUND_STRAT, p1),
+                        (FD_SCOPESPEC_AGG, p2),
                     ],
                 );
                 *a = SiftApArgs::default().with_p(&[p0, p1, p2]);
@@ -860,24 +735,5 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         _ => return tail::handle_part(a),
     }
-    let _ = (
-        SiftScopeMembers {
-            n: 0,
-            member: ptr::null_mut(),
-            nkeys: ptr::null_mut(),
-        }
-        .n,
-        sift_store_ops_require as *const c_void,
-        index_open as *const c_void,
-        table_open as *const c_void,
-        index_close as *const c_void,
-        table_close as *const c_void,
-        get_array_type as *const c_void,
-        ap_op as *const c_void,
-        ap_q as *const c_void,
-        arr_rw as *const c_void,
-        list_op as *const c_void,
-        make_node_op as *const c_void,
-    );
     Ok(true)
 }

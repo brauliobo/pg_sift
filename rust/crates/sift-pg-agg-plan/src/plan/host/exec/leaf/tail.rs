@@ -1,6 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::{list_ptr, read};
+use crate::plan::host::inlines::{alloc_bytes, host_op, read_fields, scalar_op};
 
 pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
@@ -108,27 +109,23 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 2 => {
                     let ix = a.p[0];
-                    let [rrel, rix, iopt, icoll, opf] = fd_batch(
+                    read_fields!(
                         ix,
-                        [
-                            FD_RELATIONDATA_RD_REL,
-                            FD_RELATIONDATA_RD_INDEX,
-                            FD_RELATIONDATA_RD_INDOPTION,
-                            FD_RELATIONDATA_RD_INDCOLLATION,
-                            FD_RELATIONDATA_RD_OPFAMILY,
-                        ],
+                        rrel = FD_RELATIONDATA_RD_REL,
+                        rix = FD_RELATIONDATA_RD_INDEX,
+                        iopt = FD_RELATIONDATA_RD_INDOPTION,
+                        icoll = FD_RELATIONDATA_RD_INDCOLLATION,
+                        opf = FD_RELATIONDATA_RD_OPFAMILY
                     );
                     let [am, tups] = fd_batch(
                         u2p(rrel),
                         [FD_FORMDATA_PG_CLASS_RELAM, FD_FORMDATA_PG_CLASS_RELTUPLES],
                     );
-                    let [nka, val, rdy] = fd_batch(
+                    read_fields!(
                         u2p(rix),
-                        [
-                            FD_FORMDATA_PG_INDEX_INDNKEYATTS,
-                            FD_FORMDATA_PG_INDEX_INDISVALID,
-                            FD_FORMDATA_PG_INDEX_INDISREADY,
-                        ],
+                        nka = FD_FORMDATA_PG_INDEX_INDNKEYATTS,
+                        val = FD_FORMDATA_PG_INDEX_INDISVALID,
+                        rdy = FD_FORMDATA_PG_INDEX_INDISREADY
                     );
                     let mut r1 = SiftApArgs::default();
                     r1.u[0] = 1;
@@ -169,28 +166,15 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         0,
                     );
                     let mut oa = SiftApArgs::default();
-                    oa.u[0] = 10;
-                    oa.u[1] = opf;
-                    oa.u[2] = opc;
-                    oa.u[3] = a.u[2];
-                    oa.i[0] = a.u[3] as i64;
-                    ap_op(102, &mut oa)?;
+                    host_op!(oa, 102, u = [10, opf, opc, a.u[2]], i = [a.u[3] as i64])?;
                     let mut opr = oa.u[0];
                     if opr == 0 {
                         let mut o2 = SiftApArgs::default();
-                        o2.u[0] = 10;
-                        o2.u[1] = opf;
-                        o2.u[2] = a.u[2];
-                        o2.u[3] = a.u[2];
-                        o2.i[0] = a.u[3] as i64;
-                        ap_op(102, &mut o2)?;
+                        host_op!(o2, 102, u = [10, opf, a.u[2], a.u[2]], i = [a.u[3] as i64])?;
                         opr = o2.u[0];
                     }
                     if opr != 0 {
-                        let mut oc = SiftApArgs::default();
-                        oc.u[0] = 4;
-                        oc.u[1] = opr;
-                        ap_op(102, &mut oc)?;
+                        let oc = scalar_op(102, &[4, opr])?;
                         a.u[0] = oc.u[0];
                     } else {
                         a.u[0] = 0;
@@ -204,16 +188,8 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     } else {
                         (0, 0)
                     };
-                    let sc = if ops != 0 {
-                        fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE)
-                    } else {
-                        0
-                    };
-                    let pm = if sc != 0 {
-                        fd_get(u2p(sc), FD_SIFTSCOPEOPS_PROBE_MEMBERS)
-                    } else {
-                        0
-                    };
+                    let sc = fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE);
+                    let pm = fd_get(u2p(sc), FD_SIFTSCOPEOPS_PROBE_MEMBERS);
                     let sm = if f_ix != 0
                         && pm != 0
                         && tfn(68, ActiveSnapshotSet as *mut c_void, &[])? != 0
@@ -305,13 +281,11 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?;
                 }
                 1 => {
-                    let [hp, ntb, ql] = fd_batch(
+                    read_fields!(
                         lz,
-                        [
-                            FD_SIFTSTARLAZY_HEAP,
-                            FD_SIFTSTARLAZY_SPEC_NTB,
-                            FD_SIFTSTARLAZY_QUAL,
-                        ],
+                        hp = FD_SIFTSTARLAZY_HEAP,
+                        ntb = FD_SIFTSTARLAZY_SPEC_NTB,
+                        ql = FD_SIFTSTARLAZY_QUAL
                     );
                     let sl = tfn(22, table_slot_create as *mut c_void, &[hp, 0])?;
                     let bsl = if (ntb as i64) > 0 {
@@ -336,24 +310,8 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         fd_set(u2p(ec), FD_EXPRCONTEXT_ECXT_PARAM_LIST_INFO, pli);
                         fd_set(lz, FD_SIFTSTARLAZY_ECONTEXT, ec);
                     }
-                    let memo = mem_op(
-                        1,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        64 * struct_size(SZ_LAZYMEMOENTRY),
-                        0,
-                        0,
-                    )?;
-                    let arena = mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        1024,
-                        0,
-                        0,
-                    )?;
+                    let memo = alloc_bytes(1, 64 * struct_size(SZ_LAZYMEMOENTRY))?;
+                    let arena = alloc_bytes(0, 1024)?;
                     fd_set(lz, FD_SIFTSTARLAZY_MEMO, p2u(memo));
                     fd_set(lz, FD_SIFTSTARLAZY_MEMO_ARENA, p2u(arena));
                     if a.u[1] != 0 {
@@ -412,13 +370,11 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     a.u[0] = (kcls & 0xFFFF_FFFF) | (knat << 8) | ((pcls & 0xFFFF_FFFF) << 16);
                 }
                 13 => {
-                    let [ps, hp, ql] = fd_batch(
+                    read_fields!(
                         a.p[0],
-                        [
-                            FD_SIFTAGGFIRSTROW_PS,
-                            FD_SIFTAGGFIRSTROW_HEAP,
-                            FD_SIFTAGGFIRSTROW_QUAL,
-                        ],
+                        ps = FD_SIFTAGGFIRSTROW_PS,
+                        hp = FD_SIFTAGGFIRSTROW_HEAP,
+                        ql = FD_SIFTAGGFIRSTROW_QUAL
                     );
                     let es = fd_get(u2p(ps), FD_PLANSTATE_STATE);
                     let [qcx, snap] =
@@ -449,18 +405,16 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     *a = SiftApArgs::default().with_p(&[ec, s1, s2a.p[0], sc]);
                 }
                 2 => {
-                    let [isc, risc, sl, bsl, ec, ci, ix, cx] = fd_batch(
+                    read_fields!(
                         lz,
-                        [
-                            FD_SIFTSTARLAZY_ISCAN,
-                            FD_SIFTSTARLAZY_RANGE_ISCAN,
-                            FD_SIFTSTARLAZY_SLOT,
-                            FD_SIFTSTARLAZY_BEST_SLOT,
-                            FD_SIFTSTARLAZY_ECONTEXT,
-                            FD_SIFTSTARLAZY_CLOSE_INDEX,
-                            FD_SIFTSTARLAZY_INDEX,
-                            FD_SIFTSTARLAZY_CX,
-                        ],
+                        isc = FD_SIFTSTARLAZY_ISCAN,
+                        risc = FD_SIFTSTARLAZY_RANGE_ISCAN,
+                        sl = FD_SIFTSTARLAZY_SLOT,
+                        bsl = FD_SIFTSTARLAZY_BEST_SLOT,
+                        ec = FD_SIFTSTARLAZY_ECONTEXT,
+                        ci = FD_SIFTSTARLAZY_CLOSE_INDEX,
+                        ix = FD_SIFTSTARLAZY_INDEX,
+                        cx = FD_SIFTSTARLAZY_CX
                     );
                     if isc != 0 {
                         tfn(31, index_endscan as *mut c_void, &[isc])?;
@@ -483,17 +437,15 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     tfn(31, MemoryContextDelete as *mut c_void, &[cx])?;
                 }
                 3 => {
-                    let [cx, hp, ix, snap, iss, lim, bsl] = fd_batch(
+                    read_fields!(
                         lz,
-                        [
-                            FD_SIFTSTARLAZY_CX,
-                            FD_SIFTSTARLAZY_HEAP,
-                            FD_SIFTSTARLAZY_INDEX,
-                            FD_SIFTSTARLAZY_SNAPSHOT,
-                            FD_SIFTSTARLAZY_ISS_PS,
-                            FD_SIFTSTARLAZY_LIMIT_PS,
-                            FD_SIFTSTARLAZY_BEST_SLOT,
-                        ],
+                        cx = FD_SIFTSTARLAZY_CX,
+                        hp = FD_SIFTSTARLAZY_HEAP,
+                        ix = FD_SIFTSTARLAZY_INDEX,
+                        snap = FD_SIFTSTARLAZY_SNAPSHOT,
+                        iss = FD_SIFTSTARLAZY_ISS_PS,
+                        lim = FD_SIFTSTARLAZY_LIMIT_PS,
+                        bsl = FD_SIFTSTARLAZY_BEST_SLOT
                     );
                     let fd_sp = if a.i[1] != 0 {
                         FD_SIFTSTARLAZY_RANGE_ISCAN
@@ -536,14 +488,12 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                 }
                 4 => {
-                    let [cx, isc, risc, sl] = fd_batch(
+                    read_fields!(
                         lz,
-                        [
-                            FD_SIFTSTARLAZY_CX,
-                            FD_SIFTSTARLAZY_ISCAN,
-                            FD_SIFTSTARLAZY_RANGE_ISCAN,
-                            FD_SIFTSTARLAZY_SLOT,
-                        ],
+                        cx = FD_SIFTSTARLAZY_CX,
+                        isc = FD_SIFTSTARLAZY_ISCAN,
+                        risc = FD_SIFTSTARLAZY_RANGE_ISCAN,
+                        sl = FD_SIFTSTARLAZY_SLOT
                     );
                     let old = mem_op(6, u2p(cx), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
                     let ok = tfn(
@@ -605,11 +555,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         false,
                         0,
                     );
-                    let mut oa = SiftApArgs::default();
-                    oa.u[0] = 8;
-                    oa.u[1] = a.u[1];
-                    oa.u[2] = opf;
-                    ap_op(102, &mut oa)?;
+                    let oa = scalar_op(102, &[8, a.u[1], opf])?;
                     a.u[0] = oa.u[0];
                 }
             }

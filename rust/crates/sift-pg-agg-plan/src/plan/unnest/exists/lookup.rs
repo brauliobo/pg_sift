@@ -129,19 +129,16 @@ unsafe extern "C" fn tablesample_walk_cb(
         wr.p[2] = ctx;
         Ok(ast_op(34, wr)?.u64s[0] != 0)
     })();
-    match res {
-        Ok(b) => b,
-        Err(e) => {
-            // SAFETY: `st` and `err` are valid.
-            unsafe {
-                if let Some(eb) = err.as_mut() {
-                    e.write_to_buf(eb);
-                }
-                *st = e.status();
+    res.unwrap_or_else(|e| {
+        // SAFETY: `st` and `err` are valid.
+        unsafe {
+            if let Some(eb) = err.as_mut() {
+                e.write_to_buf(eb);
             }
-            true
+            *st = e.status();
         }
-    }
+        true
+    })
 }
 
 fn run_tablesample_walk(n: *mut c_void, w: &mut TablesampleWalk) -> Result<bool, SiftError> {

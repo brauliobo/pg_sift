@@ -13,6 +13,7 @@ use crate::pg::externs::{
 pub use crate::plan::quarantine::pg_ops::*;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
+use core::num::NonZeroU32;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -38,11 +39,9 @@ use sift_pg_agg_abi::sys_shm_quar_qset::CQSetView;
 use sift_pg_base::abi::consts::PG_ERROR;
 use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView};
 
-const QSET_INLINE: usize = 256;
 const QUAR_HASH_SLOTS: usize = 2 * QUAR_ENTRIES;
 const QUAR_SPILL: usize = 64;
 pub use crate::abi::consts::SIFT_META_QUARANTINED;
-const DSA_HANDLE_INVALID: u32 = 0;
 
 #[repr(C)]
 struct CSiftQSet {
@@ -56,11 +55,11 @@ struct CSiftQSet {
     tranche: c_int,
     _pad1: u32,
     dsa_lock: [u8; 16],
-    area_handle: u32,
+    area_handle: Option<NonZeroU32>,
     _pad2: u32,
     rel_dp: u64,
     at_dp: u64,
-    inline_rel: [RelFileLocator; QSET_INLINE],
+    inline_rel: [RelFileLocator; 256],
 }
 
 #[repr(C)]
@@ -196,7 +195,7 @@ pub unsafe fn qset_init_rs(ptr_raw: *mut c_void) {
         let q = &mut *ptr_raw.cast::<CSiftQSet>();
         q.generation.store(1, Ordering::Relaxed);
         q.dsa_state.store(0, Ordering::Relaxed);
-        q.area_handle = DSA_HANDLE_INVALID;
+        q.area_handle = None;
         q.rel_dp = 0;
         q.at_dp = 0;
     }
@@ -277,7 +276,7 @@ unsafe fn qset_map(q: &mut CSiftQSet, create: bool) {
     unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), false) };
     let mut h = q.area_handle;
     unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
-    if h == DSA_HANDLE_INVALID && !create {
+    if h.is_none() && !create {
         return;
     }
     let mut cx = QSET_MIRROR_CX.get();
@@ -286,7 +285,7 @@ unsafe fn qset_map(q: &mut CSiftQSet, create: bool) {
         QSET_MIRROR_CX.set(cx);
     }
     let mut mine = ptr::null_mut();
-    if h == DSA_HANDLE_INVALID {
+    if h.is_none() {
         let mut r = SiftCorePgReq::default();
         r.p[0] = cx;
         r.b[0] = true;
@@ -296,25 +295,25 @@ unsafe fn qset_map(q: &mut CSiftQSet, create: bool) {
         let mine_h = r.u32s[1];
         unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), true) };
         h = q.area_handle;
-        if h == DSA_HANDLE_INVALID {
+        if h.is_none() {
             let mut pr = SiftCorePgReq::default();
             pr.p[0] = cx;
             pr.p[1] = mine;
             pr.b[1] = true;
             unsafe { core_op(71, &mut pr) };
-            q.area_handle = mine_h;
+            q.area_handle = NonZeroU32::new(mine_h);
         }
         unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
-        if h != DSA_HANDLE_INVALID {
+        if h.is_some() {
             unsafe { sift_shm_host_dsa_detach(mine) };
         }
     }
     let mut pr = SiftCorePgReq::default();
     pr.p[0] = cx;
-    if h == DSA_HANDLE_INVALID {
-        pr.p[1] = mine;
+    if let Some(handle) = h {
+        pr.u32s[0] = handle.get();
     } else {
-        pr.u32s[0] = h;
+        pr.p[1] = mine;
     }
     pr.b[2] = true;
     unsafe { core_op(71, &mut pr) };
@@ -333,7 +332,7 @@ pub unsafe fn quar_host_qset_lock(
         unsafe { qset_map(q, create) };
         unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), exclusive) };
         let dsa = QSET_DSA.get();
-        if !dsa.is_null() || q.area_handle == DSA_HANDLE_INVALID {
+        if !dsa.is_null() || q.area_handle.is_none() {
             return dsa;
         }
         unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
@@ -442,16 +441,14 @@ pub unsafe fn quar_host_rel_info(
     is_unique_out: *mut bool,
 ) {
     let r = unsafe { rel_fields(index) };
+    let [db, spc, rel, oid, ..] = r.u32s;
+    let [temp, ready, unique, ..] = r.b;
     unsafe {
-        *key_out = CQuarKey {
-            db: r.u32s[0],
-            spc: r.u32s[1],
-            rel: r.u32s[2],
-        };
-        *oid_out = r.u32s[3];
-        *is_temp_out = r.b[0];
-        *is_ready_out = r.b[1];
-        *is_unique_out = r.b[2];
+        *key_out = CQuarKey { db, spc, rel };
+        *oid_out = oid;
+        *is_temp_out = temp;
+        *is_ready_out = ready;
+        *is_unique_out = unique;
     }
 }
 

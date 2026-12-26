@@ -1,34 +1,15 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::read;
+use crate::plan::host::inlines::{alloc_bytes, pack, read_fields, unary_ast};
 
 pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let w = a.p[1];
     let mut ap = SiftApArgs::default();
     match a.u[0] {
         8 => {
-            let [uc, sa, fj, ueb, urr, ma, sd, pd] = fd_batch(
-                a.p[0],
-                [
-                    FD_CTEWALK_UNION_COLLAPSED,
-                    FD_CTEWALK_SERIAL_APPEND_NEEDED,
-                    FD_CTEWALK_FULL_JOIN_ORDER_NEEDED,
-                    FD_CTEWALK_UNION_EXACT_BOUNDED,
-                    FD_CTEWALK_UNION_RAISING_RELS,
-                    FD_CTEWALK_MATERIALIZED_AGG,
-                    FD_CTEWALK_SCOPE_DIMENSIONS,
-                    FD_CTEWALK_PLAIN_DIMENSION,
-                ],
-            );
-            let [ml, fn_, sk, hs] = fd_batch(
-                a.p[0],
-                [
-                    FD_CTEWALK_MATERIALIZED_LATERAL,
-                    FD_CTEWALK_FOUND,
-                    FD_CTEWALK_SCOPE_KEYS,
-                    FD_CTEWALK_HOISTED,
-                ],
-            );
+            let [uc, sa, fj, ueb, urr, ma, sd, pd] = fd_batch(a.p[0], CTE_WALK_FIELDS);
+            let [ml, fn_, sk, hs] = fd_batch(a.p[0], CTE_MATERIALIZATION_FIELDS);
             let fl = uc
                 | (sa << 1)
                 | (fj << 2)
@@ -84,7 +65,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     sift_cte_tag_deferred_fences as *mut c_void,
                     &[p2u(a.p[0]), p2u(a.p[1])],
                 )?;
-                pq = ast_op(20, a.p[2], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                pq = unary_ast(20, a.p[2], 0)?.p[0];
                 tfn(
                     31,
                     sift_cte_restore_deferred_fences as *mut c_void,
@@ -109,7 +90,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     sift_cte_tag_deferred_fences as *mut c_void,
                     &[p2u(fn_), 0],
                 )?;
-                let cp = ast_op(20, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let cp = unary_ast(20, a.p[0], 0)?.p[0];
                 tfn(
                     31,
                     sift_cte_restore_deferred_fences as *mut c_void,
@@ -121,16 +102,14 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
             *a = SiftPbLeafArgs::default().with_p(&[q, fn_]);
         }
-        14 => {
-            a.u[0] = tfn(
-                3,
-                sift_cte_same_join_order as *mut c_void,
-                &[
-                    p2u(a.p[0]),
-                    p2u(a.p[1]),
-                    fd_get(a.p[2], FD_CTEWALK_JOIN_ORIGINS),
-                ],
-            )?
+        14 | 22 => {
+            let compare = if a.u[0] == 14 {
+                sift_cte_same_join_order as *mut c_void
+            } else {
+                sift_cte_swapped_join_order as *mut c_void
+            };
+            let origins = fd_get(a.p[2], FD_CTEWALK_JOIN_ORIGINS);
+            a.u[0] = tfn(3, compare, &[p2u(a.p[0]), p2u(a.p[1]), origins])?;
         }
         15 => {
             a.u[0] = tfn(
@@ -186,32 +165,19 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         20 => {
             let [cp, rt, vl] = [a.p[0], a.p[1], a.p[2]];
-            ap.u[1] = 2; // RangeTblEntry
+            pack!(ap, u[1] = [2]);
             let vr = make_node_op(&mut ap)?;
-            let [ct, ctm, cco, al, er, ifc] = fd_batch(
+            read_fields!(
                 rt,
-                [
-                    FD_RANGETBLENTRY_COLTYPES,
-                    FD_RANGETBLENTRY_COLTYPMODS,
-                    FD_RANGETBLENTRY_COLCOLLATIONS,
-                    FD_RANGETBLENTRY_ALIAS,
-                    FD_RANGETBLENTRY_EREF,
-                    FD_RANGETBLENTRY_INFROMCL,
-                ],
+                ct = FD_RANGETBLENTRY_COLTYPES,
+                ctm = FD_RANGETBLENTRY_COLTYPMODS,
+                cco = FD_RANGETBLENTRY_COLCOLLATIONS,
+                al = FD_RANGETBLENTRY_ALIAS,
+                er = FD_RANGETBLENTRY_EREF,
+                ifc = FD_RANGETBLENTRY_INFROMCL
             );
-            let cpy = |v: u64| -> Result<u64, SiftError> {
-                Ok(p2u(ast_op(
-                    20,
-                    u2p(v),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?
-                .p[0]))
-            };
+            let cpy =
+                |v: u64| -> Result<u64, SiftError> { Ok(p2u(unary_ast(20, u2p(v), 0)?.p[0])) };
             fd_set_batch(
                 vr,
                 [
@@ -237,17 +203,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ap.i = a.i;
             a.p[0] = op_d(3, 3, ap)?.p[0];
         }
-        22 => {
-            a.u[0] = tfn(
-                3,
-                sift_cte_swapped_join_order as *mut c_void,
-                &[
-                    p2u(a.p[0]),
-                    p2u(a.p[1]),
-                    fd_get(a.p[2], FD_CTEWALK_JOIN_ORIGINS),
-                ],
-            )?
-        }
+
         23 => {
             a.u[0] = tfn(
                 1,
@@ -256,15 +212,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )?
         }
         24 => {
-            let lw = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                struct_size(SZ_CTEWALK),
-                0,
-                0,
-            )?;
+            let lw = alloc_bytes(1, struct_size(SZ_CTEWALK))?;
             let km = tfn(
                 23,
                 sift_cte_prepare_filters as *mut c_void,
@@ -317,13 +265,11 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
             let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
-            let [top, sq, fc] = fd_batch(
+            read_fields!(
                 wk,
-                [
-                    FD_CTEWALK_TOP,
-                    FD_CTEWALK_SAFE_QUERIES,
-                    FD_CTEWALK_FOLDED_CACHE,
-                ],
+                top = FD_CTEWALK_TOP,
+                sq = FD_CTEWALK_SAFE_QUERIES,
+                fc = FD_CTEWALK_FOLDED_CACHE
             );
             let kd = tfn(
                 139,
@@ -350,15 +296,13 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.u[0] = 1;
         }
         30 => {
-            let [pcx, mm, km, hr, fr] = fd_batch(
+            read_fields!(
                 w,
-                [
-                    FD_CTEWALK_PROOF_CX,
-                    FD_CTEWALK_MEMO,
-                    FD_CTEWALK_KEEP_MATERIALIZED,
-                    FD_CTEWALK_HOIST_READS,
-                    FD_CTEWALK_FENCE_RTES,
-                ],
+                pcx = FD_CTEWALK_PROOF_CX,
+                mm = FD_CTEWALK_MEMO,
+                km = FD_CTEWALK_KEEP_MATERIALIZED,
+                hr = FD_CTEWALK_HOIST_READS,
+                fr = FD_CTEWALK_FENCE_RTES
             );
             if pcx != 0 {
                 let _ = mem_op(10, u2p(pcx), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
@@ -379,9 +323,11 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
                 for i in 0..list_length(u2p(hr)) as i64 {
                     let rd = u2p(list_ptr(u2p(hr), i));
-                    let [ow, cte, deps] = fd_batch(
+                    read_fields!(
                         rd,
-                        [FD_CTEREAD_KEY_OWNER, FD_CTEREAD_KEY_CTE, FD_CTEREAD_DEPS],
+                        ow = FD_CTEREAD_KEY_OWNER,
+                        cte = FD_CTEREAD_KEY_CTE,
+                        deps = FD_CTEREAD_DEPS
                     );
                     tfn(
                         35,
@@ -412,15 +358,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let _ = op_d(3, 5, ap)?;
         }
         31 => {
-            let aw = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                struct_size(SZ_CTEWALK),
-                0,
-                0,
-            )?;
+            let aw = alloc_bytes(1, struct_size(SZ_CTEWALK))?;
             fd_set(aw, FD_CTEWALK_MEMO, fd_get(a.p[0], FD_CTEWALK_MEMO));
             a.p[0] = aw;
         }
@@ -428,3 +366,20 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     }
     Ok(())
 }
+
+const CTE_WALK_FIELDS: [u16; 8] = [
+    FD_CTEWALK_UNION_COLLAPSED,
+    FD_CTEWALK_SERIAL_APPEND_NEEDED,
+    FD_CTEWALK_FULL_JOIN_ORDER_NEEDED,
+    FD_CTEWALK_UNION_EXACT_BOUNDED,
+    FD_CTEWALK_UNION_RAISING_RELS,
+    FD_CTEWALK_MATERIALIZED_AGG,
+    FD_CTEWALK_SCOPE_DIMENSIONS,
+    FD_CTEWALK_PLAIN_DIMENSION,
+];
+const CTE_MATERIALIZATION_FIELDS: [u16; 4] = [
+    FD_CTEWALK_MATERIALIZED_LATERAL,
+    FD_CTEWALK_FOUND,
+    FD_CTEWALK_SCOPE_KEYS,
+    FD_CTEWALK_HOISTED,
+];

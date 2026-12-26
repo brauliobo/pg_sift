@@ -6,15 +6,14 @@ pub use crate::hooks::{sift_jrnl_changed, sift_jrnl_inserted_rows, sift_jrnl_vou
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
+use crate::plan::host::inlines::{host_op, scalar_op};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
 
 use super::{join_cb, p2u, u2p};
-use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, fd_batch, fd_get, fd_set_batch, mem_op, try_fn,
-};
+use crate::plan::host::client::{SiftApArgs, ap_op, ap_q, fd_get, fd_set_batch, mem_op, try_fn};
 use crate::plan::host::fields::*;
 
 pub use crate::hooks::sift_agg_has_numeric_paths;
@@ -230,10 +229,7 @@ pub fn call_short_mutator(a: &mut [u64; 5]) -> Result<u64, SiftError> {
 }
 
 pub fn detoast_range_datum(d: u64) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.u[0] = 5;
-    ap.u[1] = d;
-    ap_op(108, &mut ap)?;
+    let ap = scalar_op(108, &[5, d])?;
     Ok(p2u(ap.p[0]))
 }
 
@@ -248,91 +244,71 @@ pub fn tupdesc_attr(td: u64, idx: u64) -> Result<[u64; 4], SiftError> {
 
 pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
-    let mut out = [0u64; 4];
-    macro_rules! tf {
-        ($sig:expr, $fn:expr $(, $arg:expr)*) => {
-            try_fn($sig, $fn as *const () as *mut c_void, &[$($arg),*])?[0]
-        };
-    }
-    match op {
-        120 => {
-            out[0] = match c {
-                0 => tf!(1, agg_planned_qual_may_raise, a, b),
-                1 => tf!(1, agg_planned_expr_may_raise, a, b),
-                2 => tf!(1, agg_planned_rinfos_may_raise, a, b),
-                3 => tf!(3, agg_planned_expr_may_raise_after, a, b, g(0)),
-                4 => tf!(3, agg_planned_virtual_expr_may_raise_after, a, b, g(0)),
-                _ => tf!(
-                    133,
-                    agg_planned_support_call_may_raise,
-                    a,
-                    b,
-                    g(0),
-                    g(1),
-                    g(2)
-                ),
-            }
+    let value = match (op, c) {
+        (120, 0) => tf!(1, agg_planned_qual_may_raise, a, b),
+        (120, 1) => tf!(1, agg_planned_expr_may_raise, a, b),
+        (120, 2) => tf!(1, agg_planned_rinfos_may_raise, a, b),
+        (120, 3) => tf!(3, agg_planned_expr_may_raise_after, a, b, g(0)),
+        (120, 4) => tf!(3, agg_planned_virtual_expr_may_raise_after, a, b, g(0)),
+        (120, _) => {
+            tf!(
+                133,
+                agg_planned_support_call_may_raise,
+                a,
+                b,
+                g(0),
+                g(1),
+                g(2)
+            )
         }
-        121 => {
-            out[0] = match c {
-                0 => tf!(0, agg_node_may_raise, a),
-                1 => tf!(0, agg_node_nonstrict, a),
-                2 => tf!(0, agg_node_null_on_null, a),
-                3 => tf!(0, agg_rinfos_may_raise, a),
-                4 => tf!(0, agg_query_has_rls, a),
-                5 => tf!(1, agg_rte_has_rls, a, b),
-                _ => tf!(1, agg_rel_security_ok, a, b),
-            }
-        }
-        122 => {
-            out[0] = match c {
-                0 => tf!(0, agg_query_sorts_raise, a),
-                1 => tf!(0, agg_query_aggs_may_raise, a),
-                2 => tf!(1, agg_sort_raises, a, b),
-                3 => tf!(1, agg_query_expr_may_raise, a, b),
-                4 => tf!(0, agg_planned_query_has_outer_refs, a),
-                5 => tf!(5, agg_type_user_compared, a),
-                6 => tf!(134, agg_btree_pair_user_proc, a, b, g(0)),
-                7 => u64::from(crate::plan::host::inlines::agg_coll_det(a)?),
-                _ => u64::from(crate::plan::host::inlines::agg_refused_at(
-                    u2p(a),
-                    b,
-                    u2p(g(0)),
-                )),
-            }
-        }
-        123 => {
-            out[0] = match c {
-                0 => tf!(21, sift_agg_plain_var, a),
-                1 => crate::plan::host::inlines::sift_strip_relabel_const(u2p(a)) as usize as u64,
-                2 => tf!(1, sift_agg_pgexpr_plan_ok, a, b),
-                3 => tf!(0, sift_agg_session_dependent, a),
-                4 => tf!(0, sift_agg_piped_keeps_fact, a),
-                5 => tf!(69, sift_agg_ext_new),
-                6 => tf!(21, sift_agg_spec_pack, a),
-                7 => tf!(22, sift_agg_spec_unpack, a, b),
-                _ => tf!(0, sift_agg_has_numeric_paths, a),
-            }
-        }
-        124 => {
+        (121, 0) => tf!(0, agg_node_may_raise, a),
+        (121, 1) => tf!(0, agg_node_nonstrict, a),
+        (121, 2) => tf!(0, agg_node_null_on_null, a),
+        (121, 3) => tf!(0, agg_rinfos_may_raise, a),
+        (121, 4) => tf!(0, agg_query_has_rls, a),
+        (121, 5) => tf!(1, agg_rte_has_rls, a, b),
+        (121, _) => tf!(1, agg_rel_security_ok, a, b),
+        (122, 0) => tf!(0, agg_query_sorts_raise, a),
+        (122, 1) => tf!(0, agg_query_aggs_may_raise, a),
+        (122, 2) => tf!(1, agg_sort_raises, a, b),
+        (122, 3) => tf!(1, agg_query_expr_may_raise, a, b),
+        (122, 4) => tf!(0, agg_planned_query_has_outer_refs, a),
+        (122, 5) => tf!(5, agg_type_user_compared, a),
+        (122, 6) => tf!(134, agg_btree_pair_user_proc, a, b, g(0)),
+        (122, 7) => u64::from(crate::plan::host::inlines::agg_coll_det(a)?),
+        (122, _) => u64::from(crate::plan::host::inlines::agg_refused_at(
+            u2p(a),
+            b,
+            u2p(g(0)),
+        )),
+        (123, 0) => tf!(21, sift_agg_plain_var, a),
+        (123, 1) => crate::plan::host::inlines::sift_strip_relabel_const(u2p(a)) as usize as u64,
+        (123, 2) => tf!(1, sift_agg_pgexpr_plan_ok, a, b),
+        (123, 3) => tf!(0, sift_agg_session_dependent, a),
+        (123, 4) => tf!(0, sift_agg_piped_keeps_fact, a),
+        (123, 5) => tf!(69, sift_agg_ext_new),
+        (123, 6) => tf!(21, sift_agg_spec_pack, a),
+        (123, 7) => tf!(22, sift_agg_spec_unpack, a, b),
+        (123, _) => tf!(0, sift_agg_has_numeric_paths, a),
+        (124, _) => {
             if c == 0 {
-                out = [
+                return Ok([
                     crate::plan::host::inlines::sift_agg_class(a),
                     0,
                     tf!(5, sift_agg_type_native, a),
                     0,
-                ];
+                ]);
             } else {
-                out = [
+                return Ok([
                     0,
                     tf!(5, sift_text_bytes_equal, a),
                     0,
                     tf!(5, sift_distinct_collation_ok, a),
-                ];
+                ]);
             }
         }
-        125 => {
-            out = [
+        (125, _) => {
+            return Ok([
                 if a != 0 {
                     tf!(60, sift_agg_result_vec_type, a)
                 } else {
@@ -349,10 +325,10 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
                 } else {
                     0
                 },
-            ];
+            ]);
         }
-        126 => {
-            out = [
+        (126, _) => {
+            return Ok([
                 if a != 0 {
                     tf!(0, sift_agg_gen_raises, a)
                 } else {
@@ -369,16 +345,14 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
                     0
                 },
                 0,
-            ];
+            ]);
         }
-        127 => {
-            let mut ap = SiftApArgs::default();
-            ap.u[0] = 18;
-            ap_op(406, &mut ap)?;
-            out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
+        (127, _) => {
+            let ap = scalar_op(406, &[18])?;
+            return Ok([ap.u[0], ap.u[1], ap.u[2], ap.u[3]]);
         }
-        128 => {
-            out = [
+        (128, _) => {
+            return Ok([
                 crate::plan::host::inlines::sift_hash_budget()?,
                 crate::plan::host::inlines::sift_work_budget(),
                 if a != 0 {
@@ -387,243 +361,199 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
                     0
                 },
                 0,
-            ];
+            ]);
         }
-        129 => {
-            out[0] = match c {
-                0 => crate::plan::host::inlines::sift_vn_rewrite_tlist(u2p(a))? as usize as u64,
-                1 => crate::plan::host::inlines::sift_vn_rewrite_aggs(u2p(a))? as usize as u64,
-                2 => crate::plan::host::inlines::sift_op_strategies(a)? as usize as u64,
-                3 => crate::plan::host::inlines::sift_int_key(a, b) as u64,
-                4 => crate::plan::host::inlines::sift_int_key_datum(a, b as i64),
-                _ => tf!(
-                    100,
-                    sift_agg_star_dim_bytes,
-                    a,
-                    b,
-                    g(0),
-                    g(1),
-                    g(2),
-                    g(3),
-                    g(4),
-                    g(5)
-                ),
-            }
+        (129, 0) => crate::plan::host::inlines::sift_vn_rewrite_tlist(u2p(a))? as usize as u64,
+        (129, 1) => crate::plan::host::inlines::sift_vn_rewrite_aggs(u2p(a))? as usize as u64,
+        (129, 2) => crate::plan::host::inlines::sift_op_strategies(a)? as usize as u64,
+        (129, 3) => crate::plan::host::inlines::sift_int_key(a, b) as u64,
+        (129, 4) => crate::plan::host::inlines::sift_int_key_datum(a, b as i64),
+        (129, _) => {
+            tf!(
+                100,
+                sift_agg_star_dim_bytes,
+                a,
+                b,
+                g(0),
+                g(1),
+                g(2),
+                g(3),
+                g(4),
+                g(5)
+            )
         }
-        130 => {
-            out[0] = match c {
-                0 => tf!(7, sift_agg_rel_owned, a, b),
-                1 => tf!(0, sift_agg_index_owned, a),
-                2 => u64::from(crate::plan::host::inlines::sift_agg_rte_stored(u2p(a))),
-                3 => tf!(5, sift_agg_rel_scannable, a),
-                4 => tf!(7, sift_agg_rel_ordered, a, b),
-                5 => tf!(17, sift_agg_rel_sorted_by, a, b, g(0), g(1)),
-                6 => tf!(15, sift_agg_rel_unique_on, a, b, g(0)),
-                _ => tf!(22, sift_agg_cte_root, a, b),
-            }
-        }
-        131 => {
-            out = [
+        (130, 0) => tf!(7, sift_agg_rel_owned, a, b),
+        (130, 1) => tf!(0, sift_agg_index_owned, a),
+        (130, 2) => u64::from(crate::plan::host::inlines::sift_agg_rte_stored(u2p(a))),
+        (130, 3) => tf!(5, sift_agg_rel_scannable, a),
+        (130, 4) => tf!(7, sift_agg_rel_ordered, a, b),
+        (130, 5) => tf!(17, sift_agg_rel_sorted_by, a, b, g(0), g(1)),
+        (130, 6) => tf!(15, sift_agg_rel_unique_on, a, b, g(0)),
+        (130, _) => tf!(22, sift_agg_cte_root, a, b),
+        (131, _) => {
+            return Ok([
                 tf!(8, sift_agg_att_not_null, a, b),
                 u64::from(crate::plan::host::inlines::sift_att_notnull_validated(
                     a, b as i64,
                 )?),
                 0,
                 0,
-            ];
+            ]);
         }
-        132 => {
-            out[0] = match c {
-                0 => tf!(116, sift_agg_lookups_guess, a, b, g(0), g(1), g(2), g(3)),
-                1 => tf!(140, sift_agg_lookup_keys_guess, a, b, g(0), g(1)),
-                2 => tf!(46, sift_agg_key_skew, a, b, g(0)),
-                3 => tf!(141, sift_agg_dim_cost, a, b, g(0)),
-                _ => tf!(141, sift_agg_read_cost, a, b, g(0)),
+        (132, 0) => tf!(116, sift_agg_lookups_guess, a, b, g(0), g(1), g(2), g(3)),
+        (132, 1) => tf!(140, sift_agg_lookup_keys_guess, a, b, g(0), g(1)),
+        (132, 2) => tf!(46, sift_agg_key_skew, a, b, g(0)),
+        (132, 3) => tf!(141, sift_agg_dim_cost, a, b, g(0)),
+        (132, _) => tf!(141, sift_agg_read_cost, a, b, g(0)),
+        (133, 0) => tf!(117, sift_agg_dim_join_paths, a, b, g(0), g(1), g(2)),
+        (133, 1) => tf!(101, sift_agg_dim_path, a, b, g(0), g(1), g(2), g(3), g(4)),
+        (133, 2) => tf!(142, sift_agg_dim_project_pexprs, a, b, g(0), g(1)),
+        (133, 3) => tf!(102, sift_agg_lateral_join_dim, a, a, 0, b, g(0), g(1), g(2)),
+        (133, _) => tf!(1, sift_agg_is_lateral_arm_case, a, b),
+        (134, 0) => tf!(22, sift_agg_quals_in_order, a, b),
+        (134, 1) => tf!(45, sift_agg_quals_sel, a, b, g(0)),
+        (134, 2) => tf!(25, sift_agg_guarded_qual, a, b, g(0)),
+        (134, 3) => tf!(22, sift_agg_strip_safe_json_casts, a, b),
+        (134, 4) => tf!(21, sift_agg_group_exprs_of, a),
+        (134, 5) => tf!(9, sift_agg_reads_other_score, a, b),
+        (134, 6) => tf!(56, sift_agg_two_dead_left_dim, a),
+        (134, 7) => tf!(0, sift_agg_json_cast_order_ok, a),
+        (134, _) => {
+            tf!(
+                79,
+                sift_agg_jsonb_expr_typeof_checked,
+                a,
+                b,
+                g(0),
+                g(1),
+                g(2)
+            )
+        }
+        (135, 0) => tf!(3, sift_agg_exists_join_clause, a, b, g(0)),
+        (135, 1) => tf!(25, sift_agg_exists_test_subplan, a, b, g(0)),
+        (135, 2) => tf!(3, sift_agg_exists_join, a, b, g(0)),
+        (135, 3) => tf!(3, sift_agg_exists_test_dim, a, b, g(0)),
+        (135, 4) => tf!(21, sift_agg_exists_subplan, a),
+        (135, 5) => tf!(3, sift_agg_exists_split, a, b, g(0)),
+        (135, 6) => tf!(21, sift_agg_exists_split_else, a),
+        (135, 7) => tf!(1, sift_agg_exists_main_unique, a, b),
+        (135, 8) => tf!(22, sift_agg_exists_test_dim_of, a, b),
+        (135, _) => tf!(3, sift_agg_exists_in_stmt, a, b, g(0)),
+        (136, 0) => tf!(149, sift_agg_unnest_rte_joined, a, b, g(0), g(1)),
+        (136, 1) => tf!(149, sift_agg_series_rte, a, b, g(0), g(1)),
+        (136, 2) => tf!(0, sift_agg_series_quals, a),
+        (136, 3) => tf!(50, sift_agg_series_cost, a),
+        (136, 4) => tf!(42, sift_agg_unnest_pairs_cost, a, b),
+        (136, 5) => tf!(143, sift_agg_series_seed, a, b, g(0), g(1)),
+        (136, 6) => tf!(143, sift_agg_unnest_seed, a, b, g(0), g(1)),
+        (136, 7) => tf!(3, sift_agg_unnest_tests_seed, a, b, g(0)),
+        (136, _) => tf!(1, sift_agg_unnest_seed_test_dims, a, b),
+        (137, 0) => tf!(0, sift_agg_unnest_ready, a),
+        (137, 1) => tf!(1, sift_agg_unnest_test_ri, a, b),
+        (137, 2) => tf!(0, sift_agg_unnest_tests_exact_safe, a),
+        (137, 3) => tf!(1, sift_agg_unnest_where_order_unsafe, a, b),
+        (137, 4) => tf!(0, sift_agg_test_dim_keys_exact_safe, a),
+        (137, 5) => tf!(144, sift_agg_unnest_split_flag, a, b, g(0)),
+        (137, 6) => tf!(3, sift_agg_unnest_column, a, b, g(0)),
+        (137, 7) => tf!(64, sift_agg_unnest_test_elem_col, a, b, g(0), g(1)),
+        (137, _) => {
+            tf!(
+                103,
+                sift_agg_unnest_test_info,
+                a,
+                b,
+                1,
+                g(0),
+                g(1),
+                g(2),
+                0,
+                0
+            )
+        }
+        (138, 0) => tf!(4, sift_agg_plan_read_column, a, b, g(0), g(1)),
+        (138, 1) => tf!(3, sift_agg_plan_doc_column, a, b, g(0)),
+        (138, 2) => tf!(3, sift_agg_star_column, a, b, g(0)),
+        (138, 3) => tf!(4, sift_agg_pg_derived_col, a, b, 0, g(0)),
+        (138, 4) => tf!(4, sift_agg_read_of, a, b, 0, g(0)),
+        (138, 5) => tf!(1, sift_agg_each_value_read, a, b),
+        (138, 6) => tf!(0, sift_agg_plan_unnest_keys, a),
+        (138, _) => tf!(24, sift_agg_plan_json_vars, a, b, 0),
+        (139, 0) => tf!(22, sift_agg_plan_base_relids, a, b),
+        (139, 1) => tf!(1, sift_agg_plan_fact_ok, a, b),
+        (139, 2) => tf!(1, sift_agg_partitioned_rel_ok, a, b),
+        (139, 3) => tf!(1, sift_agg_plan_query_ok, a, b),
+        (139, 4) => tf!(3, sift_agg_compile_on, a, b, g(0)),
+        (139, 5) => tf!(9, sift_agg_rows_compile, a, b),
+        (139, 6) => {
+            tf!(
+                104,
+                sift_agg_compile_fact,
+                a,
+                b,
+                g(0),
+                g(1),
+                g(2),
+                g(3),
+                g(4)
+            )
+        }
+        (139, _) => tf!(42, sift_agg_aggs_row_cost, a, b),
+        (140, 0) => tf!(1, sift_cte_series_nonempty, a, 0),
+        (140, 1) => tf!(0, sift_cte_func_series_nonempty, a),
+        (140, _) => tf!(3, sift_agg_plan_scan_quals, a, b, g(0)),
+        (141, 0) => {
+            if g(0) != 0 {
+                tf!(112, sift_agg_group_new_within, a, b, g(1), g(2))
+            } else {
+                tf!(25, sift_agg_group_new, a, b, g(1))
             }
         }
-        133 => {
-            out[0] = match c {
-                0 => tf!(117, sift_agg_dim_join_paths, a, b, g(0), g(1), g(2)),
-                1 => tf!(101, sift_agg_dim_path, a, b, g(0), g(1), g(2), g(3), g(4)),
-                2 => tf!(142, sift_agg_dim_project_pexprs, a, b, g(0), g(1)),
-                3 => tf!(102, sift_agg_lateral_join_dim, a, a, 0, b, g(0), g(1), g(2)),
-                _ => tf!(1, sift_agg_is_lateral_arm_case, a, b),
+        (141, 1) => tf!(3, sift_agg_group_next, a, b, g(0)),
+        (141, 2) => {
+            let cb = join_cb(6)?;
+            tf!(113, sift_agg_order_run, a, b, g(0), 0, p2u(cb), g(1))
+        }
+        (141, 3) => tf!(1, sift_agg_order_next, a, b),
+        (141, 4) => tf!(123, sift_agg_rel_open, a, b, 0, g(0)),
+        (141, 5) => {
+            if g(0) == 0 {
+                tf!(58, sift_agg_input_add_var, a, b)
+            } else {
+                tf!(58, sift_agg_input_add_value, a, b)
             }
         }
-        134 => {
-            out[0] = match c {
-                0 => tf!(22, sift_agg_quals_in_order, a, b),
-                1 => tf!(45, sift_agg_quals_sel, a, b, g(0)),
-                2 => tf!(25, sift_agg_guarded_qual, a, b, g(0)),
-                3 => tf!(22, sift_agg_strip_safe_json_casts, a, b),
-                4 => tf!(21, sift_agg_group_exprs_of, a),
-                5 => tf!(9, sift_agg_reads_other_score, a, b),
-                6 => tf!(56, sift_agg_two_dead_left_dim, a),
-                7 => tf!(0, sift_agg_json_cast_order_ok, a),
-                _ => tf!(
-                    79,
-                    sift_agg_jsonb_expr_typeof_checked,
-                    a,
-                    b,
-                    g(0),
-                    g(1),
-                    g(2)
-                ),
-            }
+        (141, _) => {
+            let mut ap = SiftApArgs::default();
+            host_op!(ap, 406, u = [14], p = [u2p(a), u2p(b)])?;
+            ap.u[0]
         }
-        135 => {
-            out[0] = match c {
-                0 => tf!(3, sift_agg_exists_join_clause, a, b, g(0)),
-                1 => tf!(25, sift_agg_exists_test_subplan, a, b, g(0)),
-                2 => tf!(3, sift_agg_exists_join, a, b, g(0)),
-                3 => tf!(3, sift_agg_exists_test_dim, a, b, g(0)),
-                4 => tf!(21, sift_agg_exists_subplan, a),
-                5 => tf!(3, sift_agg_exists_split, a, b, g(0)),
-                6 => tf!(21, sift_agg_exists_split_else, a),
-                7 => tf!(1, sift_agg_exists_main_unique, a, b),
-                8 => tf!(22, sift_agg_exists_test_dim_of, a, b),
-                _ => tf!(3, sift_agg_exists_in_stmt, a, b, g(0)),
-            }
+        (142, 0) => {
+            let mut ap = SiftApArgs::default();
+            ap.u[0] = 10;
+            ap.u[1] = b;
+            ap.p[0] = u2p(a);
+            ap.p[1] = join_cb(4)?;
+            ap.p[3] = join_cb(5)?;
+            ap.p[2] = inp.as_ptr().cast_mut().cast();
+            ap_op(406, &mut ap)?;
+            p2u(ap.p[0])
         }
-        136 => {
-            out[0] = match c {
-                0 => tf!(149, sift_agg_unnest_rte_joined, a, b, g(0), g(1)),
-                1 => tf!(149, sift_agg_series_rte, a, b, g(0), g(1)),
-                2 => tf!(0, sift_agg_series_quals, a),
-                3 => tf!(50, sift_agg_series_cost, a),
-                4 => tf!(42, sift_agg_unnest_pairs_cost, a, b),
-                5 => tf!(143, sift_agg_series_seed, a, b, g(0), g(1)),
-                6 => tf!(143, sift_agg_unnest_seed, a, b, g(0), g(1)),
-                7 => tf!(3, sift_agg_unnest_tests_seed, a, b, g(0)),
-                _ => tf!(1, sift_agg_unnest_seed_test_dims, a, b),
-            }
-        }
-        137 => {
-            out[0] = match c {
-                0 => tf!(0, sift_agg_unnest_ready, a),
-                1 => tf!(1, sift_agg_unnest_test_ri, a, b),
-                2 => tf!(0, sift_agg_unnest_tests_exact_safe, a),
-                3 => tf!(1, sift_agg_unnest_where_order_unsafe, a, b),
-                4 => tf!(0, sift_agg_test_dim_keys_exact_safe, a),
-                5 => tf!(144, sift_agg_unnest_split_flag, a, b, g(0)),
-                6 => tf!(3, sift_agg_unnest_column, a, b, g(0)),
-                7 => tf!(64, sift_agg_unnest_test_elem_col, a, b, g(0), g(1)),
-                _ => tf!(
-                    103,
-                    sift_agg_unnest_test_info,
-                    a,
-                    b,
-                    1,
-                    g(0),
-                    g(1),
-                    g(2),
-                    0,
-                    0
-                ),
-            }
-        }
-        138 => {
-            out[0] = match c {
-                0 => tf!(4, sift_agg_plan_read_column, a, b, g(0), g(1)),
-                1 => tf!(3, sift_agg_plan_doc_column, a, b, g(0)),
-                2 => tf!(3, sift_agg_star_column, a, b, g(0)),
-                3 => tf!(4, sift_agg_pg_derived_col, a, b, 0, g(0)),
-                4 => tf!(4, sift_agg_read_of, a, b, 0, g(0)),
-                5 => tf!(1, sift_agg_each_value_read, a, b),
-                6 => tf!(0, sift_agg_plan_unnest_keys, a),
-                _ => tf!(24, sift_agg_plan_json_vars, a, b, 0),
-            }
-        }
-        139 => {
-            out[0] = match c {
-                0 => tf!(22, sift_agg_plan_base_relids, a, b),
-                1 => tf!(1, sift_agg_plan_fact_ok, a, b),
-                2 => tf!(1, sift_agg_partitioned_rel_ok, a, b),
-                3 => tf!(1, sift_agg_plan_query_ok, a, b),
-                4 => tf!(3, sift_agg_compile_on, a, b, g(0)),
-                5 => tf!(9, sift_agg_rows_compile, a, b),
-                6 => tf!(
-                    104,
-                    sift_agg_compile_fact,
-                    a,
-                    b,
-                    g(0),
-                    g(1),
-                    g(2),
-                    g(3),
-                    g(4)
-                ),
-                _ => tf!(42, sift_agg_aggs_row_cost, a, b),
-            }
-        }
-        140 => {
-            out[0] = match c {
-                0 => tf!(1, sift_cte_series_nonempty, a, 0),
-                1 => tf!(0, sift_cte_func_series_nonempty, a),
-                _ => tf!(3, sift_agg_plan_scan_quals, a, b, g(0)),
-            }
-        }
-        141 => {
-            out[0] = match c {
-                0 => {
-                    if g(0) != 0 {
-                        tf!(112, sift_agg_group_new_within, a, b, g(1), g(2))
-                    } else {
-                        tf!(25, sift_agg_group_new, a, b, g(1))
-                    }
-                }
-                1 => tf!(3, sift_agg_group_next, a, b, g(0)),
-                2 => {
-                    let cb = join_cb(6)?;
-                    tf!(113, sift_agg_order_run, a, b, g(0), 0, p2u(cb), g(1))
-                }
-                3 => tf!(1, sift_agg_order_next, a, b),
-                4 => tf!(123, sift_agg_rel_open, a, b, 0, g(0)),
-                5 => {
-                    if g(0) == 0 {
-                        tf!(58, sift_agg_input_add_var, a, b)
-                    } else {
-                        tf!(58, sift_agg_input_add_value, a, b)
-                    }
-                }
-                _ => {
-                    let mut ap = SiftApArgs::default();
-                    ap.u[0] = 14;
-                    ap.p[0] = u2p(a);
-                    ap.p[1] = u2p(b);
-                    ap_op(406, &mut ap)?;
-                    ap.u[0]
-                }
-            }
-        }
-        142 => {
-            out[0] = match c {
-                0 => {
-                    let mut ap = SiftApArgs::default();
-                    ap.u[0] = 10;
-                    ap.u[1] = b;
-                    ap.p[0] = u2p(a);
-                    ap.p[1] = join_cb(4)?;
-                    ap.p[3] = join_cb(5)?;
-                    ap.p[2] = inp.as_ptr().cast_mut().cast();
-                    ap_op(406, &mut ap)?;
-                    p2u(ap.p[0])
-                }
-                1 => tf!(114, sift_gjoin_create, a, b, g(0), g(1)),
-                2 => tf!(1, sift_gjoin_probe_next, a, b),
-                3 => tf!(1, sift_gjoin_next, a, b),
-                _ => tf!(21, sift_gjoin_stats, a),
-            }
-        }
-        143 => {
-            out[0] = match c {
-                0 => tf!(62, sift_jpar_worker_work_mem, a),
-                1 => tf!(111, sift_jpar_buf_append, a, b, g(0), g(1), g(2), g(3)),
-                2 => tf!(124, sift_jpar_dsm_estimate, a, b),
-                _ => tf!(21, sift_jpar_worker_attach, a),
-            }
-        }
+        (142, 1) => tf!(114, sift_gjoin_create, a, b, g(0), g(1)),
+        (142, 2) => tf!(1, sift_gjoin_probe_next, a, b),
+        (142, 3) => tf!(1, sift_gjoin_next, a, b),
+        (142, _) => tf!(21, sift_gjoin_stats, a),
+        (143, 0) => tf!(62, sift_jpar_worker_work_mem, a),
+        (143, 1) => tf!(111, sift_jpar_buf_append, a, b, g(0), g(1), g(2), g(3)),
+        (143, 2) => tf!(124, sift_jpar_dsm_estimate, a, b),
+        (143, _) => tf!(21, sift_jpar_worker_attach, a),
         _ => return tail::jpg_ext_part(op, a, b, c, inp),
-    }
-    Ok(out)
+    };
+    Ok([value, 0, 0, 0])
 }
+
+macro_rules! tf {
+    ($sig:expr, $fn:expr $(, $arg:expr)*) => {
+        try_fn($sig, $fn as *const () as *mut c_void, &[$($arg),*])?[0]
+    };
+}
+pub(super) use tf;

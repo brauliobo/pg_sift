@@ -4,6 +4,7 @@ pub use crate::hooks::key_value;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
+use crate::plan::host::inlines::{guc_args, pack, read_fields, scalar_op};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -12,8 +13,8 @@ use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_op, make_node_op, mem_op, struct_size, tfn,
+    SiftApArgs, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
+    make_node_op, mem_op, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 
@@ -235,28 +236,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         4 => {
-            let (mut sk, mut rt, mut ak) = (
-                ptr::null_mut::<c_void>(),
-                ptr::null_mut::<c_void>(),
-                ptr::null_mut::<c_void>(),
-            );
-            let (mut nk, mut nrt, mut na): (c_int, c_int, c_int) = (0, 0, 0);
-            tfn(
-                233,
-                ExecIndexBuildScanKeys as *mut c_void,
-                &[
-                    p0,
-                    p1,
-                    p2,
-                    0,
-                    p2u((&mut sk as *mut *mut c_void).cast()),
-                    p2u((&mut nk as *mut c_int).cast()),
-                    p2u((&mut rt as *mut *mut c_void).cast()),
-                    p2u((&mut nrt as *mut c_int).cast()),
-                    p2u((&mut ak as *mut *mut c_void).cast()),
-                    p2u((&mut na as *mut c_int).cast()),
-                ],
-            )?;
+            let (sk, rt, nk, nrt) = build_scan_keys(p0, p1, p2, true)?;
             *a = SiftApArgs::default().with_p(&[sk, rt]).with_u(&[
                 (nk as u32 as u64) | ((nrt as u32 as u64) << 32),
                 struct_size(SZ_SCANKEYDATA),
@@ -270,20 +250,15 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 u2p(p1 + a.u[1] * struct_size(SZ_SCANKEYDATA))
             };
-            let [fl, att, sub, arg] = fd_batch(
+            read_fields!(
                 sk,
-                [
-                    FD_SCANKEYDATA_SK_FLAGS,
-                    FD_SCANKEYDATA_SK_ATTNO,
-                    FD_SCANKEYDATA_SK_SUBTYPE,
-                    FD_SCANKEYDATA_SK_ARGUMENT,
-                ],
+                fl = FD_SCANKEYDATA_SK_FLAGS,
+                att = FD_SCANKEYDATA_SK_ATTNO,
+                sub = FD_SCANKEYDATA_SK_SUBTYPE,
+                arg = FD_SCANKEYDATA_SK_ARGUMENT
             );
             let sz: u32 = if (fl & 0x0004) != 0 && (fl & 0x0001) == 0 && arg != 0 {
-                let mut da = SiftApArgs::default();
-                da.u[0] = 0;
-                da.u[1] = arg;
-                ap_op(107, &mut da)?;
+                let da = scalar_op(107, &[0, arg])?;
                 let arr = da.p[0].cast::<i32>();
                 // ArrayType layout: int32 vl_len_, int32 ndim, int32 dataoffset, Oid elemtype, int32 dims[]
                 let ndim = unsafe { *arr.add(1) };
@@ -336,14 +311,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let cr = u2p(tfn(21, sift_col_rel as *mut c_void, &[p1])?);
             let sc = u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA));
             let d = u2p(fd_get(sc, FD_SIFTCOLSCHEMA_COLS) + a.u[1] * struct_size(SZ_SIFTCOLDEF));
-            let [fl, ty, scale, lanes] = fd_batch(
+            read_fields!(
                 d,
-                [
-                    FD_SIFTCOLDEF_FLAGS,
-                    FD_SIFTCOLDEF_TYPE,
-                    FD_SIFTCOLDEF_SCALE,
-                    FD_SIFTCOLDEF_LANES,
-                ],
+                fl = FD_SIFTCOLDEF_FLAGS,
+                ty = FD_SIFTCOLDEF_TYPE,
+                scale = FD_SIFTCOLDEF_SCALE,
+                lanes = FD_SIFTCOLDEF_LANES
             );
             let arrlen_h = ty == 19 && lanes == 3 && (fl & 0x0004) == 0;
             let num_ok = if a.u[2] == 1700 && ty == 7 && lanes <= 1 {
@@ -448,8 +421,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         9 if a.u[1] == 0 => {
-            let mut g0 = SiftApArgs::default();
-            ap_q(10, &mut g0);
+            let g0 = guc_args(0);
             let cx = u2p(tfn(
                 22,
                 sift_mem_allocset_create as *mut c_void,
@@ -461,8 +433,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let old = mem_op(6, cx, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
             let mk = |id: u64| -> Result<*mut c_void, SiftError> {
                 let mut m = SiftApArgs::default();
-                m.u[0] = 0;
-                m.u[1] = id;
+                pack!(m, u = [0, id]);
                 make_node_op(&mut m)
             };
             let q = mk(1)?; // Query
@@ -489,8 +460,6 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 [
                     (FD_PLANNERINFO_WT_PARAM_ID, (-1i64) as u64),
                     (FD_PLANNERINFO_JOIN_DOMAINS, p2u(jds)),
-                    (FD_PLANNERINFO_JOIN_DOMAINS, p2u(jds)),
-                    (FD_PLANNERINFO_JOIN_DOMAINS, p2u(jds)),
                 ],
             );
             let relid = fd_get(a.p[1], FD_RELATIONDATA_RD_ID);
@@ -514,9 +483,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             tfn(31, setup_simple_rel_arrays as *mut c_void, &[p2u(r)])?;
             tfn(402, build_simple_rel as *mut c_void, &[p2u(r), 1, 0])?;
             let mut cp = SiftApArgs::default();
-            cp.u[0] = 0;
-            cp.u[1] = 0;
-            cp.p[0] = a.p[2];
+            pack!(cp, u = [0, 0], p = [a.p[2]]);
             let cl_cp = make_node_op(&mut cp)?;
             let est = tfn(
                 22,
@@ -539,21 +506,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
             let dsa = fd_get(u2p(es), FD_ESTATE_ES_QUERY_DSA);
             if a.u[2] == 3 {
-                fd_set_batch(
-                    par,
-                    [
-                        (FD_SIFTPAR_SH, p2),
-                        (FD_SIFTPAR_AREA, dsa),
-                        (FD_SIFTPAR_AREA, dsa),
-                        (FD_SIFTPAR_AREA, dsa),
-                    ],
-                );
+                fd_set_batch(par, [(FD_SIFTPAR_SH, p2), (FD_SIFTPAR_AREA, dsa)]);
             } else {
                 let sbp = hp.u[5];
                 let nblk = tfn(199, sift_vis_nblocks as *mut c_void, &[p3])?;
                 let nsb = (nblk + sbp - 1) / sbp;
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 let tmp = u2p(tfn(
                     22,
                     sift_mem_allocset_create as *mut c_void,
@@ -577,15 +535,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 } else {
                     p2
                 };
-                fd_set_batch(
-                    par,
-                    [
-                        (FD_SIFTPAR_SH, sh_p),
-                        (FD_SIFTPAR_AREA, dsa),
-                        (FD_SIFTPAR_AREA, dsa),
-                        (FD_SIFTPAR_AREA, dsa),
-                    ],
-                );
+                fd_set_batch(par, [(FD_SIFTPAR_SH, sh_p), (FD_SIFTPAR_AREA, dsa)]);
                 let nw = fd_get(a.p[1], FD_PARALLELCONTEXT_NWORKERS);
                 if a.u[2] == 2 {
                     tfn(353, sift_par_reinit as *mut c_void, &[sh_p, dsa, nw, nsb])?;
@@ -668,4 +618,35 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         _ => return tail::handle_part(a),
     }
+}
+
+pub(crate) fn build_scan_keys(
+    p0: u64,
+    p1: u64,
+    p2: u64,
+    arrays: bool,
+) -> Result<(*mut c_void, *mut c_void, c_int, c_int), SiftError> {
+    let (mut sk, mut rt, mut ak) = (
+        ptr::null_mut::<c_void>(),
+        ptr::null_mut::<c_void>(),
+        ptr::null_mut::<c_void>(),
+    );
+    let (mut nk, mut nrt, mut na): (c_int, c_int, c_int) = (0, 0, 0);
+    tfn(
+        233,
+        ExecIndexBuildScanKeys as *mut c_void,
+        &[
+            p0,
+            p1,
+            p2,
+            0,
+            p2u((&mut sk as *mut *mut c_void).cast()),
+            p2u((&mut nk as *mut c_int).cast()),
+            p2u((&mut rt as *mut *mut c_void).cast()),
+            p2u((&mut nrt as *mut c_int).cast()),
+            if arrays { p2u((&raw mut ak).cast()) } else { 0 },
+            if arrays { p2u((&raw mut na).cast()) } else { 0 },
+        ],
+    )?;
+    Ok((sk, rt, nk, nrt))
 }

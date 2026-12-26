@@ -3,6 +3,7 @@
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
 
+use crate::plan::host::inlines::{alloc_bytes, host_op, pack, read_fields, scalar_op, unary_ast};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
@@ -10,8 +11,8 @@ use sift_host::SiftError;
 
 use super::{op_d, p2u, tfn, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_op, list_ptr, make_node_op, mem_op, node_tags, read, struct_size,
+    SiftApArgs, ap_q, arr_rw, ast_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
+    list_ptr, make_node_op, mem_op, node_tags, read, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -39,10 +40,6 @@ use crate::plan::pb::exports::part3::sift_agg_calendar_step;
 use crate::plan::pb::exports::part3::sift_agg_step_open;
 use crate::plan::pb::exports::sift_text_qual_of;
 use crate::plan::qual::exports::sift_agg_qual_private_strategy;
-
-use crate::plan::host::externs::ExecIndexBuildScanKeys;
-
-unsafe extern "C" {}
 
 pub use crate::plan::s1::qual::jsonb::jsonb_leaf;
 
@@ -79,19 +76,11 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             )
         }
         2 => {
-            ap.u[1] = a0;
-            ap.u[2] = a1;
-            ap.i[0] = 11;
+            pack!(ap, u[1] = [a0, a1], i = [11]);
             Ok(op_d(10, ap)?.i[0] as u64)
         }
         4 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
-            ap.p[3] = u2p(a3);
-            ap.p[4] = u2p(a5);
-            ap.u[1] = a4;
-            ap.i[0] = i1;
+            pack!(ap, p = [a0, a1, a2, a3, a5].map(u2p), u[1] = [a4], i = [i1]);
             let r = op_d(3, ap)?;
             Ok(if i1 == 1 { p2u(r.p[0]) } else { r.u[0] })
         }
@@ -170,47 +159,35 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(p2u(st))
         }
         10 => {
-            ap.p[0] = u2p(a0);
-            ap.u[1] = a1;
-            ap.i[0] = i1;
+            pack!(ap, p = [u2p(a0)], u[1] = [a1], i = [i1]);
             let r = op_d(4, ap)?;
             if a0 == 0 {
                 return Ok(0);
             }
             if i1 < 0 {
-                io.out[1] = r.u[1];
-                io.out[2] = r.u[2];
+                io.out[1..3].copy_from_slice(&[r.u[1], r.u[2]]);
                 Ok(p2u(r.p[0]))
             } else {
                 Ok(r.u[0])
             }
         }
         11 | 12 => {
-            let [vt, vm, vc] = fd_batch(
+            read_fields!(
                 u2p(a2),
-                [FD_VAR_VARTYPE, FD_VAR_VARTYPMOD, FD_VAR_VARCOLLID],
+                vt = FD_VAR_VARTYPE,
+                vm = FD_VAR_VARTYPMOD,
+                vc = FD_VAR_VARCOLLID
             );
-            let mut bt = SiftApArgs::default();
-            bt.u[0] = 1;
-            bt.u[1] = vt;
-            ap_op(101, &mut bt)?;
+            let bt = scalar_op(101, &[1, vt])?;
             let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
             let mut va = SiftApArgs::default();
-            va.u[0] = 1;
-            va.u[1] = idx_var;
-            va.u[2] = bt.u[0];
-            va.u[3] = vc;
-            va.i[0] = i1;
-            va.i[1] = vm as i64;
+            pack!(va, u = [1, idx_var, bt.u[0], vc], i = [i1, vm as i64]);
             let nv = make_node_op(&mut va)?;
-            let cp_arg = ast_op(20, u2p(a3), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            let cp_arg = unary_ast(20, u2p(a3), 0)?.p[0];
             let args = list_op(6, nv, cp_arg, 0, 0)?.p[0];
-            let q = ast_op(20, u2p(a0), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            let q = unary_ast(20, u2p(a0), 0)?.p[0];
             if sub == 11 {
-                let mut oa = SiftApArgs::default();
-                oa.u[0] = 4;
-                oa.u[1] = a1;
-                ap_op(102, &mut oa)?;
+                let oa = scalar_op(102, &[4, a1])?;
                 fd_set(q, FD_OPEXPR_OPNO, a1);
                 fd_set(q, FD_OPEXPR_OPFUNCID, oa.u[0]);
                 fd_set(q, FD_OPEXPR_ARGS, p2u(args));
@@ -232,21 +209,11 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         20 => tfn(21, sift_vexpr_ctx_new as *mut c_void, &[a0]),
         21 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a2);
-            ap.p[2] = u2p(a3);
-            ap.u[1] = a1;
-            ap.i[0] = 12;
+            pack!(ap, p = [a0, a2, a3].map(u2p), u[1] = [a1], i = [12]);
             Ok(p2u(op_d(10, ap)?.p[0]))
         }
         23 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
-            ap.p[3] = u2p(a3);
-            ap.p[4] = u2p(a4);
-            ap.u[1] = a5;
-            ap.i[0] = 10;
+            pack!(ap, p = [a0, a1, a2, a3, a4].map(u2p), u[1] = [a5], i = [10]);
             Ok(op_d(10, ap)?.u[0])
         }
         24 => {
@@ -259,52 +226,18 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(a1)
         }
         26 => {
-            ap.p[0] = u2p(a0);
-            ap.u[1] = a1;
-            ap.i[0] = i1 - 1;
+            pack!(ap, p = [u2p(a0)], u[1] = [a1], i = [i1 - 1]);
             Ok(op_d(4, ap)?.u[0] & 0xFFFF)
         }
         27 => {
-            let (mut sk, mut rt) = (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>());
-            let (mut nstd, mut nrt): (c_int, c_int) = (0, 0);
-            tfn(
-                233,
-                ExecIndexBuildScanKeys as *mut c_void,
-                &[
-                    a0,
-                    a1,
-                    a2,
-                    0,
-                    p2u((&mut sk as *mut *mut c_void).cast()),
-                    p2u((&mut nstd as *mut c_int).cast()),
-                    p2u((&mut rt as *mut *mut c_void).cast()),
-                    p2u((&mut nrt as *mut c_int).cast()),
-                    0,
-                    0,
-                ],
-            )?;
+            let (sk, rt, nstd, nrt) =
+                crate::plan::host::exec::hybrid::build_scan_keys(a0, a1, a2, false)?;
             let (sk_sz, rt_sz) = (
                 struct_size(SZ_SCANKEYDATA) as usize,
                 struct_size(SZ_INDEXRUNTIMEKEYINFO) as usize,
             );
-            let dst = mem_op(
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                (((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64,
-                0,
-                0,
-            )?;
-            let drt = mem_op(
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                (((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64,
-                0,
-                0,
-            )?;
+            let dst = alloc_bytes(0, (((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64)?;
+            let drt = alloc_bytes(0, (((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
             // SAFETY: `sk`/`rt` hold `nstd`/`nrt` initialized structs from `ExecIndexBuildScanKeys`.
             unsafe {
                 if nstd > 0 {
@@ -322,9 +255,11 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     );
                 }
             }
-            io.out[1] = p2u(drt);
-            io.out[2] = (nstd as u32 as u64) | ((nrt as u32 as u64) << 32);
-            io.out[3] = p2u(sk);
+            io.out[1..4].copy_from_slice(&[
+                p2u(drt),
+                (nstd as u32 as u64) | ((nrt as u32 as u64) << 32),
+                p2u(sk),
+            ]);
             Ok(p2u(dst))
         }
         28 => {
@@ -335,9 +270,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         29 => Ok(fd_get(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT)),
         31 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
+            pack!(ap, p = [a0, a1, a2].map(u2p));
             let r = op_d(6, ap)?;
             io.out[1] = p2u(r.p[1]);
             Ok(p2u(r.p[0]))
@@ -371,8 +304,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     &[opno, opf],
                 )?;
                 let mut aty = SiftApArgs::default();
-                aty.p[0] = arg;
-                ap_op(100, &mut aty)?;
+                host_op!(aty, 100, p = [arg])?;
                 let k = u2p(a3 + (i1 as u64) * sk_sz);
                 // SAFETY: `k` points to a writable `ScanKeyData` slot.
                 unsafe { ptr::write_bytes(k.cast::<u8>(), 0, sk_sz as usize) };
@@ -390,14 +322,8 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     Ok(0)
                 } else {
                     let mut ei = SiftApArgs::default();
-                    ei.u[0] = 4;
-                    ei.p[0] = arg;
-                    ei.p[1] = u2p(a0);
-                    ap_op(404, &mut ei)?;
-                    let mut ti = SiftApArgs::default();
-                    ti.u[0] = 0;
-                    ti.u[1] = aty.u[0];
-                    ap_op(101, &mut ti)?;
+                    host_op!(ei, 404, u = [4], p = [arg, u2p(a0)])?;
+                    let ti = scalar_op(101, &[0, aty.u[0]])?;
                     let rk = u2p(a4 + a5 * rt_sz);
                     fd_set_batch(
                         rk,
@@ -419,10 +345,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         }
         33 => {
-            ap.u[0] = 14;
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap_op(406, &mut ap)?;
+            host_op!(ap, 406, u = [14], p = [u2p(a0), u2p(a1)])?;
             Ok(ap.u[0])
         }
         34 => {

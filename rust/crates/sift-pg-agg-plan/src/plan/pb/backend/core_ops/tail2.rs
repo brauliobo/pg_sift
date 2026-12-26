@@ -1,6 +1,9 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
+use crate::plan::host::inlines::{
+    alloc_bytes, copy_string, guc_args, host_op, pack, read_fields, unary_ast,
+};
 
 pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -8,8 +11,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         1009 => match a.u[0] {
             0 => {
                 tfn(180, sift_xact_touch as *mut c_void, &[])?;
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 let cur = g0.p[0];
                 if cur != a.p[0] {
                     let _ = mem_op(16, cur, pb_cb(0), cur, 0, 0, 0)?;
@@ -27,35 +29,19 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             2 => {
                 let old = mem_op(6, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-                let nt = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    struct_size(SZ_SIFTREFUSALNOTE),
-                    0,
-                    0,
-                )?;
+                let nt = alloc_bytes(1, struct_size(SZ_SIFTREFUSALNOTE))?;
                 let arm = tfn(245, pnstrdup as *mut c_void, &[p2u(a.p[2]), a.u[1]])?;
                 let rsn = tfn(245, pnstrdup as *mut c_void, &[p2u(a.p[4]), a.u[2]])?;
                 let cand = if a.p[5].is_null() {
                     0
                 } else {
-                    p2u(mem_op(
-                        4,
-                        a.p[5],
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                    )?)
+                    p2u(copy_string(a.p[5])?)
                 };
                 let (coid, cam) = (a.u[3], a.u[4]);
                 let cname = if coid != 0 {
                     let rn = u2p(tfn(67, get_rel_name as *mut c_void, &[coid])?);
                     if !rn.is_null() {
-                        p2u(mem_op(4, rn, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?)
+                        p2u(copy_string(rn)?)
                     } else {
                         0
                     }
@@ -65,7 +51,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let cam_n = if cam != 0 {
                     let an = u2p(tfn(67, get_am_name as *mut c_void, &[cam])?);
                     if !an.is_null() {
-                        p2u(mem_op(4, an, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?)
+                        p2u(copy_string(an)?)
                     } else {
                         0
                     }
@@ -105,8 +91,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             3 => {
                 ap.p = a.p;
-                ap.u[2] = a.u[1];
-                ap.u[3] = a.u[2];
+                pack!(ap, u[2] = [a.u[1], a.u[2]]);
                 let _ = op_d(1, 2, ap)?;
             }
             4 => {
@@ -170,83 +155,25 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             _ => {}
         },
         1010 => match a.u[0] {
-            0 => {
-                a.p[0] = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    struct_size(SZ_SIFTSCOPESPECS),
-                    0,
-                    0,
-                )?
-            }
+            0 => a.p[0] = alloc_bytes(1, struct_size(SZ_SIFTSCOPESPECS))?,
             1 => {
                 let all = a.p[0];
                 // SAFETY: `a.p[1]` is a valid `*const SiftRsScopeSpecView`.
                 let vw = unsafe { &*a.p[1].cast::<SiftRsScopeSpecView>() };
-                let sp = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    struct_size(SZ_SIFTSCOPESPEC),
-                    0,
-                    0,
-                )?;
-                let kn = p2u(mem_op(
-                    4,
-                    vw.key_name.cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                )?);
-                let fk = p2u(mem_op(
-                    4,
-                    vw.fk.cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                )?);
-                let txt = p2u(mem_op(
-                    4,
-                    vw.raw_text.cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                )?);
+                let sp = alloc_bytes(1, struct_size(SZ_SIFTSCOPESPEC))?;
+                let kn = p2u(copy_string(vw.key_name.cast_mut().cast())?);
+                let fk = p2u(copy_string(vw.fk.cast_mut().cast())?);
+                let txt = p2u(copy_string(vw.raw_text.cast_mut().cast())?);
                 fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
                 let jn = if vw.has_joined {
-                    let r = mem_op(
-                        1,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        struct_size(SZ_SIFTSCOPEREL),
-                        0,
-                        0,
-                    )?;
+                    let r = alloc_bytes(1, struct_size(SZ_SIFTSCOPEREL))?;
                     fill_scope_rel(r, &vw.joined)?;
                     p2u(r)
                 } else {
                     0
                 };
                 let via = if vw.has_via {
-                    let r = mem_op(
-                        1,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        struct_size(SZ_SIFTSCOPEREL),
-                        0,
-                        0,
-                    )?;
+                    let r = alloc_bytes(1, struct_size(SZ_SIFTSCOPEREL))?;
                     fill_scope_rel(r, &vw.via)?;
                     p2u(r)
                 } else {
@@ -270,7 +197,6 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             vw.max_multiplicity.to_bits(),
                         ),
                         (FD_SIFTSCOPESPEC_TEXT, txt),
-                        (FD_SIFTSCOPESPEC_TEXT, txt),
                     ],
                 );
                 let n = fd_get(all, FD_SIFTSCOPESPECS_N);
@@ -286,15 +212,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     .to_str()
                     .unwrap_or("");
                 let msg = format!("_scope: {s0} -> {s1}\0");
-                a.p[0] = mem_op(
-                    4,
-                    msg.as_ptr().cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                )?;
+                a.p[0] = copy_string(msg.as_ptr().cast_mut().cast())?;
             }
             4 => {
                 a.p[0] = u2p(tfn(
@@ -352,9 +270,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 )? as i64;
             }
             _ => {
-                ap.u[0] = 0;
-                ap.u[1] = 21;
-                ap.p[0] = a.p[1];
+                pack!(ap, u = [0, 21], p = [a.p[1]]);
                 let par = make_node_op(&mut ap)?;
                 crate::plan::host::client::fd_set_batch(
                     par,
@@ -373,10 +289,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     ],
                 );
                 let mut pa = SiftApArgs::default();
-                pa.u[0] = 1;
-                pa.p[0] = a.p[0];
-                pa.p[1] = par;
-                ap_op(200, &mut pa)?;
+                host_op!(pa, 200, u = [1], p = [a.p[0], par])?;
             }
         },
         1013 => {
@@ -439,25 +352,13 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 )?])
             }
             2 => {
-                let te = ast_op(
-                    50,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    a.i[0],
-                    0,
-                )?
-                .p[0];
+                let te = unary_ast(50, a.p[0], a.i[0])?.p[0];
                 if !te.is_null() {
-                    let [ex, rj, sgr] = fd_batch(
+                    read_fields!(
                         te,
-                        [
-                            FD_TARGETENTRY_EXPR,
-                            FD_TARGETENTRY_RESJUNK,
-                            FD_TARGETENTRY_RESSORTGROUPREF,
-                        ],
+                        ex = FD_TARGETENTRY_EXPR,
+                        rj = FD_TARGETENTRY_RESJUNK,
+                        sgr = FD_TARGETENTRY_RESSORTGROUPREF
                     );
                     *a = SiftPbLeafArgs::default()
                         .with_p(&[u2p(ex)])
@@ -467,10 +368,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 }
             }
             3 => {
-                ap.u[0] = 12;
-                ap.p[0] = a.p[0];
-                ap.p[1] = a.p[1];
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [12], p = [a.p[0], a.p[1]])?;
                 *a = SiftPbLeafArgs::default().with_p(&[ap.p[0]]);
             }
             4 => {
@@ -486,32 +384,8 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     &[p2u(a.p[0]), a.i[0] as u8 as u64],
                 )?])
             }
-            6 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    23,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?
-                .p[0]])
-            }
-            7 => {
-                *a = SiftPbLeafArgs::default().with_u(&[ast_op(
-                    11,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?
-                .u[0]])
-            }
+            6 => *a = SiftPbLeafArgs::default().with_p(&[unary_ast(23, a.p[0], 0)?.p[0]]),
+            7 => *a = SiftPbLeafArgs::default().with_u(&[unary_ast(11, a.p[0], 0)?.u[0]]),
             8 => {
                 *a = SiftPbLeafArgs::default().with_u(&[tfn(
                     0,
@@ -531,38 +405,31 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         1015 => match a.u[0] {
             0 => {
                 let mut oa = SiftApArgs::default();
-                oa.u[0] = 7;
-                oa.p[0] = c"+".as_ptr().cast_mut().cast();
-                oa.u[1] = 1082;
-                oa.u[2] = 23;
-                ap_op(102, &mut oa)?;
-                ap.u[0] = 3;
-                ap.u[1] = oa.u[0];
-                ap.u[2] = 1082;
-                ap.p[0] = a.p[0];
-                ap.p[1] = a.p[1];
-                ap.i[0] = 1;
+                host_op!(
+                    oa,
+                    102,
+                    u = [7, 1082, 23],
+                    p = [c"+".as_ptr().cast_mut().cast()]
+                )?;
+                pack!(ap, u = [3, oa.u[0], 1082], p = [a.p[0], a.p[1]], i = [1]);
                 a.p[0] = make_node_op(&mut ap)?;
             }
             1 => {
                 ap.p[0] = a.p[0];
                 ap.u[2] = 3;
                 let p = op_d(4, 0, ap)?.p[0];
-                let [rt, rl, out] = fd_batch(p, [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL, FD_AGGPLAN_OUT]);
+                read_fields!(
+                    p,
+                    rt = FD_AGGPLAN_ROOT,
+                    rl = FD_AGGPLAN_REL,
+                    out = FD_AGGPLAN_OUT
+                );
                 let [parse, pr] =
                     fd_batch(u2p(rt), [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PARENT_ROOT]);
-                let bri = if rl != 0 {
-                    fd_get(u2p(rl), FD_RELOPTINFO_BASERESTRICTINFO)
-                } else {
-                    0
-                };
+                let bri = fd_get(u2p(rl), FD_RELOPTINFO_BASERESTRICTINFO);
                 let oex = if out != 0 {
                     let rtg = fd_get(u2p(out), FD_RELOPTINFO_RELTARGET);
-                    if rtg != 0 {
-                        fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)
-                    } else {
-                        0
-                    }
+                    fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)
                 } else {
                     0
                 };
@@ -596,8 +463,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             5 => {
                 ap.p = a.p;
-                ap.u[2] = 1;
-                ap.u[3] = a.u[1];
+                pack!(ap, u[2] = [1, a.u[1]]);
                 let _ = op_d(4, 0, ap)?;
             }
             _ => {
@@ -628,8 +494,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.p[0] = op_d(1, 8, ap)?.p[0];
         }
         1018 => {
-            ap.p[0] = a.p[0];
-            ap.u[2] = a.u[0];
+            pack!(ap, p = [a.p[0]], u[2] = [a.u[0]]);
             let _ = op_d(4, 6, ap)?;
         }
         1019 => {
@@ -637,8 +502,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         1020 => {
             ap.p = a.p;
-            ap.u[2] = a.u[0];
-            ap.u[3] = a.u[1];
+            pack!(ap, u[2] = [a.u[0], a.u[1]]);
             let r = op_d(4, 1, ap)?;
             a.d[0] = r.d[0];
             a.d[1] = r.d[1];

@@ -3,6 +3,7 @@ use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, fd_batch, fd_get, fd_set, fd_set_batch, mem_op,
 };
 use crate::plan::host::fields::*;
+use crate::plan::host::inlines::{host_op, read_fields, scalar_op};
 use crate::plan::unnest::host::SiftUnPgReq;
 use core::ptr;
 use sift_host::SiftError;
@@ -11,10 +12,7 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
     let mut a = SiftApArgs::default();
     match op {
         1 => {
-            a.u[0] = 0;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u = [0], p = [r.p[0], r.p[1]])?;
             r.u32s[0] = a.u[0] as u32;
         }
         2 => {
@@ -24,18 +22,16 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             r.p[0] = a.p[0];
         }
         3 => {
-            let [parse, glob, br, oj, ji, pr, pp, sz] = fd_batch(
+            read_fields!(
                 r.p[0],
-                [
-                    FD_PLANNERINFO_PARSE,
-                    FD_PLANNERINFO_GLOB,
-                    FD_PLANNERINFO_ALL_BASERELS,
-                    FD_PLANNERINFO_OUTER_JOIN_RELS,
-                    FD_PLANNERINFO_JOIN_INFO_LIST,
-                    FD_PLANNERINFO_PARENT_ROOT,
-                    FD_PLANNERINFO_PLAN_PARAMS,
-                    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-                ],
+                parse = FD_PLANNERINFO_PARSE,
+                glob = FD_PLANNERINFO_GLOB,
+                br = FD_PLANNERINFO_ALL_BASERELS,
+                oj = FD_PLANNERINFO_OUTER_JOIN_RELS,
+                ji = FD_PLANNERINFO_JOIN_INFO_LIST,
+                pr = FD_PLANNERINFO_PARENT_ROOT,
+                pp = FD_PLANNERINFO_PLAN_PARAMS,
+                sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE
             );
             let ip = fd_get(r.p[0], FD_PLANNERINFO_INIT_PLANS);
             let [sr, sp] = if glob != 0 {
@@ -70,45 +66,18 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
                 r.p[0] = u2p(ap_q(11, &mut a));
             }
             1 => {
-                a.u[0] = 3;
-                a.p[0] = r.p[0];
-                a.u[1] = u64::from(r.u32s[0]);
-                ap_op(201, &mut a)?;
+                host_op!(a, 201, u = [3, u64::from(r.u32s[0])], p = [r.p[0]])?;
                 r.p[0] = a.p[0];
             }
             3 => fd_set(r.p[0], FD_PLANNERINFO_INIT_PLANS, p2u(r.p[1])),
             _ => {
-                a.u[0] = 0;
-                a.p[0] = r.p[0];
-                a.i[0] = i64::from(r.i32s[1]);
-                ap_op(201, &mut a)?;
+                host_op!(a, 201, u = [0], p = [r.p[0]], i = [i64::from(r.i32s[1])])?;
                 r.p[0] = a.p[0];
             }
         },
         5 => {
-            let [rid, rok, rk, ts, rw, tp, rids, lrel] = fd_batch(
-                r.p[0],
-                [
-                    FD_RELOPTINFO_RELID,
-                    FD_RELOPTINFO_RELOPTKIND,
-                    FD_RELOPTINFO_RTEKIND,
-                    FD_RELOPTINFO_RELTABLESPACE,
-                    FD_RELOPTINFO_ROWS,
-                    FD_RELOPTINFO_TUPLES,
-                    FD_RELOPTINFO_RELIDS,
-                    FD_RELOPTINFO_LATERAL_RELIDS,
-                ],
-            );
-            let [ji, bri, rt, ctp, pl] = fd_batch(
-                r.p[0],
-                [
-                    FD_RELOPTINFO_JOININFO,
-                    FD_RELOPTINFO_BASERESTRICTINFO,
-                    FD_RELOPTINFO_RELTARGET,
-                    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-                    FD_RELOPTINFO_PATHLIST,
-                ],
-            );
+            let [rid, rok, rk, ts, rw, tp, rids, lrel] = fd_batch(r.p[0], UNNEST_REL_STATS_FIELDS);
+            let [ji, bri, rt, ctp, pl] = fd_batch(r.p[0], UNNEST_REL_PATHS_FIELDS);
             let rtex = if rt != 0 {
                 u2p(fd_get(u2p(rt), FD_PATHTARGET_EXPRS))
             } else {
@@ -152,14 +121,12 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             }
         }
         8 => {
-            let [oid, nc, ik, ip] = fd_batch(
+            read_fields!(
                 r.p[0],
-                [
-                    FD_INDEXOPTINFO_INDEXOID,
-                    FD_INDEXOPTINFO_NCOLUMNS,
-                    FD_INDEXOPTINFO_INDEXKEYS,
-                    FD_INDEXOPTINFO_INDEXPRS,
-                ],
+                oid = FD_INDEXOPTINFO_INDEXOID,
+                nc = FD_INDEXOPTINFO_NCOLUMNS,
+                ik = FD_INDEXOPTINFO_INDEXKEYS,
+                ip = FD_INDEXOPTINFO_INDEXPRS
             );
             r = SiftUnPgReq::default();
             r.u32s[0] = oid as u32;
@@ -175,10 +142,7 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             }
         }
         13 => {
-            a.u[0] = 2;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u = [2], p = [r.p[0], r.p[1]])?;
             r.p[0] = a.p[0];
             r.i32s[0] = a.i[0] as i32;
         }
@@ -197,10 +161,7 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             r.p[0] = s;
         }
         16 => {
-            a.u[0] = 4;
-            a.p[0] = r.p[0];
-            a.i[0] = i64::from(r.i32s[0]);
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u = [4], p = [r.p[0]], i = [i64::from(r.i32s[0])])?;
         }
         19 => {
             a.u[0] = 5;
@@ -209,33 +170,21 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             ap_op(300, &mut a)?;
         }
         40 => {
-            a.u[0] = 6;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u = [6], p = [r.p[0], r.p[1]])?;
             r.p[0] = a.p[0];
             r.i32s[0] = a.i[0] as i32;
         }
         46 => {
-            a.u[0] = 7;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u = [7], p = [r.p[0], r.p[1]])?;
             r.i32s[0] = a.i[0] as i32;
         }
         47 => {
-            a.u[0] = 8;
-            a.p[0] = r.p[0];
-            a.i[0] = i64::from(r.i32s[0]);
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u = [8], p = [r.p[0]], i = [i64::from(r.i32s[0])])?;
             r.u64s[0] = a.u[0];
-            r.p[0] = a.p[0];
-            r.p[1] = a.p[1];
+            r.p[..2].copy_from_slice(&a.p[..2]);
         }
         53 => {
-            a.u[0] = 3;
-            a.p[0] = r.p[0];
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u = [3], p = [r.p[0]])?;
             r = SiftUnPgReq::default();
             r.u64s[0] = a.u[0];
             r.i32s[0] = a.i[0] as i32;
@@ -251,20 +200,17 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             } else {
                 u64::from(r.u32s[0])
             };
-            a.d[0] = r.f64s[0];
-            a.d[1] = r.f64s[1];
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, d = [r.f64s[0], r.f64s[1]])?;
             r.u64s[0] = a.u[0];
         }
         56 => {
-            a.u[0] = 10;
-            a.i[0] = i64::from(r.i32s[0]);
-            a.i[1] = i64::from(r.i32s[1]);
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            a.u[1] = u64::from(r.u32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
-            ap_op(300, &mut a)?;
+            host_op!(
+                a,
+                300,
+                u = [10, u64::from(r.u32s[0]), u64::from(r.u32s[1])],
+                i = [i64::from(r.i32s[0]), i64::from(r.i32s[1])],
+                p = [r.p[0], r.p[1]]
+            )?;
             r.p[0] = a.p[0];
             r.u64s[0] = a.u[0];
         }
@@ -274,13 +220,10 @@ pub fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             a.i[1] = i64::from(r.i32s[1]);
             a.u[1] = u64::from(r.u32s[0]);
             a.p[0..3].copy_from_slice(&r.p[0..3]);
-            a.d[2] = r.f64s[2];
-            ap_op(300, &mut a)?;
-            r.p[0] = a.p[0];
-            r.p[1] = a.p[1];
+            host_op!(a, 300, d[2] = [r.f64s[2]])?;
+            r.p[..2].copy_from_slice(&a.p[..2]);
             r.u64s[0] = a.u[0];
-            r.f64s[0] = a.d[0];
-            r.f64s[1] = a.d[1];
+            r.f64s[..2].copy_from_slice(&a.d[..2]);
         }
         _ => {
             a.u[0] = 12;
@@ -328,30 +271,21 @@ pub fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
         }
         3 => match k {
             0 => {
-                a.u[0] = 1;
-                a.u[1] = r.u64s[0];
-                a.i[0] = i64::from(r.i32s[1]);
-                a.i[1] = i64::from(r.i32s[2]);
-                ap_op(106, &mut a)?;
+                host_op!(
+                    a,
+                    106,
+                    u = [1, r.u64s[0]],
+                    i = [i64::from(r.i32s[1]), i64::from(r.i32s[2])]
+                )?;
                 r.u64s[0] = a.u[0];
             }
             1 => {
-                a.u[0] = 10;
-                a.p[0] = r.p[0];
-                ap_op(106, &mut a)?;
+                host_op!(a, 106, u = [10], p = [r.p[0]])?;
                 r.u64s[0] = a.u[0];
             }
-            2 => {
-                a.u[0] = 11;
-                a.u[1] = r.u64s[0];
-                ap_op(106, &mut a)?;
-                r.p[0] = a.p[0];
-            }
+            2 => r.p[0] = scalar_op(106, &[11, r.u64s[0]])?.p[0],
             3 => {
-                a.u[0] = 12;
-                a.p[0] = r.p[0];
-                a.i[0] = i64::from(r.i32s[1]);
-                ap_op(106, &mut a)?;
+                host_op!(a, 106, u = [12], p = [r.p[0]], i = [i64::from(r.i32s[1])])?;
                 r.p[0] = a.p[0];
             }
             4 => {
@@ -366,102 +300,72 @@ pub fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
                 )?
             }
             5 => {
-                a.u[0] = 6;
-                a.u[1] = r.u64s[0];
-                ap_op(106, &mut a)?;
+                host_op!(a, 106, u = [6, r.u64s[0]])?;
                 r = SiftUnPgReq::default();
                 r.p[0] = a.p[0];
                 r.u32s[0] = a.u[0] as u32;
             }
             6 => {
-                a.u[0] = 7;
-                a.p[0] = r.p[0];
-                a.u[1] = r.u64s[0];
-                ap_op(106, &mut a)?;
+                host_op!(a, 106, u = [7, r.u64s[0]], p = [r.p[0]])?;
                 r.p[0] = a.p[0];
             }
             7 => {
-                a.u[0] = 8;
-                a.p[0] = r.p[0];
-                a.u[1] = r.u64s[0];
-                ap_op(106, &mut a)?;
+                host_op!(a, 106, u = [8, r.u64s[0]], p = [r.p[0]])?;
             }
-            8 => {
-                a.u[0] = 9;
-                a.u[1] = r.u64s[0];
-                ap_op(106, &mut a)?;
-                r.f64s[0] = a.d[0];
-            }
+            8 => r.f64s[0] = scalar_op(106, &[9, r.u64s[0]])?.d[0],
             _ => {
-                a.u[0] = 7;
-                a.u[1] = r.u64s[0];
-                a.i[0] = i64::from(r.i32s[1]);
-                ap_op(107, &mut a)?;
+                host_op!(a, 107, u = [7, r.u64s[0]], i = [i64::from(r.i32s[1])])?;
                 r.i32s[0] = a.i[0] as i32;
             }
         },
         4 => match k {
             0 => {
-                a.u[0] = 0;
-                a.u[1] = r.u64s[0];
-                ap_op(107, &mut a)?;
+                host_op!(a, 107, u = [0, r.u64s[0]])?;
                 r = SiftUnPgReq::default();
                 r.i32s[0..3].copy_from_slice(&[a.i[0] as i32, a.i[1] as i32, a.i[2] as i32]);
                 r.u32s[0] = a.u[0] as u32;
                 r.p[0] = a.p[0];
             }
             1 => {
-                a.u[0] = 1;
-                a.p[0] = r.p[0];
-                a.u[1] = u64::from(r.u32s[0]);
-                a.i[0] = i64::from(r.i32s[1]);
-                a.i[1] = i64::from(r.i32s[2]);
-                a.i[2] = i64::from(r.i32s[3]);
-                ap_op(107, &mut a)?;
-                r.p[0] = a.p[0];
-                r.p[1] = a.p[1];
+                host_op!(
+                    a,
+                    107,
+                    u = [1, u64::from(r.u32s[0])],
+                    p = [r.p[0]],
+                    i = [
+                        i64::from(r.i32s[1]),
+                        i64::from(r.i32s[2]),
+                        i64::from(r.i32s[3])
+                    ]
+                )?;
+                r.p[..2].copy_from_slice(&a.p[..2]);
                 r.i32s[0] = a.i[0] as i32;
             }
-            2 => {
-                a.u[0] = 3;
-                a.p[0] = r.p[0];
-                ap_op(107, &mut a)?;
-                r = SiftUnPgReq::default();
-                r.u64s[0] = a.u[0];
-                r.i64s[0] = a.i[0];
-            }
-            3 => {
-                a.u[0] = 4;
-                a.p[0] = r.p[0];
-                ap_op(107, &mut a)?;
-                r.f64s[0] = a.d[0];
+            2 | 3 => {
+                host_op!(a, 107, u = [k as u64 + 1], p = [r.p[0]])?;
+                if k == 2 {
+                    r = SiftUnPgReq::default();
+                    r.i64s[0] = a.i[0];
+                } else {
+                    r.f64s[0] = a.d[0];
+                }
                 r.u64s[0] = a.u[0];
             }
             4 => {
-                a.u[0] = 5;
-                a.u[1] = r.u64s[0];
-                a.i[0] = r.i64s[0];
-                ap_op(107, &mut a)?;
+                host_op!(a, 107, u = [5, r.u64s[0]], i = [r.i64s[0]])?;
                 r.i32s[0] = a.i[0] as i32;
             }
-            _ => {
-                a.u[0] = 6;
-                a.u[1] = r.u64s[0];
-                ap_op(107, &mut a)?;
-                r.p[0] = a.p[0];
-            }
+            _ => r.p[0] = scalar_op(107, &[6, r.u64s[0]])?.p[0],
         },
         5 => {
-            a.i[0] = i64::from(k);
-            a.i[1] = i64::from(r.i32s[1]);
+            crate::plan::host::inlines::pack!(a, i = [i64::from(k), i64::from(r.i32s[1])]);
             a.u[0] = u64::from(r.u32s[0]);
             a.p[0..5].copy_from_slice(&r.p[0..5]);
             ap_op(401, &mut a)?;
             if k == 10 {
                 r = SiftUnPgReq::default();
                 r.i32s[0] = a.i[0] as i32;
-                r.p[0] = a.p[0];
-                r.p[1] = a.p[1];
+                r.p[..2].copy_from_slice(&a.p[..2]);
             } else {
                 r.p[0] = a.p[0];
                 r.u64s[0] = a.u[0];
@@ -481,25 +385,21 @@ pub fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             }
         }
         7 => {
-            a.i[0] = i64::from(k);
-            a.i[1] = i64::from(r.i32s[1]);
+            crate::plan::host::inlines::pack!(a, i = [i64::from(k), i64::from(r.i32s[1])]);
             a.i[2] = i64::from(r.i32s[2]);
-            a.u[0] = r.u64s[0];
-            a.u[1] = r.u64s[1];
+            a.u[..2].copy_from_slice(&r.u64s[..2]);
             a.p[0..6].copy_from_slice(&r.p[0..6]);
             ap_op(403, &mut a)?;
             if k == 3 || k == 4 {
                 r = SiftUnPgReq::default();
-                r.p[0] = a.p[0];
-                r.p[1] = a.p[1];
+                r.p[..2].copy_from_slice(&a.p[..2]);
             } else {
                 r.p[0] = a.p[0];
                 r.u64s[0] = a.u[0];
             }
         }
         8 => {
-            a.i[0] = i64::from(k);
-            a.i[1] = i64::from(r.i32s[1]);
+            crate::plan::host::inlines::pack!(a, i = [i64::from(k), i64::from(r.i32s[1])]);
             a.u[0] = if k == 4 || k == 9 || k == 11 || k == 12 {
                 r.u64s[0]
             } else {
@@ -516,8 +416,7 @@ pub fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
                 }
                 10 => {
                     r = SiftUnPgReq::default();
-                    r.u64s[0] = a.u[0];
-                    r.u64s[1] = a.u[1];
+                    r.u64s[..2].copy_from_slice(&a.u[..2]);
                     r.p[0] = a.p[0];
                 }
                 12 => {
@@ -526,10 +425,8 @@ pub fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
                     r.u64s[0] = a.u[1];
                 }
                 _ => {
-                    r.p[0] = a.p[0];
-                    r.p[1] = a.p[1];
-                    r.u64s[0] = a.u[0];
-                    r.u64s[1] = a.u[1];
+                    r.p[..2].copy_from_slice(&a.p[..2]);
+                    r.u64s[..2].copy_from_slice(&a.u[..2]);
                 }
             }
         }
@@ -543,16 +440,14 @@ pub fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
                 match k {
                     0 => {
                         r = SiftUnPgReq::default();
-                        r.p[0] = a.p[0];
-                        r.p[1] = a.p[1];
+                        r.p[..2].copy_from_slice(&a.p[..2]);
                         r.i32s[0] = a.i[0] as i32;
                         r.i32s[1] = a.i[1] as i32;
                         r.u32s[0] = a.u[0] as u32;
                     }
                     2 => {
                         r = SiftUnPgReq::default();
-                        r.p[0] = a.p[0];
-                        r.p[1] = a.p[1];
+                        r.p[..2].copy_from_slice(&a.p[..2]);
                         r.i32s[0..3].copy_from_slice(&[
                             a.i[0] as i32,
                             a.i[1] as i32,
@@ -630,3 +525,21 @@ pub fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
     }
     Ok(r)
 }
+
+const UNNEST_REL_STATS_FIELDS: [u16; 8] = [
+    FD_RELOPTINFO_RELID,
+    FD_RELOPTINFO_RELOPTKIND,
+    FD_RELOPTINFO_RTEKIND,
+    FD_RELOPTINFO_RELTABLESPACE,
+    FD_RELOPTINFO_ROWS,
+    FD_RELOPTINFO_TUPLES,
+    FD_RELOPTINFO_RELIDS,
+    FD_RELOPTINFO_LATERAL_RELIDS,
+];
+const UNNEST_REL_PATHS_FIELDS: [u16; 5] = [
+    FD_RELOPTINFO_JOININFO,
+    FD_RELOPTINFO_BASERESTRICTINFO,
+    FD_RELOPTINFO_RELTARGET,
+    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
+    FD_RELOPTINFO_PATHLIST,
+];

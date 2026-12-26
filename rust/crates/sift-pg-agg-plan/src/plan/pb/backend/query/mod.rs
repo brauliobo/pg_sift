@@ -5,13 +5,13 @@ pub mod tail;
 #[cfg(feature = "host-pg")]
 pub mod tail2;
 
+use crate::plan::host::inlines::{guc_args, read_fields};
 use core::ffi::c_void;
 use core::ptr;
 
 use super::{p2u, tfn, u2p};
 use crate::hooks::sift_cache_used_in_xact;
 
-unsafe extern "C" {}
 use crate::plan::cost::model::SiftRsPbCostParams;
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
@@ -157,14 +157,9 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
         12 => bms_q(2, p0, ptr::null(), i0),
         13 => bms_q(if u0 == 0 { 6 } else { 7 }, p0, p1, 0),
         14 => {
-            let mut g0 = SiftApArgs::default();
-            ap_q(10, &mut g0);
-            let mut g6 = SiftApArgs::default();
-            g6.u[0] = 6;
-            ap_q(10, &mut g6);
-            let mut g8 = SiftApArgs::default();
-            g8.u[0] = 8;
-            ap_q(10, &mut g8);
+            let g0 = guc_args(0);
+            let g6 = guc_args(6);
+            let g8 = guc_args(8);
             let wm = (g0.i[0].max(64) as u64) * 1024;
             let hm = ((wm as f64) * g8.d[0]) as u64;
             let params = SiftRsPbCostParams {
@@ -187,17 +182,10 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         15 => {
-            let mut g0 = SiftApArgs::default();
-            ap_q(10, &mut g0);
-            let mut g6 = SiftApArgs::default();
-            g6.u[0] = 6;
-            ap_q(10, &mut g6);
-            let mut g7 = SiftApArgs::default();
-            g7.u[0] = 7;
-            ap_q(10, &mut g7);
-            let mut g8 = SiftApArgs::default();
-            g8.u[0] = 8;
-            ap_q(10, &mut g8);
+            let g0 = guc_args(0);
+            let g6 = guc_args(6);
+            let g7 = guc_args(7);
+            let g8 = guc_args(8);
             let f0 = g0.u[0];
             let f8 = g8.u[7];
             let flags = (f0 & 1) // sift_enable_agg
@@ -216,11 +204,8 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         16 => {
-            let mut g0 = SiftApArgs::default();
-            ap_q(10, &mut g0);
-            let mut g6 = SiftApArgs::default();
-            g6.u[0] = 6;
-            ap_q(10, &mut g6);
+            let g0 = guc_args(0);
+            let g6 = guc_args(6);
             *a = SiftPbLeafArgs::default()
                 .with_u(&[g6.d[2] as u64])
                 .with_d(&[g0.d[0], g0.d[1], g0.d[2], g0.d[4], g0.d[3]]);
@@ -240,9 +225,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         19 => {
-            let mut g8 = SiftApArgs::default();
-            g8.u[0] = 8;
-            ap_q(10, &mut g8);
+            let g8 = guc_args(8);
             match u0 {
                 0 => (g8.u[7] >> 8) & 0xFFFF,
                 1 => (g8.u[7] >> 24) & 0xFFFF,
@@ -250,31 +233,15 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             }
         }
         20 => {
-            let mut g7 = SiftApArgs::default();
-            g7.u[0] = 7;
-            ap_q(10, &mut g7);
-            let mut g8 = SiftApArgs::default();
-            g8.u[0] = 8;
-            ap_q(10, &mut g8);
+            let g7 = guc_args(7);
+            let g8 = guc_args(8);
             *a = SiftPbLeafArgs::default().with_u(&[
                 g8.u[0], g8.u[1], g8.u[2], g8.u[3], g8.u[4], g7.u[2], g7.u[3], g7.u[4],
             ]);
             0
         }
         21 => {
-            let [parse, br, pgc, rm, ec, pr, glob, sras] = fd_batch(
-                p0,
-                [
-                    FD_PLANNERINFO_PARSE,
-                    FD_PLANNERINFO_ALL_BASERELS,
-                    FD_PLANNERINFO_PROCESSED_GROUPCLAUSE,
-                    FD_PLANNERINFO_ROWMARKS,
-                    FD_PLANNERINFO_EQ_CLASSES,
-                    FD_PLANNERINFO_PARENT_ROOT,
-                    FD_PLANNERINFO_GLOB,
-                    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-                ],
-            );
+            let [parse, br, pgc, rm, ec, pr, glob, sras] = fd_batch(p0, PLANNER_ROOT_FIELDS);
             let [ut, ql] = fd_batch(
                 p0,
                 [
@@ -282,23 +249,11 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                     FD_PLANNERINFO_QUERY_LEVEL,
                 ],
             );
-            let ut_ex = if ut != 0 {
-                fd_get(u2p(ut), FD_PATHTARGET_EXPRS)
-            } else {
-                0
-            };
+            let ut_ex = fd_get(u2p(ut), FD_PATHTARGET_EXPRS);
             let pmok =
                 u64::from(glob != 0 && fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
             *a = SiftPbLeafArgs::default()
-                .with_p(&[
-                    u2p(parse),
-                    u2p(br),
-                    u2p(pgc),
-                    u2p(rm),
-                    u2p(ec),
-                    u2p(ut_ex),
-                    u2p(pr),
-                ])
+                .with_p(&[parse, br, pgc, rm, ec, ut_ex, pr].map(u2p))
                 .with_u(&[pmok])
                 .with_i(&[sras as i64, ql as i64]);
             0
@@ -322,19 +277,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         24 => {
-            let [rt, lc, ct, ha, hwf, hts, hdo, hsl] = fd_batch(
-                p0,
-                [
-                    FD_QUERY_RTABLE,
-                    FD_QUERY_LIMITCOUNT,
-                    FD_QUERY_COMMANDTYPE,
-                    FD_QUERY_HASAGGS,
-                    FD_QUERY_HASWINDOWFUNCS,
-                    FD_QUERY_HASTARGETSRFS,
-                    FD_QUERY_HASDISTINCTON,
-                    FD_QUERY_HASSUBLINKS,
-                ],
-            );
+            let [rt, lc, ct, ha, hwf, hts, hdo, hsl] = fd_batch(p0, BRIDGE_QUERY_FLAGS_FIELDS);
             let [hrs, lop] = fd_batch(p0, [FD_QUERY_HASROWSECURITY, FD_QUERY_LIMITOPTION]);
             let fl = ha | (hwf << 1) | (hts << 2) | (hdo << 3) | (hsl << 4) | (hrs << 5);
             *a = SiftPbLeafArgs::default()
@@ -343,75 +286,17 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         25 => {
-            let [tl, gc, gs, dc, hq, cl, jt, so] = fd_batch(
-                p0,
-                [
-                    FD_QUERY_TARGETLIST,
-                    FD_QUERY_GROUPCLAUSE,
-                    FD_QUERY_GROUPINGSETS,
-                    FD_QUERY_DISTINCTCLAUSE,
-                    FD_QUERY_HAVINGQUAL,
-                    FD_QUERY_CTELIST,
-                    FD_QUERY_JOINTREE,
-                    FD_QUERY_SETOPERATIONS,
-                ],
-            );
-            *a = SiftPbLeafArgs::default().with_p(&[
-                u2p(tl),
-                u2p(gc),
-                u2p(gs),
-                u2p(dc),
-                u2p(hq),
-                u2p(cl),
-                u2p(jt),
-                u2p(so),
-            ]);
+            let [tl, gc, gs, dc, hq, cl, jt, so] = fd_batch(p0, BRIDGE_QUERY_CLAUSES_FIELDS);
+            *a = SiftPbLeafArgs::default().with_p(&[tl, gc, gs, dc, hq, cl, jt, so].map(u2p));
             0
         }
         26 => {
-            let [rids, rt, lr, pl, il, ctp, ps, rok] = fd_batch(
-                p0,
-                [
-                    FD_RELOPTINFO_RELIDS,
-                    FD_RELOPTINFO_RELTARGET,
-                    FD_RELOPTINFO_LATERAL_RELIDS,
-                    FD_RELOPTINFO_PATHLIST,
-                    FD_RELOPTINFO_INDEXLIST,
-                    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-                    FD_RELOPTINFO_PART_SCHEME,
-                    FD_RELOPTINFO_RELOPTKIND,
-                ],
-            );
-            let [rid, cp, pgs, tsp, tups, rows, avf, bcs] = fd_batch(
-                p0,
-                [
-                    FD_RELOPTINFO_RELID,
-                    FD_RELOPTINFO_CONSIDER_PARALLEL,
-                    FD_RELOPTINFO_PAGES,
-                    FD_RELOPTINFO_RELTABLESPACE,
-                    FD_RELOPTINFO_TUPLES,
-                    FD_RELOPTINFO_ROWS,
-                    FD_RELOPTINFO_ALLVISFRAC,
-                    FD_RELOPTINFO_BASERESTRICTCOST_STARTUP,
-                ],
-            );
+            let [rids, rt, lr, pl, il, ctp, ps, rok] = fd_batch(p0, BRIDGE_REL_PATHS_FIELDS);
+            let [rid, cp, pgs, tsp, tups, rows, avf, bcs] = fd_batch(p0, BRIDGE_REL_STATS_FIELDS);
             let bcp = fd_get(p0, FD_RELOPTINFO_BASERESTRICTCOST_PER_TUPLE);
-            let rtex = if rt != 0 {
-                fd_get(u2p(rt), FD_PATHTARGET_EXPRS)
-            } else {
-                0
-            };
+            let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
             *a = SiftPbLeafArgs::default()
-                .with_p(&[
-                    u2p(rids),
-                    u2p(rt),
-                    u2p(lr),
-                    u2p(pl),
-                    u2p(il),
-                    u2p(ctp),
-                    u2p(ps),
-                    u2p(rtex),
-                ])
+                .with_p(&[rids, rt, lr, pl, il, ctp, ps, rtex].map(u2p))
                 .with_u(&[rok, rid, cp, pgs, tsp])
                 .with_d(&[
                     f64::from_bits(tups),
@@ -423,46 +308,22 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         27 => {
-            let [bri, ji, sl, sr, csp] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_RELOPTINFO_BASERESTRICTINFO,
-                    FD_RELOPTINFO_JOININFO,
-                    FD_RELOPTINFO_STATLIST,
-                    FD_RELOPTINFO_SUBROOT,
-                    FD_RELOPTINFO_CHEAPEST_STARTUP_PATH,
-                ],
+                bri = FD_RELOPTINFO_BASERESTRICTINFO,
+                ji = FD_RELOPTINFO_JOININFO,
+                sl = FD_RELOPTINFO_STATLIST,
+                sr = FD_RELOPTINFO_SUBROOT,
+                csp = FD_RELOPTINFO_CHEAPEST_STARTUP_PATH
             );
-            *a = SiftPbLeafArgs::default().with_p(&[u2p(bri), u2p(ji), u2p(sl), u2p(sr), u2p(csp)]);
+            *a = SiftPbLeafArgs::default().with_p(&[bri, ji, sl, sr, csp].map(u2p));
             0
         }
         28 => {
-            let [ts, sq, sub, fns, vl, cn, rk, rkd] = fd_batch(
-                p0,
-                [
-                    FD_RANGETBLENTRY_TABLESAMPLE,
-                    FD_RANGETBLENTRY_SECURITYQUALS,
-                    FD_RANGETBLENTRY_SUBQUERY,
-                    FD_RANGETBLENTRY_FUNCTIONS,
-                    FD_RANGETBLENTRY_VALUES_LISTS,
-                    FD_RANGETBLENTRY_CTENAME,
-                    FD_RANGETBLENTRY_RTEKIND,
-                    FD_RANGETBLENTRY_RELKIND,
-                ],
-            );
-            let [inh, lat, sr, fo, rid, cl] = fd_batch(
-                p0,
-                [
-                    FD_RANGETBLENTRY_INH,
-                    FD_RANGETBLENTRY_LATERAL,
-                    FD_RANGETBLENTRY_SELF_REFERENCE,
-                    FD_RANGETBLENTRY_FUNCORDINALITY,
-                    FD_RANGETBLENTRY_RELID,
-                    FD_RANGETBLENTRY_CTELEVELSUP,
-                ],
-            );
+            let [ts, sq, sub, fns, vl, cn, rk, rkd] = fd_batch(p0, RTE_SOURCES_FIELDS);
+            let [inh, lat, sr, fo, rid, cl] = fd_batch(p0, BRIDGE_RTE_FLAGS_FIELDS);
             *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(ts), u2p(sq), u2p(sub), u2p(fns), u2p(vl), u2p(cn)])
+                .with_p(&[ts, sq, sub, fns, vl, cn].map(u2p))
                 .with_u(&[
                     rk,
                     rkd & 0xFF,
@@ -473,19 +334,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         29 => {
-            let [ip, ir, oid, am, pgs, hyp, pok, ic] = fd_batch(
-                p0,
-                [
-                    FD_INDEXOPTINFO_INDPRED,
-                    FD_INDEXOPTINFO_INDRESTRICTINFO,
-                    FD_INDEXOPTINFO_INDEXOID,
-                    FD_INDEXOPTINFO_RELAM,
-                    FD_INDEXOPTINFO_PAGES,
-                    FD_INDEXOPTINFO_HYPOTHETICAL,
-                    FD_INDEXOPTINFO_PREDOK,
-                    FD_INDEXOPTINFO_INDEXCOLLATIONS,
-                ],
-            );
+            let [ip, ir, oid, am, pgs, hyp, pok, ic] = fd_batch(p0, INDEX_PROPERTIES_FIELDS);
             let [nc, nkc] = fd_batch(p0, [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_NKEYCOLUMNS]);
             let c0 = if ic != 0 {
                 arr_rw(u2p(ic), 4, 0, false, 0)
@@ -499,38 +348,15 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         30 => {
-            let [cl, oc, cr, rr, pc, pd, cj, ns] = fd_batch(
-                p0,
-                [
-                    FD_RESTRICTINFO_CLAUSE,
-                    FD_RESTRICTINFO_ORCLAUSE,
-                    FD_RESTRICTINFO_CLAUSE_RELIDS,
-                    FD_RESTRICTINFO_REQUIRED_RELIDS,
-                    FD_RESTRICTINFO_PSEUDOCONSTANT,
-                    FD_RESTRICTINFO_IS_PUSHED_DOWN,
-                    FD_RESTRICTINFO_CAN_JOIN,
-                    FD_RESTRICTINFO_NORM_SELEC,
-                ],
-            );
+            let [cl, oc, cr, rr, pc, pd, cj, ns] = fd_batch(p0, BRIDGE_RESTRICTION_FIELDS);
             *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(cl), u2p(oc), u2p(cr), u2p(rr)])
+                .with_p(&[cl, oc, cr, rr].map(u2p))
                 .with_u(&[pc | (pd << 1) | (cj << 2)])
                 .with_d(&[f64::from_bits(ns)]);
             0
         }
         31 => {
-            let [vn, va, vl, vt, vc, vm, nr] = fd_batch(
-                p0,
-                [
-                    FD_VAR_VARNO,
-                    FD_VAR_VARATTNO,
-                    FD_VAR_VARLEVELSUP,
-                    FD_VAR_VARTYPE,
-                    FD_VAR_VARCOLLID,
-                    FD_VAR_VARTYPMOD,
-                    FD_VAR_VARNULLINGRELS,
-                ],
-            );
+            let [vn, va, vl, vt, vc, vm, nr] = fd_batch(p0, VAR_FIELDS_FIELDS);
             *a = SiftPbLeafArgs::default()
                 .with_p(&[u2p(nr)])
                 .with_u(&[vn, vt, vl, vc])
@@ -538,15 +364,13 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         32 => {
-            let [ct, nl, bv, clen, cv] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_CONST_CONSTTYPE,
-                    FD_CONST_CONSTISNULL,
-                    FD_CONST_CONSTBYVAL,
-                    FD_CONST_CONSTLEN,
-                    FD_CONST_CONSTVALUE,
-                ],
+                ct = FD_CONST_CONSTTYPE,
+                nl = FD_CONST_CONSTISNULL,
+                bv = FD_CONST_CONSTBYVAL,
+                clen = FD_CONST_CONSTLEN,
+                cv = FD_CONST_CONSTVALUE
             );
             let iv: i64 = if nl != 0 {
                 0
@@ -588,3 +412,101 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
         _ => return tail::dispatch_part(op, a),
     }
 }
+
+const PLANNER_ROOT_FIELDS: [u16; 8] = [
+    FD_PLANNERINFO_PARSE,
+    FD_PLANNERINFO_ALL_BASERELS,
+    FD_PLANNERINFO_PROCESSED_GROUPCLAUSE,
+    FD_PLANNERINFO_ROWMARKS,
+    FD_PLANNERINFO_EQ_CLASSES,
+    FD_PLANNERINFO_PARENT_ROOT,
+    FD_PLANNERINFO_GLOB,
+    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
+];
+const BRIDGE_QUERY_FLAGS_FIELDS: [u16; 8] = [
+    FD_QUERY_RTABLE,
+    FD_QUERY_LIMITCOUNT,
+    FD_QUERY_COMMANDTYPE,
+    FD_QUERY_HASAGGS,
+    FD_QUERY_HASWINDOWFUNCS,
+    FD_QUERY_HASTARGETSRFS,
+    FD_QUERY_HASDISTINCTON,
+    FD_QUERY_HASSUBLINKS,
+];
+const BRIDGE_QUERY_CLAUSES_FIELDS: [u16; 8] = [
+    FD_QUERY_TARGETLIST,
+    FD_QUERY_GROUPCLAUSE,
+    FD_QUERY_GROUPINGSETS,
+    FD_QUERY_DISTINCTCLAUSE,
+    FD_QUERY_HAVINGQUAL,
+    FD_QUERY_CTELIST,
+    FD_QUERY_JOINTREE,
+    FD_QUERY_SETOPERATIONS,
+];
+const BRIDGE_REL_PATHS_FIELDS: [u16; 8] = [
+    FD_RELOPTINFO_RELIDS,
+    FD_RELOPTINFO_RELTARGET,
+    FD_RELOPTINFO_LATERAL_RELIDS,
+    FD_RELOPTINFO_PATHLIST,
+    FD_RELOPTINFO_INDEXLIST,
+    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
+    FD_RELOPTINFO_PART_SCHEME,
+    FD_RELOPTINFO_RELOPTKIND,
+];
+const BRIDGE_REL_STATS_FIELDS: [u16; 8] = [
+    FD_RELOPTINFO_RELID,
+    FD_RELOPTINFO_CONSIDER_PARALLEL,
+    FD_RELOPTINFO_PAGES,
+    FD_RELOPTINFO_RELTABLESPACE,
+    FD_RELOPTINFO_TUPLES,
+    FD_RELOPTINFO_ROWS,
+    FD_RELOPTINFO_ALLVISFRAC,
+    FD_RELOPTINFO_BASERESTRICTCOST_STARTUP,
+];
+const RTE_SOURCES_FIELDS: [u16; 8] = [
+    FD_RANGETBLENTRY_TABLESAMPLE,
+    FD_RANGETBLENTRY_SECURITYQUALS,
+    FD_RANGETBLENTRY_SUBQUERY,
+    FD_RANGETBLENTRY_FUNCTIONS,
+    FD_RANGETBLENTRY_VALUES_LISTS,
+    FD_RANGETBLENTRY_CTENAME,
+    FD_RANGETBLENTRY_RTEKIND,
+    FD_RANGETBLENTRY_RELKIND,
+];
+const BRIDGE_RTE_FLAGS_FIELDS: [u16; 6] = [
+    FD_RANGETBLENTRY_INH,
+    FD_RANGETBLENTRY_LATERAL,
+    FD_RANGETBLENTRY_SELF_REFERENCE,
+    FD_RANGETBLENTRY_FUNCORDINALITY,
+    FD_RANGETBLENTRY_RELID,
+    FD_RANGETBLENTRY_CTELEVELSUP,
+];
+const INDEX_PROPERTIES_FIELDS: [u16; 8] = [
+    FD_INDEXOPTINFO_INDPRED,
+    FD_INDEXOPTINFO_INDRESTRICTINFO,
+    FD_INDEXOPTINFO_INDEXOID,
+    FD_INDEXOPTINFO_RELAM,
+    FD_INDEXOPTINFO_PAGES,
+    FD_INDEXOPTINFO_HYPOTHETICAL,
+    FD_INDEXOPTINFO_PREDOK,
+    FD_INDEXOPTINFO_INDEXCOLLATIONS,
+];
+const BRIDGE_RESTRICTION_FIELDS: [u16; 8] = [
+    FD_RESTRICTINFO_CLAUSE,
+    FD_RESTRICTINFO_ORCLAUSE,
+    FD_RESTRICTINFO_CLAUSE_RELIDS,
+    FD_RESTRICTINFO_REQUIRED_RELIDS,
+    FD_RESTRICTINFO_PSEUDOCONSTANT,
+    FD_RESTRICTINFO_IS_PUSHED_DOWN,
+    FD_RESTRICTINFO_CAN_JOIN,
+    FD_RESTRICTINFO_NORM_SELEC,
+];
+const VAR_FIELDS_FIELDS: [u16; 7] = [
+    FD_VAR_VARNO,
+    FD_VAR_VARATTNO,
+    FD_VAR_VARLEVELSUP,
+    FD_VAR_VARTYPE,
+    FD_VAR_VARCOLLID,
+    FD_VAR_VARTYPMOD,
+    FD_VAR_VARNULLINGRELS,
+];

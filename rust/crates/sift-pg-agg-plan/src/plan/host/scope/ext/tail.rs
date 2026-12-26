@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::{alloc_bytes, read_fields, scalar_op, unary_ast};
 
 pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match op {
@@ -11,10 +12,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 td.p[0] = a.p[0];
                 td.i[0] = in_u(2) as i64;
                 ap_q(11, &mut td);
-                let mut ti = SiftApArgs::default();
-                ti.u[0] = 0;
-                ti.u[1] = td.u[0];
-                ap_op(101, &mut ti)?;
+                let ti = scalar_op(101, &[0, td.u[0]])?;
                 let (attlen, byval, align) = (ti.i[0], ti.u[0] != 0, ti.u[1] as u8);
                 let n = in_u(1) as usize;
                 let mut elem = 0usize;
@@ -43,51 +41,36 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
             5 => {
                 let p = a.p[0];
                 let in_u = |i: usize| -> u64 { unsafe { *a.p[2].cast::<u64>().add(i) } };
-                let [rt, fact, lf, ix, irel, rid, it, bk] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_SCOPEPLAN_ROOT,
-                        FD_SCOPEPLAN_FACT,
-                        FD_SCOPEPLAN_LEAF,
-                        FD_SCOPEPLAN_INDEX,
-                        FD_SCOPEPLAN_IREL,
-                        FD_SCOPEPLAN_SPEC_RELID,
-                        FD_SCOPEPLAN_SPEC_IS_TABLE,
-                        FD_SCOPEPLAN_SPEC_BY_KEY,
-                    ],
+                    rt = FD_SCOPEPLAN_ROOT,
+                    fact = FD_SCOPEPLAN_FACT,
+                    lf = FD_SCOPEPLAN_LEAF,
+                    ix = FD_SCOPEPLAN_INDEX,
+                    irel = FD_SCOPEPLAN_IREL,
+                    rid = FD_SCOPEPLAN_SPEC_RELID,
+                    it = FD_SCOPEPLAN_SPEC_IS_TABLE,
+                    bk = FD_SCOPEPLAN_SPEC_BY_KEY
                 );
                 let ta = if it != 0 && lf != 0 {
                     tfn(25, sift_agg_table_attnos as *mut c_void, &[rt, lf, fact])?
                 } else {
                     0
                 };
-                let f = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    struct_size(SZ_AGGPLAN),
-                    0,
-                    0,
-                )?;
-                fd_set_batch(
-                    f,
-                    [
-                        (FD_AGGPLAN_ROOT, rt),
-                        (FD_AGGPLAN_REL, fact),
-                        (FD_AGGPLAN_OUT, in_u(1)),
-                        (FD_AGGPLAN_RELID, rid),
-                    ],
-                );
-                fd_set_batch(
-                    f,
-                    [
-                        (FD_AGGPLAN_INDEX, ix),
-                        (FD_AGGPLAN_TAB_ATT, ta),
-                        (FD_AGGPLAN_TAB_ATT, ta),
-                        (FD_AGGPLAN_TAB_ATT, ta),
-                    ],
-                );
+                let f = alloc_bytes(1, struct_size(SZ_AGGPLAN))?;
+                let init_fact = || {
+                    fd_set_batch(
+                        f,
+                        [
+                            (FD_AGGPLAN_ROOT, rt),
+                            (FD_AGGPLAN_REL, fact),
+                            (FD_AGGPLAN_OUT, in_u(1)),
+                            (FD_AGGPLAN_RELID, rid),
+                        ],
+                    );
+                    fd_set_batch(f, [(FD_AGGPLAN_INDEX, ix), (FD_AGGPLAN_TAB_ATT, ta)]);
+                };
+                init_fact();
                 let mut ok = tfn(
                     3,
                     sift_agg_compile_fact_source as *mut c_void,
@@ -104,24 +87,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         unsafe {
                             ptr::write_bytes(f.cast::<u8>(), 0, struct_size(SZ_AGGPLAN) as usize)
                         };
-                        fd_set_batch(
-                            f,
-                            [
-                                (FD_AGGPLAN_ROOT, rt),
-                                (FD_AGGPLAN_REL, fact),
-                                (FD_AGGPLAN_OUT, in_u(1)),
-                                (FD_AGGPLAN_RELID, rid),
-                            ],
-                        );
-                        fd_set_batch(
-                            f,
-                            [
-                                (FD_AGGPLAN_INDEX, ix),
-                                (FD_AGGPLAN_TAB_ATT, ta),
-                                (FD_AGGPLAN_TAB_ATT, ta),
-                                (FD_AGGPLAN_TAB_ATT, ta),
-                            ],
-                        );
+                        init_fact();
                         let bound = if ix != 0 {
                             crate::plan::cte::cols_api::plan_index_rs(p2u(f), irel)?;
                             true
@@ -129,16 +95,8 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             crate::plan::cte::cols_api::plan_table_rs(p2u(f), rid as u32)?
                         };
                         let ops = fd_get(f, FD_AGGPLAN_OPS);
-                        let jb = if ops != 0 {
-                            fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB)
-                        } else {
-                            0
-                        };
-                        let ur = if jb != 0 {
-                            fd_get(u2p(jb), FD_SIFTJSONBOPS_UNNEST_RUN)
-                        } else {
-                            0
-                        };
+                        let jb = fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB);
+                        let ur = fd_get(u2p(jb), FD_SIFTJSONBOPS_UNNEST_RUN);
                         if bound
                             && ur != 0
                             && tfn(
@@ -148,11 +106,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             )? != 0
                         {
                             let ext = fd_get(fd_addr(f, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
-                            let ti = if ext != 0 {
-                                fd_get(u2p(ext), FD_SIFTAGGEXT_TEST_INITS)
-                            } else {
-                                0
-                            };
+                            let ti = fd_get(u2p(ext), FD_SIFTAGGEXT_TEST_INITS);
                             if ti == 0 {
                                 let ge = tfn(21, sift_agg_group_exprs_of as *mut c_void, &[rt])?;
                                 ok = tfn(
@@ -220,7 +174,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
             6 if a.i[0] == 0 => {
                 let mut ar = a.p[0];
                 if a.u[2] != 0 {
-                    ar = ast_op(20, ar, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                    ar = unary_ast(20, ar, 0)?.p[0];
                     fd_set(ar, FD_AGGREF_AGGFILTER, 0);
                 }
                 let mut k: u32 = 0;

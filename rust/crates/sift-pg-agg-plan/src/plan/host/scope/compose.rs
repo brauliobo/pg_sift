@@ -3,6 +3,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::hooks::sift_scope_fact_oid;
+use crate::plan::host::inlines::{alloc_bytes, guc_args, scalar_op, unary_ast};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -10,8 +11,8 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_op_raw, ap_q, arr_rw, ast_op, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, tfn,
+    SiftApArgs, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
+    tfn,
 };
 use crate::plan::host::fields::*;
 
@@ -100,21 +101,17 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if sub == 4 {
         let in_u = |i: usize| -> u64 { unsafe { *a.p[2].cast::<u64>().add(i) } };
         let ops = fd_get(a.p[0], FD_SCOPEPLAN_OPS);
-        let jb = if ops != 0 {
-            fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB)
-        } else {
-            0
-        };
+        let jb = fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB);
         if jb == 0 || fd_get(u2p(jb), FD_SIFTJSONBOPS_EXACT_VALUES) == 0 {
             a.u[0] = 0;
             return Ok(true);
         }
         let mut ex = a.p[1];
         if in_u(0) == 2 {
-            ex = ast_op(20, ex, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            ex = unary_ast(20, ex, 0)?.p[0];
             fd_set(ex, FD_COERCEVIAIO_RESULTTYPE, in_u(1));
         } else if in_u(0) == 3 {
-            ex = ast_op(20, ex, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            ex = unary_ast(20, ex, 0)?.p[0];
             fd_set_batch(
                 ex,
                 [
@@ -138,20 +135,16 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_agg_scope_candidate as *mut c_void,
                 &[p0, in_u(0), in_u(1)],
             )?,
-            1 => tfn(
-                1,
-                sift_agg_scope_index_usable as *mut c_void,
-                &[p0, in_u(0)],
-            )?,
+            1 => tfn(1, sift_agg_scope_index_usable as *mut _, &[p0, in_u(0)])?,
             2 => tfn(56, sift_agg_scope_count as *mut c_void, &[p0])?,
             3 => tfn(
                 1,
-                sift_agg_scope_compile_member_rollup as *mut c_void,
+                sift_agg_scope_compile_member_rollup as *mut _,
                 &[p0, in_u(0)],
             )?,
             4 => tfn(
                 1,
-                sift_agg_scope_out_float_sum_has_nan as *mut c_void,
+                sift_agg_scope_out_float_sum_has_nan as *mut _,
                 &[p0, in_u(0)],
             )?,
             5 => tfn(56, sift_agg_scope_const_keys as *mut c_void, &[p0])?,
@@ -159,18 +152,14 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             7 => tfn(21, sift_agg_scope_spec_pack as *mut c_void, &[p0])?,
             8 => tfn(21, sift_agg_scope_spec_unpack as *mut c_void, &[p0])?,
             9 => unsafe { sift_agg_scope_why_subselect as usize as u64 },
-            10 => tfn(
-                407,
-                sift_agg_scope_union_key_col as *mut c_void,
-                &[p0, in_u(0)],
-            )?,
+            10 => tfn(407, sift_agg_scope_union_key_col as *mut _, &[p0, in_u(0)])?,
             11 => tfn(0, sift_agg_join_has_custom_path as *mut c_void, &[p0])?,
             12 => tfn(
                 43,
                 sift_agg_normal_cost as *mut c_void,
                 &[p0, (-1.0f64).to_bits()],
             )?,
-            13 => tfn(273, sift_agg_scope_join_cost as *mut c_void, &[p0, in_u(0)])?,
+            13 => tfn(273, sift_agg_scope_join_cost as *mut _, &[p0, in_u(0)])?,
             14 => tfn(
                 141,
                 sift_agg_dim_cost as *mut c_void,
@@ -336,8 +325,7 @@ fn fd_addr_p(p: *mut c_void, id: u16) -> *mut c_void {
 fn op_305(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] == 3 && a.i[0] == 3 {
         let cx = if a.p[0].is_null() {
-            let mut g0 = SiftApArgs::default();
-            ap_q(10, &mut g0);
+            let g0 = guc_args(0);
             g0.p[0]
         } else {
             a.p[0]
@@ -371,20 +359,13 @@ fn op_305(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             false,
             0,
         );
-        let mut s = SiftApArgs::default();
-        s.u[0] = 8;
-        s.u[1] = a.u[1];
-        s.u[2] = opf;
-        ap_op(102, &mut s)?;
+        let s = scalar_op(102, &[8, a.u[1], opf])?;
         let mut td = SiftApArgs::default();
         td.u[0] = 10;
         td.p[0] = a.p[0];
         td.i[0] = a.i[0] + 1;
         ap_q(11, &mut td);
-        let mut bt = SiftApArgs::default();
-        bt.u[0] = 1;
-        bt.u[1] = td.u[0];
-        ap_op(101, &mut bt)?;
+        let bt = scalar_op(101, &[1, td.u[0]])?;
         a.u[0] = (s.u[0] & 0xFFFF) | ((bt.u[0] & 0xFFFF_FFFF) << 32);
         return Ok(true);
     }
@@ -421,8 +402,7 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 tys.len() as u64,
             ],
         )?;
-        let mut g0 = SiftApArgs::default();
-        ap_q(10, &mut g0);
+        let g0 = guc_args(0);
         *a = SiftApArgs::default().with_p(&[raw, sql, stmt, u2p(sr), u2p(sd), g0.p[0]]);
         return Ok(true);
     }
@@ -474,25 +454,9 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 tfn(32, add_var, &[p2u(p), p2u(a.p[2])])?;
             }
         } else {
-            let bc = crate::plan::host::client::mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                crate::plan::host::client::struct_size(SZ_SIFTAGGCOL),
-                0,
-                0,
-            )?;
+            let bc = alloc_bytes(1, crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?;
             let sc = if !a.p[2].is_null() {
-                crate::plan::host::client::mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    crate::plan::host::client::struct_size(SZ_SIFTAGGCOL),
-                    0,
-                    0,
-                )?
+                alloc_bytes(1, crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?
             } else {
                 ptr::null_mut()
             };

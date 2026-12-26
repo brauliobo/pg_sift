@@ -157,11 +157,13 @@ fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError
 
     loop {
         let mut pa = CoreAArgs::default();
-        pa.w[0] = 7;
-        pa.s[0] = 8;
-        pa.b[2] = true;
-        pa.p[0] = node;
-        pa.p[1] = st.child;
+        crate::plan::host::inlines::pack!(
+            pa,
+            w = [7],
+            s = [8],
+            b[2] = [true],
+            p = [node, st.child]
+        );
         ca_op(35, &mut pa)?;
         let row = pa.p[2];
         let mut chk = CoreAArgs::default();

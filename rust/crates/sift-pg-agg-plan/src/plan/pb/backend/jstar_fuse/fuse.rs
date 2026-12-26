@@ -1,25 +1,22 @@
 #![allow(unused_imports)]
 use super::*;
+use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op};
 
 pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
-            let [s0, l0, k0] = fd_batch(
+            read_fields!(
                 a.p[0],
-                [
-                    FD_SIFTAGGFUSEARM_SPEC,
-                    FD_SIFTAGGFUSEARM_LEAD_ATT,
-                    FD_SIFTAGGFUSEARM_KEY_SET_N,
-                ],
+                s0 = FD_SIFTAGGFUSEARM_SPEC,
+                l0 = FD_SIFTAGGFUSEARM_LEAD_ATT,
+                k0 = FD_SIFTAGGFUSEARM_KEY_SET_N
             );
-            let [s1, l1, k1] = fd_batch(
+            read_fields!(
                 a.p[1],
-                [
-                    FD_SIFTAGGFUSEARM_SPEC,
-                    FD_SIFTAGGFUSEARM_LEAD_ATT,
-                    FD_SIFTAGGFUSEARM_KEY_SET_N,
-                ],
+                s1 = FD_SIFTAGGFUSEARM_SPEC,
+                l1 = FD_SIFTAGGFUSEARM_LEAD_ATT,
+                k1 = FD_SIFTAGGFUSEARM_KEY_SET_N
             );
             let [q0, e0] = fd_batch(u2p(s0), [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_EXT]);
             let [q1, e1] = fd_batch(u2p(s1), [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_EXT]);
@@ -43,13 +40,11 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 sift_store_ops_for_oid as *mut c_void,
                 &[rid, u64::from(tb)],
             )?);
-            let [np, iq, jq] = fd_batch(
+            read_fields!(
                 sp,
-                [
-                    FD_SIFTAGGSPEC_NPARTS,
-                    FD_SIFTAGGSPEC_INDEXQUAL,
-                    FD_SIFTAGGSPEC_JSONQUAL,
-                ],
+                np = FD_SIFTAGGSPEC_NPARTS,
+                iq = FD_SIFTAGGSPEC_INDEXQUAL,
+                jq = FD_SIFTAGGSPEC_JSONQUAL
             );
             let la = if np > 0 {
                 0
@@ -108,16 +103,11 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let _ = op_e(1, 10, ap)?;
         }
         3 => {
-            ap.u[0] = 17;
-            ap.p[0] = a.p[0];
-            ap_op(106, &mut ap)?;
+            host_op!(ap, 106, u = [17], p = [a.p[0]])?;
             a.p[0] = ap.p[0];
         }
         4 => {
-            let mut ta = SiftApArgs::default();
-            ta.u[0] = 11;
-            ta.u[1] = fd_get(a.p[0], FD_CONST_CONSTVALUE);
-            ap_op(106, &mut ta)?;
+            let ta = scalar_op(106, &[11, fd_get(a.p[0], FD_CONST_CONSTVALUE)])?;
             let tz = tfn(21, sift_agg_resolve_tz as *mut c_void, &[p2u(ta.p[0])])?;
             a.u[0] = u64::from(tz != 0 && tfn(0, zone_is_utc as *mut c_void, &[tz])? != 0);
         }
@@ -142,9 +132,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
         }
         7 => {
-            ap.p[0] = a.p[0];
-            ap.u[2] = a.u[1];
-            ap.u[3] = a.u[2];
+            pack!(ap, p = [a.p[0]], u[2] = [a.u[1], a.u[2]]);
             let _ = op_e(0, 8, ap)?;
         }
         8 => {
@@ -156,14 +144,11 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         9 => {
             ap.p = a.p;
-            ap.u[2] = a.u[1];
-            ap.u[3] = a.u[2];
-            ap.u[4] = a.u[3];
+            pack!(ap, u[2] = [a.u[1], a.u[2], a.u[3]]);
             let _ = op_e(0, 2, ap)?;
         }
         10 => {
-            ap.u[2] = a.u[1];
-            ap.d[0] = a.d[0];
+            pack!(ap, u[2] = [a.u[1]], d = [a.d[0]]);
             let _ = op_e(0, 3, ap)?;
         }
         11 => {
@@ -176,13 +161,11 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 0,
                 0,
             )?;
-            let [sk, na, uk] = fd_batch(
+            read_fields!(
                 a.p[0],
-                [
-                    FD_SIFTAGGFUSECOHORT_SAME_KEYS,
-                    FD_SIFTAGGFUSECOHORT_NARMS,
-                    FD_SIFTAGGFUSECOHORT_UNION_KEYS_N,
-                ],
+                sk = FD_SIFTAGGFUSECOHORT_SAME_KEYS,
+                na = FD_SIFTAGGFUSECOHORT_NARMS,
+                uk = FD_SIFTAGGFUSECOHORT_UNION_KEYS_N
             );
             *a = SiftPbLeafArgs::default()
                 .with_p(&[cx])
@@ -274,12 +257,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let opf = rel_opf(rl, s_ix == 0, la, ty)?;
             let ono = if opf != 0 {
                 let mut om = SiftApArgs::default();
-                om.u[0] = 10;
-                om.u[1] = opf;
-                om.u[2] = ty;
-                om.u[3] = ty;
-                om.i[0] = 3;
-                ap_op(102, &mut om)?;
+                host_op!(om, 102, u = [10, opf, ty, ty], i = [3])?;
                 om.u[0]
             } else {
                 0
@@ -287,29 +265,23 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             if ono == 0 {
                 return Ok(());
             }
-            let mut ti = SiftApArgs::default();
-            ti.u[0] = 0;
-            ti.u[1] = ty;
-            ap_op(101, &mut ti)?;
+            let ti = scalar_op(101, &[0, ty])?;
             let mut ca = SiftApArgs::default();
-            ca.u[0] = 2;
-            ca.p[0] = el.as_mut_ptr().cast();
-            ca.u[1] = ty;
-            ca.i[0] = un as i64;
-            ca.i[1] = ti.i[0];
-            ca.u[2] = ti.u[0] | (ti.u[1] << 8);
-            ap_op(107, &mut ca)?;
+            host_op!(
+                ca,
+                107,
+                u = [2, ty, ti.u[0] | (ti.u[1] << 8)],
+                p = [el.as_mut_ptr().cast()],
+                i = [un as i64, ti.i[0]]
+            )?;
             let mut va = SiftApArgs::default();
-            va.u[0] = 1;
-            va.u[1] = sift_pg_sys::pg_layout().index_var as u32 as u64;
-            va.u[2] = ty;
-            va.i[0] = la;
-            va.i[1] = -1;
+            pack!(
+                va,
+                u = [1, sift_pg_sys::pg_layout().index_var as u32 as u64, ty],
+                i = [la, -1]
+            );
             let mv = make_node_op(&mut va)?;
-            let mut aty = SiftApArgs::default();
-            aty.u[0] = 1;
-            aty.u[1] = ty;
-            ap_op(101, &mut aty)?;
+            let aty = scalar_op(101, &[1, ty])?;
             let mut mc = SiftApArgs::default();
             mc.u[0] = 2;
             mc.u[1] = aty.u[2];
@@ -317,12 +289,9 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             mc.i[0] = -1;
             mc.i[1] = -1;
             let arr_c = make_node_op(&mut mc)?;
-            let mut oa = SiftApArgs::default();
-            oa.u[0] = 4;
-            oa.u[1] = ono;
-            ap_op(102, &mut oa)?;
+            let oa = scalar_op(102, &[4, ono])?;
             let mut saa = SiftApArgs::default();
-            saa.u[1] = 18;
+            pack!(saa, u[1] = [18]);
             let sa = make_node_op(&mut saa)?;
             fd_set_batch(
                 sa,

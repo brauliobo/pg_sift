@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::{guc_args, host_op, new_node, pack, read_fields};
 
 pub fn jpg_complex_part(
     op: u32,
@@ -18,26 +19,21 @@ pub fn jpg_complex_part(
                     1 => u2p(list_ptr(u2p(a), (b as i64) - 1)),
                     2 => u2p(a),
                     _ => {
-                        ap.u[0] = 3;
-                        ap.p[0] = u2p(a);
-                        ap.u[1] = b;
-                        ap_op(201, &mut ap)?;
+                        host_op!(ap, 201, u = [3, b], p = [u2p(a)])?;
                         ap.p[0]
                     }
                 };
                 if c == 0 {
-                    let [rk, inh, lat, sr, sq, ts, rkd, rid] = fd_batch(
+                    read_fields!(
                         rte,
-                        [
-                            FD_RANGETBLENTRY_RTEKIND,
-                            FD_RANGETBLENTRY_INH,
-                            FD_RANGETBLENTRY_LATERAL,
-                            FD_RANGETBLENTRY_SELF_REFERENCE,
-                            FD_RANGETBLENTRY_SECURITYQUALS,
-                            FD_RANGETBLENTRY_TABLESAMPLE,
-                            FD_RANGETBLENTRY_RELKIND,
-                            FD_RANGETBLENTRY_RELID,
-                        ],
+                        rk = FD_RANGETBLENTRY_RTEKIND,
+                        inh = FD_RANGETBLENTRY_INH,
+                        lat = FD_RANGETBLENTRY_LATERAL,
+                        sr = FD_RANGETBLENTRY_SELF_REFERENCE,
+                        sq = FD_RANGETBLENTRY_SECURITYQUALS,
+                        ts = FD_RANGETBLENTRY_TABLESAMPLE,
+                        rkd = FD_RANGETBLENTRY_RELKIND,
+                        rid = FD_RANGETBLENTRY_RELID
                     );
                     let clvl = fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP);
                     out = [
@@ -79,25 +75,13 @@ pub fn jpg_complex_part(
             3 => {
                 let p = u2p(a);
                 let (code, sub, scan) = jpg_path_tag_and_sub(p);
-                let [pi, par, ps, pa, pk, ptype] = fd_batch(
-                    p,
-                    [
-                        FD_PATH_PARAM_INFO,
-                        FD_PATH_PARENT,
-                        FD_PATH_PARALLEL_SAFE,
-                        FD_PATH_PARALLEL_AWARE,
-                        FD_PATH_PATHKEYS,
-                        FD_PATH_PATHTYPE,
-                    ],
-                );
+                let [pi, par, ps, pa, pk, ptype] = fd_batch(p, PATH_PROPERTIES_FIELDS);
                 let rok = if par != 0 {
                     fd_get(u2p(par), FD_RELOPTINFO_RELOPTKIND)
                 } else {
                     99
                 };
-                let mut g6 = SiftApArgs::default();
-                g6.u[0] = 6;
-                ap_q(10, &mut g6);
+                let g6 = guc_args(6);
                 let is_upper = par != 0 && (rok == 4 || rok == 5); // RELOPT_UPPER_REL / OTHER_UPPER_REL
                 out = [
                     code | (u64::from(scan) << 8)
@@ -169,69 +153,58 @@ pub fn jpg_complex_part(
         },
         505 => match c {
             0 => {
-                ap.u[0] = 4;
-                ap.p[0] = u2p(b);
-                ap.p[1] = u2p(a);
-                ap.i[0] = i64::from(g(0) == 0);
-                ap_op(105, &mut ap)?;
+                host_op!(
+                    ap,
+                    105,
+                    u = [4],
+                    p = [u2p(b), u2p(a)],
+                    i = [i64::from(g(0) == 0)]
+                )?;
                 out = [ap.d[0].to_bits(), ap.d[1].to_bits(), 0, 0];
             }
             1 => {
-                ap.u[0] = 6;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(b);
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [6], p = [u2p(a), u2p(b)])?;
                 out = [ap.u[0], ap.i[0] as u64, 0, 0];
             }
             2 => {
-                ap.u[0] = 5;
-                ap.u[1] = a;
-                ap_op(105, &mut ap)?;
+                host_op!(ap, 105, u = [5, a])?;
                 out[0] = ap.d[0].to_bits();
             }
             3 => {
-                let [tc, rw, ptg] = fd_batch(
+                read_fields!(
                     u2p(b),
-                    [FD_PATH_TOTAL_COST, FD_PATH_ROWS, FD_PATH_PATHTARGET],
+                    tc = FD_PATH_TOTAL_COST,
+                    rw = FD_PATH_ROWS,
+                    ptg = FD_PATH_PATHTARGET
                 );
-                let w = if ptg != 0 {
-                    fd_get(u2p(ptg), FD_PATHTARGET_WIDTH)
-                } else {
-                    0
-                };
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
-                ap.u[0] = 14;
-                ap.p[0] = u2p(a);
-                ap.d[0] = f64::from_bits(tc);
-                ap.d[1] = f64::from_bits(rw);
-                ap.i[0] = w as i64;
-                ap.d[2] = 0.0;
-                ap.i[1] = g0.i[0];
-                ap.d[3] = -1.0;
-                ap_op(200, &mut ap)?;
+                let w = fd_get(u2p(ptg), FD_PATHTARGET_WIDTH);
+                let g0 = guc_args(0);
+                host_op!(
+                    ap,
+                    200,
+                    u = [14],
+                    p = [u2p(a)],
+                    d = [f64::from_bits(tc), f64::from_bits(rw), 0.0, -1.0],
+                    i = [w as i64, g0.i[0]]
+                )?;
                 out[0] = ap.d[1].to_bits();
             }
             4 => {
-                ap.u[0] = 1;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(b);
-                ap.p[2] = inp.as_ptr().cast_mut().cast();
-                ap_op(202, &mut ap)?;
+                host_op!(
+                    ap,
+                    202,
+                    u = [1],
+                    p = [u2p(a), u2p(b), inp.as_ptr().cast_mut().cast()]
+                )?;
             }
             5 => {
                 let m = join_cb(17 + b)?;
                 let cp = if b == 0 {
-                    ap.u[0] = 0;
-                    ap.u[1] = 21; // CustomPath
+                    pack!(ap, u = [0, 21]);
                     let cp = make_node_op(&mut ap)?;
-                    let mut g6 = SiftApArgs::default();
-                    g6.u[0] = 6;
-                    ap_q(10, &mut g6);
+                    let g6 = guc_args(6);
                     let mut ca = SiftApArgs::default();
-                    ca.u[0] = 2;
-                    ca.d[0] = f64::from_bits(g(2));
-                    ap_op(105, &mut ca)?;
+                    host_op!(ca, 105, u = [2], d = [f64::from_bits(g(2))])?;
                     let rt = fd_get(u2p(a), FD_RELOPTINFO_RELTARGET);
                     fd_set_batch(
                         cp,
@@ -275,11 +248,7 @@ pub fn jpg_complex_part(
                 };
                 if inp.len() >= 6 && (g(5) as i64) >= 0 {
                     let mut da = SiftApArgs::default();
-                    da.u[0] = 3;
-                    da.i[0] = 3;
-                    da.p[0] = cp;
-                    da.i[1] = g(5) as i64;
-                    ap_op(202, &mut da)?;
+                    host_op!(da, 202, u = [3], i = [3, g(5) as i64], p = [cp])?;
                 }
                 let mut fa = SiftApArgs::default();
                 fa.u[0] = 6;
@@ -291,18 +260,15 @@ pub fn jpg_complex_part(
             }
             6 => {
                 let m = join_cb(21 + b)?;
-                ap.u[0] = 0;
-                ap.u[1] = 22; // CustomScan
-                let cs = make_node_op(&mut ap)?;
-                fd_set_batch(
-                    cs,
+                let cs = new_node(
+                    22,
                     [
                         (FD_PLAN_TARGETLIST, g(0)),
                         (FD_PLAN_QUAL, g(1)),
                         (FD_CUSTOMSCAN_FLAGS, g(2) & 0xFFFF_FFFF),
                         (FD_CUSTOMSCAN_CUSTOM_PLANS, g(3)),
                     ],
-                );
+                )?;
                 fd_set_batch(
                     cs,
                     [
@@ -315,52 +281,38 @@ pub fn jpg_complex_part(
                 out[0] = p2u(cs);
             }
             _ => {
-                ap.u[0] = 2;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(b);
-                ap.p[2] = inp.as_ptr().cast_mut().cast();
-                ap.i[0] = inp.len() as i64;
-                ap_op(202, &mut ap)?;
+                host_op!(
+                    ap,
+                    202,
+                    u = [2],
+                    p = [u2p(a), u2p(b), inp.as_ptr().cast_mut().cast()],
+                    i = [inp.len() as i64]
+                )?;
             }
         },
         506 => match c {
             0 => {
-                ap.u[0] = 3;
-                ap.p[0] = u2p(a);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [3], p = [u2p(a)])?;
                 out = [p2u(ap.p[0]), ap.u[0], 0, 0];
             }
             1 => {
-                ap.u[0] = 17;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(b);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [17], p = [u2p(a), u2p(b)])?;
                 out = [ap.u[0], ap.u[1], 0, 0];
             }
             2 => {
-                ap.u[0] = 15;
-                ap.p[0] = u2p(a);
-                ap.i[0] = b as i64;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [15], p = [u2p(a)], i = [b as i64])?;
                 out = [ap.u[0], ap.u[1], 0, 0];
             }
             3 => {
-                ap.u[0] = 14;
-                ap.p[0] = u2p(a);
-                ap.i[0] = i64::from(b != 0);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [14], p = [u2p(a)], i = [i64::from(b != 0)])?;
                 out = [p2u(ap.p[0]), p2u(ap.p[1]), p2u(ap.p[2]), ap.u[1]];
             }
             4 => {
-                ap.u[0] = 18;
-                ap.p[0] = u2p(a);
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [18], p = [u2p(a)])?;
                 out = [p2u(ap.p[0]), ap.u[0], 0, 0];
             }
             5 => {
-                ap.u[0] = 6;
-                ap.u[1] = a;
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [6, a])?;
                 out = [p2u(ap.p[0]), ap.u[0], 0, 0];
             }
             6 => {
@@ -371,9 +323,7 @@ pub fn jpg_complex_part(
                 out[0] = p2u(ap.p[0]);
             }
             7 => {
-                ap.u[0] = 5;
-                ap.p[0] = u2p(a);
-                ap_op(406, &mut ap)?;
+                host_op!(ap, 406, u = [5], p = [u2p(a)])?;
                 out = [
                     ap.d[0].to_bits(),
                     ap.d[1].to_bits(),
@@ -449,33 +399,20 @@ pub fn jpg_complex_part(
             }
             3 => {
                 let (mut open, mut scan) = (0.0f64, 0.0f64);
+                let op = p2u((&raw mut open).cast());
+                let sc = p2u((&raw mut scan).cast());
+                let [x, y, z] = core::array::from_fn(g);
                 if g(3) == 0 {
                     try_fn(
                         137,
-                        ext::sift_agg_agg_cost as *const () as *mut c_void,
-                        &[
-                            a,
-                            b,
-                            g(0),
-                            g(1),
-                            g(2),
-                            p2u((&raw mut open).cast()),
-                            p2u((&raw mut scan).cast()),
-                        ],
+                        ext::sift_agg_agg_cost as *mut c_void,
+                        &[a, b, x, y, z, op, sc],
                     )?;
                 } else {
                     try_fn(
                         119,
-                        ext::sift_agg_table_spec_cost as *const () as *mut c_void,
-                        &[
-                            a,
-                            b,
-                            g(0),
-                            g(1),
-                            g(2),
-                            p2u((&raw mut open).cast()),
-                            p2u((&raw mut scan).cast()),
-                        ],
+                        ext::sift_agg_table_spec_cost as *mut c_void,
+                        &[a, b, x, y, z, op, sc],
                     )?;
                 }
                 out = [open.to_bits(), scan.to_bits(), 0, 0];
@@ -499,12 +436,13 @@ pub fn jpg_complex_part(
                 out = [d, u64::from(bf), 0, 0];
             }
             6 => {
-                ap.u[0] = 11;
-                ap.p[0] = u2p(a);
-                ap.i[0] = b as i64;
-                ap.i[1] = g(0) as i64;
-                ap.u[1] = g(1);
-                ap_op(406, &mut ap)?;
+                host_op!(
+                    ap,
+                    406,
+                    u = [11, g(1)],
+                    p = [u2p(a)],
+                    i = [b as i64, g(0) as i64]
+                )?;
                 out = [ap.u[0], ap.u[1], ap.u[2], 0];
             }
             7 => {
@@ -524,10 +462,7 @@ pub fn jpg_complex_part(
                 if ops != 0 {
                     let [z, sc] = fd_batch(u2p(ops), [FD_SIFTSTOREOPS_ZONE, FD_SIFTSTOREOPS_SCOPE]);
                     let mut ea = SiftApArgs::default();
-                    ea.u[0] = 6;
-                    ea.u[1] = 100;
-                    ea.p[0] = u2p(ops);
-                    ap_op(405, &mut ea)?;
+                    host_op!(ea, 405, u = [6, 100], p = [u2p(ops)])?;
                     let has_rk = ((ea.u[0] >> 6) & 1) != 0;
                     let has_conn = fd_get(u2p(ops), FD_SIFTSTOREOPS_CONN) != 0;
                     let _ = sc;
@@ -569,8 +504,7 @@ pub fn jpg_complex_part(
                     } else {
                         3
                     };
-                    ap.p[2] = inp.as_ptr().cast_mut().cast();
-                    ap_op(406, &mut ap)?;
+                    host_op!(ap, 406, p[2] = [inp.as_ptr().cast_mut().cast()])?;
                     if b == 0 {
                         out = [ap.i[0] as u64, ap.u[0], 0, 0];
                     } else if b == 1 {
@@ -609,3 +543,12 @@ pub fn jpg_complex_part(
     let _ = bms_q;
     Ok(out)
 }
+
+const PATH_PROPERTIES_FIELDS: [u16; 6] = [
+    FD_PATH_PARAM_INFO,
+    FD_PATH_PARENT,
+    FD_PATH_PARALLEL_SAFE,
+    FD_PATH_PARALLEL_AWARE,
+    FD_PATH_PATHKEYS,
+    FD_PATH_PATHTYPE,
+];

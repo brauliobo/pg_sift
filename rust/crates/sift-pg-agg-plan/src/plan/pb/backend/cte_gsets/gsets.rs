@@ -3,6 +3,9 @@
 use super::*;
 use crate::plan::host::client::pull_vars;
 use crate::plan::host::client::{list_length, list_ptr, read};
+use crate::plan::host::inlines::{
+    alloc_bytes, copy_string, host_op, read_fields, scalar_op, unary_ast,
+};
 
 pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -14,9 +17,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )
         }
         1 => {
-            ap.u[0] = 14;
-            ap.u[1] = a.u[1];
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [14, a.u[1]])?;
             a.p[0] = u2p(tfn(
                 26,
                 deparse_context_for as *mut c_void,
@@ -31,10 +32,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             td.p[0] = b;
             ap_q(11, &mut td);
             let mut r1 = SiftApArgs::default();
-            r1.u[0] = 1;
-            r1.p[0] = b;
-            r1.i[0] = 1;
-            ap_op(304, &mut r1)?;
+            host_op!(r1, 304, u = [1], p = [b], i = [1])?;
             let is_ix = !r1.p[0].is_null();
             let ho = if is_ix { r1.u[3] } else { td.u[4] };
             let hat = if at <= 0 || at > td.u[0] as i64 {
@@ -49,11 +47,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
             let mut an = SiftApArgs::default();
-            an.u[0] = 13;
-            an.u[1] = ho;
-            an.i[0] = hat;
-            an.u[2] = 1;
-            ap_op(103, &mut an)?;
+            host_op!(an, 103, u = [13, ho, 1], i = [hat])?;
             let mut ta = SiftApArgs::default();
             ta.u[0] = 10;
             ta.p[0] = b;
@@ -69,10 +63,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             td.p[0] = a.p[0];
             ap_q(11, &mut td);
             let mut r1 = SiftApArgs::default();
-            r1.u[0] = 1;
-            r1.p[0] = a.p[0];
-            r1.i[0] = 1;
-            ap_op(304, &mut r1)?;
+            host_op!(r1, 304, u = [1], p = [a.p[0]], i = [1])?;
             let mut cx = AdviceCtx {
                 base: a.p[0],
                 natts: td.u[0] as i64,
@@ -80,7 +71,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 remap: is3,
                 valid: true,
             };
-            let exp = ast_op(24, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            let exp = unary_ast(24, a.p[1], 0)?.p[0];
             let mut st = SiftStatus::Ok;
             let mut eb = SiftErrBuf::default();
             // SAFETY: `advice_qual_mut` runs through `ap_op(5, ...)` (`SIFT_HOST_TRY`).
@@ -107,11 +98,12 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 for i in 0..list_length(vs) as i64 {
                     let v = u2p(list_ptr(vs, i));
                     let mut an_a = SiftApArgs::default();
-                    an_a.u[0] = 13;
-                    an_a.u[1] = a.u[1];
-                    an_a.i[0] = read::var_attno(v as u64) as i64;
-                    an_a.u[2] = 1;
-                    ap_op(103, &mut an_a)?;
+                    host_op!(
+                        an_a,
+                        103,
+                        u = [13, a.u[1], 1],
+                        i = [read::var_attno(v as u64) as i64]
+                    )?;
                     if !an_a.p[0].is_null() {
                         vn = an_a.p[0];
                         break;
@@ -122,10 +114,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.p[1] = vn;
         }
         5 => {
-            ap.u[0] = 6;
-            ap.u[1] = a.u[1];
-            ap.i[0] = 2;
-            ap_op(104, &mut ap)?;
+            host_op!(ap, 104, u = [6, a.u[1]], i = [2])?;
             a.p[0] = ap.p[0];
         }
         6 => {
@@ -141,16 +130,10 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [rt, rl] = fd_batch(p, [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
             let [dm_id, bri] = fd_batch(dm, [FD_RELOPTINFO_RELID, FD_RELOPTINFO_BASERESTRICTINFO]);
             let mut rta = SiftApArgs::default();
-            rta.u[0] = 3;
-            rta.p[0] = u2p(rt);
-            rta.u[1] = dm_id;
-            ap_op(201, &mut rta)?;
+            host_op!(rta, 201, u = [3, dm_id], p = [u2p(rt)])?;
             let dm_rte = rta.p[0];
             let mut rtb = SiftApArgs::default();
-            rtb.u[0] = 3;
-            rtb.p[0] = u2p(rt);
-            rtb.u[1] = read::relopt_relid(rl);
-            ap_op(201, &mut rtb)?;
+            host_op!(rtb, 201, u = [3, read::relopt_relid(rl)], p = [u2p(rt)])?;
             let tb = fd_get(rtb.p[0], FD_RANGETBLENTRY_RELID);
             let (fa, mb) = (a.i[0], a.i[1]);
             let mut ky = 0i64;
@@ -178,25 +161,16 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 if node_tags(vl, false).1 != 7 || read::const_isnull(vl as u64) != 0 {
                     continue;
                 }
-                let [vn, va, vt, vc] = fd_batch(
+                read_fields!(
                     v,
-                    [
-                        FD_VAR_VARNO,
-                        FD_VAR_VARATTNO,
-                        FD_VAR_VARTYPE,
-                        FD_VAR_VARCOLLID,
-                    ],
+                    vn = FD_VAR_VARNO,
+                    va = FD_VAR_VARATTNO,
+                    vt = FD_VAR_VARTYPE,
+                    vc = FD_VAR_VARCOLLID
                 );
                 if vn == dm_id && (va as i64) > 0 && (va as i64) != mb && key_ok(vt, vc)? {
-                    let mut of = SiftApArgs::default();
-                    of.u[0] = 7;
-                    of.u[1] = vt;
-                    ap_op(101, &mut of)?;
-                    let mut st = SiftApArgs::default();
-                    st.u[0] = 8;
-                    st.u[1] = on;
-                    st.u[2] = of.u[0];
-                    ap_op(102, &mut st)?;
+                    let of = scalar_op(101, &[7, vt])?;
+                    let st = scalar_op(102, &[8, on, of.u[0]])?;
                     if st.u[0] == 3 {
                         ky = va as i64;
                         break;
@@ -211,24 +185,19 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let gc = u2p(fd_get(u2p(parse), FD_QUERY_GROUPCLAUSE));
                 for i in 0..list_length(gc) as i64 {
                     let mut ga = SiftApArgs::default();
-                    ga.u[0] = 12;
-                    ga.p[0] = u2p(list_ptr(gc, i));
-                    ga.p[1] = u2p(ptl);
-                    ap_op(201, &mut ga)?;
+                    host_op!(ga, 201, u = [12], p = [u2p(list_ptr(gc, i)), u2p(ptl)])?;
                     let v = u2p(crate::plan::bridge::ast_helpers::plain_var_impl(p2u(
                         ga.p[0]
                     )));
                     if v.is_null() {
                         continue;
                     }
-                    let [vn, va, vt, vc] = fd_batch(
+                    read_fields!(
                         v,
-                        [
-                            FD_VAR_VARNO,
-                            FD_VAR_VARATTNO,
-                            FD_VAR_VARTYPE,
-                            FD_VAR_VARCOLLID,
-                        ],
+                        vn = FD_VAR_VARNO,
+                        va = FD_VAR_VARATTNO,
+                        vt = FD_VAR_VARTYPE,
+                        vc = FD_VAR_VARCOLLID
                     );
                     if vn == dm_id && (va as i64) > 0 && (va as i64) != mb && key_ok(vt, vc)? {
                         ky = va as i64;
@@ -246,19 +215,13 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             let dm_oid = read::rte_relid(dm_rte as u64);
             let mut at = SiftApArgs::default();
-            at.u[0] = 0;
-            at.u[1] = dm_oid;
-            at.i[0] = mb;
-            ap_op(103, &mut at)?;
+            host_op!(at, 103, u = [0, dm_oid], i = [mb])?;
             if !key_ok(at.u[0], at.u[1])? {
                 return Ok(());
             }
             let qid = |oid: u64| -> Result<String, SiftError> {
                 let mut x = SiftApArgs::default();
-                x.u[0] = 6;
-                x.u[1] = oid;
-                x.i[0] = 2;
-                ap_op(104, &mut x)?;
+                host_op!(x, 104, u = [6, oid], i = [2])?;
                 Ok(unsafe { CStr::from_ptr(x.p[0].cast()) }
                     .to_str()
                     .unwrap_or("")
@@ -266,14 +229,9 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
             let qatt = |oid: u64, att: i64| -> Result<String, SiftError> {
                 let mut x = SiftApArgs::default();
-                x.u[0] = 13;
-                x.u[1] = oid;
-                x.i[0] = att;
-                ap_op(103, &mut x)?;
+                host_op!(x, 103, u = [13, oid], i = [att])?;
                 let mut q = SiftApArgs::default();
-                q.u[0] = 4;
-                q.p[0] = x.p[0];
-                ap_op(7, &mut q)?;
+                host_op!(q, 7, u = [4], p = [x.p[0]])?;
                 Ok(unsafe { CStr::from_ptr(q.p[0].cast()) }
                     .to_str()
                     .unwrap_or("")
@@ -300,15 +258,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 qatt(tb, fa)?,
                 qls
             );
-            let sql_p = mem_op(
-                4,
-                sql.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-            )?;
+            let sql_p = copy_string(sql.as_ptr().cast_mut().cast())?;
             let rows = f64::from_bits(read::relopt_rows(rl)) as i64;
             tfn(
                 227,
@@ -324,10 +274,10 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         8 => a.u[0] = u64::from(crate::ile::safety_pred::query_one_row_impl(a.p[0])?),
         9 => a.u[0] = u64::from(crate::ile::safety_pred::node_may_raise_impl(a.p[0])?),
         10 => {
-            let sm = ast_op(20, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-            let pr = ast_op(20, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-            let c2 = ast_op(20, a.p[2], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-            let c3 = ast_op(20, a.p[3], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            let sm = unary_ast(20, a.p[0], 0)?.p[0];
+            let pr = unary_ast(20, a.p[1], 0)?.p[0];
+            let c2 = unary_ast(20, a.p[2], 0)?.p[0];
+            let c3 = unary_ast(20, a.p[3], 0)?.p[0];
             let te0 = u2p(list_q(
                 1,
                 u2p(read::agg_args(sm as u64)),
@@ -363,33 +313,7 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )?);
         }
         13 => {
-            let p = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                struct_size(SZ_AGGPLAN),
-                0,
-                0,
-            )?;
-            fd_set_batch(
-                p,
-                [
-                    (FD_AGGPLAN_ROOT, p2u(a.p[0])),
-                    (FD_AGGPLAN_REL, p2u(a.p[1])),
-                    (FD_AGGPLAN_OUT, p2u(a.p[2])),
-                    (FD_AGGPLAN_BATCH_OK, 1),
-                ],
-            );
-            fd_set_batch(
-                p,
-                [
-                    (FD_AGGPLAN_MEMBERS, u64::from(a.u[1] != 0)),
-                    (FD_AGGPLAN_NUMERIC_PATHS, 1),
-                    (FD_AGGPLAN_NUMERIC_PATHS, 1),
-                    (FD_AGGPLAN_NUMERIC_PATHS, 1),
-                ],
-            );
+            let p = new_plan(a, FD_AGGPLAN_BATCH_OK, FD_AGGPLAN_NUMERIC_PATHS)?;
             if tfn(
                 3,
                 sift_agg_plan_bind as *mut c_void,
@@ -437,25 +361,15 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 )? == 0
             {
                 let p = a.p[0];
-                let [rt, rl, out, mb, cpa] = fd_batch(
+                read_fields!(
                     p,
-                    [
-                        FD_AGGPLAN_ROOT,
-                        FD_AGGPLAN_REL,
-                        FD_AGGPLAN_OUT,
-                        FD_AGGPLAN_MEMBERS,
-                        FD_AGGPLAN_CHECK_PATH_AVG,
-                    ],
+                    rt = FD_AGGPLAN_ROOT,
+                    rl = FD_AGGPLAN_REL,
+                    out = FD_AGGPLAN_OUT,
+                    mb = FD_AGGPLAN_MEMBERS,
+                    cpa = FD_AGGPLAN_CHECK_PATH_AVG
                 );
-                let pp = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    struct_size(SZ_AGGPLAN),
-                    0,
-                    0,
-                )?;
+                let pp = alloc_bytes(1, struct_size(SZ_AGGPLAN))?;
                 fd_set_batch(
                     pp,
                     [
@@ -504,39 +418,15 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )?;
         }
         16 => {
-            let p = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                struct_size(SZ_AGGPLAN),
-                0,
-                0,
-            )?;
-            fd_set_batch(
-                p,
-                [
-                    (FD_AGGPLAN_ROOT, p2u(a.p[0])),
-                    (FD_AGGPLAN_REL, p2u(a.p[1])),
-                    (FD_AGGPLAN_OUT, p2u(a.p[2])),
-                    (FD_AGGPLAN_SCORE_OK, 1),
-                ],
-            );
-            fd_set_batch(
-                p,
-                [
-                    (FD_AGGPLAN_MEMBERS, u64::from(a.u[1] != 0)),
-                    (FD_AGGPLAN_NO_REWRITE, 1),
-                    (FD_AGGPLAN_NO_REWRITE, 1),
-                    (FD_AGGPLAN_NO_REWRITE, 1),
-                ],
-            );
+            let p = new_plan(a, FD_AGGPLAN_SCORE_OK, FD_AGGPLAN_NO_REWRITE)?;
             if !a.p[5].is_null() {
                 let mut ra = SiftApArgs::default();
-                ra.u[0] = 3;
-                ra.p[0] = a.p[0];
-                ra.u[1] = fd_get(a.p[1], FD_RELOPTINFO_RELID);
-                ap_op(201, &mut ra)?;
+                host_op!(
+                    ra,
+                    201,
+                    u = [3, fd_get(a.p[1], FD_RELOPTINFO_RELID)],
+                    p = [a.p[0]]
+                )?;
                 let rid = fd_get(ra.p[0], FD_RANGETBLENTRY_RELID);
                 let ops = tfn(27, sift_store_ops_for_oid as *mut c_void, &[rid, 1])?;
                 fd_set_batch(
@@ -544,7 +434,6 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     [
                         (FD_AGGPLAN_RELID, rid),
                         (FD_AGGPLAN_OPS, ops),
-                        (FD_AGGPLAN_IS_TABLE, 1),
                         (FD_AGGPLAN_IS_TABLE, 1),
                     ],
                 );
@@ -590,14 +479,12 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         18 => {
             let p = a.p[0];
-            let [rl, txt, tqs, tql] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_AGGPLAN_REL,
-                    FD_AGGPLAN_TEXT,
-                    FD_AGGPLAN_TEXT_QUERIES,
-                    FD_AGGPLAN_TEXT_QUALS,
-                ],
+                rl = FD_AGGPLAN_REL,
+                txt = FD_AGGPLAN_TEXT,
+                tqs = FD_AGGPLAN_TEXT_QUERIES,
+                tql = FD_AGGPLAN_TEXT_QUALS
             );
             let mut br = ptr::null_mut();
             let ix = if fd_get(u2p(rl), FD_RELOPTINFO_RELOPTKIND) == 0 {
@@ -645,9 +532,11 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         19 => {
             let p = a.p[0];
             let sp = fd_addr(p, FD_AGGPLAN_SPEC);
-            let [txt, tqs, xs] = fd_batch(
+            read_fields!(
                 p,
-                [FD_AGGPLAN_TEXT, FD_AGGPLAN_TEXT_QUERIES, FD_AGGPLAN_XSEED],
+                txt = FD_AGGPLAN_TEXT,
+                tqs = FD_AGGPLAN_TEXT_QUERIES,
+                xs = FD_AGGPLAN_XSEED
             );
             if (crate::plan::host::inlines::sift_agg_spec_reads_score(sp)
                 && (txt == 0 || list_length(u2p(tqs)) != 1))
@@ -701,4 +590,22 @@ pub fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         _ => {}
     }
     Ok(())
+}
+
+fn new_plan(a: &SiftApArgs, mode: u16, option: u16) -> Result<*mut c_void, SiftError> {
+    let p = alloc_bytes(1, struct_size(SZ_AGGPLAN))?;
+    fd_set_batch(
+        p,
+        [
+            (FD_AGGPLAN_ROOT, p2u(a.p[0])),
+            (FD_AGGPLAN_REL, p2u(a.p[1])),
+            (FD_AGGPLAN_OUT, p2u(a.p[2])),
+            (mode, 1),
+        ],
+    );
+    fd_set_batch(
+        p,
+        [(FD_AGGPLAN_MEMBERS, u64::from(a.u[1] != 0)), (option, 1)],
+    );
+    Ok(p)
 }

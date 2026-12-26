@@ -331,10 +331,7 @@ fn make_first_path(
     let hash_budget = gucs.u[0] / 2;
     let work_budget = gucs.u[1] / 2;
     let blcksz = gucs.s[1] as f64;
-    let cpu_op = gucs.f[0];
-    let cpu_tup = gucs.f[1];
-    let seq_pg = gucs.f[2];
-    let rand_pg = gucs.f[3];
+    let [cpu_op, cpu_tup, seq_pg, rand_pg, ..] = gucs.f;
 
     let mut ea = CoreAArgs::default();
     ea.w[0] = 4;

@@ -1,6 +1,9 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::list_ptr;
+use crate::plan::host::inlines::{
+    alloc_bytes, copy_string, guc_args, host_op, pack, read_fields, scalar_op, unary_ast,
+};
 
 pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match op {
@@ -37,10 +40,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ap_op_raw(305, &mut ra)?;
                 let [tfn_id, ffn, cfn, sfn, dfn, tty] =
                     [ra.u[0], ra.u[1], ra.u[2], ra.u[3], ra.u[4], ra.u[5]];
-                let mut ti = SiftApArgs::default();
-                ti.u[0] = 0;
-                ti.u[1] = tty;
-                ap_op(101, &mut ti)?;
+                let ti = scalar_op(101, &[0, tty])?;
                 let (tl, bv) = (ti.i[0], ti.u[0] != 0);
                 let is_vol = |oid: u64| -> Result<bool, SiftError> {
                     Ok(oid != 0 && (tfn(277, func_volatile as *mut c_void, &[oid])? as u8) == b'v')
@@ -74,22 +74,8 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             8 => {
                 let rel = a.p[0];
-                let [tbl, rid, ix, ops, np, ic] = fd_batch(
-                    rel,
-                    [
-                        FD_SIFTAGGREL_TABLE,
-                        FD_SIFTAGGREL_RELOID,
-                        FD_SIFTAGGREL_INDEX,
-                        FD_SIFTAGGREL_OPS,
-                        FD_SIFTAGGREL_NUMERIC_PATHS,
-                        FD_SIFTAGGREL_INT_CASTS,
-                    ],
-                );
-                let jb = if ops != 0 {
-                    fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB)
-                } else {
-                    0
-                };
+                let [tbl, rid, ix, ops, np, ic] = fd_batch(rel, AGG_REL_FIELDS);
+                let jb = fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB);
                 let leaf: i64 = if jb == 0 {
                     -1
                 } else if a.u[1] != 0 {
@@ -133,17 +119,15 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     [0; 4]
                 };
                 let (dpar, dkind, dstore, dtype, dflags, has_k) = if !d.is_null() {
-                    let [pa, k, st, ty, fl, ln, pth] = fd_batch(
+                    read_fields!(
                         d,
-                        [
-                            FD_SIFTCOLDEF_PARENT,
-                            FD_SIFTCOLDEF_KIND,
-                            FD_SIFTCOLDEF_STORE,
-                            FD_SIFTCOLDEF_TYPE,
-                            FD_SIFTCOLDEF_FLAGS,
-                            FD_SIFTCOLDEF_LANE,
-                            FD_SIFTCOLDEF_PATH,
-                        ],
+                        pa = FD_SIFTCOLDEF_PARENT,
+                        k = FD_SIFTCOLDEF_KIND,
+                        st = FD_SIFTCOLDEF_STORE,
+                        ty = FD_SIFTCOLDEF_TYPE,
+                        fl = FD_SIFTCOLDEF_FLAGS,
+                        ln = FD_SIFTCOLDEF_LANE,
+                        pth = FD_SIFTCOLDEF_PATH
                     );
                     let has_p = pth != 0 && unsafe { *(pth as usize as *const u8) } != 0;
                     // SIFT_COLS_VAR == 5, SIFT_COLD_DERIVED == 0x60
@@ -193,10 +177,9 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     u2p(fd_get(u2p(list_ptr(q, 2)), FD_STRING_SVAL))
                 };
                 let leaf: i64 = if !key.is_null() {
-                    let dup = mem_op(4, key, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                    let dup = copy_string(key)?;
                     let mut ms = SiftApArgs::default();
-                    ms.u[0] = 12;
-                    ms.p[0] = dup;
+                    pack!(ms, u = [12], p = [dup]);
                     let snode = make_node_op(&mut ms)?;
                     let l1 = list_op(5, snode, ptr::null_mut(), 0, 0)?.p[0];
                     tfn(
@@ -233,7 +216,6 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         (FD_SCANKEYDATA_SK_ATTNO, att as u64),
                         (FD_SCANKEYDATA_SK_STRATEGY, strat),
                         (FD_SCANKEYDATA_SK_ARGUMENT, arg),
-                        (FD_SCANKEYDATA_SK_ARGUMENT, arg),
                     ],
                 );
                 Ok(true)
@@ -264,11 +246,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 if a.i[1] == 3 {
                     let opc = tfn(278, GetDefaultOpClass as *mut c_void, &[23, 403])?;
                     let fam = tfn(60, get_opclass_family as *mut c_void, &[opc])?;
-                    let mut oa = SiftApArgs::default();
-                    oa.u[0] = 8;
-                    oa.u[1] = a.u[1];
-                    oa.u[2] = fam;
-                    ap_op(102, &mut oa)?;
+                    let oa = scalar_op(102, &[8, a.u[1], fam])?;
                     a.u[0] = oa.u[0];
                     return Ok(true);
                 }
@@ -342,16 +320,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     v[ic as usize] = cstr_to_text(a.p[6])?;
                     n[ic as usize] = false;
                 }
-                tfn(
-                    34,
-                    tuplestore_putvalues as *mut c_void,
-                    &[
-                        p2u(a.p[0]),
-                        p2u(a.p[1]),
-                        p2u(v.as_ptr().cast()),
-                        p2u(n.as_ptr().cast()),
-                    ],
-                )?;
+                put_values(a, &v, &n)?;
                 Ok(true)
             }
             (1, 3) => {
@@ -382,16 +351,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     cstr_to_text(a.p[4])?,
                 ];
                 let n = [false; 4];
-                tfn(
-                    34,
-                    tuplestore_putvalues as *mut c_void,
-                    &[
-                        p2u(a.p[0]),
-                        p2u(a.p[1]),
-                        p2u(v.as_ptr().cast()),
-                        p2u(n.as_ptr().cast()),
-                    ],
-                )?;
+                put_values(a, &v, &n)?;
                 Ok(true)
             }
             (1, 8) => {
@@ -439,8 +399,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ra.u[0] = 2;
                 ra.u[1] = 98;
                 ap_op_raw(306, &mut ra)?;
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 a.p[0] = u2p(tfn(
                     22,
                     sift_cache_create_context_in as *mut c_void,
@@ -526,8 +485,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ap_op_raw(306, &mut ra)?;
                 let slot = ra.u[0] as usize;
                 let s = unsafe { &mut *ra.p[0].cast::<LegsMemoSlot>().add(slot) };
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 let cx = u2p(tfn(
                     22,
                     sift_cache_create_context_in as *mut c_void,
@@ -538,19 +496,8 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     *a.p[0].cast::<SiftScopeLeg>().add(1)
                 }];
                 for leg in cp.iter_mut().take(a.i[1] as usize) {
-                    leg.pred =
-                        ast_op(20, leg.pred, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-                    leg.via_pred = ast_op(
-                        20,
-                        leg.via_pred,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        0,
-                    )?
-                    .p[0];
+                    leg.pred = unary_ast(20, leg.pred, 0)?.p[0];
+                    leg.via_pred = unary_ast(20, leg.via_pred, 0)?.p[0];
                 }
                 let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
                 if memo_publish((s as *mut LegsMemoSlot).cast(), cx)? {
@@ -590,15 +537,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let preds = fd_addr(q, FD_SIFTAGGCARDQUERY_PREDS);
                 let eq = fd_addr(q, FD_SIFTAGGCARDQUERY_EQ);
                 let vals = if nv > 0 {
-                    let b = mem_op(
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        (nv * 8) as u64,
-                        0,
-                        0,
-                    )?;
+                    let b = alloc_bytes(0, (nv * 8) as u64)?;
                     unsafe {
                         ptr::copy_nonoverlapping(a.p[2].cast::<u8>(), b.cast::<u8>(), nv * 8)
                     };
@@ -651,9 +590,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             (4, 3) => {
-                let mut g3 = SiftApArgs::default();
-                g3.u[0] = 3;
-                ap_q(10, &mut g3);
+                let g3 = guc_args(3);
                 let dsz = ((g3.u[6] >> 32) & 0xFFFF) as usize;
                 let deriv = unsafe {
                     fd_addr(a.p[1], FD_SIFTAGGSPEC_DERIVE)
@@ -672,11 +609,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 )?;
                 let hdr = unsafe { &*item.as_ptr().cast::<SiftAggPgItemHdr>() };
                 let mut qc = SiftApArgs::default();
-                qc.u[0] = 4;
-                qc.p[0] = a.p[0];
-                qc.p[1] = hdr.expr;
-                qc.i[0] = 1;
-                ap_op(105, &mut qc)?;
+                host_op!(qc, 105, u = [4], p = [a.p[0], hdr.expr], i = [1])?;
                 let mut rd = a.p[2];
                 let fliha = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
                 let col_sz = struct_size(SZ_SIFTAGGCOL) as usize;
@@ -692,8 +625,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         rd = bms_op(1, rd, ptr::null_mut(), (att as i64) - fliha, 0)?;
                     }
                 }
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
+                let g0 = guc_args(0);
                 *a = SiftApArgs::default()
                     .with_p(&[rd])
                     .with_d(&[qc.d[1] + f64::from(hdr.nin) * g0.d[0]]);
@@ -713,3 +645,26 @@ fn int_val(q: *mut c_void, i: i64) -> i64 {
     a.p[0] = u2p(list_ptr(q, i));
     ap_q(11, &mut a) as i64
 }
+
+fn put_values(a: &SiftApArgs, v: &[u64], n: &[bool]) -> Result<(), SiftError> {
+    tfn(
+        34,
+        tuplestore_putvalues as *mut c_void,
+        &[
+            p2u(a.p[0]),
+            p2u(a.p[1]),
+            p2u(v.as_ptr().cast()),
+            p2u(n.as_ptr().cast()),
+        ],
+    )?;
+    Ok(())
+}
+
+const AGG_REL_FIELDS: [u16; 6] = [
+    FD_SIFTAGGREL_TABLE,
+    FD_SIFTAGGREL_RELOID,
+    FD_SIFTAGGREL_INDEX,
+    FD_SIFTAGGREL_OPS,
+    FD_SIFTAGGREL_NUMERIC_PATHS,
+    FD_SIFTAGGREL_INT_CASTS,
+];

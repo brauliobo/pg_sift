@@ -5,6 +5,7 @@ use crate::plan::host::client::{
     list_q, make_node_op,
 };
 use crate::plan::host::fields::*;
+use crate::plan::host::inlines::{host_op, new_node, pack, scalar_op, unary_ast};
 use crate::plan::unnest::host::SiftUnPgReq;
 use core::ptr;
 use sift_host::SiftError;
@@ -26,11 +27,7 @@ pub fn list_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
         11 => r.p[0] = ap_host::list_op(6, r.p[0], r.p[1], 0, 0)?.p[0],
         12 => {
             let mut a = SiftApArgs::default();
-            a.u[0] = 7;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            a.p[2] = r.p[2];
-            ap_op(1, &mut a)?;
+            host_op!(a, 1, u = [7], p = [r.p[0], r.p[1], r.p[2]])?;
             r.p[0] = a.p[0];
         }
         13 => r.p[0] = ap_host::list_op(12, r.p[0], ptr::null_mut(), 0, 0)?.p[0],
@@ -68,8 +65,7 @@ fn ast_make_or_set(op: u32, r: &mut SiftUnPgReq) -> Result<(), SiftError> {
         let mut ma = SiftApArgs::default();
         match k {
             1 => {
-                ma.u[0] = 0;
-                ma.u[1] = 19; // SubLink
+                pack!(ma, u = [0, 19]);
                 let sl = make_node_op(&mut ma)?;
                 fd_set_batch(
                     sl,
@@ -80,16 +76,11 @@ fn ast_make_or_set(op: u32, r: &mut SiftUnPgReq) -> Result<(), SiftError> {
                     ],
                 );
                 let mut sa_a = SiftApArgs::default();
-                sa_a.u[0] = 0;
-                sa_a.u[1] = 18; // ScalarArrayOpExpr
+                pack!(sa_a, u = [0, 18]);
                 let sa = make_node_op(&mut sa_a)?;
-                let mut oc = SiftApArgs::default();
-                oc.u[0] = 4;
-                oc.u[1] = u64::from(r.u32s[0]);
-                ap_op(102, &mut oc)?;
+                let oc = scalar_op(102, &[4, u64::from(r.u32s[0])])?;
                 let opfunc = oc.u[0];
-                let lhs =
-                    ap_host::ast_op(20, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let lhs = unary_ast(20, r.p[0], 0)?.p[0];
                 let args = ap_host::list_op(6, lhs, sl, 0, 0)?.p[0];
                 fd_set_batch(
                     sa,
@@ -110,30 +101,26 @@ fn ast_make_or_set(op: u32, r: &mut SiftUnPgReq) -> Result<(), SiftError> {
                 r.p[0] = sa;
             }
             2 => {
-                ma.u[1] = 9; // NullTest
-                let nt = make_node_op(&mut ma)?;
-                fd_set_batch(
-                    nt,
+                let nt = new_node(
+                    9,
                     [
                         (FD_NULLTEST_ARG, p2u(r.p[0])),
                         (FD_NULLTEST_NULLTESTTYPE, i64::from(r.i32s[1]) as u64),
                         (FD_NULLTEST_LOCATION, (-1i64) as u64),
                     ],
-                );
+                )?;
                 r.p[0] = nt;
             }
             3 => {
-                ma.u[1] = 12; // CaseWhen
-                let w = make_node_op(&mut ma)?;
-                fd_set_batch(
-                    w,
+                let w = new_node(
+                    12,
                     [
                         (FD_CASEWHEN_EXPR, p2u(r.p[0])),
                         (FD_CASEWHEN_RESULT, p2u(r.p[1])),
                     ],
-                );
+                )?;
                 let mut ca = SiftApArgs::default();
-                ca.u[1] = 11; // CaseExpr
+                pack!(ca, u[1] = [11]);
                 let c = make_node_op(&mut ca)?;
                 let wl = ap_host::list_op(5, w, ptr::null_mut(), 0, 0)?.p[0];
                 fd_set_batch(
@@ -147,13 +134,13 @@ fn ast_make_or_set(op: u32, r: &mut SiftUnPgReq) -> Result<(), SiftError> {
                 r.p[0] = c;
             }
             4 => {
-                ma.u[1] = 3; // RangeTblRef
+                pack!(ma, u[1] = [3]);
                 let rtr = make_node_op(&mut ma)?;
                 fd_set(rtr, FD_RANGETBLREF_RTINDEX, u64::from(r.u32s[0]));
                 r.p[0] = rtr;
             }
             5 => {
-                ma.u[1] = 2; // RangeTblEntry
+                pack!(ma, u[1] = [2]);
                 let rte = make_node_op(&mut ma)?;
                 fd_set_batch(
                     rte,
@@ -237,17 +224,15 @@ fn ast_make_or_set(op: u32, r: &mut SiftUnPgReq) -> Result<(), SiftError> {
             }
         }
         8 => {
-            if (r.i32s[1] & 1) != 0 {
-                fd_set(r.p[0], FD_QUERY_JOINTREE, p2u(r.p[1]));
-            }
-            if (r.i32s[1] & 2) != 0 {
-                fd_set(r.p[0], FD_QUERY_HASSUBLINKS, u64::from(r.i32s[2] != 0));
-            }
-            if (r.i32s[1] & 4) != 0 {
-                fd_set(r.p[0], FD_QUERY_TARGETLIST, p2u(r.p[2]));
-            }
-            if (r.i32s[1] & 8) != 0 {
-                fd_set(r.p[0], FD_QUERY_LIMITCOUNT, p2u(r.p[3]));
+            for (flag, field, value) in [
+                (1, FD_QUERY_JOINTREE, p2u(r.p[1])),
+                (2, FD_QUERY_HASSUBLINKS, u64::from(r.i32s[2] != 0)),
+                (4, FD_QUERY_TARGETLIST, p2u(r.p[2])),
+                (8, FD_QUERY_LIMITCOUNT, p2u(r.p[3])),
+            ] {
+                if r.i32s[1] & flag != 0 {
+                    fd_set(r.p[0], field, value);
+                }
             }
             if (r.i32s[1] & 16) != 0 {
                 let jt = u2p(fd_get(r.p[0], FD_QUERY_JOINTREE));
@@ -283,12 +268,9 @@ pub fn ast_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
     let mut a = SiftApArgs::default();
     match op {
         1 => r.u64s[0] = ap_host::ast_op(0, r.p[0], r.p[1], ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        2 => {
-            r.p[0] = ap_host::ast_op(20, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-        }
+        2 => r.p[0] = unary_ast(20, r.p[0], 0)?.p[0],
         3..=6 => {
-            a.p[0] = r.p[0];
-            ap_op(100, &mut a)?;
+            host_op!(a, 100, p = [r.p[0]])?;
             r.u64s[0] = match op {
                 3 => a.u[0],
                 4 => a.i[0] as u64,
@@ -296,51 +278,59 @@ pub fn ast_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
                 _ => a.u[2],
             };
         }
-        7 | 8 => {
-            r.p[0] = ap_host::ast_op(41, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-        }
-        9 => {
-            r.p[0] = ap_host::ast_op(42, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-        }
+        7 | 8 => r.p[0] = unary_ast(41, r.p[0], 0)?.p[0],
+        9 => r.p[0] = unary_ast(42, r.p[0], 0)?.p[0],
         10 => {
-            a.u[0] = 1;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.i[0] = i64::from(r.i32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
-            a.i[1] = i64::from(r.i32s[1]);
-            a.u[3] = u64::from(r.u32s[2]);
-            a.u[4] = u64::from(r.u32s[3]);
+            pack!(
+                a,
+                u = [
+                    1,
+                    u64::from(r.u32s[0]),
+                    u64::from(r.u32s[1]),
+                    u64::from(r.u32s[2]),
+                    u64::from(r.u32s[3])
+                ],
+                i = [i64::from(r.i32s[0]), i64::from(r.i32s[1])]
+            );
             r.p[0] = make_node_op(&mut a)?;
         }
         11 => {
-            a.u[0] = 2;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.i[0] = i64::from(r.i32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
-            a.i[1] = i64::from(r.i32s[1]);
-            a.u[3] = r.u64s[0];
-            a.u[4] = u64::from(r.i32s[2] != 0);
-            a.u[5] = u64::from(r.i32s[3] != 0);
+            pack!(
+                a,
+                u = [
+                    2,
+                    u64::from(r.u32s[0]),
+                    u64::from(r.u32s[1]),
+                    r.u64s[0],
+                    u64::from(r.i32s[2] != 0),
+                    u64::from(r.i32s[3] != 0)
+                ],
+                i = [i64::from(r.i32s[0]), i64::from(r.i32s[1])]
+            );
             r.p[0] = make_node_op(&mut a)?;
         }
         12 => {
-            a.u[0] = 5;
-            a.u[1] = u64::from(r.i32s[0] != 0);
-            a.u[2] = u64::from(r.i32s[1] != 0);
+            pack!(
+                a,
+                u = [5, u64::from(r.i32s[0] != 0), u64::from(r.i32s[1] != 0)]
+            );
             r.p[0] = make_node_op(&mut a)?;
         }
         13 => {
-            a.u[0] = 6;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.i[0] = i64::from(r.i32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
+            pack!(
+                a,
+                u = [6, u64::from(r.u32s[0]), u64::from(r.u32s[1])],
+                i = [i64::from(r.i32s[0])]
+            );
             r.p[0] = make_node_op(&mut a)?;
         }
         14 => {
-            a.u[0] = 7;
-            a.i[0] = i64::from(r.i32s[0]);
-            a.p[0] = r.p[0];
-            a.i[1] = i64::from(r.i32s[1]);
+            pack!(
+                a,
+                u = [7],
+                i = [i64::from(r.i32s[0]), i64::from(r.i32s[1])],
+                p = [r.p[0]]
+            );
             r.p[0] = make_node_op(&mut a)?;
         }
         15 => {
@@ -355,45 +345,26 @@ pub fn ast_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             a.i[0] = i64::from(r.i32s[1]);
             r.p[0] = make_node_op(&mut a)?;
         }
-        16 => {
-            r.p[0] = ap_host::ast_op(23, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-        }
-        17 => {
-            r.p[0] = ap_host::ast_op(24, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-        }
+        16 => r.p[0] = unary_ast(23, r.p[0], 0)?.p[0],
+        17 => r.p[0] = unary_ast(24, r.p[0], 0)?.p[0],
         18 => {
-            a.u[0] = 11;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
+            pack!(a, u = [11], p = [r.p[0], r.p[1]]);
             r.p[0] = make_node_op(&mut a)?;
         }
         19 => {
-            a.u[0] = 8;
-            a.p[0] = r.p[0];
-            a.i[0] = i64::from(r.i32s[0]);
-            a.p[1] = r.p[1];
-            a.i[1] = i64::from(r.i32s[1]);
+            pack!(
+                a,
+                u = [8],
+                p = [r.p[0], r.p[1]],
+                i = [i64::from(r.i32s[0]), i64::from(r.i32s[1])]
+            );
             r.p[0] = make_node_op(&mut a)?;
         }
         20 => {
-            a.u[0] = 12;
-            a.p[0] = r.p[0];
-            a.u[1] = 1;
+            pack!(a, u = [12, 1], p = [r.p[0]]);
             r.p[0] = make_node_op(&mut a)?;
         }
-        21 => {
-            r.p[0] = ap_host::ast_op(
-                45,
-                r.p[0],
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                i64::from(r.i32s[0]),
-                0,
-            )?
-            .p[0]
-        }
+        21 => r.p[0] = unary_ast(45, r.p[0], i64::from(r.i32s[0]))?.p[0],
         22 => r.p[0] = ap_host::ast_op(43, r.p[1], r.p[0], ptr::null_mut(), 0, 0, 0, 0)?.p[0],
         23 => {
             r.p[0] = ap_host::ast_op(
@@ -408,19 +379,7 @@ pub fn ast_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             )?
             .p[0]
         }
-        24 => {
-            r.p[0] = ap_host::ast_op(
-                50,
-                r.p[0],
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                i64::from(r.i32s[0]),
-                0,
-            )?
-            .p[0]
-        }
+        24 => r.p[0] = unary_ast(50, r.p[0], i64::from(r.i32s[0]))?.p[0],
         25 => {
             ap_host::ast_op(
                 28,
@@ -434,32 +393,15 @@ pub fn ast_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             )?;
         }
         26 => {
-            ap_host::ast_op(31, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?;
+            unary_ast(31, r.p[0], 0)?;
         }
-        27 => {
-            r.u64s[0] =
-                ap_host::ast_op(6, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-        }
-        28 => {
-            r.u64s[0] =
-                ap_host::ast_op(8, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-        }
-        29 => {
-            r.u64s[0] =
-                ap_host::ast_op(9, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-        }
-        30 => {
-            r.u64s[0] =
-                ap_host::ast_op(11, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-        }
-        31 => {
-            r.u64s[0] =
-                ap_host::ast_op(12, r.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-        }
+        27 => r.u64s[0] = unary_ast(6, r.p[0], 0)?.u[0],
+        28 => r.u64s[0] = unary_ast(8, r.p[0], 0)?.u[0],
+        29 => r.u64s[0] = unary_ast(9, r.p[0], 0)?.u[0],
+        30 => r.u64s[0] = unary_ast(11, r.p[0], 0)?.u[0],
+        31 => r.u64s[0] = unary_ast(12, r.p[0], 0)?.u[0],
         32 => {
-            a.u[0] = 2;
-            a.p[0] = r.p[0];
-            ap_op(5, &mut a)?;
+            host_op!(a, 5, u = [2], p = [r.p[0]])?;
             r.p[0] = a.p[0];
         }
         33 | 34 => {
@@ -476,28 +418,10 @@ pub fn ast_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
         }
         35 | 36 => ast_make_or_set(op, &mut r)?,
         37 => {
-            ap_host::ast_op(
-                33,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-            )?;
+            unary_ast(33, ptr::null_mut(), 0)?;
         }
         38 => {
-            let out = ap_host::ast_op(
-                37,
-                r.p[0],
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                i64::from(r.i32s[0]),
-                0,
-            )?;
+            let out = unary_ast(37, r.p[0], i64::from(r.i32s[0]))?;
             r.p[0] = out.p[0];
             r.p[1] = out.p[1];
         }
@@ -510,15 +434,11 @@ pub fn cat_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
     let mut a = SiftApArgs::default();
     match op {
         1..=3 => {
-            a.u[0] = 1;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(101, &mut a)?;
+            host_op!(a, 101, u = [1, u64::from(r.u32s[0])])?;
             r.u64s[0] = a.u[(op - 1) as usize];
         }
         4..=6 | 8 | 11 => {
-            a.u[0] = 4;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(102, &mut a)?;
+            host_op!(a, 102, u = [4, u64::from(r.u32s[0])])?;
             match op {
                 4 => r.u64s[0] = a.u[0],
                 5 => r.u64s[0] = a.u[2],
@@ -528,106 +448,78 @@ pub fn cat_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             }
         }
         7 | 12 | 13 => {
-            a.u[0] = 5;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(102, &mut a)?;
+            host_op!(a, 102, u = [5, u64::from(r.u32s[0])])?;
             r.u64s[0] = match op {
                 7 => a.u[1],
                 12 => a.u[2],
                 _ => a.u[3] as u8 as i8 as i64 as u64,
             };
         }
-        9 => {
-            a.u[0] = 5;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(101, &mut a)?;
-            r.u64s[0] = a.u[0];
-        }
+        9 => r.u64s[0] = scalar_op(101, &[5, u64::from(r.u32s[0])])?.u[0],
         10 => {
-            a.u[0] = 2;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
-            ap_op(102, &mut a)?;
+            host_op!(a, 102, u = [2, u64::from(r.u32s[0]), u64::from(r.u32s[1])])?;
             r.u64s[0] = (a.u[0] >> 1) & 1;
         }
         14 => {
-            a.u[0] = 0;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(101, &mut a)?;
+            host_op!(a, 101, u = [0, u64::from(r.u32s[0])])?;
             r = SiftUnPgReq::default();
             r.i32s[0] = a.i[0] as i32;
             r.i32s[1] = a.u[0] as i32;
             r.i32s[2] = a.u[1] as i32;
         }
         15 | 16 => {
-            a.u[0] = 1;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.i[0] = if op == 15 { 1 } else { 0x200 }; // TYPECACHE_EQ_OPR / BTREE_OPFAMILY
-            ap_op(103, &mut a)?;
+            host_op!(
+                a,
+                103,
+                u = [1, u64::from(r.u32s[0])],
+                i = [if op == 15 { 1 } else { 0x200 }]
+            )?;
             r.u64s[0] = if op == 15 { a.u[0] } else { a.u[3] };
         }
         17 => {
-            a.u[0] = 6;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(101, &mut a)?;
+            host_op!(a, 101, u = [6, u64::from(r.u32s[0])])?;
             let opc = a.u[0];
-            a.u[0] = 9;
-            a.u[1] = opc;
-            ap_op(101, &mut a)?;
+            host_op!(a, 101, u = [9, opc])?;
             r.u64s[0] = a.u[0];
         }
-        18 => {
-            a.u[0] = 7;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(101, &mut a)?;
-            r.u64s[0] = a.u[0];
-        }
-        19 => {
-            a.u[0] = 8;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
-            ap_op(102, &mut a)?;
-            r.u64s[0] = a.u[0];
-        }
+        18 => r.u64s[0] = scalar_op(101, &[7, u64::from(r.u32s[0])])?.u[0],
+        19 => r.u64s[0] = scalar_op(102, &[8, u64::from(r.u32s[0]), u64::from(r.u32s[1])])?.u[0],
         20 => {
-            a.u[0] = 10;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
-            a.u[3] = u64::from(r.u32s[2]);
-            a.i[0] = i64::from(r.i32s[0]);
-            ap_op(102, &mut a)?;
+            host_op!(
+                a,
+                102,
+                u = [
+                    10,
+                    u64::from(r.u32s[0]),
+                    u64::from(r.u32s[1]),
+                    u64::from(r.u32s[2])
+                ],
+                i = [i64::from(r.i32s[0])]
+            )?;
             r.u64s[0] = a.u[0];
         }
         21 => {
-            a.u[0] = 0;
-            a.u[1] = u64::from(r.u32s[0]);
-            a.i[0] = i64::from(r.i32s[0]);
-            ap_op(103, &mut a)?;
+            host_op!(
+                a,
+                103,
+                u = [0, u64::from(r.u32s[0])],
+                i = [i64::from(r.i32s[0])]
+            )?;
             r.u32s[0] = a.u[0] as u32;
             r.i32s[0] = a.i[0] as i32;
             r.u32s[1] = a.u[1] as u32;
         }
         22 => {
-            a.u[0] = 7;
-            a.p[0] = r.p[0];
-            a.u[1] = u64::from(r.u32s[0]);
-            a.u[2] = u64::from(r.u32s[1]);
-            a.u[3] = 1;
-            ap_op(102, &mut a)?;
+            host_op!(
+                a,
+                102,
+                u = [7, u64::from(r.u32s[0]), u64::from(r.u32s[1]), 1],
+                p = [r.p[0]]
+            )?;
             r.u64s[0] = a.u[0];
         }
-        23 => {
-            a.u[0] = 5;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(105, &mut a)?;
-            r.f64s[0] = a.d[0];
-        }
-        24 => {
-            a.u[0] = 7;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(103, &mut a)?;
-            r.u64s[0] = a.u[0];
-        }
+        23 => r.f64s[0] = scalar_op(105, &[5, u64::from(r.u32s[0])])?.d[0],
+        24 => r.u64s[0] = scalar_op(103, &[7, u64::from(r.u32s[0])])?.u[0],
         25 => {
             a.u[0] = 10;
             a.p[0] = r.p[0];
@@ -635,17 +527,10 @@ pub fn cat_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
             r.u64s[0] = a.u[4];
         }
         26 => {
-            a.u[0] = 17;
-            a.p[0] = r.p[0];
-            ap_op(103, &mut a)?;
+            host_op!(a, 103, u = [17], p = [r.p[0]])?;
             r.p[0] = a.p[0];
         }
-        27 => {
-            a.u[0] = 3;
-            a.u[1] = u64::from(r.u32s[0]);
-            ap_op(101, &mut a)?;
-            r.p[0] = a.p[0];
-        }
+        27 => r.p[0] = scalar_op(101, &[3, u64::from(r.u32s[0])])?.p[0],
         28 => {
             a.u[0] = 2;
             ap_q(10, &mut a);
@@ -654,42 +539,38 @@ pub fn cat_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
         29 => {
             ap_q(10, &mut a);
             r = SiftUnPgReq::default();
-            r.f64s[0] = a.d[0];
-            r.f64s[1] = a.d[1];
+            r.f64s[..2].copy_from_slice(&a.d[..2]);
             r.i64s[0] = a.i[0];
             r.u32s[0] = (u32::from((a.u[0] & 8) != 0)) | (u32::from((a.u[0] & 128) != 0) << 1);
         }
         30 => {
-            a.u[0] = 2;
-            a.d[0] = r.f64s[0];
-            ap_op(105, &mut a)?;
+            host_op!(a, 105, u = [2], d = [r.f64s[0]])?;
             r.f64s[0] = a.d[0];
         }
         31 => {
-            a.u[0] = 4;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            ap_op(105, &mut a)?;
+            host_op!(a, 105, u = [4], p = [r.p[0], r.p[1]])?;
             r = SiftUnPgReq::default();
-            r.f64s[0] = a.d[0];
-            r.f64s[1] = a.d[1];
+            r.f64s[..2].copy_from_slice(&a.d[..2]);
         }
         32 => {
-            a.u[0] = 0;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            a.i[0] = i64::from(r.i32s[0]);
-            a.i[1] = i64::from(r.i32s[1]);
-            ap_op(105, &mut a)?;
+            host_op!(
+                a,
+                105,
+                u = [0],
+                p = [r.p[0], r.p[1]],
+                i = [i64::from(r.i32s[0]), i64::from(r.i32s[1])]
+            )?;
             r.f64s[0] = a.d[0];
         }
         33 => {
-            a.u[0] = 6;
-            a.i[0] = 1;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            a.d[1] = r.f64s[0];
-            ap_op(105, &mut a)?;
+            host_op!(
+                a,
+                105,
+                u = [6],
+                i = [1],
+                p = [r.p[0], r.p[1]],
+                d[1] = [r.f64s[0]]
+            )?;
             r.f64s[0] = a.d[1];
         }
         34..=36 => {
@@ -699,10 +580,7 @@ pub fn cat_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
                 35 => 59,
                 _ => 60,
             };
-            a.u[2] = u64::from(r.u32s[0]);
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-            ap_op(300, &mut a)?;
+            host_op!(a, 300, u[2] = [u64::from(r.u32s[0])], p = [r.p[0], r.p[1]])?;
             r.u64s[0] = a.u[0];
         }
         _ => {}

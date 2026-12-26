@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::read_fields;
 
 pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
     let p0 = a.p[0];
@@ -11,40 +12,34 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
         33 => {
             let t = node_tags(p0, false).1;
             if t == 9 {
-                let [args, on, fnid, coll] = fd_batch(
+                read_fields!(
                     p0,
-                    [
-                        FD_OPEXPR_ARGS,
-                        FD_OPEXPR_OPNO,
-                        FD_OPEXPR_OPFUNCID,
-                        FD_OPEXPR_INPUTCOLLID,
-                    ],
+                    args = FD_OPEXPR_ARGS,
+                    on = FD_OPEXPR_OPNO,
+                    fnid = FD_OPEXPR_OPFUNCID,
+                    coll = FD_OPEXPR_INPUTCOLLID
                 );
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(args)])
                     .with_u(&[on, fnid, coll]);
             } else if t == 10 {
-                let [args, rt, fid] = fd_batch(
+                read_fields!(
                     p0,
-                    [
-                        FD_FUNCEXPR_ARGS,
-                        FD_FUNCEXPR_FUNCRESULTTYPE,
-                        FD_FUNCEXPR_FUNCID,
-                    ],
+                    args = FD_FUNCEXPR_ARGS,
+                    rt = FD_FUNCEXPR_FUNCRESULTTYPE,
+                    fid = FD_FUNCEXPR_FUNCID
                 );
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(args)])
                     .with_u(&[rt, fid]);
             } else {
-                let [args, on, fnid, coll, uo] = fd_batch(
+                read_fields!(
                     p0,
-                    [
-                        FD_SCALARARRAYOPEXPR_ARGS,
-                        FD_SCALARARRAYOPEXPR_OPNO,
-                        FD_SCALARARRAYOPEXPR_OPFUNCID,
-                        FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-                        FD_SCALARARRAYOPEXPR_USEOR,
-                    ],
+                    args = FD_SCALARARRAYOPEXPR_ARGS,
+                    on = FD_SCALARARRAYOPEXPR_OPNO,
+                    fnid = FD_SCALARARRAYOPEXPR_OPFUNCID,
+                    coll = FD_SCALARARRAYOPEXPR_INPUTCOLLID,
+                    uo = FD_SCALARARRAYOPEXPR_USEOR
                 );
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(args)])
@@ -53,32 +48,10 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         34 => {
-            let [args, ao, ad, af, aat, ada, fnid, ak] = fd_batch(
-                p0,
-                [
-                    FD_AGGREF_ARGS,
-                    FD_AGGREF_AGGORDER,
-                    FD_AGGREF_AGGDISTINCT,
-                    FD_AGGREF_AGGFILTER,
-                    FD_AGGREF_AGGARGTYPES,
-                    FD_AGGREF_AGGDIRECTARGS,
-                    FD_AGGREF_AGGFNOID,
-                    FD_AGGREF_AGGKIND,
-                ],
-            );
-            let [al, at, ast, av, ap_, loc] = fd_batch(
-                p0,
-                [
-                    FD_AGGREF_AGGLEVELSUP,
-                    FD_AGGREF_AGGTYPE,
-                    FD_AGGREF_AGGSTAR,
-                    FD_AGGREF_AGGVARIADIC,
-                    FD_AGGREF_AGGPRESORTED,
-                    FD_AGGREF_LOCATION,
-                ],
-            );
+            let [args, ao, ad, af, aat, ada, fnid, ak] = fd_batch(p0, AGG_INPUTS_FIELDS);
+            let [al, at, ast, av, ap_, loc] = fd_batch(p0, BRIDGE_AGG_PROPERTIES_FIELDS);
             *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(args), u2p(ao), u2p(ad), u2p(af), u2p(aat), u2p(ada)])
+                .with_p(&[args, ao, ad, af, aat, ada].map(u2p))
                 .with_u(&[fnid, ak & 0xFF, al, at, ast | (av << 1) | (ap_ << 2)])
                 .with_i(&[loc as i64]);
             0
@@ -88,27 +61,23 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         36 => {
-            let [re, ra, ru, rl] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_SUBSCRIPTINGREF_REFEXPR,
-                    FD_SUBSCRIPTINGREF_REFASSGNEXPR,
-                    FD_SUBSCRIPTINGREF_REFUPPERINDEXPR,
-                    FD_SUBSCRIPTINGREF_REFLOWERINDEXPR,
-                ],
+                re = FD_SUBSCRIPTINGREF_REFEXPR,
+                ra = FD_SUBSCRIPTINGREF_REFASSGNEXPR,
+                ru = FD_SUBSCRIPTINGREF_REFUPPERINDEXPR,
+                rl = FD_SUBSCRIPTINGREF_REFLOWERINDEXPR
             );
-            *a = SiftPbLeafArgs::default().with_p(&[u2p(re), u2p(ra), u2p(ru), u2p(rl)]);
+            *a = SiftPbLeafArgs::default().with_p(&[re, ra, ru, rl].map(u2p));
             0
         }
         37 => {
-            let [ex, sgr, rj, rno] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_TARGETENTRY_EXPR,
-                    FD_TARGETENTRY_RESSORTGROUPREF,
-                    FD_TARGETENTRY_RESJUNK,
-                    FD_TARGETENTRY_RESNO,
-                ],
+                ex = FD_TARGETENTRY_EXPR,
+                sgr = FD_TARGETENTRY_RESSORTGROUPREF,
+                rj = FD_TARGETENTRY_RESJUNK,
+                rno = FD_TARGETENTRY_RESNO
             );
             *a = SiftPbLeafArgs::default()
                 .with_p(&[u2p(ex)])
@@ -117,30 +86,26 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         38 => {
-            let [sgr, eo, so] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
-                    FD_SORTGROUPCLAUSE_EQOP,
-                    FD_SORTGROUPCLAUSE_SORTOP,
-                ],
+                sgr = FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
+                eo = FD_SORTGROUPCLAUSE_EQOP,
+                so = FD_SORTGROUPCLAUSE_SORTOP
             );
             *a = SiftPbLeafArgs::default().with_u(&[sgr, eo, so]);
             0
         }
         39 => {
-            let [par, pi, pt, pa, pw, rw, sc, tc] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_PATH_PARENT,
-                    FD_PATH_PARAM_INFO,
-                    FD_PATH_PATHTYPE,
-                    FD_PATH_PARALLEL_AWARE,
-                    FD_PATH_PARALLEL_WORKERS,
-                    FD_PATH_ROWS,
-                    FD_PATH_STARTUP_COST,
-                    FD_PATH_TOTAL_COST,
-                ],
+                par = FD_PATH_PARENT,
+                pi = FD_PATH_PARAM_INFO,
+                pt = FD_PATH_PATHTYPE,
+                pa = FD_PATH_PARALLEL_AWARE,
+                pw = FD_PATH_PARALLEL_WORKERS,
+                rw = FD_PATH_ROWS,
+                sc = FD_PATH_STARTUP_COST,
+                tc = FD_PATH_TOTAL_COST
             );
             // Note: `pt` is a NodeTag enum value; decode via node_tags on a dummy Node { type: pt }? No — map_pb_tag on stack NodeTag!
             let fake_tag: u32 = pt as u32;
@@ -199,22 +164,20 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         41 => {
-            let [lt, rt, tl, q, ip, ep, pa, pr] = fd_batch(
+            read_fields!(
                 p0,
-                [
-                    FD_PLAN_LEFTTREE,
-                    FD_PLAN_RIGHTTREE,
-                    FD_PLAN_TARGETLIST,
-                    FD_PLAN_QUAL,
-                    FD_PLAN_INITPLAN,
-                    FD_PLAN_EXTPARAM,
-                    FD_PLAN_PARALLEL_AWARE,
-                    FD_PLAN_PLAN_ROWS,
-                ],
+                lt = FD_PLAN_LEFTTREE,
+                rt = FD_PLAN_RIGHTTREE,
+                tl = FD_PLAN_TARGETLIST,
+                q = FD_PLAN_QUAL,
+                ip = FD_PLAN_INITPLAN,
+                ep = FD_PLAN_EXTPARAM,
+                pa = FD_PLAN_PARALLEL_AWARE,
+                pr = FD_PLAN_PLAN_ROWS
             );
             let tc = fd_get(p0, FD_PLAN_TOTAL_COST);
             *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(lt), u2p(rt), u2p(tl), u2p(q), u2p(ip), u2p(ep)])
+                .with_p(&[lt, rt, tl, q, ip, ep].map(u2p))
                 .with_u(&[pa])
                 .with_d(&[f64::from_bits(pr), f64::from_bits(tc)]);
             0
@@ -282,15 +245,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         43 => {
-            let [pt, sp, rt, ct] = fd_batch(
-                p0,
-                [
-                    FD_PLANNEDSTMT_PLANTREE,
-                    FD_PLANNEDSTMT_SUBPLANS,
-                    FD_PLANNEDSTMT_RTABLE,
-                    FD_PLANNEDSTMT_COMMANDTYPE,
-                ],
-            );
+            let [pt, sp, rt, ct] = fd_batch(p0, PLANNED_STMT_FIELDS);
             *a = SiftPbLeafArgs::default()
                 .with_p(&[u2p(pt), u2p(sp), u2p(rt)])
                 .with_u(&[ct]);
@@ -299,3 +254,28 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
         _ => return super::tail2::dispatch_part(op, a),
     }
 }
+
+const AGG_INPUTS_FIELDS: [u16; 8] = [
+    FD_AGGREF_ARGS,
+    FD_AGGREF_AGGORDER,
+    FD_AGGREF_AGGDISTINCT,
+    FD_AGGREF_AGGFILTER,
+    FD_AGGREF_AGGARGTYPES,
+    FD_AGGREF_AGGDIRECTARGS,
+    FD_AGGREF_AGGFNOID,
+    FD_AGGREF_AGGKIND,
+];
+const BRIDGE_AGG_PROPERTIES_FIELDS: [u16; 6] = [
+    FD_AGGREF_AGGLEVELSUP,
+    FD_AGGREF_AGGTYPE,
+    FD_AGGREF_AGGSTAR,
+    FD_AGGREF_AGGVARIADIC,
+    FD_AGGREF_AGGPRESORTED,
+    FD_AGGREF_LOCATION,
+];
+const PLANNED_STMT_FIELDS: [u16; 4] = [
+    FD_PLANNEDSTMT_PLANTREE,
+    FD_PLANNEDSTMT_SUBPLANS,
+    FD_PLANNEDSTMT_RTABLE,
+    FD_PLANNEDSTMT_COMMANDTYPE,
+];

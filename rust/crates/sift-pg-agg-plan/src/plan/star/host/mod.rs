@@ -46,7 +46,6 @@ pub use crate::plan::consts::TAG_CONST;
 pub const BT_EQ_STRAT: u64 = 3;
 pub const BT_GE_STRAT: u64 = 4;
 pub const BT_LE_STRAT: u64 = 2;
-pub const FORWARD_SCAN: u64 = 1;
 pub use crate::plan::consts::SKEY_BYTES;
 
 #[repr(C)]
@@ -441,8 +440,8 @@ pub fn lazy_probe(
                 for c in 0..lc {
                     let k = view.col_to_key[c] as usize;
                     let ic = (spec.nconst as usize) + c;
-                    let mut io = crate::plan::s1::host::S1Io {
-                        a: [
+                    set_key(
+                        [
                             skeys.as_mut_ptr() as usize as u64 + (ic * SKEY_BYTES) as u64,
                             (ic + 1) as u64,
                             BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
@@ -450,11 +449,8 @@ pub fn lazy_probe(
                             iv_lo[k] as u64,
                             (&raw const sv_lo[k]) as usize as u64,
                         ],
-                        i: [6, 1, i64::from(spec.key_coll[k]), 0],
-                        f: [0.0; 4],
-                        out: [0; 4],
-                    };
-                    let _ = crate::plan::s1::host::s1_exec(22, &mut io)?;
+                        spec.key_coll[k],
+                    )?;
                 }
                 // Read `range_ge_proc` / `range_le_proc` directly or via `s1_exec_6`
                 let ix_rel = m10[2];
@@ -489,8 +485,8 @@ pub fn lazy_probe(
                     (lic, BT_GE_STRAT, ge, iv_lo[lk]),
                     (lic + 1, BT_LE_STRAT, le, hi_key),
                 ] {
-                    let mut io = crate::plan::s1::host::S1Io {
-                        a: [
+                    set_key(
+                        [
                             skeys.as_mut_ptr() as usize as u64 + (off * SKEY_BYTES) as u64,
                             (lic + 1) as u64,
                             strat | (proc_o << 16),
@@ -498,11 +494,8 @@ pub fn lazy_probe(
                             val as u64,
                             (&raw const zsv) as usize as u64,
                         ],
-                        i: [6, 1, i64::from(spec.key_coll[lk]), 0],
-                        f: [0.0; 4],
-                        out: [0; 4],
-                    };
-                    let _ = crate::plan::s1::host::s1_exec(22, &mut io)?;
+                        spec.key_coll[lk],
+                    )?;
                 }
                 let _ = s1_exec_6(
                     22,
@@ -517,10 +510,27 @@ pub fn lazy_probe(
                     5,
                     1,
                 )?;
+                let finish_slot = |slot, winner| -> Result<(), SiftError> {
+                    let (mut ivc, mut svc) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
+                    let h = unsafe {
+                        sift_rs_lazy_extract_slot_keys(
+                            &view,
+                            slot,
+                            ivc.as_mut_ptr(),
+                            svc.as_mut_ptr(),
+                        );
+                        (*(*view.memo).add(slot as usize)).hash
+                    };
+                    let rid =
+                        unsafe { finish_winner(&view, lz, pay_att, d, h, &ivc, &svc, winner)? };
+                    unsafe { (*(*view.memo).add(slot as usize)).row = rid };
+                    Ok(())
+                };
                 let mut cur = 0usize;
                 let mut cur_has_winner = false;
+                let forward = 1;
                 while cur < slots.len() {
-                    if s1_exec_6(22, [lz, 1, FORWARD_SCAN, 0, 0, 0], 6, 0)?[0] == 0 {
+                    if s1_exec_6(22, [lz, 1, forward, 0, 0, 0], 6, 0)?[0] == 0 {
                         break;
                     }
                     let kd = s1_exec_q(2, lz_slot, spec.key_attnum[lk] as u64, 0, 0, 8)?;
@@ -535,29 +545,7 @@ pub fn lazy_probe(
                         if ck >= kv {
                             break;
                         }
-                        let (mut ivc, mut svc) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
-                        let h = unsafe {
-                            sift_rs_lazy_extract_slot_keys(
-                                &view,
-                                slots[cur],
-                                ivc.as_mut_ptr(),
-                                svc.as_mut_ptr(),
-                            );
-                            (*(*view.memo).add(slots[cur] as usize)).hash
-                        };
-                        let rid = unsafe {
-                            finish_winner(
-                                &view,
-                                lz,
-                                pay_att,
-                                d,
-                                h,
-                                &ivc,
-                                &svc,
-                                if cur_has_winner { best_slot } else { 0 },
-                            )?
-                        };
-                        unsafe { (*(*view.memo).add(slots[cur] as usize)).row = rid };
+                        finish_slot(slots[cur], if cur_has_winner { best_slot } else { 0 })?;
                         cur += 1;
                         cur_has_winner = false;
                         if best_slot != 0 {
@@ -578,20 +566,7 @@ pub fn lazy_probe(
                         }
                     }
                     if spec.ntb == 0 {
-                        let (mut ivc, mut svc) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
-                        let h = unsafe {
-                            sift_rs_lazy_extract_slot_keys(
-                                &view,
-                                slots[cur],
-                                ivc.as_mut_ptr(),
-                                svc.as_mut_ptr(),
-                            );
-                            (*(*view.memo).add(slots[cur] as usize)).hash
-                        };
-                        let rid = unsafe {
-                            finish_winner(&view, lz, pay_att, d, h, &ivc, &svc, lz_slot)?
-                        };
-                        unsafe { (*(*view.memo).add(slots[cur] as usize)).row = rid };
+                        finish_slot(slots[cur], lz_slot)?;
                         cur += 1;
                     } else if !cur_has_winner || slot_better(lz, spec, lz_slot, best_slot)? {
                         let _ = s1_exec_q(2, best_slot, lz_slot, 0, 0, 11)?;
@@ -600,29 +575,7 @@ pub fn lazy_probe(
                     }
                 }
                 while cur < slots.len() {
-                    let (mut ivc, mut svc) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
-                    let h = unsafe {
-                        sift_rs_lazy_extract_slot_keys(
-                            &view,
-                            slots[cur],
-                            ivc.as_mut_ptr(),
-                            svc.as_mut_ptr(),
-                        );
-                        (*(*view.memo).add(slots[cur] as usize)).hash
-                    };
-                    let rid = unsafe {
-                        finish_winner(
-                            &view,
-                            lz,
-                            pay_att,
-                            d,
-                            h,
-                            &ivc,
-                            &svc,
-                            if cur_has_winner { best_slot } else { 0 },
-                        )?
-                    };
-                    unsafe { (*(*view.memo).add(slots[cur] as usize)).row = rid };
+                    finish_slot(slots[cur], if cur_has_winner { best_slot } else { 0 })?;
                     cur += 1;
                     cur_has_winner = false;
                 }
@@ -642,8 +595,8 @@ pub fn lazy_probe(
                 };
                 for k in 0..(spec.nkeys as usize) {
                     let pos = (idx_col[k] - 1) as usize;
-                    let mut io = crate::plan::s1::host::S1Io {
-                        a: [
+                    set_key(
+                        [
                             skeys.as_mut_ptr() as usize as u64 + (pos * SKEY_BYTES) as u64,
                             idx_col[k] as u64,
                             BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
@@ -651,11 +604,8 @@ pub fn lazy_probe(
                             ivals[k] as u64,
                             (&raw const svals[k]) as usize as u64,
                         ],
-                        i: [6, 1, i64::from(spec.key_coll[k]), 0],
-                        f: [0.0; 4],
-                        out: [0; 4],
-                    };
-                    let _ = crate::plan::s1::host::s1_exec(22, &mut io)?;
+                        spec.key_coll[k],
+                    )?;
                 }
                 let _ = s1_exec_6(
                     22,
@@ -789,4 +739,15 @@ pub unsafe extern "C" fn sift_agg_first_row_open(x: *const c_void, f: *mut c_voi
 pub unsafe extern "C" fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
     // SAFETY: valid `r`.
     unsafe { (*r).passes }
+}
+
+fn set_key(a: [u64; 6], coll: u32) -> Result<(), SiftError> {
+    let mut io = crate::plan::s1::host::S1Io {
+        a,
+        i: [6, 1, i64::from(coll), 0],
+        f: [0.0; 4],
+        out: [0; 4],
+    };
+    crate::plan::s1::host::s1_exec(22, &mut io)?;
+    Ok(())
 }

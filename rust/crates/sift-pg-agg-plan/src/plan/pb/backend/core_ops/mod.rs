@@ -5,6 +5,9 @@ pub mod tail;
 #[cfg(feature = "host-pg")]
 pub mod tail2;
 
+use crate::plan::host::inlines::{
+    alloc_bytes, copy_string, host_op, pack, read_fields, scalar_op, unary_ast,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -96,15 +99,7 @@ pub fn fill_scope_rel(dst: *mut c_void, v: &SiftRsScopeRelView) -> Result<(), Si
         if p.is_null() {
             Ok(0)
         } else {
-            Ok(p2u(mem_op(
-                4,
-                p.cast_mut().cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-            )?))
+            Ok(p2u(copy_string(p.cast_mut().cast())?))
         }
     };
     fd_set_batch(
@@ -160,24 +155,8 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 0 => mem_op(6, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?,
                 1 => mem_op(11, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?,
                 2 => mem_op(10, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?,
-                3 => mem_op(
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    a.u[1],
-                    0,
-                    0,
-                )?,
-                4 => mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    a.u[1],
-                    0,
-                    0,
-                )?,
+                3 => alloc_bytes(0, a.u[1])?,
+                4 => alloc_bytes(1, a.u[1])?,
                 5 => mem_op(3, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?,
                 6 => mem_op(
                     13,
@@ -217,13 +196,13 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 17 => 14,
                 _ => return Ok(()),
             };
-            ap.u[0] = sub;
-            ap.p[0] = a.p[0];
-            ap.p[1] = a.p[1];
-            ap.p[2] = a.p[2];
-            ap.u[1] = a.u[1];
-            ap.i[0] = a.i[0];
-            ap_op(1, &mut ap)?;
+            host_op!(
+                ap,
+                1,
+                u = [sub, a.u[1]],
+                p = [a.p[0], a.p[1], a.p[2]],
+                i = [a.i[0]]
+            )?;
             a.p[0] = ap.p[0];
         }
         3 => {
@@ -240,29 +219,14 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         4 => {
             a.u[0] = match a.u[0] {
                 0 => ast_op(0, a.p[0], a.p[1], ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-                1 => ast_op(4, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-                2 => ast_op(5, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, a.i[0], 0)?.u[0],
-                3 => {
-                    ast_op(
-                        10,
-                        a.p[0],
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        a.i[0],
-                        0,
-                    )?
-                    .u[0]
-                }
-                4 => ast_op(6, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-                5 => ast_op(8, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-                6 => ast_op(13, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
+                1 => unary_ast(4, a.p[0], 0)?.u[0],
+                2 => unary_ast(5, a.p[0], a.i[0])?.u[0],
+                3 => unary_ast(10, a.p[0], a.i[0])?.u[0],
+                4 => unary_ast(6, a.p[0], 0)?.u[0],
+                5 => unary_ast(8, a.p[0], 0)?.u[0],
+                6 => unary_ast(13, a.p[0], 0)?.u[0],
                 7 => {
-                    ap.u[0] = 10;
-                    ap.p[0] = a.p[0];
-                    ap.p[1] = a.p[1];
-                    ap_op(201, &mut ap)?;
+                    host_op!(ap, 201, u = [10], p = [a.p[0], a.p[1]])?;
                     ap.u[0]
                 }
                 10 => list_op(30, a.p[0], a.p[1], 0, 0)?.u[0],
@@ -300,7 +264,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = SiftPbLeafArgs::default().with_p(&[u2p(p)]);
             }
             4 => {
-                let ac = ast_op(54, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let ac = unary_ast(54, a.p[0], 0)?.p[0];
                 let vs = pull_vars(ac, PVC_RECURSE_PLACEHOLDERS)?;
                 *a = SiftPbLeafArgs::default().with_p(&[vs, ac]);
             }
@@ -320,10 +284,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
                 for i in 0..list_length(vs) as i64 {
                     let v = u2p(list_ptr(vs, i));
-                    let mut ti = SiftApArgs::default();
-                    ti.u[0] = 1;
-                    ti.u[1] = read::var_type(v as u64);
-                    ap_op(101, &mut ti)?;
+                    let ti = scalar_op(101, &[1, read::var_type(v as u64)])?;
                     if ti.u[5] != 0 {
                         let att = read::var_attno(v as u64) as i64;
                         b = bms_op(1, b, ptr::null_mut(), att - low, 0)?;
@@ -350,45 +311,9 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 )?;
                 *a = SiftPbLeafArgs::default().with_p(&[b]);
             }
-            8 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    24,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?
-                .p[0]])
-            }
-            9 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    23,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?
-                .p[0]])
-            }
-            10 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    20,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?
-                .p[0]])
-            }
+            8 => *a = SiftPbLeafArgs::default().with_p(&[unary_ast(24, a.p[0], 0)?.p[0]]),
+            9 => *a = SiftPbLeafArgs::default().with_p(&[unary_ast(23, a.p[0], 0)?.p[0]]),
+            10 => *a = SiftPbLeafArgs::default().with_p(&[unary_ast(20, a.p[0], 0)?.p[0]]),
             11 => {
                 *a = SiftPbLeafArgs::default().with_p(&[pull_vars(
                     a.p[0],
@@ -396,41 +321,20 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 )?])
             }
             12 => {
-                let _ = ast_op(32, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?;
+                let _ = unary_ast(32, a.p[0], 0)?;
                 *a = SiftPbLeafArgs::default();
             }
             14 => {
-                ap.u[0] = 13;
-                ap.p[0] = a.p[0];
-                ap.p[1] = a.p[1];
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [13], p = [a.p[0], a.p[1]])?;
                 *a = SiftPbLeafArgs::default().with_p(&[ap.p[0]]);
             }
             15 => {
-                ap.u[0] = 12;
-                ap.p[0] = a.p[0];
-                ap.p[1] = a.p[1];
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [12], p = [a.p[0], a.p[1]])?;
                 *a = SiftPbLeafArgs::default().with_p(&[ap.p[0]]);
             }
-            16 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    50,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    a.i[0],
-                    0,
-                )?
-                .p[0]])
-            }
+            16 => *a = SiftPbLeafArgs::default().with_p(&[unary_ast(50, a.p[0], a.i[0])?.p[0]]),
             17 => {
-                ap.u[0] = 15;
-                ap.p[0] = a.p[0];
-                ap.p[1] = a.p[1];
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [15], p = [a.p[0], a.p[1]])?;
                 *a = SiftPbLeafArgs::default().with_p(&[ap.p[0]]);
             }
             18 => {
@@ -443,13 +347,11 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = SiftPbLeafArgs::default().with_u(&[v]);
             }
             19 => {
-                ap.p[0] = a.p[0];
-                ap_op(100, &mut ap)?;
+                host_op!(ap, 100, p = [a.p[0]])?;
                 *a = SiftPbLeafArgs::default().with_u(&[ap.u[0]]);
             }
             20 => {
-                ap.p[0] = a.p[0];
-                ap_op(100, &mut ap)?;
+                host_op!(ap, 100, p = [a.p[0]])?;
                 *a = SiftPbLeafArgs::default().with_i(&[ap.i[0]]);
             }
             _ => *a = SiftPbLeafArgs::default(),
@@ -459,9 +361,9 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 0 => {
                     ap.u[1] = 22; // GroupingFunc? Wait: GroupingFunc isn't in ap_make_or_copy! Check!
                     // Actually use GroupingFunc via op_d or add GroupingFunc to ap_make_or_copy (index 38)!
-                    ap.u[1] = 38;
+                    pack!(ap, u[1] = [38]);
                     let gf = make_node_op(&mut ap)?;
-                    let cp = ast_op(20, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                    let cp = unary_ast(20, a.p[0], 0)?.p[0];
                     let args = list_op(5, cp, ptr::null_mut(), 0, 0)?.p[0];
                     let refs = list_op(
                         10,
@@ -484,74 +386,46 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     c0.i[1] = 4;
                     c0.u[5] = 1;
                     let zero = make_node_op(&mut c0)?;
-                    ap.u[0] = 3;
-                    ap.u[1] = 96;
-                    ap.u[2] = 16;
-                    ap.p[0] = a.p[0];
-                    ap.p[1] = zero;
-                    ap.i[0] = 1;
+                    pack!(ap, u = [3, 96, 16], p = [a.p[0], zero], i = [1]);
                     let h = make_node_op(&mut ap)?;
-                    let cp = ast_op(20, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                    let cp = unary_ast(20, a.p[1], 0)?.p[0];
                     u2p(crate::plan::bridge::ast_helpers::case_when_impl(
                         p2u(h),
                         p2u(cp),
                     )?)
                 }
                 2 => {
-                    ap.u[0] = 6;
-                    ap.u[1] = a.u[1];
-                    ap.u[2] = a.u[2];
-                    ap.i[0] = a.i[0];
+                    pack!(ap, u = [6, a.u[1], a.u[2]], i = [a.i[0]]);
                     make_node_op(&mut ap)?
                 }
                 3 => {
-                    let v = ast_op(20, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                    let v = unary_ast(20, a.p[0], 0)?.p[0];
                     fd_set(v, FD_VAR_VARNO, 1);
                     fd_set(v, FD_VAR_VARNOSYN, 1);
                     v
                 }
                 4 => {
-                    let [pt, pm, pc] = fd_batch(
+                    read_fields!(
                         a.p[0],
-                        [
-                            FD_PARAM_PARAMTYPE,
-                            FD_PARAM_PARAMTYPMOD,
-                            FD_PARAM_PARAMCOLLID,
-                        ],
+                        pt = FD_PARAM_PARAMTYPE,
+                        pm = FD_PARAM_PARAMTYPMOD,
+                        pc = FD_PARAM_PARAMCOLLID
                     );
-                    let mut ti = SiftApArgs::default();
-                    ti.u[0] = 0;
-                    ti.u[1] = pt;
-                    ap_op(101, &mut ti)?;
+                    let ti = scalar_op(101, &[0, pt])?;
                     let (len, bv) = (ti.i[0], ti.u[0] != 0);
                     let val = if pt == 25 || pt == 1043 || pt == 1042 {
                         let mut ta = SiftApArgs::default();
-                        ta.u[0] = 10;
-                        ta.p[0] = c"".as_ptr().cast_mut().cast();
-                        ap_op(106, &mut ta)?;
+                        host_op!(ta, 106, u = [10], p = [c"".as_ptr().cast_mut().cast()])?;
                         ta.u[0]
                     } else if pt == 2950 {
-                        p2u(mem_op(
-                            1,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            16,
-                            0,
-                            0,
-                        )?)
+                        p2u(alloc_bytes(1, 16)?)
                     } else if pt == 1700 {
                         let mut na = SiftApArgs::default();
-                        na.u[0] = 16;
-                        na.i[0] = 5;
-                        na.i[1] = 0;
-                        ap_op(106, &mut na)?;
+                        host_op!(na, 106, u = [16], i = [5, 0])?;
                         na.u[0]
                     } else if !bv {
                         return Ok({
-                            a.p[0] =
-                                ast_op(20, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p
-                                    [0];
+                            a.p[0] = unary_ast(20, a.p[0], 0)?.p[0];
                         });
                     } else {
                         0
@@ -570,21 +444,21 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         7 => {
             if a.u[0] <= 1 {
-                ap.u[0] = 4;
-                ap.u[1] = a.u[0];
-                ap.p[0] = a.p[0];
-                ap.p[1] = ap_pb_walk_tramp as *mut c_void;
-                ap.p[2] = a.p[1];
-                ap.i[0] = a.i[0];
-                ap_op(5, &mut ap)?;
+                host_op!(
+                    ap,
+                    5,
+                    u = [4, a.u[0]],
+                    p = [a.p[0], ap_pb_walk_tramp as *mut c_void, a.p[1]],
+                    i = [a.i[0]]
+                )?;
                 a.u[0] = ap.u[0];
             } else {
-                ap.u[0] = 3;
-                ap.u[1] = 0;
-                ap.p[0] = a.p[0];
-                ap.p[1] = ap_pb_mut_tramp as *mut c_void;
-                ap.p[2] = a.p[1];
-                ap_op(5, &mut ap)?;
+                host_op!(
+                    ap,
+                    5,
+                    u = [3, 0],
+                    p = [a.p[0], ap_pb_mut_tramp as *mut c_void, a.p[1]]
+                )?;
                 a.p[0] = ap.p[0];
             }
         }
@@ -600,54 +474,23 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
         }
         9 => {
-            let _ = ast_op(
-                33,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-            )?;
+            let _ = unary_ast(33, ptr::null_mut(), 0)?;
         }
         10 => {
-            ap.p[0] = a.p[0];
-            ap.p[1] = a.p[1];
+            pack!(ap, p = [a.p[0], a.p[1]]);
             let _ = op_d(1, 9, ap)?;
         }
         1001 => {
             let p = match a.u[0] {
-                0 => {
-                    ap.u[0] = 4;
-                    ap.u[1] = a.u[1];
-                    ap_op(102, &mut ap)?;
-                    ap.p[0]
-                }
+                0 => scalar_op(102, &[4, a.u[1]])?.p[0],
                 1 => {
-                    ap.u[0] = 13;
-                    ap.u[1] = a.u[1];
-                    ap.i[0] = a.i[0];
-                    ap.u[2] = 1;
-                    ap_op(103, &mut ap)?;
+                    host_op!(ap, 103, u = [13, a.u[1], 1], i = [a.i[0]])?;
                     ap.p[0]
                 }
-                2 => {
-                    ap.u[0] = 14;
-                    ap.u[1] = a.u[1];
-                    ap_op(103, &mut ap)?;
-                    ap.p[0]
-                }
-                4 => {
-                    ap.u[0] = 5;
-                    ap.u[1] = a.u[1];
-                    ap_op(102, &mut ap)?;
-                    ap.p[0]
-                }
+                2 => scalar_op(103, &[14, a.u[1]])?.p[0],
+                4 => scalar_op(102, &[5, a.u[1]])?.p[0],
                 6 => {
-                    ap.u[0] = 4;
-                    ap.p[0] = a.p[0];
-                    ap_op(7, &mut ap)?;
+                    host_op!(ap, 7, u = [4], p = [a.p[0]])?;
                     ap.p[0]
                 }
                 _ => ptr::null_mut(),

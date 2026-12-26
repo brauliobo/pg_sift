@@ -1,14 +1,10 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::{guc_args, host_op, read_fields, scalar_op};
 
 pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
-    macro_rules! tf {
-        ($sig:expr, $fn:expr $(, $arg:expr)*) => {
-            try_fn($sig, $fn as *const () as *mut c_void, &[$($arg),*])?[0]
-        };
-    }
     match op {
         144 => {
             out[0] = match c {
@@ -216,9 +212,7 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
             }
             4 => {
                 let mut ap = SiftApArgs::default();
-                ap.u[0] = 15;
-                ap.p[0] = u2p(a);
-                ap_op(406, &mut ap)?;
+                host_op!(ap, 406, u = [15], p = [u2p(a)])?;
             }
             5 => {
                 tf!(31, sift_asof_close, a);
@@ -285,10 +279,7 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
             }
             5 => {
                 let mut ap = SiftApArgs::default();
-                ap.u[0] = 17;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(b);
-                ap_op(406, &mut ap)?;
+                host_op!(ap, 406, u = [17], p = [u2p(a), u2p(b)])?;
             }
             6 => {
                 let pb = tf!(122, sift_conn_probe_begin, a, b, g(0), g(1));
@@ -301,9 +292,7 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
             #[cfg(not(feature = "testing"))]
             7 => {}
             8 => {
-                let mut ap = SiftApArgs::default();
-                ap.u[0] = 16;
-                ap_op(406, &mut ap)?;
+                let ap = scalar_op(406, &[16])?;
             }
             _ => {
                 try_fn(31, u2p(a), &[b])?;
@@ -359,28 +348,21 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
             ),
         },
         153 => {
-            let [m, cp, cpr, fl] = fd_batch(
+            read_fields!(
                 u2p(a),
-                [
-                    FD_CUSTOMPATH_METHODS,
-                    FD_CUSTOMPATH_CUSTOM_PATHS,
-                    FD_CUSTOMPATH_CUSTOM_PRIVATE,
-                    FD_CUSTOMPATH_FLAGS,
-                ],
+                m = FD_CUSTOMPATH_METHODS,
+                cp = FD_CUSTOMPATH_CUSTOM_PATHS,
+                cpr = FD_CUSTOMPATH_CUSTOM_PRIVATE,
+                fl = FD_CUSTOMPATH_FLAGS
             );
-            let mut g5 = SiftApArgs::default();
-            g5.u[0] = 5;
-            ap_q(10, &mut g5);
+            let g5 = guc_args(5);
             let is_grp = m == p2u(g5.p[0]);
             let is_bagg = m == p2u(join_cb(19)?);
             let is_join = m == p2u(join_cb(17)?);
             let is_sip = m == p2u(join_cb(25)?);
             let is_tt = m == p2u(join_cb(26)?) || m == p2u(join_cb(27)?);
             let mut ap = SiftApArgs::default();
-            ap.u[0] = 3;
-            ap.i[0] = 12;
-            ap.p[0] = u2p(a);
-            ap_op(202, &mut ap)?;
+            host_op!(ap, 202, u = [3], i = [12], p = [u2p(a)])?;
             out = [
                 u64::from(is_grp)
                     | (u64::from(is_bagg) << 1)
@@ -396,9 +378,7 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
         154 => {
             if a == 2 {
                 let mut ap = SiftApArgs::default();
-                ap.u[0] = 3;
-                ap.i[0] = 0;
-                ap_op(202, &mut ap)?;
+                host_op!(ap, 202, u = [3], i = [0])?;
             } else {
                 crate::plan::host::client::ast_op(
                     33,

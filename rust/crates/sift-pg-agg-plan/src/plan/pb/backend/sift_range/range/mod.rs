@@ -3,35 +3,31 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::*;
+use crate::plan::host::inlines::{host_op, read_fields, scalar_op};
 
 pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
             let [dm, rn] = [a.p[1], a.p[2]];
-            let [rk, sr, bri] = fd_batch(
+            read_fields!(
                 dm,
-                [
-                    FD_RELOPTINFO_RTEKIND,
-                    FD_RELOPTINFO_SUBROOT,
-                    FD_RELOPTINFO_BASERESTRICTINFO,
-                ],
+                rk = FD_RELOPTINFO_RTEKIND,
+                sr = FD_RELOPTINFO_SUBROOT,
+                bri = FD_RELOPTINFO_BASERESTRICTINFO
             );
             let [rn_no, rn_att] = fd_batch(rn, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
             if rk == 1 && sr != 0 {
                 let q = u2p(read::planner_parse(sr));
-                let [ha, hwf, hts, so, lc, jt, tl, rt] = fd_batch(
+                read_fields!(
                     q,
-                    [
-                        FD_QUERY_HASAGGS,
-                        FD_QUERY_HASWINDOWFUNCS,
-                        FD_QUERY_HASTARGETSRFS,
-                        FD_QUERY_SETOPERATIONS,
-                        FD_QUERY_LIMITCOUNT,
-                        FD_QUERY_JOINTREE,
-                        FD_QUERY_TARGETLIST,
-                        FD_QUERY_RTABLE,
-                    ],
+                    ha = FD_QUERY_HASAGGS,
+                    hwf = FD_QUERY_HASWINDOWFUNCS,
+                    hts = FD_QUERY_HASTARGETSRFS,
+                    so = FD_QUERY_SETOPERATIONS,
+                    lc = FD_QUERY_LIMITCOUNT,
+                    jt = FD_QUERY_JOINTREE,
+                    tl = FD_QUERY_TARGETLIST,
+                    rt = FD_QUERY_RTABLE
                 );
                 if ha == 0
                     && hwf == 0
@@ -85,8 +81,12 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     let cl = u2p(fd_get(u2p(list_ptr(u2p(bri), i)), FD_RESTRICTINFO_CLAUSE));
                     let tg = node_tags(cl, false).1;
                     if tg == 9 {
-                        let [args, on, fnid] =
-                            fd_batch(cl, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO, FD_OPEXPR_OPFUNCID]);
+                        read_fields!(
+                            cl,
+                            args = FD_OPEXPR_ARGS,
+                            on = FD_OPEXPR_OPNO,
+                            fnid = FD_OPEXPR_OPFUNCID
+                        );
                         if list_length(u2p(args)) == 2 {
                             let na = u2p(list_ptr(u2p(args), 0));
                             let nb = u2p(list_ptr(u2p(args), 1));
@@ -96,10 +96,7 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             } else {
                                 ptr::null_mut()
                             };
-                            let mut oa = SiftApArgs::default();
-                            oa.u[0] = 4;
-                            oa.u[1] = on;
-                            ap_op(102, &mut oa)?;
+                            let oa = scalar_op(102, &[4, on])?;
                             let eq = oa.u[4] == 101; // F_EQSEL == 101
                             // F_RANGE_CONTAINED_BY == 3861, F_RANGE_CONTAINS == 3859
                             let mut sb = fnid == 3861;
@@ -129,21 +126,16 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             }
                         }
                     } else if tg == 14 {
-                        let [args, on, uo] = fd_batch(
+                        read_fields!(
                             cl,
-                            [
-                                FD_SCALARARRAYOPEXPR_ARGS,
-                                FD_SCALARARRAYOPEXPR_OPNO,
-                                FD_SCALARARRAYOPEXPR_USEOR,
-                            ],
+                            args = FD_SCALARARRAYOPEXPR_ARGS,
+                            on = FD_SCALARARRAYOPEXPR_OPNO,
+                            uo = FD_SCALARARRAYOPEXPR_USEOR
                         );
                         if uo != 0 && list_length(u2p(args)) == 2 {
                             let (_, vt, _, _, v) = node_tags(u2p(list_ptr(u2p(args), 0)), true);
                             let ar = u2p(list_ptr(u2p(args), 1));
-                            let mut oa = SiftApArgs::default();
-                            oa.u[0] = 4;
-                            oa.u[1] = on;
-                            ap_op(102, &mut oa)?;
+                            let oa = scalar_op(102, &[4, on])?;
                             if vt == 6
                                 && read::var_levelsup(v as u64) == 0
                                 && read::var_no(v as u64) == rn_no
@@ -152,23 +144,17 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                 && node_tags(ar, false).1 == 7
                                 && read::const_isnull(ar as u64) == 0
                             {
-                                let mut aa = SiftApArgs::default();
-                                aa.u[0] = 0;
-                                aa.u[1] = read::const_value(ar as u64);
-                                ap_op(107, &mut aa)?;
+                                let aa = scalar_op(107, &[0, read::const_value(ar as u64)])?;
                                 let et = aa.u[0];
-                                let mut ti = SiftApArgs::default();
-                                ti.u[0] = 0;
-                                ti.u[1] = et;
-                                ap_op(101, &mut ti)?;
+                                let ti = scalar_op(101, &[0, et])?;
                                 let mut da = SiftApArgs::default();
-                                da.u[0] = 1;
-                                da.p[0] = aa.p[0];
-                                da.u[1] = et;
-                                da.i[0] = ti.i[0];
-                                da.i[1] = ti.u[0] as i64;
-                                da.i[2] = ti.u[1] as i64;
-                                ap_op(107, &mut da)?;
+                                host_op!(
+                                    da,
+                                    107,
+                                    u = [1, et],
+                                    p = [aa.p[0]],
+                                    i = [ti.i[0], ti.u[0] as i64, ti.u[1] as i64]
+                                )?;
                                 let mut ls = ptr::null_mut();
                                 for j in 0..da.i[0] as usize {
                                     if unsafe { *da.p[1].cast::<bool>().add(j) } {
@@ -199,13 +185,11 @@ pub fn op_range(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let ecs = u2p(fd_get(a.p[0], FD_PLANNERINFO_EQ_CLASSES));
             for i in 0..list_length(ecs) as i64 {
                 let ec = u2p(list_ptr(ecs, i));
-                let [hc, br, ms] = fd_batch(
+                read_fields!(
                     ec,
-                    [
-                        FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                        FD_EQUIVALENCECLASS_EC_BROKEN,
-                        FD_EQUIVALENCECLASS_EC_MEMBERS,
-                    ],
+                    hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
+                    br = FD_EQUIVALENCECLASS_EC_BROKEN,
+                    ms = FD_EQUIVALENCECLASS_EC_MEMBERS
                 );
                 if hc == 0 || br != 0 {
                     continue;

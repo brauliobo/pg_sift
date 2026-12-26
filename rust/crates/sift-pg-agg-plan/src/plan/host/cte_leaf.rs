@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::inlines::{alloc_bytes, copy_string, host_op, pack, scalar_op, unary_ast};
 use core::ffi::c_void;
 use core::ptr;
 use std::ffi::CString;
@@ -28,23 +29,11 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
     let p2 = u2p(a[2]);
     let p3 = u2p(a[3]);
     match sub {
-        0 => out[0] = ap_host::ast_op(8, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        1 => out[0] = ap_host::ast_op(9, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        2 => {
-            out[0] = ap_host::ast_op(
-                10,
-                p1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                a[2] as i64,
-                0,
-            )?
-            .u[0]
-        }
-        3 => out[0] = ap_host::ast_op(11, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        4 => out[0] = ap_host::ast_op(13, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
+        0 => out[0] = unary_ast(8, p1, 0)?.u[0],
+        1 => out[0] = unary_ast(9, p1, 0)?.u[0],
+        2 => out[0] = unary_ast(10, p1, a[2] as i64)?.u[0],
+        3 => out[0] = unary_ast(11, p1, 0)?.u[0],
+        4 => out[0] = unary_ast(13, p1, 0)?.u[0],
         5 | 6 | 10 | 11 | 12 | 22 | 29 | 107 | 108 => {
             ap.u[0] = 10;
             ap.i[0] = match sub {
@@ -58,22 +47,16 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
                 107 => 4,
                 _ => 0,
             };
-            ap.p[0] = p1;
-            ap.p[1] = p2;
-            ap.i[1] = a[2] as i64;
-            ap_op(300, &mut ap)?;
+            host_op!(ap, 300, p = [p1, p2], i[1] = [a[2] as i64])?;
             out[0] = ap.u[0];
         }
-        40 => out[0] = ap_host::ast_op(18, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
+        40 => out[0] = unary_ast(18, p1, 0)?.u[0],
         41 => {
             let l1 = ap_host::list_op(5, p1, ptr::null_mut(), 0, 0)?.p[0];
             out[0] = ap_host::ast_op(17, l1, p2, ptr::null_mut(), 0, 0, 0, 0)?.u[0];
         }
         42 => {
-            ap.u[0] = 12;
-            ap.p[0] = p1;
-            ap.p[1] = p2;
-            ap_op(201, &mut ap)?;
+            host_op!(ap, 201, u = [12], p = [p1, p2])?;
             out[0] = ap.p[0] as usize as u64;
         }
         43 => {
@@ -84,18 +67,11 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
                     crate::plan::host::fields::FD_QUERY_GROUPDISTINCT,
                 ],
             );
-            ap.u[0] = 17;
-            ap.p[0] = u2p(gs);
-            ap.u[1] = gd;
-            ap.i[0] = a[2] as i64;
-            ap_op(201, &mut ap)?;
+            host_op!(ap, 201, u = [17, gd], p = [u2p(gs)], i = [a[2] as i64])?;
             out[0] = ap.p[0] as usize as u64;
         }
-        44 => out[0] = ap_host::ast_op(15, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        45 => {
-            out[0] = ap_host::ast_op(24, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                as usize as u64
-        }
+        44 => out[0] = unary_ast(15, p1, 0)?.u[0],
+        45 => out[0] = unary_ast(24, p1, 0)?.p[0] as usize as u64,
         46 => {
             out[0] = ap_host::ast_op(
                 48,
@@ -111,9 +87,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
         }
         47 => out[0] = ap_host::ast_op(49, p1, p2, p3, 0, 0, 0, 0)?.p[0] as usize as u64,
         53 => {
-            ap.u[0] = 9;
-            ap.i[0] = 0;
-            ap_op(300, &mut ap)?;
+            host_op!(ap, 300, u = [9], i = [0])?;
             out[0] = ap.u[0];
         }
         60 => {
@@ -125,28 +99,10 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             ap.p[0] = p1;
             out[0] = ap_q(11, &mut ap) & 3;
         }
-        62 => {
-            ap.u[0] = 4;
-            ap.u[1] = a[1];
-            ap_op(102, &mut ap)?;
-            out[0] = ap.u[0];
-        }
-        63 => {
-            out[0] = ap_host::ast_op(20, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                as usize as u64
-        }
-        64 => {
-            out[0] = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                a[1],
-                0,
-                0,
-            )? as usize as u64
-        }
-        65 => out[0] = mem_op(4, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)? as usize as u64,
+        62 => out[0] = scalar_op(102, &[4, a[1]])?.u[0],
+        63 => out[0] = unary_ast(20, p1, 0)?.p[0] as usize as u64,
+        64 => out[0] = alloc_bytes(1, a[1])? as usize as u64,
+        65 => out[0] = copy_string(p1)? as usize as u64,
         66 => {
             ap_q(10, &mut ap);
             out[0] = ap.p[0] as usize as u64;
@@ -175,8 +131,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             out[2] = u64::from((ap.u[5] & 0xFFFF_FFFF) >= 180_000);
         }
         71 => {
-            ap.p[0] = p1;
-            ap_op(100, &mut ap)?;
+            host_op!(ap, 100, p = [p1])?;
             out[0] = ap.u[0];
             out[1] = ap.i[0] as u64;
             out[2] = ap.u[1];
@@ -210,70 +165,22 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
         98 => out[0] = bms_op(5, p1, p2, 0, 0)? as usize as u64,
         99 => out[0] = bms_op(0, ptr::null_mut(), ptr::null_mut(), a[1] as i64, 0)? as usize as u64,
         101 => out[0] = ap_host::ast_op(0, p1, p2, ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        102 => {
-            out[0] = ap_host::ast_op(23, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                as usize as u64
-        }
+        102 => out[0] = unary_ast(23, p1, 0)?.p[0] as usize as u64,
         103 => {
             let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
             out[0] = ap_host::pull_vars(p1, flags)? as usize as u64;
         }
-        104 => {
-            out[0] = ap_host::ast_op(43, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                as usize as u64
-        }
-        105 => {
-            out[0] = ap_host::ast_op(
-                50,
-                p1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                a[2] as i64,
-                0,
-            )?
-            .p[0] as usize as u64
-        }
-        106 => out[0] = ap_host::ast_op(6, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        109 => out[0] = ap_host::ast_op(4, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        110 => {
-            out[0] = ap_host::ast_op(
-                5,
-                p1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                a[2] as i64,
-                0,
-            )?
-            .u[0]
-        }
-        111 => out[0] = ap_host::ast_op(12, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        113 => {
-            out[0] = ap_host::ast_op(
-                46,
-                p1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                a[2] as i64,
-                0,
-            )?
-            .p[0] as usize as u64
-        }
-        114 => out[0] = ap_host::ast_op(3, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        115 => {
-            out[0] = ap_host::ast_op(39, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                as usize as u64
-        }
+        104 => out[0] = unary_ast(43, p1, 0)?.p[0] as usize as u64,
+        105 => out[0] = unary_ast(50, p1, a[2] as i64)?.p[0] as usize as u64,
+        106 => out[0] = unary_ast(6, p1, 0)?.u[0],
+        109 => out[0] = unary_ast(4, p1, 0)?.u[0],
+        110 => out[0] = unary_ast(5, p1, a[2] as i64)?.u[0],
+        111 => out[0] = unary_ast(12, p1, 0)?.u[0],
+        113 => out[0] = unary_ast(46, p1, a[2] as i64)?.p[0] as usize as u64,
+        114 => out[0] = unary_ast(3, p1, 0)?.u[0],
+        115 => out[0] = unary_ast(39, p1, 0)?.p[0] as usize as u64,
         117 => {
-            ap.u[0] = 12;
-            ap.u[1] = 35;
-            ap.p[0] = p1;
-            ap_op(300, &mut ap)?;
+            host_op!(ap, 300, u = [12, 35], p = [p1])?;
             out[0] = ap.p[0] as usize as u64;
         }
         118 => out[0] = list_q(5, p1, a[2] as i64, ptr::null_mut(), 0),
@@ -291,13 +198,11 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         126 => {
-            ap.u[0] = 1;
-            ap.u[1] = a[1];
-            ap.i[0] = a[2] as i64;
-            ap.u[2] = a[3];
-            ap.i[1] = i64::from(a[4] as i32);
-            ap.u[3] = a[5];
-            ap.u[4] = a[6];
+            pack!(
+                ap,
+                u = [1, a[1], a[3], a[5], a[6]],
+                i = [a[2] as i64, i64::from(a[4] as i32)]
+            );
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         127 => {
@@ -310,102 +215,61 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         128 => {
-            ap.u[0] = 6;
-            ap.u[1] = a[1];
-            ap.i[0] = i64::from(a[2] as i32);
-            ap.u[2] = a[3];
+            pack!(ap, u = [6, a[1], a[3]], i = [i64::from(a[2] as i32)]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         129 => {
-            ap.u[0] = 5;
-            ap.u[1] = u64::from(a[1] != 0);
+            pack!(ap, u = [5, u64::from(a[1] != 0)]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         130 => {
-            ap.u[0] = 8;
-            ap.p[0] = p1;
-            ap.i[0] = a[2] as i64;
-            ap.p[1] = p3;
-            ap.u[1] = u64::from(a[3] != 0);
-            ap.i[1] = i64::from(a[4] != 0);
+            pack!(
+                ap,
+                u = [8, u64::from(a[3] != 0)],
+                p = [p1, p3],
+                i = [a[2] as i64, i64::from(a[4] != 0)]
+            );
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         131 => {
-            ap.u[0] = 11;
-            ap.p[0] = p1;
-            ap.p[1] = p2;
+            pack!(ap, u = [11], p = [p1, p2]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         132 => {
-            ap.u[0] = 7;
-            ap.i[0] = a[1] as i64;
-            ap.p[0] = p2;
-            ap.i[1] = -1;
+            pack!(ap, u = [7], i = [a[1] as i64, -1], p = [p2]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         134 => {
-            ap.u[0] = 14;
-            ap.p[0] = p1;
-            ap.u[1] = 1;
-            ap.p[1] = p2;
+            pack!(ap, u = [14, 1], p = [p1, p2]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         135 => {
-            ap.u[0] = 12;
-            ap.p[0] = p1;
-            ap.u[1] = 1;
+            pack!(ap, u = [12, 1], p = [p1]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         136 => {
-            ap.u[0] = 13;
-            ap.i[0] = a[1] as i64;
+            pack!(ap, u = [13], i = [a[1] as i64]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         137 => {
-            ap.u[0] = 15;
-            ap.i[0] = a[1] as i64;
-            ap.p[0] = p2;
-            ap.i[1] = -1;
+            pack!(ap, u = [15], i = [a[1] as i64, -1], p = [p2]);
             out[0] = make_node_op(&mut ap)? as usize as u64;
         }
         142 => {
-            ap.u[0] = 18;
-            ap.u[1] = a[1];
-            ap.i[0] = a[2] as i64;
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [18, a[1]], i = [a[2] as i64])?;
             out[0] = ap.p[0] as usize as u64;
         }
         143 => {
-            ap.u[0] = 16;
-            ap.p[0] = p1;
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [16], p = [p1])?;
             out[0] = ap.p[0] as usize as u64;
         }
         144 => {
-            ap.u[0] = 20;
-            ap.u[1] = a[1];
-            ap.i[0] = 1;
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [20, a[1]], i = [1])?;
             out[0] = ap.p[0] as usize as u64;
         }
-        145 => {
-            out[0] = ap_host::ast_op(
-                52,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                a[1] as i64,
-                0,
-            )?
-            .p[0] as usize as u64
-        }
+        145 => out[0] = unary_ast(52, ptr::null_mut(), a[1] as i64)?.p[0] as usize as u64,
         146 => {
-            ap.u[0] = 21;
-            ap.p[0] = p1;
-            ap.i[0] = a[2] as i64;
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [21], p = [p1], i = [a[2] as i64])?;
             out[0] = ap.p[0] as usize as u64;
         }
         149 => {
@@ -484,33 +348,20 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
     let mut ap = SiftApArgs::default();
     match op {
         0 | 1 => {
-            ap.u[0] = u64::from(op);
-            ap.p[0] = u2p(a[0]);
-            ap.u[1] = a[1];
-            ap.i[0] = a[2] as i64;
-            ap.p[1] = u2p(a[3]);
-            ap.u[2] = a[4];
-            ap.u[3] = a[5];
-            ap_op(5, &mut ap)?;
+            host_op!(
+                ap,
+                5,
+                u = [u64::from(op), a[1], a[4], a[5]],
+                p = [u2p(a[0]), u2p(a[3])],
+                i = [a[2] as i64]
+            )?;
             out[0] = ap.u[0];
         }
         7 => eval_pred(a[0], a, &mut out)?,
         8 => match a[0] {
-            0 => {
+            0 | 1 => {
                 ap_host::ast_op(
-                    29,
-                    u2p(a[1]),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    i64::from(a[2] as i32),
-                    i64::from(a[3] as i32),
-                )?;
-            }
-            1 => {
-                ap_host::ast_op(
-                    30,
+                    29 + a[0],
                     u2p(a[1]),
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -533,11 +384,7 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                 )?;
             }
             3 => {
-                ap.u[0] = 163;
-                ap.p[0] = u2p(a[1]);
-                ap.u[1] = a[2];
-                ap.p[1] = u2p(a[3]);
-                ap_op(301, &mut ap)?;
+                host_op!(ap, 301, u = [163, a[2]], p = [u2p(a[1]), u2p(a[3])])?;
             }
             4 => {
                 ap_host::ast_op(35, u2p(a[1]), u2p(a[2]), ptr::null_mut(), 0, 0, 0, 0)?;
@@ -546,24 +393,20 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                 mem_op(3, u2p(a[1]), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
             }
             6 => {
-                ap.u[0] = 164;
-                ap.p[0] = u2p(a[1]);
-                ap.p[1] = u2p(a[2]);
-                ap.p[2] = u2p(a[3]);
-                ap.p[3] = u2p(a[4]);
-                ap.p[4] = u2p(a[5]);
-                ap_op(301, &mut ap)?;
+                host_op!(
+                    ap,
+                    301,
+                    u = [164],
+                    p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[4]), u2p(a[5])]
+                )?;
             }
             7 => {
-                ap.u[0] = 165;
-                ap.p[0] = u2p(a[1]);
-                ap.p[1] = u2p(a[2]);
-                ap_op(301, &mut ap)?;
+                host_op!(ap, 301, u = [165], p = [u2p(a[1]), u2p(a[2])])?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
             8 => {
-                ap_host::ast_op(32, u2p(a[1]), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?;
+                unary_ast(32, u2p(a[1]), 0)?;
             }
             9 => {
                 ap_host::list_op(28, u2p(a[1]), ptr::null_mut(), 0, 0)?;
@@ -572,42 +415,23 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                 bms_op(11, u2p(a[1]), ptr::null_mut(), 0, 0)?;
             }
             11 => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a[1]);
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [10], p = [u2p(a[1])])?;
             }
             12 => {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a[1]);
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [12], p = [u2p(a[1])])?;
             }
             13 => {
-                ap_host::ast_op(
-                    33,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?;
+                unary_ast(33, ptr::null_mut(), 0)?;
             }
             _ => {}
         },
         10 => {
-            ap.u[0] = 0;
-            ap.p[0] = u2p(a[0]);
-            ap.i[0] = a[1] as i64;
-            ap_op(106, &mut ap)?;
+            host_op!(ap, 106, u = [0], p = [u2p(a[0])], i = [a[1] as i64])?;
             out[0..7].copy_from_slice(&ap.u[0..7]);
         }
         11 => match a[0] {
             0 | 1 => {
-                ap.u[0] = 9;
-                ap.i[0] = a[0] as i64;
-                ap.p[0] = u2p(a[1]);
-                ap_op(107, &mut ap)?;
+                host_op!(ap, 107, u = [9], i = [a[0] as i64], p = [u2p(a[1])])?;
                 out[0] = ap.u[0];
                 out[1] = ap.p[0] as usize as u64;
             }
@@ -617,51 +441,43 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                 out[0] = if a[3] != 0 {
                     let c3 =
                         ap_host::fd_get(u2p(a[3]), crate::plan::host::fields::FD_CONST_CONSTVALUE);
-                    ap.u[0] = 5;
-                    ap.u[1] = c3;
-                    ap.i[0] = 0;
-                    ap_op(107, &mut ap)?;
+                    host_op!(ap, 107, u = [5, c3], i = [0])?;
                     ap.i[0] as u64
                 } else {
                     1
                 };
                 ap = SiftApArgs::default();
-                ap.u[0] = 5;
-                ap.u[1] = c1;
-                ap.u[2] = c2;
-                ap_op(107, &mut ap)?;
+                host_op!(ap, 107, u = [5, c1, c2])?;
                 out[1] = ap.i[0] as u64;
             }
             3 | 4 => {
-                ap.u[0] = 10;
-                ap.i[0] = i64::from(a[0] == 4);
-                ap.p[0] = u2p(a[1]);
-                ap.p[1] = u2p(a[2]);
-                ap.p[2] = u2p(a[3]);
-                ap.u[1] = a[4];
-                ap_op(107, &mut ap)?;
+                host_op!(
+                    ap,
+                    107,
+                    u = [10, a[4]],
+                    i = [i64::from(a[0] == 4)],
+                    p = [u2p(a[1]), u2p(a[2]), u2p(a[3])]
+                )?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
                 out[2] = ap.p[0] as usize as u64;
                 out[3] = ap.u[2];
             }
             5 => {
-                ap.u[0] = 8;
-                ap.u[1] = a[1];
-                ap.p[0] = u2p(a[2]);
-                ap.i[0] = a[3] as i64;
-                ap.i[1] = a[4] as i64;
-                ap.p[1] = u2p(a[5]);
-                ap_op(107, &mut ap)?;
+                host_op!(
+                    ap,
+                    107,
+                    u = [8, a[1]],
+                    p = [u2p(a[2]), u2p(a[5])],
+                    i = [a[3] as i64, a[4] as i64]
+                )?;
                 out[0..3].copy_from_slice(&ap.u[0..3]);
             }
             _ => {}
         },
         12 => match a[0] {
             0 => {
-                ap.u[0] = 0;
-                ap.u[1] = a[1];
-                ap_op(104, &mut ap)?;
+                host_op!(ap, 104, u = [0, a[1]])?;
                 let pf = ap.u[1];
                 out[0] = if ap.u[0] != 0 {
                     (pf & 15) | (((pf >> 5) & 1) << 4)
@@ -677,63 +493,43 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                 if a[1] != 0 {
                     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
                     ap = SiftApArgs::default();
-                    ap.u[0] = 4;
-                    ap.u[1] = a[1];
-                    ap_op(102, &mut ap)?;
+                    host_op!(ap, 102, u = [4, a[1]])?;
                     let imm = a[1] < fno && ap.u[5] == u64::from(b'i');
                     ap = SiftApArgs::default();
-                    ap.u[0] = 2;
-                    ap.u[1] = a[1];
-                    ap.u[2] = a[2];
-                    ap_op(102, &mut ap)?;
+                    host_op!(ap, 102, u = [2, a[1], a[2]])?;
                     let hm = ap.u[0];
                     out[0] = u64::from(imm) | ((hm & 1) << 1) | (((hm >> 1) & 1) << 2);
                 }
             }
             2 => {
                 if a[3] == 1 {
-                    ap.u[0] = 166;
-                    ap.u[1] = a[1];
-                    ap_op(301, &mut ap)?;
+                    host_op!(ap, 301, u = [166, a[1]])?;
                     out[0] = if (ap.u[0] & 1) != 0 { 4 } else { 0 };
                 } else if a[2] == 0 && a[3] == 0 {
-                    ap.u[0] = 7;
-                    ap.u[1] = a[1];
-                    ap_op(103, &mut ap)?;
+                    host_op!(ap, 103, u = [7, a[1]])?;
                     let hs = ap.u[0];
                     ap = SiftApArgs::default();
-                    ap.u[0] = 166;
-                    ap.u[1] = a[1];
-                    ap_op(301, &mut ap)?;
+                    host_op!(ap, 301, u = [166, a[1]])?;
                     out[0] = u64::from(hs != 0) | if (ap.u[0] & 2) != 0 { 2 } else { 0 };
                 }
                 if a[3] == 2 {
                     ap = SiftApArgs::default();
-                    ap.u[0] = 6;
-                    ap.u[1] = a[1];
-                    ap_op(103, &mut ap)?;
+                    host_op!(ap, 103, u = [6, a[1]])?;
                     out[1] = ap.u[0];
                 }
                 if a[2] != 0 {
                     ap = SiftApArgs::default();
-                    ap.u[0] = 4;
-                    ap.u[1] = a[1];
-                    ap.i[0] = a[2] as i64;
-                    ap_op(103, &mut ap)?;
+                    host_op!(ap, 103, u = [4, a[1]], i = [a[2] as i64])?;
                     out[2] = ap.u[0];
                 }
             }
             3 => {
-                ap.u[0] = 19;
-                ap.p[0] = u2p(a[1]);
-                ap_op(303, &mut ap)?;
+                host_op!(ap, 303, u = [19], p = [u2p(a[1])])?;
                 out[0] = ap.u[0];
                 out[1] = ap.i[0] as u64;
             }
             4 => {
-                ap.u[0] = 11;
-                ap.p[0] = u2p(a[1]);
-                ap_op(107, &mut ap)?;
+                host_op!(ap, 107, u = [11], p = [u2p(a[1])])?;
                 out[0] = ap.u[0];
                 out[1] = ap.i[0] as u64;
                 out[2] = ap.i[1] as u64;
@@ -774,11 +570,13 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
         },
         13 => {
             if a[0] == 11 {
-                ap.u[0] = 3;
-                ap.p[0] = u2p(a[1]);
-                ap.p[1] = u2p(a[2]);
-                ap.i[0] = a[3] as i64;
-                ap_op(103, &mut ap)?;
+                host_op!(
+                    ap,
+                    103,
+                    u = [3],
+                    p = [u2p(a[1]), u2p(a[2])],
+                    i = [a[3] as i64]
+                )?;
             } else {
                 ap.u[0] = a[0];
                 ap.p[0] = u2p(a[1]);
@@ -819,14 +617,12 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
         }
         14 => {
             if a[0] == 4 {
-                ap.u[0] = a[4];
-                ap.p[0] = u2p(a[1]);
-                ap.p[1] = u2p(a[2]);
-                ap.p[2] = u2p(a[3]);
-                ap.p[3] = u2p(a[5]);
-                ap.u[1] = a[5];
-                ap.u[2] = a[6];
-                ap_op(302, &mut ap)?;
+                host_op!(
+                    ap,
+                    302,
+                    u = [a[4], a[5], a[6]],
+                    p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[5])]
+                )?;
                 out[0..3].copy_from_slice(&ap.u[0..3]);
             } else {
                 ap.u[0] = a[0] + 10;

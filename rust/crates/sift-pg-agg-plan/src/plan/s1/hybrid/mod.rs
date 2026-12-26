@@ -5,6 +5,7 @@ pub mod exec;
 #[cfg(feature = "host-pg")]
 pub mod plan_b;
 
+use crate::plan::host::inlines::{guc_args, host_op, pack, read_fields, scalar_op, unary_ast};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -12,8 +13,8 @@ use sift_host::SiftError;
 
 use super::{op_d, op_e, p2u, tfn, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, ast_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
-    list_ptr, list_q, make_node_op, mem_op, node_tags, read,
+    SiftApArgs, ap_op, ap_q, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_op, list_ptr,
+    list_q, make_node_op, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -78,14 +79,11 @@ use crate::plan::host::externs::sift_ap_s1_cb;
 use sift_pg_agg_abi::externs::create_gather_path;
 use sift_pg_agg_abi::externs::sift_vis_nblocks;
 
-unsafe extern "C" {}
-
 pub use crate::plan::s1::hybrid::exec::hyb_exec_leaf;
 
 pub fn hyb_scratch_ptrs(sc: u64) -> Result<[*mut c_void; 5], SiftError> {
     let mut ap = SiftApArgs::default();
-    ap.p[3] = u2p(sc);
-    ap.i[0] = 9;
+    pack!(ap, p[3] = [u2p(sc)], i = [9]);
     let r = op_d(11, ap)?;
     Ok([r.p[0], r.p[1], r.p[2], r.p[3], r.p[4]])
 }
@@ -125,24 +123,20 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 ptr::null(),
                 0,
             ) == 1;
-            let mut g7 = SiftApArgs::default();
-            g7.u[0] = 7;
-            ap_q(10, &mut g7);
+            let g7 = guc_args(7);
             Ok(u64::from(ok) | (is_part << 1) | (u64::from(sing) << 2) | (g7.u[5] << 32))
         }
         1 => {
-            let [pred, pok, hyp, am, oid, nc, nkc, ik] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_INDEXOPTINFO_INDPRED,
-                    FD_INDEXOPTINFO_PREDOK,
-                    FD_INDEXOPTINFO_HYPOTHETICAL,
-                    FD_INDEXOPTINFO_RELAM,
-                    FD_INDEXOPTINFO_INDEXOID,
-                    FD_INDEXOPTINFO_NCOLUMNS,
-                    FD_INDEXOPTINFO_NKEYCOLUMNS,
-                    FD_INDEXOPTINFO_INDEXKEYS,
-                ],
+                pred = FD_INDEXOPTINFO_INDPRED,
+                pok = FD_INDEXOPTINFO_PREDOK,
+                hyp = FD_INDEXOPTINFO_HYPOTHETICAL,
+                am = FD_INDEXOPTINFO_RELAM,
+                oid = FD_INDEXOPTINFO_INDEXOID,
+                nc = FD_INDEXOPTINFO_NCOLUMNS,
+                nkc = FD_INDEXOPTINFO_NKEYCOLUMNS,
+                ik = FD_INDEXOPTINFO_INDEXKEYS
             );
             let opf = fd_get(u2p(a0), FD_INDEXOPTINFO_OPFAMILY);
             let cand = (pred == 0 || pok != 0) && hyp == 0 && {
@@ -168,8 +162,8 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 [FD_RESTRICTINFO_CLAUSE, FD_RESTRICTINFO_PSEUDOCONSTANT],
             );
-            let vol = ast_op(6, u2p(cl), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0];
-            let is_or = ast_op(2, u2p(cl), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0];
+            let vol = unary_ast(6, u2p(cl), 0)?.u[0];
+            let is_or = unary_ast(2, u2p(cl), 0)?.u[0];
             ap.p[0] = u2p(cl);
             ap.u[1] = a1;
             ap.i[0] = 0;
@@ -212,18 +206,13 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     u2p(fd_get(u2p(a0), FD_PLANNERINFO_GLOB)),
                     FD_PLANNERGLOBAL_SUBPLANS,
                 )
-            } else if a2 != 0 {
-                fd_get(u2p(a2), FD_GROUPPATHEXTRADATA_HAVINGQUAL)
             } else {
-                0
+                fd_get(u2p(a2), FD_GROUPPATHEXTRADATA_HAVINGQUAL)
             };
             io.out[3] = if a1 != 0 {
                 if sub != 0 {
                     let mut ra = SiftApArgs::default();
-                    ra.u[0] = 3;
-                    ra.p[0] = u2p(a0);
-                    ra.u[1] = read::relopt_relid(a1);
-                    ap_op(201, &mut ra)?;
+                    host_op!(ra, 201, u = [3, read::relopt_relid(a1)], p = [u2p(a0)])?;
                     p2u(ra.p[0])
                 } else {
                     fd_get(u2p(a1), FD_RELOPTINFO_BASERESTRICTINFO)
@@ -264,12 +253,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         6 => match sub {
             0 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.u[1] = a2;
-                ap.u[2] = a3;
-                ap.i[0] = 3;
-                ap.i[1] = 0;
+                pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a2, a3], i = [3, 0]);
                 Ok(op_d(11, ap)?.u[0])
             }
             1 => Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(
@@ -278,34 +262,22 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             2 => tfn(21, sift_store_bool_qual as *mut c_void, &[a2]),
             3 => {
                 let opf = crate::plan::host::client::arr_rw(u2p(a0), 4, a3, false, 0);
-                ap.u[0] = 8;
-                ap.u[1] = a2;
-                ap.u[2] = opf;
-                ap_op(102, &mut ap)?;
+                host_op!(ap, 102, u = [8, a2, opf])?;
                 Ok(ap.u[0])
             }
             4 => {
-                ap.u[1] = a2;
-                ap.i[0] = 3;
-                ap.i[1] = 3;
+                pack!(ap, u[1] = [a2], i = [3, 3]);
                 Ok(op_d(11, ap)?.u[0])
             }
             5 => tfn(22, sift_store_table_qual as *mut c_void, &[a0, a1]),
             6 => {
-                ap.p[1] = u2p(a1);
-                ap.p[2] = u2p(a2);
-                ap.u[2] = a3;
-                ap.i[0] = 3;
-                ap.i[1] = 2;
+                pack!(ap, p[1] = [u2p(a1), u2p(a2)], u[2] = [a3], i = [3, 2]);
                 Ok(op_d(11, ap)?.u[0])
             }
             7 => {
                 let [ct, cv] = fd_batch(u2p(a2), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
                 let f = if ct == 700 {
-                    ap.u[0] = 9;
-                    ap.u[1] = cv;
-                    ap_op(106, &mut ap)?;
-                    ap.d[0]
+                    scalar_op(106, &[9, cv])?.d[0]
                 } else {
                     f64::from_bits(cv)
                 };
@@ -319,33 +291,24 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     return Ok(0);
                 }
                 Ok(u64::from(
-                    ast_op(4, u2p(a2), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0] == 0
-                        && ast_op(6, u2p(a2), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-                            == 0
-                        && ast_op(8, u2p(a2), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-                            == 0,
+                    unary_ast(4, u2p(a2), 0)?.u[0] == 0
+                        && unary_ast(6, u2p(a2), 0)?.u[0] == 0
+                        && unary_ast(8, u2p(a2), 0)?.u[0] == 0,
                 ))
             }
             _ => {
-                if ast_op(7, u2p(a2), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0] != 0 {
+                if unary_ast(7, u2p(a2), 0)?.u[0] != 0 {
                     return Ok(1);
                 }
-                ap.p[0] = u2p(a2);
-                ap.u[1] = a3;
-                ap.i[0] = 0;
+                pack!(ap, p = [u2p(a2)], u[1] = [a3], i = [0]);
                 Ok(op_d(11, ap)?.u[0])
             }
         },
         7 => match sub {
             0 => {
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
-                let mut g6 = SiftApArgs::default();
-                g6.u[0] = 6;
-                ap_q(10, &mut g6);
-                let mut g7 = SiftApArgs::default();
-                g7.u[0] = 7;
-                ap_q(10, &mut g7);
+                let g0 = guc_args(0);
+                let g6 = guc_args(6);
+                let g7 = guc_args(7);
                 let en_nl_ix = ((g6.u[6] >> 2) & 1) != 0 && ((g6.u[6] >> 3) & 1) != 0;
                 io.out[1] = g0.i[2] as u64;
                 io.out[2] = (g0.i[1] as u32 as u64)
@@ -389,23 +352,22 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         8 => match sub {
             0 | 1 => {
-                ap.u[0] = u64::from(sub == 0);
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.i[0] = a2 as i64;
-                ap.i[1] = 0;
-                ap_op(105, &mut ap)?;
+                host_op!(
+                    ap,
+                    105,
+                    u = [u64::from(sub == 0)],
+                    p = [u2p(a0), u2p(a1)],
+                    i = [a2 as i64, 0]
+                )?;
                 io.f[0] = ap.d[0];
                 Ok(0)
             }
             2 => {
-                let [avf, pgs, tups] = fd_batch(
+                read_fields!(
                     u2p(a0),
-                    [
-                        FD_RELOPTINFO_ALLVISFRAC,
-                        FD_RELOPTINFO_PAGES,
-                        FD_RELOPTINFO_TUPLES,
-                    ],
+                    avf = FD_RELOPTINFO_ALLVISFRAC,
+                    pgs = FD_RELOPTINFO_PAGES,
+                    tups = FD_RELOPTINFO_TUPLES
                 );
                 let mut docs = f64::from_bits(tups).max(1.0) * io.f[0];
                 let mut posts = docs;
@@ -422,8 +384,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 )?;
                 io.f = [docs, posts, dict, f64::from_bits(avf)];
-                io.out[1] = pgs;
-                io.out[2] = tups;
+                io.out[1..3].copy_from_slice(&[pgs, tups]);
                 Ok(ok)
             }
             _ => {
@@ -488,23 +449,13 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     &[a0, a1, a3, p2u(cp), io.f[1].to_bits(), rw],
                 )?;
             }
-            ap.u[0] = 0;
-            ap.p[0] = u2p(a1);
-            ap.p[1] = cp;
-            ap_op(200, &mut ap)?;
+            host_op!(ap, 200, u = [0], p = [u2p(a1), cp])?;
             Ok(0)
         }
         11 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
-            ap.p[3] = u2p(a3);
-            ap.p[4] = u2p(a4);
-            ap.i[0] = 6;
-            ap.i[1] = sub;
+            pack!(ap, p = [a0, a1, a2, a3, a4].map(u2p), i = [6, sub]);
             let r = op_d(11, ap)?;
-            io.out[1] = p2u(r.p[0]);
-            io.out[2] = p2u(r.p[1]);
+            io.out[1..3].copy_from_slice(&[p2u(r.p[0]), p2u(r.p[1])]);
             Ok(r.u[0])
         }
         12 => {
@@ -517,11 +468,13 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             } else {
                 let [_, _, _, _, ge_ptr] = hyb_scratch_ptrs(a2)?;
                 let mut eg = SiftApArgs::default();
-                eg.u[0] = 3;
-                eg.p[0] = u2p(a0);
-                eg.p[1] = unsafe { *ge_ptr.cast::<*mut c_void>() };
-                eg.d[0] = io.f[1];
-                ap_op(105, &mut eg)?;
+                host_op!(
+                    eg,
+                    105,
+                    u = [3],
+                    p = [u2p(a0), unsafe { *ge_ptr.cast::<*mut c_void>() }],
+                    d = [io.f[1]]
+                )?;
                 io.f[0] = eg.d[0];
             }
             Ok(if a3 != 0 {

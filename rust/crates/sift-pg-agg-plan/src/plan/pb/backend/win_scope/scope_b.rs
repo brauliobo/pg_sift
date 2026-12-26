@@ -1,5 +1,8 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::inlines::{
+    alloc_bytes, copy_string, host_op, pack, read_fields, scalar_op, unary_ast,
+};
 
 pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let sp = a.p[0];
@@ -9,23 +12,17 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [sum, irel] = fd_batch(sp, [FD_SCOPEPLAN_SUMMARY, FD_SCOPEPLAN_IREL]);
             if sum != 0 {
                 let mut ic = SiftApArgs::default();
-                ic.u[0] = 12;
-                ic.p[0] = u2p(sum);
-                ap_op(103, &mut ic)?;
+                host_op!(ic, 103, u = [12], p = [u2p(sum)])?;
             }
             let mut rc = SiftApArgs::default();
-            rc.u[0] = 11;
-            rc.p[0] = u2p(irel);
-            ap_op(103, &mut rc)?;
+            host_op!(rc, 103, u = [11], p = [u2p(irel)])?;
         }
         15 => {
             let [sum, irel] = fd_batch(sp, [FD_SCOPEPLAN_SUMMARY, FD_SCOPEPLAN_IREL]);
             a.i[0] = if sum != 0 {
                 1
             } else {
-                ap.p[0] = sp;
-                ap.p[1] = u2p(irel);
-                ap.u[2] = 2;
+                pack!(ap, p = [sp, u2p(irel)], u[2] = [2]);
                 op_e(1, 12, ap)?.i[0]
             };
         }
@@ -41,15 +38,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let sp_addr = fd_addr(a.p[0], FD_AGGPLAN_SPEC);
             let mut mk = u2p(fd_get(sp_addr, FD_SIFTAGGSPEC_MARKER));
             if mk.is_null() {
-                mk = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    64,
-                    0,
-                    0,
-                )?;
+                mk = alloc_bytes(1, 64)?;
                 fd_set(mk, FD_SIFTAGGMARKER_ORD, (-1i64) as u64);
                 fd_set(sp_addr, FD_SIFTAGGSPEC_MARKER, p2u(mk));
             }
@@ -59,22 +48,17 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         18 => {
             let [p, f] = [a.p[0], a.p[1]];
-            let [ix, inf, ops, rl, rt, relid] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_AGGPLAN_INDEX,
-                    FD_AGGPLAN_IN_FILTER,
-                    FD_AGGPLAN_OPS,
-                    FD_AGGPLAN_REL,
-                    FD_AGGPLAN_ROOT,
-                    FD_AGGPLAN_RELID,
-                ],
+                ix = FD_AGGPLAN_INDEX,
+                inf = FD_AGGPLAN_IN_FILTER,
+                ops = FD_AGGPLAN_OPS,
+                rl = FD_AGGPLAN_REL,
+                rt = FD_AGGPLAN_ROOT,
+                relid = FD_AGGPLAN_RELID
             );
             let mut rta = SiftApArgs::default();
-            rta.u[0] = 3;
-            rta.p[0] = u2p(rt);
-            rta.u[1] = read::relopt_relid(rl);
-            ap_op(201, &mut rta)?;
+            host_op!(rta, 201, u = [3, read::relopt_relid(rl)], p = [u2p(rt)])?;
             let rs = ix != 0
                 && inf == 0
                 && ops != 0
@@ -132,10 +116,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
             if read::const_type(a3 as u64) == 1016 {
-                let mut aa = SiftApArgs::default();
-                aa.u[0] = 0;
-                aa.u[1] = read::const_value(a3 as u64);
-                ap_op(107, &mut aa)?;
+                let aa = scalar_op(107, &[0, read::const_value(a3 as u64)])?;
                 if aa.i[2] != 0 {
                     *a = err_msg(c"a scope key is NULL");
                     return Ok(());
@@ -163,10 +144,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = err_msg(c"member key is not a column of the scanned index");
                 return Ok(());
             }
-            let mut io_a = SiftApArgs::default();
-            io_a.u[0] = 20;
-            io_a.u[1] = relid;
-            ap_op(103, &mut io_a)?;
+            let io_a = scalar_op(103, &[20, relid])?;
             let ir = io_a.p[0];
             let sc_ops = fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE);
             let mut ord = -1i64;
@@ -179,10 +157,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 ord = -2;
             } else {
                 let ss = u2p(tfn(21, sift_scope_specs as *mut c_void, &[p2u(ir)])?);
-                let mut ta = SiftApArgs::default();
-                ta.u[0] = 11;
-                ta.u[1] = read::const_value(a1 as u64);
-                ap_op(106, &mut ta)?;
+                let ta = scalar_op(106, &[11, read::const_value(a1 as u64)])?;
                 let kn = unsafe { CStr::from_ptr(ta.p[0].cast()) }.to_bytes();
                 let nsp = if ss.is_null() {
                     0
@@ -199,14 +174,9 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     ));
                     let sn = fd_get(s_o, FD_SIFTSCOPESPEC_KEY_NAME);
                     if sn != 0 && unsafe { CStr::from_ptr(u2p(sn).cast()) }.to_bytes() == kn {
-                        let ly = mem_op(
+                        let ly = alloc_bytes(
                             1,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
                             crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT),
-                            0,
-                            0,
                         )?;
                         if tfn(97, ptr::null_mut(), &[sc_ops, p2u(ir), o as u64, p2u(ly)])? != 0
                             && fd_get(ly, FD_SIFTSCOPELAYOUT_MEMBER_COL) as i64 == col
@@ -219,9 +189,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 }
             }
             let mut ic = SiftApArgs::default();
-            ic.u[0] = 12;
-            ic.p[0] = ir;
-            ap_op(103, &mut ic)?;
+            host_op!(ic, 103, u = [12], p = [ir])?;
             if ord < 0 {
                 *a = err_msg(if ord == -2 {
                     c"the scope summary of the index is not current"
@@ -230,21 +198,14 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 });
             } else {
                 let m = if mk.is_null() {
-                    let nm = mem_op(
-                        1,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        crate::plan::host::client::struct_size(SZ_SIFTAGGMARKER),
-                        0,
-                        0,
-                    )?;
+                    let nm =
+                        alloc_bytes(1, crate::plan::host::client::struct_size(SZ_SIFTAGGMARKER))?;
                     fd_set(sp_addr, FD_SIFTAGGSPEC_MARKER, p2u(nm));
                     nm
                 } else {
                     mk
                 };
-                let ks_cp = ast_op(20, a3, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let ks_cp = unary_ast(20, a3, 0)?.p[0];
                 fd_set_batch(
                     m,
                     [
@@ -257,15 +218,13 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
         }
         19 => {
-            let [ord, mc, ks, why, left] = fd_batch(
+            read_fields!(
                 a.p[0],
-                [
-                    FD_SIFTAGGMARKER_ORD,
-                    FD_SIFTAGGMARKER_MEMBER_COL,
-                    FD_SIFTAGGMARKER_KEYS,
-                    FD_SIFTAGGMARKER_WHY,
-                    FD_SIFTAGGMARKER_LEFT,
-                ],
+                ord = FD_SIFTAGGMARKER_ORD,
+                mc = FD_SIFTAGGMARKER_MEMBER_COL,
+                ks = FD_SIFTAGGMARKER_KEYS,
+                why = FD_SIFTAGGMARKER_WHY,
+                left = FD_SIFTAGGMARKER_LEFT
             );
             let l0 = list_op(10, ptr::null_mut(), ptr::null_mut(), ord as i64, 0)?.p[0];
             let l0 = list_op(1, l0, ptr::null_mut(), mc as i64, 0)?.p[0];
@@ -274,32 +233,17 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     return Ok(ptr::null_mut());
                 }
                 let mut ms = SiftApArgs::default();
-                ms.u[0] = 12;
-                ms.p[0] = u2p(p);
-                ms.u[1] = 1;
+                pack!(ms, u = [12, 1], p = [u2p(p)]);
                 let s = make_node_op(&mut ms)?;
                 Ok(list_op(5, s, ptr::null_mut(), 0, 0)?.p[0])
             };
             let mut la = SiftApArgs::default();
-            la.u[0] = 9;
-            la.p[0] = l0;
-            la.p[1] = u2p(ks);
-            la.p[2] = mk_s1(why)?;
-            la.p[3] = mk_s1(left)?;
-            ap_op(1, &mut la)?;
+            host_op!(la, 1, u = [9], p = [l0, u2p(ks), mk_s1(why)?, mk_s1(left)?])?;
             a.p[0] = la.p[0];
         }
         20 => {
             let l = a.p[0];
-            let m = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                64,
-                0,
-                0,
-            )?;
+            let m = alloc_bytes(1, 64)?;
             let l0 = u2p(list_ptr(l, 0));
             let s_of = |idx: i64| -> u64 {
                 let sub = u2p(list_ptr(l, idx));
@@ -336,17 +280,15 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             if m.is_null() {
                 return Ok(());
             }
-            let [ord, ks, qual, mems, us, why, left] = fd_batch(
+            read_fields!(
                 m,
-                [
-                    FD_SIFTAGGMARKER_ORD,
-                    FD_SIFTAGGMARKER_KEYS,
-                    FD_SIFTAGGMARKER_QUAL,
-                    FD_SIFTAGGMARKER_MEMBERS,
-                    FD_SIFTAGGMARKER_UNITS_SKIPPED,
-                    FD_SIFTAGGMARKER_WHY,
-                    FD_SIFTAGGMARKER_LEFT,
-                ],
+                ord = FD_SIFTAGGMARKER_ORD,
+                ks = FD_SIFTAGGMARKER_KEYS,
+                qual = FD_SIFTAGGMARKER_QUAL,
+                mems = FD_SIFTAGGMARKER_MEMBERS,
+                us = FD_SIFTAGGMARKER_UNITS_SKIPPED,
+                why = FD_SIFTAGGMARKER_WHY,
+                left = FD_SIFTAGGMARKER_LEFT
             );
             let exp_txt = |k: &'static core::ffi::CStr, v: *mut c_void| -> Result<(), SiftError> {
                 let mut ea = SiftApArgs::default();
@@ -366,10 +308,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
             if (ord as i64) >= 0 {
                 let mut io_a = SiftApArgs::default();
-                io_a.u[0] = 20;
-                io_a.u[1] = a.u[1];
-                io_a.i[0] = 1;
-                ap_op(103, &mut io_a)?;
+                host_op!(io_a, 103, u = [20, a.u[1]], i = [1])?;
                 let ix = io_a.p[0];
                 let mut rn = SiftApArgs::default();
                 rn.u[0] = 6;
@@ -387,21 +326,10 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         .to_str()
                         .unwrap_or("");
                 let msg = format!("{rns} ({kns})\0");
-                let mp = mem_op(
-                    4,
-                    msg.as_ptr().cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                )?;
+                let mp = copy_string(msg.as_ptr().cast_mut().cast())?;
                 exp_txt(c"Scope Index", mp)?;
                 let mut ic = SiftApArgs::default();
-                ic.u[0] = 12;
-                ic.p[0] = ix;
-                ic.i[0] = 1;
-                ap_op(103, &mut ic)?;
+                host_op!(ic, 103, u = [12], p = [ix], i = [1])?;
                 let ck = tfn(56, sift_agg_scope_const_keys as *mut c_void, &[ks])? as i64;
                 exp_int(c"Scope Key Count", ck)?;
                 exp_txt(
@@ -421,7 +349,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
         }
         23 => {
-            let br = ast_op(41, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            let br = unary_ast(41, a.p[1], 0)?.p[0];
             let is_v = !br.is_null() && node_tags(br, false).1 == 6;
             let ic = if is_v {
                 tfn(
@@ -444,35 +372,19 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         24 => fd_set(sp, FD_SCOPEPLAN_SPEC_MEMBER_ROLLUP, 1),
         25 => {
             let mut io_a = SiftApArgs::default();
-            io_a.u[0] = 20;
-            io_a.u[1] = a.u[1];
-            io_a.i[0] = 1;
-            ap_op(103, &mut io_a)?;
-            let buf = mem_op(
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                192 * 8,
-                0,
-                0,
-            )?;
+            host_op!(io_a, 103, u = [20, a.u[1]], i = [1])?;
+            let buf = alloc_bytes(0, 192 * 8)?;
             let mut cnt = 0i64;
             let has_ss = collect_legs_buf(io_a.p[0], buf.cast(), &mut cnt)?;
             let mut ic = SiftApArgs::default();
-            ic.u[0] = 12;
-            ic.p[0] = io_a.p[0];
-            ic.i[0] = 1;
-            ap_op(103, &mut ic)?;
+            host_op!(ic, 103, u = [12], p = [io_a.p[0]], i = [1])?;
             *a = SiftPbLeafArgs::default()
                 .with_p(&[buf])
                 .with_u(&[u64::from(has_ss)])
                 .with_i(&[cnt]);
         }
         26 => {
-            ap.u[0] = 7;
-            ap.u[1] = a.u[1];
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [7, a.u[1]])?;
             a.u[0] = ap.u[0];
         }
         27 => {
@@ -492,7 +404,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         em,
                         [FD_EQUIVALENCEMEMBER_EM_EXPR, FD_EQUIVALENCEMEMBER_EM_RELIDS],
                     );
-                    let v = ast_op(41, u2p(ex), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                    let v = unary_ast(41, u2p(ex), 0)?.p[0];
                     if node_tags(v, false).1 == 6
                         && read::var_no(v as u64) == a.i[1] as u64
                         && read::var_attno(v as u64) as i64 == a.i[0]
@@ -516,15 +428,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     let s1 = unsafe { CStr::from_ptr(dk.cast()) }.to_str().unwrap_or("");
                     let s2s = unsafe { CStr::from_ptr(do_.cast()) }.to_str().unwrap_or("");
                     let msg = format!("({s1} = {s2s})\0");
-                    a.p[0] = mem_op(
-                        4,
-                        msg.as_ptr().cast_mut().cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                    )?;
+                    a.p[0] = copy_string(msg.as_ptr().cast_mut().cast())?;
                     return Ok(());
                 }
             }
@@ -550,13 +454,11 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let ecs = u2p(fd_get(a.p[0], FD_PLANNERINFO_EQ_CLASSES));
             for i in 0..list_length(ecs) as i64 {
                 let ec = u2p(list_ptr(ecs, i));
-                let [hc, hv, ms] = fd_batch(
+                read_fields!(
                     ec,
-                    [
-                        FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                        FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
-                        FD_EQUIVALENCECLASS_EC_MEMBERS,
-                    ],
+                    hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
+                    hv = FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
+                    ms = FD_EQUIVALENCECLASS_EC_MEMBERS
                 );
                 if hc != 0 || hv != 0 {
                     continue;

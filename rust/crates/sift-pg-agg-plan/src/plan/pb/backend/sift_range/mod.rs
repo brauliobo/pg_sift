@@ -5,6 +5,7 @@ pub mod range;
 #[cfg(feature = "host-pg")]
 pub mod sift_b;
 
+use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op, unary_ast};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -70,16 +71,14 @@ pub fn card_col_stats(
     if cs.is_null() {
         return Ok(None);
     }
-    let [fl, tot, nl, mn, mx, ov] = fd_batch(
+    read_fields!(
         cs,
-        [
-            FD_SIFTCOLCARDSTATS_FLAGS,
-            FD_SIFTCOLCARDSTATS_TOTAL_ROWS,
-            FD_SIFTCOLCARDSTATS_NULL_ROWS,
-            FD_SIFTCOLCARDSTATS_MIN_I64,
-            FD_SIFTCOLCARDSTATS_MAX_I64,
-            FD_SIFTCOLCARDSTATS_ZONE_OVERLAP_RATIO,
-        ],
+        fl = FD_SIFTCOLCARDSTATS_FLAGS,
+        tot = FD_SIFTCOLCARDSTATS_TOTAL_ROWS,
+        nl = FD_SIFTCOLCARDSTATS_NULL_ROWS,
+        mn = FD_SIFTCOLCARDSTATS_MIN_I64,
+        mx = FD_SIFTCOLCARDSTATS_MAX_I64,
+        ov = FD_SIFTCOLCARDSTATS_ZONE_OVERLAP_RATIO
     );
     let mean = if tot > 0 {
         f64::from_bits(tfn(41, sift_card_mean as *mut c_void, &[p2u(cs)])?)
@@ -99,20 +98,12 @@ pub fn card_col_stats(
 
 pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
     let mut tc = SiftApArgs::default();
-    tc.u[0] = 1;
-    tc.u[1] = u64::from(ty);
-    tc.i[0] = 0x200; // TYPECACHE_BTREE_OPFAMILY
-    ap_op(103, &mut tc)?;
+    host_op!(tc, 103, u = [1, u64::from(ty)], i = [0x200])?;
     if tc.u[3] == 0 {
         return Ok(0);
     }
     let mut om = SiftApArgs::default();
-    om.u[0] = 10;
-    om.u[1] = tc.u[3];
-    om.u[2] = tc.u[7];
-    om.u[3] = tc.u[7];
-    om.i[0] = strat;
-    ap_op(102, &mut om)?;
+    host_op!(om, 102, u = [10, tc.u[3], tc.u[7], tc.u[7]], i = [strat])?;
     Ok(om.u[0])
 }
 
@@ -151,9 +142,9 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.u[0] = tfn(5, sift_text_bytes_equal as *mut c_void, &[a.u[3]])?;
         }
         5 => {
-            let p0 = ast_op(41, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+            let p0 = unary_ast(41, a.p[0], 0)?.p[0];
             let p1 = if !a.p[1].is_null() {
-                ast_op(41, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
+                unary_ast(41, a.p[1], 0)?.p[0]
             } else {
                 ptr::null_mut()
             };
@@ -195,21 +186,15 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let sp = crate::ile::host_spec::spec_unpack_impl(cp, core::ptr::null_mut())?
                     .cast::<c_void>();
                 if !sp.is_null() {
-                    let [p_, l_, rt] = fd_batch(
+                    read_fields!(
                         sp,
-                        [
-                            FD_SIFTAGGSPEC_DERIVED_PREAGG,
-                            FD_SIFTAGGSPEC_DERIVED_LIST_PREAGG,
-                            FD_SIFTAGGSPEC_ROUTE,
-                        ],
+                        p_ = FD_SIFTAGGSPEC_DERIVED_PREAGG,
+                        l_ = FD_SIFTAGGSPEC_DERIVED_LIST_PREAGG,
+                        rt = FD_SIFTAGGSPEC_ROUTE
                     );
                     dp = p_;
                     dl = l_;
-                    ss = if rt != 0 {
-                        fd_get(u2p(rt), FD_SIFTAGGSCOPEROUTE_SUMMARY_OID)
-                    } else {
-                        0
-                    };
+                    ss = fd_get(u2p(rt), FD_SIFTAGGSCOPEROUTE_SUMMARY_OID);
                     crate::plan::host::inlines::sift_agg_spec_free(sp)?;
                 }
             }
@@ -219,9 +204,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         8 => a.u[0] = u64::from(crate::plan::host::inlines::sift_collate_is_c(a.u[1])?),
         9 => {
-            ap.u[0] = 8;
-            ap.u[1] = a.u[1];
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [8, a.u[1]])?;
             a.u[0] = tfn(5, sift_tbl_is_f1_oid as *mut c_void, &[ap.u[0]])?;
         }
         10 => a.u[0] = tfn(199, sift_agg_const_array_len as *mut c_void, &[p2u(a.p[0])])?,
@@ -251,22 +234,18 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
             let mut f = -1.0f64;
             if !sp.is_null() {
-                let [rid, it, ext] = fd_batch(
+                read_fields!(
                     sp,
-                    [
-                        FD_SIFTAGGSPEC_RELID,
-                        FD_SIFTAGGSPEC_IS_TABLE,
-                        FD_SIFTAGGSPEC_EXT,
-                    ],
+                    rid = FD_SIFTAGGSPEC_RELID,
+                    it = FD_SIFTAGGSPEC_IS_TABLE,
+                    ext = FD_SIFTAGGSPEC_EXT
                 );
                 if ext != 0 {
-                    let [un, gl, img] = fd_batch(
+                    read_fields!(
                         u2p(ext),
-                        [
-                            FD_SIFTAGGEXT_UNNEST,
-                            FD_SIFTAGGEXT_ELEM_GROUP_LEAF,
-                            FD_SIFTAGGEXT_ELEM_IMAGE,
-                        ],
+                        un = FD_SIFTAGGEXT_UNNEST,
+                        gl = FD_SIFTAGGEXT_ELEM_GROUP_LEAF,
+                        img = FD_SIFTAGGEXT_ELEM_IMAGE
                     );
                     if un != 0 && (gl as i64) >= 0 && img == 0 {
                         let vw = u2p(tfn(
@@ -299,17 +278,15 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         17 => {
             let p = a.p[0];
-            let [rt, rw, sc, ix, rid, kr, ks] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_AGGPLAN_SPEC_ROUTE,
-                    FD_AGGPLAN_ROUTE_WHY,
-                    FD_AGGPLAN_SCAN,
-                    FD_AGGPLAN_INDEX,
-                    FD_AGGPLAN_RELID,
-                    FD_AGGPLAN_SPEC_KEY_RUNS,
-                    FD_AGGPLAN_SPEC_KEY_SHARE,
-                ],
+                rt = FD_AGGPLAN_SPEC_ROUTE,
+                rw = FD_AGGPLAN_ROUTE_WHY,
+                sc = FD_AGGPLAN_SCAN,
+                ix = FD_AGGPLAN_INDEX,
+                rid = FD_AGGPLAN_RELID,
+                kr = FD_AGGPLAN_SPEC_KEY_RUNS,
+                ks = FD_AGGPLAN_SPEC_KEY_SHARE
             );
             let sv = if rt != 0 {
                 fd_get(u2p(rt), FD_SIFTAGGSCOPEROUTE_SHARE)
@@ -377,9 +354,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let sep = if fd_get(a.p[1], FD_CONST_CONSTISNULL) != 0 {
                 0
             } else {
-                ap.u[0] = 6;
-                ap.u[1] = fd_get(a.p[1], FD_CONST_CONSTVALUE);
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [6, fd_get(a.p[1], FD_CONST_CONSTVALUE)])?;
                 p2u(ap.p[1])
             };
             fd_set(a.p[0], FD_SIFTAGGCALL_SEP, sep);
@@ -407,10 +382,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ))
         }
         24 => {
-            ap.u[0] = 15;
-            ap.u[1] = a.u[1];
-            ap.i[0] = 1;
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [15, a.u[1]], i = [1])?;
             a.p[0] = ap.p[0];
         }
         25 => {
@@ -452,19 +424,14 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let mut hit = false;
             if !vw.is_null() {
                 if let Some((fl, _, _, _, _, _, _)) = card_col_stats(vw, lf as u32 as u64)? {
-                    let [cnl, cty, cv] = fd_batch(
+                    read_fields!(
                         a.p[1],
-                        [
-                            FD_CONST_CONSTISNULL,
-                            FD_CONST_CONSTTYPE,
-                            FD_CONST_CONSTVALUE,
-                        ],
+                        cnl = FD_CONST_CONSTISNULL,
+                        cty = FD_CONST_CONSTTYPE,
+                        cv = FD_CONST_CONSTVALUE
                     );
                     if (fl & 512) != 0 && cnl == 0 && (cty == 25 || cty == 1043) {
-                        let mut dt = SiftApArgs::default();
-                        dt.u[0] = 6;
-                        dt.u[1] = cv;
-                        ap_op(106, &mut dt)?;
+                        let dt = scalar_op(106, &[6, cv])?;
                         let h = tfn(
                             216,
                             sift_mstats_hash_bytes as *mut c_void,
@@ -483,9 +450,9 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         29 => {
             let e = a.p[0];
             let ix = a.p[1];
-            let is_not = ast_op(3, e, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0] != 0;
+            let is_not = unary_ast(3, e, 0)?.u[0] != 0;
             let not_arg = if is_not {
-                ast_op(39, e, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
+                unary_ast(39, e, 0)?.p[0]
             } else {
                 ptr::null_mut()
             };
@@ -496,10 +463,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             if itag == 9 {
                 let [args, opno] = fd_batch(inn, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
                 if list_length(u2p(args)) == 2 {
-                    let mut oa = SiftApArgs::default();
-                    oa.u[0] = 4;
-                    oa.u[1] = opno;
-                    ap_op(102, &mut oa)?;
+                    let oa = scalar_op(102, &[4, opno])?;
                     let a2 = u2p(list_ptr(u2p(args), 1));
                     // F_JSONB_EXISTS == 4047
                     if oa.u[0] == 4047
@@ -517,21 +481,16 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             0,
                         )?
                         .p[0];
-                        let mut ta = SiftApArgs::default();
-                        ta.u[0] = 11;
-                        ta.u[1] = read::const_value(a2 as u64);
-                        ap_op(106, &mut ta)?;
+                        let ta = scalar_op(106, &[11, read::const_value(a2 as u64)])?;
                         ky = ta.p[0];
                     }
                 }
             } else if itag == 11 {
-                let [air, ntt, arg] = fd_batch(
+                read_fields!(
                     inn,
-                    [
-                        FD_NULLTEST_ARGISROW,
-                        FD_NULLTEST_NULLTESTTYPE,
-                        FD_NULLTEST_ARG,
-                    ],
+                    air = FD_NULLTEST_ARGISROW,
+                    ntt = FD_NULLTEST_NULLTESTTYPE,
+                    arg = FD_NULLTEST_ARG
                 );
                 if air == 0 && ntt == 1 {
                     let (mut v, mut k) = (ptr::null::<c_void>(), ptr::null::<core::ffi::c_char>());
@@ -546,31 +505,19 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         ],
                     )? != 0
                     {
-                        dc = ast_op(
-                            41,
-                            v.cast_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            0,
-                            0,
-                            0,
-                            0,
-                        )?
-                        .p[0];
+                        dc = unary_ast(41, v.cast_mut(), 0)?.p[0];
                         ky = k.cast_mut().cast();
                     }
                 }
             }
             let mut lf = -1i64;
             if !ky.is_null() && !ix.is_null() && !dc.is_null() && node_tags(dc, false).1 == 6 {
-                let [vn, vl, vt, va] = fd_batch(
+                read_fields!(
                     dc,
-                    [
-                        FD_VAR_VARNO,
-                        FD_VAR_VARLEVELSUP,
-                        FD_VAR_VARTYPE,
-                        FD_VAR_VARATTNO,
-                    ],
+                    vn = FD_VAR_VARNO,
+                    vl = FD_VAR_VARLEVELSUP,
+                    vt = FD_VAR_VARTYPE,
+                    va = FD_VAR_VARATTNO
                 );
                 if vn == a.u[1] && vl == 0 && vt == 3802 {
                     let cl = tfn(215, agg_index_col as *mut c_void, &[p2u(ix), va])? as i64;
@@ -583,9 +530,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         ap_q(11, &mut oa);
                         if (oa.u[2] & (1 << 14)) != 0 {
                             let mut ms = SiftApArgs::default();
-                            ms.u[0] = 12;
-                            ms.p[0] = ky;
-                            ms.u[1] = 1;
+                            pack!(ms, u = [12, 1], p = [ky]);
                             let ks = make_node_op(&mut ms)?;
                             let kl = list_op(5, ks, ptr::null_mut(), 0, 0)?.p[0];
                             let ins = [ioid, 0, (cl + 1) as u64, p2u(kl)];
@@ -606,8 +551,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         30 => {
             ap.p = a.p;
-            ap.u[2] = a.u[1];
-            ap.u[3] = a.u[2];
+            pack!(ap, u[2] = [a.u[1], a.u[2]]);
             let _ = op_d(4, 2, ap)?;
         }
         31 => {
@@ -619,23 +563,14 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         32 => {
             let mut mr = 0u32;
-            a.u[0] = tfn(
-                1,
-                sift_agg_rel_unique_in_bound as *mut c_void,
-                &[p2u(a.p[0]), p2u((&mut mr as *mut u32).cast())],
-            )?;
+            a.u[0] = unique_bound(a.p[0], &mut mr)?;
             a.u[1] = u64::from(mr);
         }
         33 => {
             let mut mr = 0u32;
             a.u[0] = u64::from(
                 crate::plan::host::inlines::sift_rel_unique_bound(a.p[0], a.p[1])?
-                    || (a.d[0] > 0.0
-                        && tfn(
-                            1,
-                            sift_agg_rel_unique_in_bound as *mut c_void,
-                            &[p2u(a.p[1]), p2u((&mut mr as *mut u32).cast())],
-                        )? != 0),
+                    || (a.d[0] > 0.0 && unique_bound(a.p[1], &mut mr)? != 0),
             );
         }
         34 => {
@@ -656,4 +591,12 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     } else {
         op_range(a)
     }
+}
+
+fn unique_bound(rel: *mut c_void, rows: &mut u32) -> Result<u64, SiftError> {
+    tfn(
+        1,
+        sift_agg_rel_unique_in_bound as *mut c_void,
+        &[p2u(rel), p2u(core::ptr::from_mut(rows).cast())],
+    )
 }

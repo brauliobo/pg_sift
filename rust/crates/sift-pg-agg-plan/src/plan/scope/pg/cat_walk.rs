@@ -4,6 +4,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::inlines::{host_op, read_fields, scalar_op, unary_ast};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -39,10 +40,7 @@ pub unsafe extern "C" fn reads_rel_cb(
             a.u[0] = 4;
             a.u[1] = 1; // query_tree_walker
             a.i[0] = 1 << 4; // QTW_EXAMINE_RTES_BEFORE
-            a.p[0] = n;
-            a.p[1] = reads_rel_cb as *const () as *mut c_void;
-            a.p[2] = ctx;
-            ap_op(5, &mut a)?;
+            host_op!(a, 5, p = [n, reads_rel_cb as *const () as *mut c_void, ctx])?;
             return Ok(a.u[0] != 0);
         }
         if tag == 23 {
@@ -50,26 +48,24 @@ pub unsafe extern "C" fn reads_rel_cb(
             return Ok(rk == 0 && rid as u32 == c.rel);
         }
         let mut a = SiftApArgs::default();
-        a.u[0] = 4;
-        a.p[0] = n;
-        a.p[1] = reads_rel_cb as *const () as *mut c_void;
-        a.p[2] = ctx;
-        ap_op(5, &mut a)?;
+        host_op!(
+            a,
+            5,
+            u = [4],
+            p = [n, reads_rel_cb as *const () as *mut c_void, ctx]
+        )?;
         Ok(a.u[0] != 0)
     })();
-    match res {
-        Ok(v) => v,
-        Err(e) => {
-            // SAFETY: `st` and `err` are valid C callback error slots.
-            unsafe {
-                if let Some(eb) = err.as_mut() {
-                    e.write_to_buf(eb);
-                }
-                *st = e.status();
+    res.unwrap_or_else(|e| {
+        // SAFETY: `st` and `err` are valid C callback error slots.
+        unsafe {
+            if let Some(eb) = err.as_mut() {
+                e.write_to_buf(eb);
             }
-            true
+            *st = e.status();
         }
-    }
+        true
+    })
 }
 
 pub struct SublinkIdCtx {
@@ -144,36 +140,24 @@ pub unsafe extern "C" fn var_mut_cb(
                 // SAFETY: `origs` and `vals` cover `npairs` entries per caller contract.
                 let (o, v) = unsafe { (*m.origs.add(i as usize), *m.vals.add(i as usize)) };
                 if ap_host::ast_op(0, n, u2p(o), ptr::null_mut(), 0, 0, 0, 0)?.u[0] != 0 {
-                    return Ok(ap_host::ast_op(
-                        20,
-                        u2p(v),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        0,
-                    )?
-                    .p[0]);
+                    return Ok(unary_ast(20, u2p(v), 0)?.p[0]);
                 }
             }
         }
         if node_tags(n, false).1 == 6 {
             if m.mode == 0 {
-                let nv = ap_host::ast_op(20, n, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let nv = unary_ast(20, n, 0)?.p[0];
                 fd_set(nv, FD_VAR_VARNULLINGRELS, 0);
                 return Ok(nv);
             }
-            let [vno, att, lvl, ty, tm, co] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_VAR_VARNO,
-                    FD_VAR_VARATTNO,
-                    FD_VAR_VARLEVELSUP,
-                    FD_VAR_VARTYPE,
-                    FD_VAR_VARTYPMOD,
-                    FD_VAR_VARCOLLID,
-                ],
+                vno = FD_VAR_VARNO,
+                att = FD_VAR_VARATTNO,
+                lvl = FD_VAR_VARLEVELSUP,
+                ty = FD_VAR_VARTYPE,
+                tm = FD_VAR_VARTYPMOD,
+                co = FD_VAR_VARCOLLID
             );
             if vno as u32 == m.varno && lvl == 0 {
                 if m.mode == 1 {
@@ -185,17 +169,7 @@ pub unsafe extern "C" fn var_mut_cb(
                     return make_node_op(&mut ma);
                 }
                 if m.mode == 2 && (m.attno == 0 || att as i16 == m.attno) {
-                    return Ok(ap_host::ast_op(
-                        20,
-                        m.repl,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        0,
-                    )?
-                    .p[0]);
+                    return Ok(unary_ast(20, m.repl, 0)?.p[0]);
                 }
                 if m.mode == 3 || (m.mode == 4 && !m.row.is_null()) {
                     let len = list_length(m.row) as i32;
@@ -210,32 +184,22 @@ pub unsafe extern "C" fn var_mut_cb(
                         return Ok(n);
                     }
                     let mut ta = SiftApArgs::default();
-                    ta.p[0] = k;
-                    ap_op(100, &mut ta)?;
+                    host_op!(ta, 100, p = [k])?;
                     if ta.u[0] != ty {
                         m.ok = false;
                         return Ok(n);
                     }
-                    return Ok(ap_host::ast_op(
-                        20,
-                        k,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        0,
-                    )?
-                    .p[0]);
+                    return Ok(unary_ast(20, k, 0)?.p[0]);
                 }
             }
         }
         let mut a = SiftApArgs::default();
-        a.u[0] = 3;
-        a.p[0] = n;
-        a.p[1] = var_mut_cb as *const () as *mut c_void;
-        a.p[2] = ctx;
-        ap_op(5, &mut a)?;
+        host_op!(
+            a,
+            5,
+            u = [3],
+            p = [n, var_mut_cb as *const () as *mut c_void, ctx]
+        )?;
         Ok(a.p[0])
     })();
     match res {
@@ -258,25 +222,19 @@ pub fn match_lax_jsonpath_filter(
     vars_node: u64,
     out: &mut [u64; 4],
 ) -> Result<u64, SiftError> {
-    let mut a = SiftApArgs::default();
-    a.u[0] = 7;
-    ap_op(109, &mut a)?;
+    let mut a = scalar_op(109, &[7])?;
     let jpi_sz = a.u[2] as usize;
     let mut vars = ptr::null_mut();
     if vars_node != 0 {
         a = SiftApArgs::default();
-        a.u[0] = 15;
-        a.p[0] = u2p(vars_node);
-        ap_op(109, &mut a)?;
+        host_op!(a, 109, u = [15], p = [u2p(vars_node)])?;
         if a.u[0] == 0 {
             return Ok(0);
         }
         vars = a.p[0];
     }
     a = SiftApArgs::default();
-    a.u[0] = 8;
-    a.u[1] = jp_datum;
-    ap_op(109, &mut a)?;
+    host_op!(a, 109, u = [8, jp_datum])?;
     let jp = a.p[0];
     if (a.u[0] & 0x8000_0000) == 0 {
         return Ok(0);
@@ -290,19 +248,12 @@ pub fn match_lax_jsonpath_filter(
     let mut cur = vec![0u8; jpi_sz];
     // jspInit(&rt, jp)
     a = SiftApArgs::default();
-    a.u[0] = 9;
-    a.p[0] = jp;
-    a.p[1] = rt.as_mut_ptr().cast();
-    ap_op(109, &mut a)?;
+    host_op!(a, 109, u = [9], p = [jp, rt.as_mut_ptr().cast()])?;
     if a.i[0] != 1 {
         return Ok(0);
     }
     // jspGetNext(&rt, &any)
-    a = SiftApArgs::default();
-    a.u[0] = 10;
-    a.p[0] = rt.as_mut_ptr().cast();
-    a.p[1] = any.as_mut_ptr().cast();
-    ap_op(109, &mut a)?;
+    a = path_step(10, &mut rt, &mut any)?;
     if a.u[0] == 0 {
         return Ok(0);
     }
@@ -310,9 +261,7 @@ pub fn match_lax_jsonpath_filter(
     let mut any_t = a.i[0];
     if any_t == 2 {
         a = SiftApArgs::default();
-        a.u[0] = 13;
-        a.p[0] = any.as_mut_ptr().cast();
-        ap_op(109, &mut a)?;
+        host_op!(a, 109, u = [13], p = [any.as_mut_ptr().cast()])?;
         ak = mem_op(
             5,
             a.p[0],
@@ -323,11 +272,7 @@ pub fn match_lax_jsonpath_filter(
             0,
         )?;
         cur.copy_from_slice(&any);
-        a = SiftApArgs::default();
-        a.u[0] = 10;
-        a.p[0] = cur.as_mut_ptr().cast();
-        a.p[1] = any.as_mut_ptr().cast();
-        ap_op(109, &mut a)?;
+        a = path_step(10, &mut cur, &mut any)?;
         if a.u[0] == 0 {
             return Ok(0);
         }
@@ -336,41 +281,32 @@ pub fn match_lax_jsonpath_filter(
     if any_t != 3 {
         return Ok(0);
     }
-    a = SiftApArgs::default();
-    a.u[0] = 10;
-    a.p[0] = any.as_mut_ptr().cast();
-    a.p[1] = flt.as_mut_ptr().cast();
-    ap_op(109, &mut a)?;
+    a = path_step(10, &mut any, &mut flt)?;
     if a.u[0] == 0 || a.i[0] != 4 {
         return Ok(0);
     }
-    a = SiftApArgs::default();
-    a.u[0] = 10;
-    a.p[0] = flt.as_mut_ptr().cast();
-    a.p[1] = cur.as_mut_ptr().cast();
-    ap_op(109, &mut a)?;
+    a = path_step(10, &mut flt, &mut cur)?;
     if a.u[0] != 0 {
         return Ok(0);
     }
+    a = path_step(11, &mut flt, &mut cmp)?;
     a = SiftApArgs::default();
-    a.u[0] = 11;
-    a.p[0] = flt.as_mut_ptr().cast();
-    a.p[1] = cmp.as_mut_ptr().cast();
-    ap_op(109, &mut a)?;
-    a = SiftApArgs::default();
-    a.u[0] = 17;
-    a.p[0] = cmp.as_mut_ptr().cast();
-    ap_op(109, &mut a)?;
+    host_op!(a, 109, u = [17], p = [cmp.as_mut_ptr().cast()])?;
     if a.u[0] as i64 != 3 {
         // BTEqualStrategyNumber == 3
         return Ok(0);
     }
     a = SiftApArgs::default();
-    a.u[0] = 12;
-    a.p[0] = cmp.as_mut_ptr().cast();
-    a.p[1] = lhs.as_mut_ptr().cast();
-    a.p[2] = rhs.as_mut_ptr().cast();
-    ap_op(109, &mut a)?;
+    host_op!(
+        a,
+        109,
+        u = [12],
+        p = [
+            cmp.as_mut_ptr().cast(),
+            lhs.as_mut_ptr().cast(),
+            rhs.as_mut_ptr().cast()
+        ]
+    )?;
     let mut lit = crate::plan::abi::unnest::CLit {
         kind: 0,
         s: ptr::null(),
@@ -383,18 +319,21 @@ pub fn match_lax_jsonpath_filter(
                     lit: &mut crate::plan::abi::unnest::CLit|
      -> Result<*mut c_void, SiftError> {
         let mut ka = SiftApArgs::default();
-        ka.u[0] = 14;
-        ka.p[0] = k_buf.as_mut_ptr().cast();
-        ap_op(109, &mut ka)?;
+        host_op!(ka, 109, u = [14], p = [k_buf.as_mut_ptr().cast()])?;
         if ka.p[0].is_null() {
             return Ok(ptr::null_mut());
         }
         let mut la = SiftApArgs::default();
-        la.u[0] = 18;
-        la.p[0] = l_buf.as_mut_ptr().cast();
-        la.p[1] = vars;
-        la.p[2] = (lit as *mut crate::plan::abi::unnest::CLit).cast();
-        ap_op(109, &mut la)?;
+        host_op!(
+            la,
+            109,
+            u = [18],
+            p = [
+                l_buf.as_mut_ptr().cast(),
+                vars,
+                (lit as *mut crate::plan::abi::unnest::CLit).cast()
+            ]
+        )?;
         Ok(if la.u[0] != 0 {
             ka.p[0]
         } else {
@@ -421,4 +360,15 @@ pub fn match_lax_jsonpath_filter(
     out[2] = p2u(fld);
     out[3] = p2u(val_dup);
     Ok(1)
+}
+
+fn path_step(op: u64, from: &mut [u8], to: &mut [u8]) -> Result<SiftApArgs, SiftError> {
+    let mut args = SiftApArgs::default();
+    host_op!(
+        args,
+        109,
+        u = [op],
+        p = [from.as_mut_ptr().cast(), to.as_mut_ptr().cast()]
+    )?;
+    Ok(args)
 }

@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::inlines::host_op;
 use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -31,7 +32,7 @@ use crate::plan::cte::leaf::{
     p_lappend, p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_vec, pred,
     pred_full, void_op, with_cstr,
 };
-use crate::plan::host::client::{SiftApArgs, ap_op, read};
+use crate::plan::host::client::{SiftApArgs, read};
 
 fn collect_tree_children(
     op: u16,
@@ -186,14 +187,17 @@ where
     }
     let mut cx = Visitor { f, failed: None };
     let mut a = SiftApArgs::default();
-    a.p[0] = node as usize as *mut c_void;
-    a.p[1] = visit::<F> as *const () as *mut c_void;
-    a.p[2] = (&raw mut cx).cast();
-    a.u[0] = 7;
-    a.u[1] = u64::from(is_query);
-    a.u[2] = u64::from(skip_const_list);
-    a.i[0] = qtw_flags as i64;
-    ap_op(5, &mut a)?;
+    host_op!(
+        a,
+        5,
+        p = [
+            node as usize as *mut c_void,
+            visit::<F> as *const () as *mut c_void,
+            (&raw mut cx).cast()
+        ],
+        u = [7, u64::from(is_query), u64::from(skip_const_list)],
+        i = [qtw_flags as i64]
+    )?;
     match cx.failed {
         Some(Ok(e)) => Err(e),
         Some(Err(panic)) => resume_unwind(panic),
@@ -869,14 +873,7 @@ pub fn make_var(
 ) -> Result<u64, SiftError> {
     Ok(pred_full(
         126,
-        &[
-            u64::from(varno),
-            attno as i64 as u64,
-            u64::from(typid),
-            typmod as i64 as u64,
-            u64::from(collid),
-            u64::from(levelsup),
-        ],
+        &crate::plan::bridge::pg_ops::var_args(varno, attno, typid, typmod, collid, levelsup),
     )?[0])
 }
 

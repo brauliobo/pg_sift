@@ -3,6 +3,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
+use crate::plan::host::inlines::{host_op, read_fields};
 use core::ffi::{CStr, c_char, c_void};
 
 use sift_host::SiftError;
@@ -10,8 +11,8 @@ use sift_host::SiftError;
 use super::{p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length,
-    list_ptr, node_tags,
+    SiftApArgs, ap_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
+    node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -25,10 +26,7 @@ pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
 
 pub fn path_whole_sub(p: *const c_void, mode: u64) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
-    ap.u[0] = 3;
-    ap.i[0] = 7;
-    ap.p[0] = p.cast_mut();
-    ap_op(202, &mut ap)?;
+    host_op!(ap, 202, u = [3], i = [7], p = [p.cast_mut()])?;
     if !ap.p[0].is_null() {
         return Ok(p2u(ap.p[0]));
     }
@@ -74,28 +72,24 @@ pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
 }
 
 pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     let mut ap = SiftApArgs::default();
     let p = u2p(a);
     let mut out = [0u64; 4];
     match op {
         30 => {
-            ap.p[0] = p;
-            ap_op(100, &mut ap)?;
+            host_op!(ap, 100, p = [p])?;
             out = [ap.u[0], ap.i[0] as u64, ap.u[1], 0];
         }
         31 => {
-            let [vno, att, ty, lvl, tm, co, nr] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_VAR_VARNO,
-                    FD_VAR_VARATTNO,
-                    FD_VAR_VARTYPE,
-                    FD_VAR_VARLEVELSUP,
-                    FD_VAR_VARTYPMOD,
-                    FD_VAR_VARCOLLID,
-                    FD_VAR_VARNULLINGRELS,
-                ],
+                vno = FD_VAR_VARNO,
+                att = FD_VAR_VARATTNO,
+                ty = FD_VAR_VARTYPE,
+                lvl = FD_VAR_VARLEVELSUP,
+                tm = FD_VAR_VARTYPMOD,
+                co = FD_VAR_VARCOLLID,
+                nr = FD_VAR_VARNULLINGRELS
             );
             out = [
                 (vno & 0xFFFF_FFFF) | ((att & 0xFFFF_FFFF) << 32),
@@ -105,13 +99,11 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             ];
         }
         32 => {
-            let [ty, nl, val] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_CONST_CONSTTYPE,
-                    FD_CONST_CONSTISNULL,
-                    FD_CONST_CONSTVALUE,
-                ],
+                ty = FD_CONST_CONSTTYPE,
+                nl = FD_CONST_CONSTISNULL,
+                val = FD_CONST_CONSTVALUE
             );
             out = [
                 ty | (u64::from(nl != 0) << 32),
@@ -125,21 +117,23 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             ];
         }
         33 => {
-            let [on, ic, args] =
-                fd_batch(p, [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID, FD_OPEXPR_ARGS]);
+            read_fields!(
+                p,
+                on = FD_OPEXPR_OPNO,
+                ic = FD_OPEXPR_INPUTCOLLID,
+                args = FD_OPEXPR_ARGS
+            );
             let len = list_length(u2p(args));
             let a0 = if len >= 1 { list_ptr(u2p(args), 0) } else { 0 };
             let a1 = if len >= 2 { list_ptr(u2p(args), 1) } else { 0 };
             out = [on, (len & 0xFFFF_FFFF) | (ic << 32), a0, a1];
         }
         34 => {
-            let [fid, va, args] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_FUNCEXPR_FUNCID,
-                    FD_FUNCEXPR_FUNCVARIADIC,
-                    FD_FUNCEXPR_ARGS,
-                ],
+                fid = FD_FUNCEXPR_FUNCID,
+                va = FD_FUNCEXPR_FUNCVARIADIC,
+                args = FD_FUNCEXPR_ARGS
             );
             let len = list_length(u2p(args));
             let a0 = if args != 0 { list_ptr(u2p(args), 0) } else { 0 };
@@ -176,15 +170,13 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             ];
         }
         36 => {
-            let [args, arg, def, ct, cc] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_CASEEXPR_ARGS,
-                    FD_CASEEXPR_ARG,
-                    FD_CASEEXPR_DEFRESULT,
-                    FD_CASEEXPR_CASETYPE,
-                    FD_CASEEXPR_CASECOLLID,
-                ],
+                args = FD_CASEEXPR_ARGS,
+                arg = FD_CASEEXPR_ARG,
+                def = FD_CASEEXPR_DEFRESULT,
+                ct = FD_CASEEXPR_CASETYPE,
+                cc = FD_CASEEXPR_CASECOLLID
             );
             out = [args, arg, def, ct | (cc << 32)];
         }
@@ -204,10 +196,7 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
         38 => {
             let [ex, lvl] = fd_batch(p, [FD_PLACEHOLDERVAR_PHEXPR, FD_PLACEHOLDERVAR_PHLEVELSUP]);
             let ev = if b != 0 {
-                ap.u[0] = 4;
-                ap.p[0] = u2p(b);
-                ap.p[1] = p;
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [4], p = [u2p(b), p])?;
                 p2u(ap.p[0])
             } else {
                 0
@@ -215,16 +204,11 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             out = [ex, lvl, ev, 0];
         }
         39 => {
-            ap.u[0] = 4;
-            ap.u[1] = a;
-            ap_op(102, &mut ap)?;
+            host_op!(ap, 102, u = [4, a])?;
             let (oc, cm, st) = (ap.u[0], ap.u[2], ap.u[1]);
             let in_opf = if b != 0 {
                 ap = SiftApArgs::default();
-                ap.u[0] = 9;
-                ap.u[1] = a;
-                ap.u[2] = b;
-                ap_op(102, &mut ap)?;
+                host_op!(ap, 102, u = [9, a, b])?;
                 ap.u[0]
             } else {
                 0
@@ -243,16 +227,10 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             )
         }
         41 => {
-            ap.u[0] = 12;
-            ap.p[0] = p;
-            ap.p[1] = u2p(b);
-            ap_op(201, &mut ap)?;
+            host_op!(ap, 201, u = [12], p = [p, u2p(b)])?;
             let ex = p2u(ap.p[0]);
             ap = SiftApArgs::default();
-            ap.u[0] = 29;
-            ap.p[0] = p;
-            ap.p[1] = u2p(b);
-            ap_op(200, &mut ap)?;
+            host_op!(ap, 200, u = [29], p = [p, u2p(b)])?;
             let tle = p2u(ap.p[0]);
             let [so, rf] = fd_batch(
                 p,
@@ -264,28 +242,8 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             out = [ex, tle, so, rf];
         }
         42 => {
-            let [cmd, ha, hw, hs, hsl, hm, hdo, rm] = fd_batch(
-                p,
-                [
-                    FD_QUERY_COMMANDTYPE,
-                    FD_QUERY_HASAGGS,
-                    FD_QUERY_HASWINDOWFUNCS,
-                    FD_QUERY_HASTARGETSRFS,
-                    FD_QUERY_HASSUBLINKS,
-                    FD_QUERY_HASMODIFYINGCTE,
-                    FD_QUERY_HASDISTINCTON,
-                    FD_QUERY_ROWMARKS,
-                ],
-            );
-            let [lopt, rt, tl, jt] = fd_batch(
-                p,
-                [
-                    FD_QUERY_LIMITOPTION,
-                    FD_QUERY_RTABLE,
-                    FD_QUERY_TARGETLIST,
-                    FD_QUERY_JOINTREE,
-                ],
-            );
+            let [cmd, ha, hw, hs, hsl, hm, hdo, rm] = fd_batch(p, JOIN_QUERY_FLAGS_FIELDS);
+            let [lopt, rt, tl, jt] = fd_batch(p, JOIN_QUERY_CLAUSES_FIELDS);
             out = [
                 cmd | (u64::from(ha != 0) << 8)
                     | (u64::from(hw != 0) << 9)
@@ -332,14 +290,12 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             out = [ct, fl, ql, 0];
         }
         46 => {
-            let [sop, all, l, r] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_SETOPERATIONSTMT_OP,
-                    FD_SETOPERATIONSTMT_ALL,
-                    FD_SETOPERATIONSTMT_LARG,
-                    FD_SETOPERATIONSTMT_RARG,
-                ],
+                sop = FD_SETOPERATIONSTMT_OP,
+                all = FD_SETOPERATIONSTMT_ALL,
+                l = FD_SETOPERATIONSTMT_LARG,
+                r = FD_SETOPERATIONSTMT_RARG
             );
             out = [u64::from(sop == 1 && all != 0), l, r, 0];
         }
@@ -357,26 +313,10 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             out = [cq, u64::from(eq), 0, 0];
         }
         48 => {
-            let [cl, cj, hj, mop, ipd, pc, icl, cr] = fd_batch(
-                p,
-                [
-                    FD_RESTRICTINFO_CLAUSE,
-                    FD_RESTRICTINFO_CAN_JOIN,
-                    FD_RESTRICTINFO_HASHJOINOPERATOR,
-                    FD_RESTRICTINFO_MERGEOPFAMILIES,
-                    FD_RESTRICTINFO_IS_PUSHED_DOWN,
-                    FD_RESTRICTINFO_PSEUDOCONSTANT,
-                    FD_RESTRICTINFO_IS_CLONE,
-                    FD_RESTRICTINFO_CLAUSE_RELIDS,
-                ],
-            );
+            let [cl, cj, hj, mop, ipd, pc, icl, cr] = fd_batch(p, JOIN_RESTRICTION_FIELDS);
             let rr = fd_get(p, FD_RESTRICTINFO_REQUIRED_RELIDS);
             let rpd = if b != 0 {
-                ap.u[0] = 3;
-                ap.i[0] = 11;
-                ap.p[0] = p;
-                ap.p[1] = u2p(b);
-                ap_op(202, &mut ap)?;
+                host_op!(ap, 202, u = [3], i = [11], p = [p, u2p(b)])?;
                 ap.u[0]
             } else {
                 0
@@ -394,13 +334,11 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             ];
         }
         49 => {
-            let [or, lr, rr] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_RESTRICTINFO_OUTER_RELIDS,
-                    FD_RESTRICTINFO_LEFT_RELIDS,
-                    FD_RESTRICTINFO_RIGHT_RELIDS,
-                ],
+                or = FD_RESTRICTINFO_OUTER_RELIDS,
+                lr = FD_RESTRICTINFO_LEFT_RELIDS,
+                rr = FD_RESTRICTINFO_RIGHT_RELIDS
             );
             let o3 = fd_get(
                 p,
@@ -415,18 +353,7 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             out = [or, lr, rr, o3];
         }
         50 => {
-            let [hc, hv, bk, co, ms, opf, src] = fd_batch(
-                p,
-                [
-                    FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                    FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
-                    FD_EQUIVALENCECLASS_EC_BROKEN,
-                    FD_EQUIVALENCECLASS_EC_COLLATION,
-                    FD_EQUIVALENCECLASS_EC_MEMBERS,
-                    FD_EQUIVALENCECLASS_EC_OPFAMILIES,
-                    FD_EQUIVALENCECLASS_EC_SOURCES,
-                ],
-            );
+            let [hc, hv, bk, co, ms, opf, src] = fd_batch(p, EQUIVALENCE_FIELDS);
             out = [
                 u64::from(hc != 0)
                     | (u64::from(hv != 0) << 1)
@@ -448,16 +375,14 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             out = [ex, ic, 0, 0];
         }
         52 => {
-            let [pr, par, sz, hl, hpc, qsl] = fd_batch(
+            read_fields!(
                 p,
-                [
-                    FD_PLANNERINFO_PARSE,
-                    FD_PLANNERINFO_PARENT_ROOT,
-                    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-                    FD_PLANNERINFO_HASLATERALRTES,
-                    FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS,
-                    FD_PLANNERINFO_QUAL_SECURITY_LEVEL,
-                ],
+                pr = FD_PLANNERINFO_PARSE,
+                par = FD_PLANNERINFO_PARENT_ROOT,
+                sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
+                hl = FD_PLANNERINFO_HASLATERALRTES,
+                hpc = FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS,
+                qsl = FD_PLANNERINFO_QUAL_SECURITY_LEVEL
             );
             out = [
                 pr,
@@ -488,37 +413,10 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ],
             )
         }
-        55 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_PLANNERINFO_WINDOW_PATHKEYS,
-                    FD_PLANNERINFO_DISTINCT_PATHKEYS,
-                    FD_PLANNERINFO_SORT_PATHKEYS,
-                    FD_PLANNERINFO_GROUP_PATHKEYS,
-                ],
-            )
-        }
-        56 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_PLANNERINFO_QUERY_PATHKEYS,
-                    FD_PLANNERINFO_PLAN_PARAMS,
-                    FD_PLANNERINFO_INIT_PLANS,
-                    FD_PLANNERINFO_CTE_PLAN_IDS,
-                ],
-            )
-        }
+        55 => out = fd_batch(p, PLANNER_KEYS_FIELDS),
+        56 => out = fd_batch(p, PLANNER_PARAMS_FIELDS),
         57 => {
-            let [sra, srte, sz] = fd_batch(
-                p,
-                [
-                    FD_PLANNERINFO_SIMPLE_REL_ARRAY,
-                    FD_PLANNERINFO_SIMPLE_RTE_ARRAY,
-                    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-                ],
-            );
+            let [sra, srte, sz] = fd_batch(p, REL_ARRAYS_FIELDS);
             let bi = b as i32;
             if bi >= 0 && bi < sz as i32 {
                 out[0] = ap_host::arr_rw(u2p(sra), 8, b, false, 0);
@@ -530,30 +428,10 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             }
         }
         58 => {
-            let [rok, rk, lr, ctp, cp, rid, rids, bri] = fd_batch(
-                p,
-                [
-                    FD_RELOPTINFO_RELOPTKIND,
-                    FD_RELOPTINFO_RTEKIND,
-                    FD_RELOPTINFO_LATERAL_RELIDS,
-                    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-                    FD_RELOPTINFO_CONSIDER_PARALLEL,
-                    FD_RELOPTINFO_RELID,
-                    FD_RELOPTINFO_RELIDS,
-                    FD_RELOPTINFO_BASERESTRICTINFO,
-                ],
-            );
+            let [rok, rk, lr, ctp, cp, rid, rids, bri] = fd_batch(p, REL_KIND_FIELDS);
             let rt = fd_get(p, FD_RELOPTINFO_RELTARGET);
-            let rtex = if rt != 0 {
-                fd_get(u2p(rt), FD_PATHTARGET_EXPRS)
-            } else {
-                0
-            };
-            let ctp_pi = if ctp != 0 {
-                fd_get(u2p(ctp), FD_PATH_PARAM_INFO)
-            } else {
-                0
-            };
+            let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
+            let ctp_pi = fd_get(u2p(ctp), FD_PATH_PARAM_INFO);
             let is_other = rok == 2 || rok == 3; // RELOPT_OTHER_MEMBER_REL / OTHER_JOINREL
             out = [
                 rok | (rk << 8)
@@ -569,57 +447,15 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             ];
         }
         59 => {
-            let [rw, tp, rt, rok, tpr, rids] = fd_batch(
-                p,
-                [
-                    FD_RELOPTINFO_ROWS,
-                    FD_RELOPTINFO_TUPLES,
-                    FD_RELOPTINFO_RELTARGET,
-                    FD_RELOPTINFO_RELOPTKIND,
-                    FD_RELOPTINFO_TOP_PARENT_RELIDS,
-                    FD_RELOPTINFO_RELIDS,
-                ],
-            );
-            let w = if rt != 0 {
-                fd_get(u2p(rt), FD_PATHTARGET_WIDTH)
-            } else {
-                0
-            };
+            let [rw, tp, rt, rok, tpr, rids] = fd_batch(p, JOIN_REL_SIZE_FIELDS);
+            let w = fd_get(u2p(rt), FD_PATHTARGET_WIDTH);
             let is_other = rok == 2 || rok == 3;
             out = [rw, tp, w, if is_other { tpr } else { rids }];
         }
-        60 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_RELOPTINFO_PATHLIST,
-                    FD_RELOPTINFO_PARTIAL_PATHLIST,
-                    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-                    FD_RELOPTINFO_JOININFO,
-                ],
-            )
-        }
-        61 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_RELOPTINFO_SUBROOT,
-                    FD_RELOPTINFO_LATERAL_RELIDS,
-                    FD_RELOPTINFO_INDEXLIST,
-                    FD_RELOPTINFO_LIVE_PARTS,
-                ],
-            )
-        }
+        60 => out = fd_batch(p, JOIN_REL_PATHS_FIELDS),
+        61 => out = fd_batch(p, REL_SUBQUERY_FIELDS),
         62 => {
-            let [pr, tp, av, rt] = fd_batch(
-                p,
-                [
-                    FD_RELOPTINFO_PART_RELS,
-                    FD_RELOPTINFO_TOP_PARENT,
-                    FD_RELOPTINFO_ALLVISFRAC,
-                    FD_RELOPTINFO_RELTARGET,
-                ],
-            );
+            let [pr, tp, av, rt] = fd_batch(p, REL_PARTITIONS_FIELDS);
             out = [
                 if b > 0 && pr != 0 {
                     ap_host::arr_rw(u2p(pr), 8, b - 1, false, 0)
@@ -635,3 +471,92 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
     }
     Ok(out)
 }
+
+const JOIN_QUERY_FLAGS_FIELDS: [u16; 8] = [
+    FD_QUERY_COMMANDTYPE,
+    FD_QUERY_HASAGGS,
+    FD_QUERY_HASWINDOWFUNCS,
+    FD_QUERY_HASTARGETSRFS,
+    FD_QUERY_HASSUBLINKS,
+    FD_QUERY_HASMODIFYINGCTE,
+    FD_QUERY_HASDISTINCTON,
+    FD_QUERY_ROWMARKS,
+];
+const JOIN_QUERY_CLAUSES_FIELDS: [u16; 4] = [
+    FD_QUERY_LIMITOPTION,
+    FD_QUERY_RTABLE,
+    FD_QUERY_TARGETLIST,
+    FD_QUERY_JOINTREE,
+];
+const JOIN_RESTRICTION_FIELDS: [u16; 8] = [
+    FD_RESTRICTINFO_CLAUSE,
+    FD_RESTRICTINFO_CAN_JOIN,
+    FD_RESTRICTINFO_HASHJOINOPERATOR,
+    FD_RESTRICTINFO_MERGEOPFAMILIES,
+    FD_RESTRICTINFO_IS_PUSHED_DOWN,
+    FD_RESTRICTINFO_PSEUDOCONSTANT,
+    FD_RESTRICTINFO_IS_CLONE,
+    FD_RESTRICTINFO_CLAUSE_RELIDS,
+];
+const EQUIVALENCE_FIELDS: [u16; 7] = [
+    FD_EQUIVALENCECLASS_EC_HAS_CONST,
+    FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
+    FD_EQUIVALENCECLASS_EC_BROKEN,
+    FD_EQUIVALENCECLASS_EC_COLLATION,
+    FD_EQUIVALENCECLASS_EC_MEMBERS,
+    FD_EQUIVALENCECLASS_EC_OPFAMILIES,
+    FD_EQUIVALENCECLASS_EC_SOURCES,
+];
+const PLANNER_KEYS_FIELDS: [u16; 4] = [
+    FD_PLANNERINFO_WINDOW_PATHKEYS,
+    FD_PLANNERINFO_DISTINCT_PATHKEYS,
+    FD_PLANNERINFO_SORT_PATHKEYS,
+    FD_PLANNERINFO_GROUP_PATHKEYS,
+];
+const PLANNER_PARAMS_FIELDS: [u16; 4] = [
+    FD_PLANNERINFO_QUERY_PATHKEYS,
+    FD_PLANNERINFO_PLAN_PARAMS,
+    FD_PLANNERINFO_INIT_PLANS,
+    FD_PLANNERINFO_CTE_PLAN_IDS,
+];
+const REL_ARRAYS_FIELDS: [u16; 3] = [
+    FD_PLANNERINFO_SIMPLE_REL_ARRAY,
+    FD_PLANNERINFO_SIMPLE_RTE_ARRAY,
+    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
+];
+const REL_KIND_FIELDS: [u16; 8] = [
+    FD_RELOPTINFO_RELOPTKIND,
+    FD_RELOPTINFO_RTEKIND,
+    FD_RELOPTINFO_LATERAL_RELIDS,
+    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
+    FD_RELOPTINFO_CONSIDER_PARALLEL,
+    FD_RELOPTINFO_RELID,
+    FD_RELOPTINFO_RELIDS,
+    FD_RELOPTINFO_BASERESTRICTINFO,
+];
+const JOIN_REL_SIZE_FIELDS: [u16; 6] = [
+    FD_RELOPTINFO_ROWS,
+    FD_RELOPTINFO_TUPLES,
+    FD_RELOPTINFO_RELTARGET,
+    FD_RELOPTINFO_RELOPTKIND,
+    FD_RELOPTINFO_TOP_PARENT_RELIDS,
+    FD_RELOPTINFO_RELIDS,
+];
+const JOIN_REL_PATHS_FIELDS: [u16; 4] = [
+    FD_RELOPTINFO_PATHLIST,
+    FD_RELOPTINFO_PARTIAL_PATHLIST,
+    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
+    FD_RELOPTINFO_JOININFO,
+];
+const REL_SUBQUERY_FIELDS: [u16; 4] = [
+    FD_RELOPTINFO_SUBROOT,
+    FD_RELOPTINFO_LATERAL_RELIDS,
+    FD_RELOPTINFO_INDEXLIST,
+    FD_RELOPTINFO_LIVE_PARTS,
+];
+const REL_PARTITIONS_FIELDS: [u16; 4] = [
+    FD_RELOPTINFO_PART_RELS,
+    FD_RELOPTINFO_TOP_PARENT,
+    FD_RELOPTINFO_ALLVISFRAC,
+    FD_RELOPTINFO_RELTARGET,
+];

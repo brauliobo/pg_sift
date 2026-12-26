@@ -1,6 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::read;
+use crate::plan::host::inlines::{alloc_bytes, host_op, pointer_op, scalar_op};
 
 pub fn cat_ap_part(
     op: u32,
@@ -16,36 +17,23 @@ pub fn cat_ap_part(
     match code {
         25 => match b {
             0 => {
-                ap.u[0] = 0;
-                ap.u[1] = a;
-                ap.i[0] = g(0) as i64;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [0, a], i = [g(0) as i64])?;
                 out = [ap.u[0], ap.i[0] as u64, ap.u[1], 0];
             }
             1 => {
-                ap.u[0] = 0;
-                ap.u[1] = a;
-                ap_op(101, &mut ap)?;
+                host_op!(ap, 101, u = [0, a])?;
                 out = [ap.i[0] as u64, ap.u[0], ap.u[1], 0];
             }
             2 => {
-                ap.u[0] = 4;
-                ap.u[1] = a;
-                ap.i[0] = g(0) as i64;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [4, a], i = [g(0) as i64])?;
                 out[0] = ap.u[0];
             }
             3 => {
-                ap.u[0] = 13;
-                ap.u[1] = a;
-                ap.i[0] = g(0) as i64;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [13, a], i = [g(0) as i64])?;
                 out[0] = p2u(ap.p[0]);
             }
             4 => {
-                ap.u[0] = 14;
-                ap.u[1] = a;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [14, a])?;
                 out[0] = p2u(ap.p[0]);
             }
             5..=7 | 11 => {
@@ -57,35 +45,14 @@ pub fn cat_ap_part(
                     7 => 25,
                     _ => 26,
                 };
-                ap.u[1] = a;
-                ap.p[0] = u2p(a);
-                ap_op(304, &mut ap)?;
+                host_op!(ap, 304, u[1] = [a], p = [u2p(a)])?;
                 out[0] = ap.u[0];
             }
-            8 => {
-                ap.u[0] = 5;
-                ap.u[1] = a;
-                ap_op(102, &mut ap)?;
-                out[0] = ap.u[0];
-            }
-            9 => {
-                ap.u[0] = 8;
-                ap.u[1] = a;
-                ap_op(103, &mut ap)?;
-                out[0] = ap.u[0];
-            }
-            10 => {
-                ap.u[0] = 7;
-                ap.u[1] = a;
-                ap_op(103, &mut ap)?;
-                out[0] = ap.u[0];
-            }
+            8 => out[0] = scalar_op(102, &[5, a])?.u[0],
+            9 => out[0] = scalar_op(103, &[8, a])?.u[0],
+            10 => out[0] = scalar_op(103, &[7, a])?.u[0],
             13 => {
-                ap.u[0] = 1;
-                ap.i[0] = 8;
-                ap.u[1] = a;
-                ap.u[2] = g(0);
-                ap_op(304, &mut ap)?;
+                host_op!(ap, 304, u = [1, a, g(0)], i = [8])?;
                 out = [ap.u[0], ap.u[1], p2u(ap.p[0]), p2u(ap.p[1])];
             }
             _ => {
@@ -96,25 +63,12 @@ pub fn cat_ap_part(
             }
         },
         26 => match b {
-            0 => {
-                ap.u[0] = 16;
-                ap.p[0] = u2p(a);
-                ap_op(103, &mut ap)?;
-                out[0] = p2u(ap.p[0]);
-            }
-            1 => {
-                ap.u[0] = 17;
-                ap.p[0] = u2p(a);
-                ap_op(103, &mut ap)?;
-                out[0] = p2u(ap.p[0]);
-            }
+            0 => out[0] = pointer_op(103, 16, &[a])?,
+            1 => out[0] = pointer_op(103, 17, &[a])?,
             2 => out = cat_ops::rel_misc(2, a, 0, 0)?,
             3 => out = cat_ops::rel_misc(3, a, 0, 0)?,
             4 => {
-                ap.u[0] = 1;
-                ap.i[0] = 1;
-                ap.p[0] = u2p(a);
-                ap_op(304, &mut ap)?;
+                host_op!(ap, 304, u = [1], i = [1], p = [u2p(a)])?;
                 out = [ap.u[0], ap.u[1], ap.u[2], p2u(ap.p[0])];
             }
             5 => {
@@ -123,15 +77,9 @@ pub fn cat_ap_part(
                 ap.i[0] = g(0) as i64;
                 ap_q(11, &mut ap);
                 let tid = ap.u[0];
-                let mut ta = SiftApArgs::default();
-                ta.u[0] = 0;
-                ta.u[1] = tid;
-                ap_op(101, &mut ta)?;
+                let ta = scalar_op(101, &[0, tid])?;
                 let mut ra = SiftApArgs::default();
-                ra.u[0] = 1;
-                ra.i[0] = 1;
-                ra.p[0] = u2p(a);
-                ap_op(304, &mut ra)?;
+                host_op!(ra, 304, u = [1], i = [1], p = [u2p(a)])?;
                 out = [
                     tid,
                     ta.i[0] as u64,
@@ -140,18 +88,13 @@ pub fn cat_ap_part(
                 ];
             }
             _ => {
-                ap.u[0] = 1;
-                ap.i[0] = 0;
-                ap.p[0] = u2p(a);
-                ap_op(304, &mut ap)?;
+                host_op!(ap, 304, u = [1], i = [0], p = [u2p(a)])?;
                 out[0] = p2u(ap.p[0]);
             }
         },
         27 => match b {
             0 => {
-                ap.u[0] = 3;
-                ap.u[1] = a;
-                ap_op(104, &mut ap)?;
+                host_op!(ap, 104, u = [3, a])?;
                 if ap.u[0] != 0 {
                     let fl = ap.u[1];
                     out[1] = ap.i[2] as u64;
@@ -166,38 +109,25 @@ pub fn cat_ap_part(
                 }
             }
             1 => {
-                ap.u[0] = 1;
-                ap.i[0] = 5;
-                ap.u[1] = a;
-                ap_op(304, &mut ap)?;
+                host_op!(ap, 304, u = [1, a], i = [5])?;
                 out[0] = ap.u[0];
             }
             2 => {
-                ap.u[0] = 2;
-                ap.u[1] = a;
-                ap_op(104, &mut ap)?;
+                host_op!(ap, 104, u = [2, a])?;
                 if ap.u[0] != 0 {
                     let am = ap.u[1];
                     ap = SiftApArgs::default();
-                    ap.u[0] = 5;
-                    ap.u[1] = a;
-                    ap_op(103, &mut ap)?;
+                    host_op!(ap, 103, u = [5, a])?;
                     out[0] = if ap.u[0] == u64::from(b'i') { am } else { 0 };
                 }
             }
             3 => {
                 if g(1) != 0 {
-                    ap.u[0] = 1;
-                    ap.i[0] = 1;
-                    ap.p[0] = u2p(g(1));
-                    ap_op(304, &mut ap)?;
+                    host_op!(ap, 304, u = [1], i = [1], p = [u2p(g(1))])?;
                     out[2] = ap.d[0].to_bits();
                 }
                 ap = SiftApArgs::default();
-                ap.u[0] = 5;
-                ap.u[1] = a;
-                ap.i[0] = i64::from(g(0) as i16);
-                ap_op(104, &mut ap)?;
+                host_op!(ap, 104, u = [5, a], i = [i64::from(g(0) as i16)])?;
                 if ap.u[0] != 0 {
                     out[0] = 1;
                     out[1] = ap.d[0].to_bits();
@@ -221,37 +151,28 @@ pub fn cat_ap_part(
         }
         32 => match b {
             0 => {
-                ap.u[0] = 11;
-                ap.u[1] = a;
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [11, a])?;
                 out[0] = p2u(ap.p[0]);
             }
             1 => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a);
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [10], p = [u2p(a)])?;
                 out[0] = ap.u[0];
             }
             2 => {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a);
-                ap.i[0] = g(0) as i64;
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [12], p = [u2p(a)], i = [g(0) as i64])?;
                 out[0] = p2u(ap.p[0]);
             }
             4 => {
-                ap.u[0] = 9;
-                ap.u[1] = a;
-                ap_op(106, &mut ap)?;
+                host_op!(ap, 106, u = [9, a])?;
                 out[0] = ap.d[0].to_bits();
             }
             5 => {
-                ap.u[0] = 4;
-                ap.u[1] = g(0);
-                ap.u[2] = g(1);
-                ap.i[0] = i64::from(g(2) != 0);
-                ap.i[1] = g(3) as i64;
-                ap_op(106, &mut ap)?;
+                host_op!(
+                    ap,
+                    106,
+                    u = [4, g(0), g(1)],
+                    i = [i64::from(g(2) != 0), g(3) as i64]
+                )?;
                 out[0] = ap.u[0];
             }
             _ => {
@@ -262,9 +183,12 @@ pub fn cat_ap_part(
                     7 => 7,
                     _ => 8,
                 };
-                ap.u[1] = a;
-                ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                host_op!(
+                    ap,
+                    304,
+                    u[1] = [a],
+                    p[2] = [in_u64.as_ptr().cast_mut().cast()]
+                )?;
                 out[0] = ap.u[0];
             }
         },
@@ -275,10 +199,7 @@ pub fn cat_ap_part(
                 let mut fake_c = [0u64; 8];
                 // Interval is passed as Datum directly: read via ap_q? Wait: op 106 sub 8 copies Interval!
                 let mut ia = SiftApArgs::default();
-                ia.u[0] = 8;
-                ia.u[1] = a;
-                ia.p[0] = fake_c.as_mut_ptr().cast();
-                ap_op(106, &mut ia)?;
+                host_op!(ia, 106, u = [8, a], p = [fake_c.as_mut_ptr().cast()])?;
                 let time = fake_c[0] as i64;
                 let day = (fake_c[1] & 0xFFFF_FFFF) as i32;
                 let month = (fake_c[1] >> 32) as i32;
@@ -290,43 +211,29 @@ pub fn cat_ap_part(
                 let _ = ca;
             }
             1 => {
-                ap.u[0] = 3;
-                ap.i[0] = 4;
-                ap.u[1] = a;
-                ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                host_op!(
+                    ap,
+                    304,
+                    u = [3, a],
+                    i = [4],
+                    p[2] = [in_u64.as_ptr().cast_mut().cast()]
+                )?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
             _ => {
-                ap.u[0] = 3;
-                ap.i[0] = 3;
-                ap.p[0] = u2p(a);
-                ap_op(304, &mut ap)?;
+                host_op!(ap, 304, u = [3], i = [3], p = [u2p(a)])?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
         },
         34 => {
             // sift_int_key array loop in Rust!
-            ap.u[0] = 0;
-            ap.u[1] = b;
-            ap_op(107, &mut ap)?;
+            host_op!(ap, 107, u = [0, b])?;
             let arr = ap.p[0];
             let ety = ap.u[0];
             let nitems = ap.i[1] as usize;
-            let mut ta = SiftApArgs::default();
-            ta.u[0] = 0;
-            ta.u[1] = ety;
-            ap_op(101, &mut ta)?;
-            let mut da = SiftApArgs::default();
-            da.u[0] = 1;
-            da.p[0] = arr;
-            da.u[1] = ety;
-            da.i[0] = ta.i[0];
-            da.i[1] = ta.u[0] as i64;
-            da.i[2] = ta.u[1] as i64;
-            ap_op(107, &mut da)?;
+            let da = crate::plan::host::inlines::array_elements(arr, ety)?;
             let elems = da.p[0].cast::<u64>();
             let nulls = da.p[1].cast::<bool>();
             let ne = da.i[0] as usize;
@@ -339,16 +246,7 @@ pub fn cat_ap_part(
                 if !is_null {
                     if n == cap {
                         cap = nitems.max(n + 1);
-                        let new_ks = mem_op(
-                            0,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            (cap * 8) as u64,
-                            0,
-                            0,
-                        )?
-                        .cast::<i64>();
+                        let new_ks = alloc_bytes(0, (cap * 8) as u64)?.cast::<i64>();
                         // SAFETY: copy `n` existing `i64` keys into newly palloc'd buffer.
                         unsafe { ptr::copy_nonoverlapping(u2p(g(0)).cast::<i64>(), new_ks, n) };
                         ks = new_ks;
@@ -357,11 +255,13 @@ pub fn cat_ap_part(
                     let d = unsafe { *elems.add(idx) };
                     let mut ka = SiftApArgs::default();
                     let k_in = [d];
-                    ka.u[0] = 3;
-                    ka.i[0] = 5;
-                    ka.u[1] = a;
-                    ka.p[2] = k_in.as_ptr().cast_mut().cast();
-                    ap_op(304, &mut ka)?;
+                    host_op!(
+                        ka,
+                        304,
+                        u = [3, a],
+                        i = [5],
+                        p[2] = [k_in.as_ptr().cast_mut().cast()]
+                    )?;
                     // SAFETY: `n < cap`.
                     unsafe { *ks.add(n) = ka.u[0] as i64 };
                     n += 1;
@@ -381,28 +281,28 @@ pub fn cat_ap_part(
         }
         35 => match b {
             0 => {
-                ap.u[0] = 0;
-                ap.u[1] = a;
-                ap_op(107, &mut ap)?;
+                host_op!(ap, 107, u = [0, a])?;
                 out[0] = u64::from(ap.i[0] == 0 || ap.i[1] == 0);
             }
             1 | 2 => {
-                ap.u[0] = 0;
-                ap.u[1] = a;
-                ap_op(107, &mut ap)?;
+                host_op!(ap, 107, u = [0, a])?;
                 let arr = ap.p[0];
                 let ndim = ap.i[0];
                 if b == 1 && ndim != 1 {
                     out = [u64::from(ndim <= 1), 0, 0, 0];
                 } else {
                     let mut da = SiftApArgs::default();
-                    da.u[0] = 1;
-                    da.p[0] = arr;
-                    da.u[1] = if b == 1 { 25 } else { g(0) };
-                    da.i[0] = if b == 1 { -1 } else { g(1) as i64 };
-                    da.i[1] = if b == 1 { 0 } else { i64::from(g(2) != 0) };
-                    da.i[2] = if b == 1 { i64::from(b'i') } else { g(3) as i64 };
-                    ap_op(107, &mut da)?;
+                    host_op!(
+                        da,
+                        107,
+                        u = [1, if b == 1 { 25 } else { g(0) }],
+                        p = [arr],
+                        i = [
+                            if b == 1 { -1 } else { g(1) as i64 },
+                            if b == 1 { 0 } else { i64::from(g(2) != 0) },
+                            if b == 1 { i64::from(b'i') } else { g(3) as i64 }
+                        ]
+                    )?;
                     out = [
                         if b == 1 { 1 } else { da.i[0] as u64 },
                         da.i[0] as u64,
@@ -412,13 +312,13 @@ pub fn cat_ap_part(
                 }
             }
             3 => {
-                ap.u[0] = 2;
-                ap.p[0] = u2p(a);
-                ap.i[0] = g(4) as i64;
-                ap.u[1] = g(0);
-                ap.i[1] = g(1) as i64;
-                ap.u[2] = u64::from(g(2) != 0) | ((g(3) & 0xFF) << 8);
-                ap_op(107, &mut ap)?;
+                host_op!(
+                    ap,
+                    107,
+                    u = [2, g(0), u64::from(g(2) != 0) | ((g(3) & 0xFF) << 8)],
+                    p = [u2p(a)],
+                    i = [g(4) as i64, g(1) as i64]
+                )?;
                 out[0] = p2u(ap.p[0]);
             }
             4 => {
@@ -430,10 +330,7 @@ pub fn cat_ap_part(
                 out[0] = ap.u[0];
             }
             _ => {
-                ap.u[0] = 1;
-                ap.u[1] = a;
-                ap.i[0] = 0x800; // TYPECACHE_RANGE_INFO
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [1, a], i = [0x800])?;
                 let rngelem = ap.p[1];
                 if rngelem.is_null() {
                     out[0] = 0;
@@ -443,11 +340,7 @@ pub fn cat_ap_part(
                     let ety = unsafe { *rngelem.cast::<u32>() };
                     out[0] = u64::from(ety);
                     if g(1) != 0 {
-                        let mut ra = SiftApArgs::default();
-                        ra.u[0] = 2;
-                        ra.u[1] = a;
-                        ra.u[2] = g(0);
-                        ap_op(108, &mut ra)?;
+                        let ra = scalar_op(108, &[2, a, g(0)])?;
                         out[1] = ra.u[0];
                         out[2] = ra.u[1];
                         out[3] = ra.u[2];
@@ -467,11 +360,13 @@ pub fn cat_ap_part(
                 out[1] = ap.u[1];
             }
             2 => {
-                ap.u[0] = 11;
-                ap.i[0] = 0;
-                ap.p[0] = u2p(a);
-                ap.i[1] = i64::from(g(0) != 0);
-                ap_op(300, &mut ap)?;
+                host_op!(
+                    ap,
+                    300,
+                    u = [11],
+                    i = [0, i64::from(g(0) != 0)],
+                    p = [u2p(a)]
+                )?;
                 out[0] = p2u(ap.p[0]);
                 out[1] = p2u(ap.p[1]);
             }
@@ -485,9 +380,7 @@ pub fn cat_ap_part(
                 out[0] = ap.u[0];
             }
             _ => {
-                ap.u[0] = 8;
-                ap.p[2] = u2p(a);
-                ap_op(302, &mut ap)?;
+                host_op!(ap, 302, u = [8], p[2] = [u2p(a)])?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
@@ -507,13 +400,14 @@ pub fn cat_ap_part(
         }
         42 => {
             if b == 5 {
-                ap.u[0] = 6;
-                ap.i[0] = 1;
-                ap.p[0] = u2p(a);
-                ap.u[1] = a;
-                ap.u[2] = b;
-                ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                host_op!(
+                    ap,
+                    304,
+                    u = [6, a, b],
+                    i = [1],
+                    p = [u2p(a)],
+                    p[2] = [in_u64.as_ptr().cast_mut().cast()]
+                )?;
                 out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
             } else {
                 out = cat_ops::card_view_op(a, b, in_u64)?;
@@ -521,11 +415,13 @@ pub fn cat_ap_part(
         }
         43 => {
             if b == 15 {
-                ap.u[0] = 3;
-                ap.p[0] = u2p(a);
-                ap.p[1] = u2p(g(0));
-                ap.d[0] = f64::from_bits(g(1));
-                ap_op(105, &mut ap)?;
+                host_op!(
+                    ap,
+                    105,
+                    u = [3],
+                    p = [u2p(a), u2p(g(0))],
+                    d = [f64::from_bits(g(1))]
+                )?;
                 out[0] = ap.d[0].to_bits();
             } else {
                 ap.u[0] = 6;
@@ -539,19 +435,22 @@ pub fn cat_ap_part(
         }
         44 => {
             if b == 5 {
-                ap.u[0] = 6;
-                ap.i[0] = 3;
-                ap.u[1] = a;
-                ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                host_op!(
+                    ap,
+                    304,
+                    u = [6, a],
+                    i = [3],
+                    p[2] = [in_u64.as_ptr().cast_mut().cast()]
+                )?;
             } else {
-                ap.u[0] = 6;
-                ap.i[0] = 5;
-                ap.p[0] = u2p(a);
-                ap.u[1] = a;
-                ap.u[2] = b;
-                ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                host_op!(
+                    ap,
+                    304,
+                    u = [6, a, b],
+                    i = [5],
+                    p = [u2p(a)],
+                    p[2] = [in_u64.as_ptr().cast_mut().cast()]
+                )?;
                 out[0] = ap.u[0];
             }
         }

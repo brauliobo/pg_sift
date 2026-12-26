@@ -296,21 +296,7 @@ pub fn genkeys_new_res(
                 // SAFETY: `spec.key` covers `nkeys`.
                 key_cols[j] = unsafe { *spec.key.add(j) };
             }
-            let empty_vec = CSiftVec {
-                data: ptr::null_mut(),
-                valid: ptr::null_mut(),
-                sel: ptr::null_mut(),
-                len: 0,
-                all_valid: false,
-                dense: false,
-                r#type: SVEC_I64,
-                scale: 0,
-                dict: ptr::null(),
-                nan: ptr::null(),
-                typid: 0,
-                typlen: 0,
-                typbyval: false,
-            };
+            let empty_vec = EMPTY_KEY_VECTOR;
             g = Some(Box::new(RsAggGenKeys {
                 spec: *spec,
                 key_cols,
@@ -930,3 +916,19 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
 pub unsafe extern "C" fn sift_agg_genkeys_free(g: *mut RsAggGenKeys) {
     genkeys_free_res(g);
 }
+
+pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec {
+    data: ptr::null_mut(),
+    valid: ptr::null_mut(),
+    sel: ptr::null_mut(),
+    len: 0,
+    all_valid: false,
+    dense: false,
+    r#type: SVEC_I64,
+    scale: 0,
+    dict: ptr::null(),
+    nan: ptr::null(),
+    typid: 0,
+    typlen: 0,
+    typbyval: false,
+};

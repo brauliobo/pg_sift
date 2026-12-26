@@ -1,6 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::list_ptr;
+use crate::plan::host::inlines::{alloc_bytes, copy_string, host_op, pack, read_fields, unary_ast};
 
 pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
@@ -10,23 +11,10 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     match sub {
         34 => {
             if i1 == 0 {
-                let sh = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    struct_size(SZ_SIFTAGGJOINSHAPE),
-                    0,
-                    0,
-                )?;
+                let sh = alloc_bytes(1, struct_size(SZ_SIFTAGGJOINSHAPE))?;
                 fd_set_batch(
                     sh,
-                    [
-                        (FD_SIFTAGGJOINSHAPE_FACT, a0),
-                        (FD_SIFTAGGJOINSHAPE_ND, a1),
-                        (FD_SIFTAGGJOINSHAPE_ND, a1),
-                        (FD_SIFTAGGJOINSHAPE_ND, a1),
-                    ],
+                    [(FD_SIFTAGGJOINSHAPE_FACT, a0), (FD_SIFTAGGJOINSHAPE_ND, a1)],
                 );
                 Ok(p2u(sh))
             } else if i1 == 1 {
@@ -79,22 +67,13 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                         p2u((&mut ce as *mut bool).cast()),
                     ],
                 )?;
-                io.out[1] = u64::from(ce);
-                io.out[2] = p2u(nr);
+                io.out[1..3].copy_from_slice(&[u64::from(ce), p2u(nr)]);
                 Ok(er)
             }
         }
         35 => {
             if i1 == 0 {
-                let gd = mem_op(
-                    1,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    16 * struct_size(SZ_SIFTAGGGUARDDIM),
-                    0,
-                    0,
-                )?;
+                let gd = alloc_bytes(1, 16 * struct_size(SZ_SIFTAGGGUARDDIM))?;
                 Ok(p2u(gd))
             } else if i1 == 1 {
                 let dm = u2p(a0 + a1 * struct_size(SZ_SIFTAGGGUARDDIM));
@@ -110,7 +89,6 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                             fd_get(u2p(a2), FD_RELOPTINFO_RELIDS),
                         ),
                         (FD_SIFTAGGGUARDDIM_MODE, a3),
-                        (FD_SIFTAGGGUARDDIM_NKEYS, a4),
                         (FD_SIFTAGGGUARDDIM_NKEYS, a4),
                     ],
                 );
@@ -140,8 +118,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 )?;
                 if ok != 0 {
-                    io.out[1] = u64::from(gd);
-                    io.out[2] = u64::from(ga);
+                    io.out[1..3].copy_from_slice(&[u64::from(gd), u64::from(ga)]);
                 }
                 Ok(ok)
             }
@@ -165,23 +142,14 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     p2u((&mut ok_out as *mut bool).cast()),
                 ],
             )?;
-            io.out[1] = r_out.to_bits();
-            io.out[2] = u64::from(ok_out);
+            io.out[1..3].copy_from_slice(&[r_out.to_bits(), u64::from(ok_out)]);
             Ok(b)
         }
         37 => {
             let rows = f64::from_bits(read::relopt_rows(a0));
             let msg =
                 format!("a limited lookup table ({rows:.0} rows) passes its share of work_mem\0");
-            let p = mem_op(
-                4,
-                msg.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-            )?;
+            let p = copy_string(msg.as_ptr().cast_mut().cast())?;
             tfn(
                 72,
                 sift_agg_arm_refused_by as *mut c_void,
@@ -207,42 +175,28 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             )
         }
         40 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
-            ap.p[3] = u2p(a3);
-            ap.i[0] = 9;
+            pack!(ap, p = [a0, a1, a2, a3].map(u2p), i = [9]);
             let _ = op_d(10, ap)?;
             Ok(0)
         }
         41 => {
-            let [pl, jl, lat, pc] = fd_batch(
-                u2p(a0),
-                [
-                    FD_PLANNERINFO_PLACEHOLDER_LIST,
-                    FD_PLANNERINFO_JOIN_INFO_LIST,
-                    FD_PLANNERINFO_HASLATERALRTES,
-                    FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS,
-                ],
-            );
-            io.out[1] = pl;
-            io.out[2] = jl;
-            io.out[3] = lat | (pc << 1);
+            let [pl, jl, lat, pc] = fd_batch(u2p(a0), PLANNER_JOINS_FIELDS);
+            io.out[1..4].copy_from_slice(&[pl, jl, lat | (pc << 1)]);
             tfn(22, sift_agg_plan_base_relids as *mut c_void, &[a0, a1])
         }
         43 => match i1 {
             0 => {
-                ap.u[0] = 11;
-                ap.p[0] = u2p(fd_get(u2p(a0), FD_PATH_PATHTARGET));
-                ap_op(200, &mut ap)?;
+                host_op!(
+                    ap,
+                    200,
+                    u = [11],
+                    p = [u2p(fd_get(u2p(a0), FD_PATH_PATHTARGET))]
+                )?;
                 Ok(p2u(ap.p[0]))
             }
             1 => {
-                let cp = ast_op(20, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a0);
-                ap.p[1] = cp;
-                ap_op(200, &mut ap)?;
+                let cp = unary_ast(20, u2p(a1), 0)?.p[0];
+                host_op!(ap, 200, u = [12], p = [u2p(a0), cp])?;
                 Ok(list_q(
                     0,
                     u2p(fd_get(u2p(a0), FD_PATHTARGET_EXPRS)),
@@ -253,23 +207,17 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             _ => {
                 let mut sc = SiftApArgs::default();
-                sc.u[0] = 13;
-                sc.p[0] = u2p(a0);
-                sc.p[1] = u2p(a2);
-                ap_op(200, &mut sc)?;
-                ap.u[0] = 6;
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a1);
-                ap.p[2] = u2p(a3);
-                ap.p[3] = u2p(a2);
-                ap_op(200, &mut ap)?;
+                host_op!(sc, 200, u = [13], p = [u2p(a0), u2p(a2)])?;
+                host_op!(ap, 200, u = [6], p = [a0, a1, a3, a2].map(u2p))?;
                 let proj = ap.p[0];
                 let psafe = fd_get(u2p(a3), FD_PATH_PARALLEL_SAFE) != 0 && {
                     let mut ps = SiftApArgs::default();
-                    ps.u[0] = 10;
-                    ps.p[0] = u2p(a0);
-                    ps.p[1] = u2p(fd_get(u2p(a2), FD_PATHTARGET_EXPRS));
-                    ap_op(201, &mut ps)?;
+                    host_op!(
+                        ps,
+                        201,
+                        u = [10],
+                        p = [u2p(a0), u2p(fd_get(u2p(a2), FD_PATHTARGET_EXPRS))]
+                    )?;
                     ps.u[0] != 0
                 };
                 fd_set(proj, FD_PATH_PARALLEL_SAFE, u64::from(psafe));
@@ -282,15 +230,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             if i1 > 0 {
                 let msg = format!("{i1} tables, the fact table and up to 8 it looks up\0");
-                let p = mem_op(
-                    4,
-                    msg.as_ptr().cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                )?;
+                let p = copy_string(msg.as_ptr().cast_mut().cast())?;
                 tfn(
                     72,
                     sift_agg_arm_refused_by as *mut c_void,
@@ -303,48 +243,35 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             let sp = ap_host::fd_addr(u2p(a0), FD_AGGPLAN_SPEC);
             let freg = fd_get(u2p(a0), FD_AGGPLAN_FREG);
             if sub == 45 {
-                let [nd, nf, nfl, flt, pgx, jm] = fd_batch(
+                read_fields!(
                     sp,
-                    [
-                        FD_SIFTAGGSPEC_NDERIVE,
-                        FD_SIFTAGGSPEC_NFCOLS,
-                        FD_SIFTAGGSPEC_NFILTERS,
-                        FD_SIFTAGGSPEC_FILTER,
-                        FD_SIFTAGGSPEC_PGEXPR,
-                        FD_SIFTAGGSPEC_JMEMBERS,
-                    ],
+                    nd = FD_SIFTAGGSPEC_NDERIVE,
+                    nf = FD_SIFTAGGSPEC_NFCOLS,
+                    nfl = FD_SIFTAGGSPEC_NFILTERS,
+                    flt = FD_SIFTAGGSPEC_FILTER,
+                    pgx = FD_SIFTAGGSPEC_PGEXPR,
+                    jm = FD_SIFTAGGSPEC_JMEMBERS
                 );
                 let _ = flt;
-                let [dr, jlo, ju, hr] = fd_batch(
+                read_fields!(
                     u2p(a0),
-                    [
-                        FD_AGGPLAN_DERIVE_RAISES,
-                        FD_AGGPLAN_JEXPR_LAST_ORDER,
-                        FD_AGGPLAN_JEXPR_UNORDERED,
-                        FD_AGGPLAN_HEAP_ROWS,
-                    ],
+                    dr = FD_AGGPLAN_DERIVE_RAISES,
+                    jlo = FD_AGGPLAN_JEXPR_LAST_ORDER,
+                    ju = FD_AGGPLAN_JEXPR_UNORDERED,
+                    hr = FD_AGGPLAN_HEAP_ROWS
                 );
                 let nfr = tfn(56, sift_freg_count as *mut c_void, &[freg])?;
                 let npg = list_length(u2p(pgx));
                 let njm = list_length(u2p(jm));
-                fd_set_batch(
-                    u2p(a1),
-                    [
-                        (FD_SIFTAGGCOMPILESNAP_NDERIVE, nd),
-                        (FD_SIFTAGGCOMPILESNAP_DERIVE_RAISES, dr),
-                        (FD_SIFTAGGCOMPILESNAP_NFCOLS, nf),
-                        (FD_SIFTAGGCOMPILESNAP_NFILTERS, nfl),
-                    ],
-                );
-                fd_set_batch(
-                    u2p(a1),
-                    [
-                        (FD_SIFTAGGCOMPILESNAP_NFREG, nfr),
-                        (FD_SIFTAGGCOMPILESNAP_NPGEXPR, npg),
-                        (FD_SIFTAGGCOMPILESNAP_NJMEMBERS, njm),
-                        (FD_SIFTAGGCOMPILESNAP_JEXPR_LAST_ORDER, jlo),
-                    ],
-                );
+                let values = [nd, dr, nf, nfl, nfr, npg, njm, jlo];
+                for base in [0, 4] {
+                    fd_set_batch(
+                        u2p(a1),
+                        core::array::from_fn::<_, 4, _>(|i| {
+                            (COMPILE_SNAPSHOT_FIELDS[base + i], values[base + i])
+                        }),
+                    );
+                }
                 fd_set_batch(
                     u2p(a1),
                     [
@@ -353,19 +280,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
             } else {
-                let [nd, dr, nf, nfl, nfr, npg, njm, jlo] = fd_batch(
-                    u2p(a1),
-                    [
-                        FD_SIFTAGGCOMPILESNAP_NDERIVE,
-                        FD_SIFTAGGCOMPILESNAP_DERIVE_RAISES,
-                        FD_SIFTAGGCOMPILESNAP_NFCOLS,
-                        FD_SIFTAGGCOMPILESNAP_NFILTERS,
-                        FD_SIFTAGGCOMPILESNAP_NFREG,
-                        FD_SIFTAGGCOMPILESNAP_NPGEXPR,
-                        FD_SIFTAGGCOMPILESNAP_NJMEMBERS,
-                        FD_SIFTAGGCOMPILESNAP_JEXPR_LAST_ORDER,
-                    ],
-                );
+                let [nd, dr, nf, nfl, nfr, npg, njm, jlo] =
+                    fd_batch(u2p(a1), COMPILE_SNAPSHOT_FIELDS);
                 let [ju, hr] = fd_batch(
                     u2p(a1),
                     [
@@ -373,13 +289,11 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                         FD_SIFTAGGCOMPILESNAP_HEAP_ROWS,
                     ],
                 );
-                let [flt, pgx, jm] = fd_batch(
+                read_fields!(
                     sp,
-                    [
-                        FD_SIFTAGGSPEC_FILTER,
-                        FD_SIFTAGGSPEC_PGEXPR,
-                        FD_SIFTAGGSPEC_JMEMBERS,
-                    ],
+                    flt = FD_SIFTAGGSPEC_FILTER,
+                    pgx = FD_SIFTAGGSPEC_PGEXPR,
+                    jm = FD_SIFTAGGSPEC_JMEMBERS
                 );
                 let flt2 = list_op(27, u2p(flt), ptr::null_mut(), nfl as i32 as i64, 0)?.p[0];
                 tfn(40, sift_freg_truncate as *mut c_void, &[freg, nfr])?;
@@ -428,10 +342,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             let sgc = u2p(list_ptr(u2p(gc), i1));
             let tl = u2p(read::query_target_list(parse));
-            ap.u[0] = 29;
-            ap.p[0] = sgc;
-            ap.p[1] = tl;
-            ap_op(200, &mut ap)?;
+            host_op!(ap, 200, u = [29], p = [sgc, tl])?;
             Ok(if ap.p[0].is_null() {
                 0
             } else {
@@ -439,13 +350,11 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             })
         }
         48 => {
-            let [cl, pd, or] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_RESTRICTINFO_IS_CLONE,
-                    FD_RESTRICTINFO_IS_PUSHED_DOWN,
-                    FD_RESTRICTINFO_OUTER_RELIDS,
-                ],
+                cl = FD_RESTRICTINFO_IS_CLONE,
+                pd = FD_RESTRICTINFO_IS_PUSHED_DOWN,
+                or = FD_RESTRICTINFO_OUTER_RELIDS
             );
             let op = if cl != 0 {
                 0
@@ -453,9 +362,11 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 tfn(22, sift_agg_join_key_op as *mut c_void, &[a0, 0])?
             };
             let (va, vb, op_c) = if op != 0 {
-                let [args, opno, coll] = fd_batch(
+                read_fields!(
                     u2p(op),
-                    [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID],
+                    args = FD_OPEXPR_ARGS,
+                    opno = FD_OPEXPR_OPNO,
+                    coll = FD_OPEXPR_INPUTCOLLID
                 );
                 let va = crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args), 0));
                 let vb = crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args), 1));
@@ -465,9 +376,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             };
             let am = va != 0 && bms_q(2, u2p(or), ptr::null(), read::var_no(va) as i64) != 0;
             let bm = vb != 0 && bms_q(2, u2p(or), ptr::null(), read::var_no(vb) as i64) != 0;
-            io.out[1] = va;
-            io.out[2] = vb;
-            io.out[3] = op_c;
+            io.out[1..4].copy_from_slice(&[va, vb, op_c]);
             Ok(cl
                 | (u64::from(op != 0) << 1)
                 | (pd << 2)
@@ -495,3 +404,20 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         }
     }
 }
+
+const PLANNER_JOINS_FIELDS: [u16; 4] = [
+    FD_PLANNERINFO_PLACEHOLDER_LIST,
+    FD_PLANNERINFO_JOIN_INFO_LIST,
+    FD_PLANNERINFO_HASLATERALRTES,
+    FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS,
+];
+const COMPILE_SNAPSHOT_FIELDS: [u16; 8] = [
+    FD_SIFTAGGCOMPILESNAP_NDERIVE,
+    FD_SIFTAGGCOMPILESNAP_DERIVE_RAISES,
+    FD_SIFTAGGCOMPILESNAP_NFCOLS,
+    FD_SIFTAGGCOMPILESNAP_NFILTERS,
+    FD_SIFTAGGCOMPILESNAP_NFREG,
+    FD_SIFTAGGCOMPILESNAP_NPGEXPR,
+    FD_SIFTAGGCOMPILESNAP_NJMEMBERS,
+    FD_SIFTAGGCOMPILESNAP_JEXPR_LAST_ORDER,
+];

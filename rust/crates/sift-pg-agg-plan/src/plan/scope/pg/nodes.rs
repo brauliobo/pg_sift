@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
+use crate::plan::host::inlines::{guc_args, host_op, read_fields, unary_ast};
 
 pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
@@ -9,73 +10,56 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
     let pb = u2p(b);
     match c {
         0 => {
-            ap.p[0] = pa;
-            ap_op(100, &mut ap)?;
+            host_op!(ap, 100, p = [pa])?;
             out[1] = ap.i[0] as u64;
             out[2] = ap.u[1];
             Ok(ap.u[0])
         }
         1 => Ok(ap_host::ast_op(0, pa, pb, ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        2 => Ok(
-            ap_host::ast_op(20, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
-                as u64,
-        ),
+        2 => Ok(unary_ast(20, pa, 0)?.p[0] as usize as u64),
         3 => {
             if a == 0 {
                 Ok(0)
             } else if node_tags(pa, false).1 == 20 {
                 Ok(a)
             } else {
-                Ok(
-                    ap_host::ast_op(23, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                        as usize as u64,
-                )
+                Ok(unary_ast(23, pa, 0)?.p[0] as usize as u64)
             }
         }
-        4 => Ok(
-            ap_host::ast_op(24, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
-                as u64,
-        ),
+        4 => Ok(unary_ast(24, pa, 0)?.p[0] as usize as u64),
         5 => Ok(ap_host::ast_op(43, pb, pa, ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize as u64),
-        6 => Ok(ap_host::ast_op(4, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        7 => Ok(ap_host::ast_op(6, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        8 => Ok(ap_host::ast_op(8, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        9 => Ok(ap_host::ast_op(5, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 1, 0)?.u[0]),
-        10 => Ok(ap_host::ast_op(13, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        11 => Ok(ap_host::ast_op(1, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        12 => Ok(ap_host::ast_op(2, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
+        6 => Ok(unary_ast(4, pa, 0)?.u[0]),
+        7 => Ok(unary_ast(6, pa, 0)?.u[0]),
+        8 => Ok(unary_ast(8, pa, 0)?.u[0]),
+        9 => Ok(unary_ast(5, pa, 1)?.u[0]),
+        10 => Ok(unary_ast(13, pa, 0)?.u[0]),
+        11 => Ok(unary_ast(1, pa, 0)?.u[0]),
+        12 => Ok(unary_ast(2, pa, 0)?.u[0]),
         15 => {
             if a != 0 {
-                ap.u[0] = 28;
-                ap.p[0] = pa;
-                ap.p[1] = pb;
-                ap_op(301, &mut ap)?;
+                host_op!(ap, 301, u = [28], p = [pa, pb])?;
                 Ok(ap.u[0])
             } else {
-                ap.u[0] = 10;
-                ap.i[0] = 0;
-                ap.p[0] = pb;
-                ap_op(300, &mut ap)?;
+                host_op!(ap, 300, u = [10], i = [0], p = [pb])?;
                 Ok(ap.u[0])
             }
         }
         16 | 44 => {
-            ap.u[0] = 10;
-            ap.i[0] = if c == 16 { 1 } else { 2 };
-            ap.p[0] = pa;
-            ap_op(300, &mut ap)?;
+            host_op!(
+                ap,
+                300,
+                u = [10],
+                i = [if c == 16 { 1 } else { 2 }],
+                p = [pa]
+            )?;
             Ok(ap.u[0])
         }
         17 | 18 => {
-            ap.u[0] = if c == 17 { 23 } else { 24 };
-            ap.p[0] = pa;
-            ap_op(301, &mut ap)?;
+            host_op!(ap, 301, u = [if c == 17 { 23 } else { 24 }], p = [pa])?;
             Ok(ap.u[0])
         }
         19 | 20 | 36 => {
-            ap.u[0] = 4;
-            ap.u[1] = a;
-            ap_op(102, &mut ap)?;
+            host_op!(ap, 102, u = [4, a])?;
             Ok(if c == 19 {
                 ap.u[0]
             } else if c == 20 {
@@ -85,9 +69,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             })
         }
         21 | 22 => {
-            ap.u[0] = 1;
-            ap.u[1] = a;
-            ap_op(101, &mut ap)?;
+            host_op!(ap, 101, u = [1, a])?;
             if c == 21 {
                 Ok(if b == 0 {
                     ap.u[1]
@@ -101,114 +83,68 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             }
         }
         23 => {
-            ap.u[0] = 8;
-            ap.u[1] = a;
-            ap.u[2] = b;
-            ap_op(102, &mut ap)?;
+            host_op!(ap, 102, u = [8, a, b])?;
             Ok(ap.u[0])
         }
         24 => {
-            ap.u[0] = 7;
-            ap.u[1] = a;
-            ap_op(101, &mut ap)?;
+            host_op!(ap, 101, u = [7, a])?;
             Ok(ap.u[0])
         }
         25 => {
-            ap.u[0] = 11;
-            ap.u[1] = a;
-            ap.u[2] = b;
-            ap.u[3] = b;
-            ap.i[0] = 1; // BTORDER_PROC
-            ap_op(102, &mut ap)?;
+            host_op!(ap, 102, u = [11, a, b, b], i = [1])?;
             Ok(ap.u[0])
         }
         26 => {
-            ap.u[0] = 30;
-            ap.p[0] = pa;
-            ap_op(301, &mut ap)?;
+            host_op!(ap, 301, u = [30], p = [pa])?;
             Ok(ap.u[0])
         }
         27 => {
-            ap.u[0] = 10;
-            ap.i[0] = 5;
-            ap.u[1] = a;
-            ap.u[2] = b;
-            ap_op(300, &mut ap)?;
+            host_op!(ap, 300, u = [10, a, b], i = [5])?;
             Ok(ap.u[0])
         }
         28 => {
-            ap.u[0] = 5;
-            ap.u[1] = a;
-            ap_op(102, &mut ap)?;
+            host_op!(ap, 102, u = [5, a])?;
             Ok(ap.u[3] & 0xFF)
         }
         29 => {
-            ap.u[0] = 5;
-            ap.u[1] = a;
-            ap_op(101, &mut ap)?;
+            host_op!(ap, 101, u = [5, a])?;
             Ok(ap.u[0])
         }
         30 => {
-            let ca = ap_host::ast_op(9, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0];
+            let ca = unary_ast(9, pa, 0)?.u[0];
             if ca != 0 {
                 Ok(1)
             } else {
-                Ok(ap_host::ast_op(11, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0])
+                Ok(unary_ast(11, pa, 0)?.u[0])
             }
         }
         34 => {
-            ap_host::ast_op(
-                33,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-            )?;
+            unary_ast(33, ptr::null_mut(), 0)?;
             Ok(0)
         }
-        35 => Ok(ap_host::ast_op(7, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
+        35 => Ok(unary_ast(7, pa, 0)?.u[0]),
         38 => {
-            ap.u[0] = 10;
-            ap.i[0] = 12;
-            ap.p[0] = pa;
-            ap_op(300, &mut ap)?;
+            host_op!(ap, 300, u = [10], i = [12], p = [pa])?;
             Ok(ap.u[0])
         }
         39 => {
-            ap.u[0] = 166;
-            ap.u[1] = a;
-            ap_op(301, &mut ap)?;
+            host_op!(ap, 301, u = [166, a])?;
             Ok((ap.u[0] >> 1) & 1)
         }
         42 => {
-            ap.u[0] = 10;
-            ap.i[0] = 7;
-            ap.p[0] = pa;
-            ap.p[1] = pb;
-            ap_op(300, &mut ap)?;
+            host_op!(ap, 300, u = [10], i = [7], p = [pa, pb])?;
             Ok(ap.u[0])
         }
         43 => {
-            ap.u[0] = 15;
-            ap.p[0] = pa;
-            ap_op(301, &mut ap)?;
+            host_op!(ap, 301, u = [15], p = [pa])?;
             Ok(ap.u[0])
         }
         47 => {
-            ap.u[0] = 10;
-            ap.p[0] = pa;
-            ap.p[1] = pb;
-            ap_op(201, &mut ap)?;
+            host_op!(ap, 201, u = [10], p = [pa, pb])?;
             Ok(ap.u[0])
         }
         48 => {
-            ap.u[0] = 5;
-            ap.p[0] = pa;
-            ap.p[1] = pb;
-            ap_op(201, &mut ap)?;
+            host_op!(ap, 201, u = [5], p = [pa, pb])?;
             Ok(ap.u[0])
         }
         49 => {
@@ -216,52 +152,36 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             ap.p[0] = pa;
             Ok(ap_q(11, &mut ap))
         }
-        51 => Ok(
-            ap_host::ast_op(40, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
-                as u64,
-        ),
+        51 => Ok(unary_ast(40, pa, 0)?.p[0] as usize as u64),
         52 => Ok(ap_host::pull_vars(pa, PVC_RECURSE_PLACEHOLDERS)? as usize as u64),
-        53 => Ok(
-            ap_host::ast_op(48, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
-                as u64,
-        ),
+        53 => Ok(unary_ast(48, pa, 0)?.p[0] as usize as u64),
         56 => Ok(ap_host::ast_op(16, pa, pb, ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
         57 => Ok(ap_host::ast_op(17, pa, pb, ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        58 => Ok(
-            ap_host::ast_op(22, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
-                as u64,
-        ),
+        58 => Ok(unary_ast(22, pa, 0)?.p[0] as usize as u64),
         59 => {
-            ap_host::ast_op(31, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?;
+            unary_ast(31, pa, 0)?;
             Ok(0)
         }
         60 => {
-            ap.u[0] = 50;
-            ap.u[1] = a;
-            ap_op(301, &mut ap)?;
+            host_op!(ap, 301, u = [50, a])?;
             Ok(ap.u[0])
         }
         61 => {
-            ap.u[0] = 12;
-            ap.u[1] = 59;
-            ap.u[2] = a;
-            ap_op(300, &mut ap)?;
+            host_op!(ap, 300, u = [12, 59, a])?;
             Ok(ap.u[0])
         }
         62 => {
-            ap.u[0] = 1;
-            ap.u[1] = a;
-            ap_op(101, &mut ap)?;
+            host_op!(ap, 101, u = [1, a])?;
             Ok(ap.i[0] as u64)
         }
         _ => {
-            ap.u[0] = 6;
-            ap.i[0] = 6;
-            ap.p[0] = pa;
-            ap.p[1] = pb;
-            ap.u[1] = if c == 54 { b } else { a };
-            ap.u[2] = c as u64;
-            ap_op(304, &mut ap)?;
+            host_op!(
+                ap,
+                304,
+                u = [6, if c == 54 { b } else { a }, c as u64],
+                i = [6],
+                p = [pa, pb]
+            )?;
             Ok(ap.u[0])
         }
     }
@@ -270,42 +190,17 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
 pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
     let n = u2p(a) as *const c_void;
     match c {
-        1 => {
-            let [args, on, fnid, oc, ic] = fd_batch(
-                n,
-                [
-                    FD_OPEXPR_ARGS,
-                    FD_OPEXPR_OPNO,
-                    FD_OPEXPR_OPFUNCID,
-                    FD_OPEXPR_OPCOLLID,
-                    FD_OPEXPR_INPUTCOLLID,
-                ],
-            );
-            *out = [args, on, fnid, oc | (ic << 32)];
-        }
-        2 => {
-            let [args, fid, rt, fc, ic] = fd_batch(
-                n,
-                [
-                    FD_FUNCEXPR_ARGS,
-                    FD_FUNCEXPR_FUNCID,
-                    FD_FUNCEXPR_FUNCRESULTTYPE,
-                    FD_FUNCEXPR_FUNCCOLLID,
-                    FD_FUNCEXPR_INPUTCOLLID,
-                ],
-            );
-            *out = [args, fid, rt, fc | (ic << 32)];
+        1 | 2 => {
+            let fields = if c == 1 {
+                OP_EXPR_FIELDS
+            } else {
+                FUNC_EXPR_FIELDS
+            };
+            let [args, id, detail, coll, input] = fd_batch(n, fields);
+            *out = [args, id, detail, coll | (input << 32)];
         }
         3 => {
-            let [arg, rt, cf, rc] = fd_batch(
-                n,
-                [
-                    FD_COERCEVIAIO_ARG,
-                    FD_COERCEVIAIO_RESULTTYPE,
-                    FD_COERCEVIAIO_COERCEFORMAT,
-                    FD_COERCEVIAIO_RESULTCOLLID,
-                ],
-            );
+            let [arg, rt, cf, rc] = fd_batch(n, IO_COERCION_FIELDS);
             let fmt = match cf {
                 0 => 1,
                 2 => 2,
@@ -315,15 +210,13 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
             *out = [arg, rt, fmt, rc];
         }
         4 => {
-            let [arg, args, def, ct, cc] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_CASEEXPR_ARG,
-                    FD_CASEEXPR_ARGS,
-                    FD_CASEEXPR_DEFRESULT,
-                    FD_CASEEXPR_CASETYPE,
-                    FD_CASEEXPR_CASECOLLID,
-                ],
+                arg = FD_CASEEXPR_ARG,
+                args = FD_CASEEXPR_ARGS,
+                def = FD_CASEEXPR_DEFRESULT,
+                ct = FD_CASEEXPR_CASETYPE,
+                cc = FD_CASEEXPR_CASECOLLID
             );
             *out = [arg, args, def, ct | (cc << 32)];
         }
@@ -347,13 +240,11 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
             ];
         }
         7 => {
-            let [arg, nt, ir] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_NULLTEST_ARG,
-                    FD_NULLTEST_NULLTESTTYPE,
-                    FD_NULLTEST_ARGISROW,
-                ],
+                arg = FD_NULLTEST_ARG,
+                nt = FD_NULLTEST_NULLTESTTYPE,
+                ir = FD_NULLTEST_ARGISROW
             );
             *out = [arg, u64::from(nt != 0), u64::from(ir != 0), 0];
         }
@@ -361,27 +252,11 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
         9 => out[0] = fd_get(n, FD_COALESCEEXPR_ARGS),
         10 => out[0] = fd_get(n, FD_RELABELTYPE_ARG),
         11 => {
-            let [ex, rn, rj, sgr] = fd_batch(
-                n,
-                [
-                    FD_TARGETENTRY_EXPR,
-                    FD_TARGETENTRY_RESNO,
-                    FD_TARGETENTRY_RESJUNK,
-                    FD_TARGETENTRY_RESSORTGROUPREF,
-                ],
-            );
+            let [ex, rn, rj, sgr] = fd_batch(n, TARGET_ENTRY_FIELDS);
             *out = [ex, rn, u64::from(rj != 0), sgr];
         }
         12 => {
-            let [cl, pc, rr, sl] = fd_batch(
-                n,
-                [
-                    FD_RESTRICTINFO_CLAUSE,
-                    FD_RESTRICTINFO_PSEUDOCONSTANT,
-                    FD_RESTRICTINFO_REQUIRED_RELIDS,
-                    FD_RESTRICTINFO_SECURITY_LEVEL,
-                ],
-            );
+            let [cl, pc, rr, sl] = fd_batch(n, SCOPE_RESTRICTION_FIELDS);
             *out = [cl, u64::from(pc != 0), rr, sl];
         }
         13 => {
@@ -390,26 +265,11 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
         }
         14 => out[0] = fd_get(n, FD_RANGETBLREF_RTINDEX),
         15 => {
-            let [args, on, uo, ic] = fd_batch(
-                n,
-                [
-                    FD_SCALARARRAYOPEXPR_ARGS,
-                    FD_SCALARARRAYOPEXPR_OPNO,
-                    FD_SCALARARRAYOPEXPR_USEOR,
-                    FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-                ],
-            );
+            let [args, on, uo, ic] = fd_batch(n, SCALAR_ARRAY_FIELDS);
             *out = [args, on, u64::from(uo != 0), ic];
         }
         16 => {
-            let [st, ss, te] = fd_batch(
-                n,
-                [
-                    FD_SUBLINK_SUBLINKTYPE,
-                    FD_SUBLINK_SUBSELECT,
-                    FD_SUBLINK_TESTEXPR,
-                ],
-            );
+            let [st, ss, te] = fd_batch(n, SUBLINK_FIELDS);
             let is_q = u64::from(ss != 0 && node_tags(u2p(ss), false).1 == 1);
             *out = [
                 match st {
@@ -424,17 +284,15 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
             ];
         }
         17 => {
-            let [args, flt, ty, ic, ds, ord, st] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_AGGREF_ARGS,
-                    FD_AGGREF_AGGFILTER,
-                    FD_AGGREF_AGGTYPE,
-                    FD_AGGREF_INPUTCOLLID,
-                    FD_AGGREF_AGGDISTINCT,
-                    FD_AGGREF_AGGORDER,
-                    FD_AGGREF_AGGSTAR,
-                ],
+                args = FD_AGGREF_ARGS,
+                flt = FD_AGGREF_AGGFILTER,
+                ty = FD_AGGREF_AGGTYPE,
+                ic = FD_AGGREF_INPUTCOLLID,
+                ds = FD_AGGREF_AGGDISTINCT,
+                ord = FD_AGGREF_AGGORDER,
+                st = FD_AGGREF_AGGSTAR
             );
             *out = [
                 args,
@@ -444,16 +302,14 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
             ];
         }
         19 => {
-            let [jt, al, rti, l, r, q] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_JOINEXPR_JOINTYPE,
-                    FD_JOINEXPR_ALIAS,
-                    FD_JOINEXPR_RTINDEX,
-                    FD_JOINEXPR_LARG,
-                    FD_JOINEXPR_RARG,
-                    FD_JOINEXPR_QUALS,
-                ],
+                jt = FD_JOINEXPR_JOINTYPE,
+                al = FD_JOINEXPR_ALIAS,
+                rti = FD_JOINEXPR_RTINDEX,
+                l = FD_JOINEXPR_LARG,
+                r = FD_JOINEXPR_RARG,
+                q = FD_JOINEXPR_QUALS
             );
             let jc = match jt {
                 0 => 0,
@@ -470,21 +326,21 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
             ];
         }
         20 => {
-            let [pk, pid, pty] = fd_batch(
+            read_fields!(
                 n,
-                [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE],
+                pk = FD_PARAM_PARAMKIND,
+                pid = FD_PARAM_PARAMID,
+                pty = FD_PARAM_PARAMTYPE
             );
             *out = [if pk <= 2 { pk } else { 99 }, pid, pty, 0];
         }
         21 => {
-            let [jt, mr, sr, oj] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_SPECIALJOININFO_JOINTYPE,
-                    FD_SPECIALJOININFO_MIN_RIGHTHAND,
-                    FD_SPECIALJOININFO_SYN_RIGHTHAND,
-                    FD_SPECIALJOININFO_OJRELID,
-                ],
+                jt = FD_SPECIALJOININFO_JOINTYPE,
+                mr = FD_SPECIALJOININFO_MIN_RIGHTHAND,
+                sr = FD_SPECIALJOININFO_SYN_RIGHTHAND,
+                oj = FD_SPECIALJOININFO_OJRELID
             );
             *out = [
                 match jt {
@@ -499,47 +355,39 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
             ];
         }
         22 => {
-            let [so, nf, rf] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_SORTGROUPCLAUSE_SORTOP,
-                    FD_SORTGROUPCLAUSE_NULLS_FIRST,
-                    FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
-                ],
+                so = FD_SORTGROUPCLAUSE_SORTOP,
+                nf = FD_SORTGROUPCLAUSE_NULLS_FIRST,
+                rf = FD_SORTGROUPCLAUSE_TLESORTGROUPREF
             );
             *out = [so, u64::from(nf != 0), rf, 0];
         }
         23 => {
-            let [sop, all, l, r] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_SETOPERATIONSTMT_OP,
-                    FD_SETOPERATIONSTMT_ALL,
-                    FD_SETOPERATIONSTMT_LARG,
-                    FD_SETOPERATIONSTMT_RARG,
-                ],
+                sop = FD_SETOPERATIONSTMT_OP,
+                all = FD_SETOPERATIONSTMT_ALL,
+                l = FD_SETOPERATIONSTMT_LARG,
+                r = FD_SETOPERATIONSTMT_RARG
             );
             *out = [u64::from(sop == 1) | (u64::from(all != 0) << 1), l, r, 0];
         }
         24 => {
-            let [fe, cn, ct] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_RANGETBLFUNCTION_FUNCEXPR,
-                    FD_RANGETBLFUNCTION_FUNCCOLNAMES,
-                    FD_RANGETBLFUNCTION_FUNCCOLTYPES,
-                ],
+                fe = FD_RANGETBLFUNCTION_FUNCEXPR,
+                cn = FD_RANGETBLFUNCTION_FUNCCOLNAMES,
+                ct = FD_RANGETBLFUNCTION_FUNCCOLTYPES
             );
             *out = [fe, cn, ct, 0];
         }
         25 => {
-            let [nm, rc, q] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_COMMONTABLEEXPR_CTENAME,
-                    FD_COMMONTABLEEXPR_CTERECURSIVE,
-                    FD_COMMONTABLEEXPR_CTEQUERY,
-                ],
+                nm = FD_COMMONTABLEEXPR_CTENAME,
+                rc = FD_COMMONTABLEEXPR_CTERECURSIVE,
+                q = FD_COMMONTABLEEXPR_CTEQUERY
             );
             *out = [nm, u64::from(rc != 0), q, 0];
         }
@@ -551,13 +399,11 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
             *out = [pr, cr, 0, 0];
         }
         27 => {
-            let [ec, opf, nf] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_PATHKEY_PK_ECLASS,
-                    FD_PATHKEY_PK_OPFAMILY,
-                    FD_PATHKEY_PK_NULLS_FIRST,
-                ],
+                ec = FD_PATHKEY_PK_ECLASS,
+                opf = FD_PATHKEY_PK_OPFAMILY,
+                nf = FD_PATHKEY_PK_NULLS_FIRST
             );
             let mut da = SiftApArgs::default();
             da.u[0] = 6;
@@ -602,18 +448,16 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
     let n = u2p(a) as *const c_void;
     match c {
         0 => {
-            let [oid, am, uq, im, hy, nkc, nc, pg] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_INDEXOPTINFO_INDEXOID,
-                    FD_INDEXOPTINFO_RELAM,
-                    FD_INDEXOPTINFO_UNIQUE,
-                    FD_INDEXOPTINFO_IMMEDIATE,
-                    FD_INDEXOPTINFO_HYPOTHETICAL,
-                    FD_INDEXOPTINFO_NKEYCOLUMNS,
-                    FD_INDEXOPTINFO_NCOLUMNS,
-                    FD_INDEXOPTINFO_PAGES,
-                ],
+                oid = FD_INDEXOPTINFO_INDEXOID,
+                am = FD_INDEXOPTINFO_RELAM,
+                uq = FD_INDEXOPTINFO_UNIQUE,
+                im = FD_INDEXOPTINFO_IMMEDIATE,
+                hy = FD_INDEXOPTINFO_HYPOTHETICAL,
+                nkc = FD_INDEXOPTINFO_NKEYCOLUMNS,
+                nc = FD_INDEXOPTINFO_NCOLUMNS,
+                pg = FD_INDEXOPTINFO_PAGES
             );
             let pd = fd_get(n, FD_INDEXOPTINFO_INDPRED);
             *out = [
@@ -629,28 +473,24 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
             ];
         }
         1 => {
-            let [ik, opf, col] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_INDEXOPTINFO_INDEXKEYS,
-                    FD_INDEXOPTINFO_OPFAMILY,
-                    FD_INDEXOPTINFO_INDEXCOLLATIONS,
-                ],
+                ik = FD_INDEXOPTINFO_INDEXKEYS,
+                opf = FD_INDEXOPTINFO_OPFAMILY,
+                col = FD_INDEXOPTINFO_INDEXCOLLATIONS
             );
             out[0] = ap_host::arr_rw(u2p(ik), 4, b, false, 1);
             out[1] = ap_host::arr_rw(u2p(opf), 4, b, false, 0);
             out[2] = ap_host::arr_rw(u2p(col), 4, b, false, 0);
         }
         2 => {
-            let [sc, tc, rw, ps, pi] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_PATH_STARTUP_COST,
-                    FD_PATH_TOTAL_COST,
-                    FD_PATH_ROWS,
-                    FD_PATH_PARALLEL_SAFE,
-                    FD_PATH_PARAM_INFO,
-                ],
+                sc = FD_PATH_STARTUP_COST,
+                tc = FD_PATH_TOTAL_COST,
+                rw = FD_PATH_ROWS,
+                ps = FD_PATH_PARALLEL_SAFE,
+                pi = FD_PATH_PARAM_INFO
             );
             let (_, _, _, pt, _) = node_tags(n, false);
             let is_scope = pt == 10
@@ -668,8 +508,12 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
             ];
         }
         3 => {
-            let [ptg, pk, par] =
-                fd_batch(n, [FD_PATH_PATHTARGET, FD_PATH_PATHKEYS, FD_PATH_PARENT]);
+            read_fields!(
+                n,
+                ptg = FD_PATH_PATHTARGET,
+                pk = FD_PATH_PATHKEYS,
+                par = FD_PATH_PARENT
+            );
             let cp = if node_tags(n, false).3 == 10 {
                 fd_get(n, FD_CUSTOMPATH_CUSTOM_PRIVATE)
             } else {
@@ -689,8 +533,12 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
             )
         }
         5 => {
-            let [lt, rt, tl] =
-                fd_batch(n, [FD_PLAN_LEFTTREE, FD_PLAN_RIGHTTREE, FD_PLAN_TARGETLIST]);
+            read_fields!(
+                n,
+                lt = FD_PLAN_LEFTTREE,
+                rt = FD_PLAN_RIGHTTREE,
+                tl = FD_PLAN_TARGETLIST
+            );
             let (_, _, pt, _, _) = node_tags(n, false);
             let o2 = match pt {
                 20 => fd_get(n, FD_CUSTOMSCAN_CUSTOM_PLANS),
@@ -723,18 +571,14 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
             *out = [ip, ql, o2, o3];
         }
         7 => {
-            let [cp, ce, cr, m] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_CUSTOMSCAN_CUSTOM_PLANS,
-                    FD_CUSTOMSCAN_CUSTOM_EXPRS,
-                    FD_CUSTOMSCAN_CUSTOM_RELIDS,
-                    FD_CUSTOMSCAN_METHODS,
-                ],
+                cp = FD_CUSTOMSCAN_CUSTOM_PLANS,
+                ce = FD_CUSTOMSCAN_CUSTOM_EXPRS,
+                cr = FD_CUSTOMSCAN_CUSTOM_RELIDS,
+                m = FD_CUSTOMSCAN_METHODS
             );
-            let mut ga = SiftApArgs::default();
-            ga.u[0] = 5;
-            ap_q(10, &mut ga);
+            let ga = guc_args(5);
             let mut ha = SiftApArgs::default();
             ha.u[0] = 7;
             ha.p[0] = n.cast_mut();
@@ -751,13 +595,11 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
             ];
         }
         8 => {
-            let [pt, sp, rt] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_PLANNEDSTMT_PLANTREE,
-                    FD_PLANNEDSTMT_SUBPLANS,
-                    FD_PLANNEDSTMT_RTABLE,
-                ],
+                pt = FD_PLANNEDSTMT_PLANTREE,
+                sp = FD_PLANNEDSTMT_SUBPLANS,
+                rt = FD_PLANNEDSTMT_RTABLE
             );
             *out = [pt, sp, rt, 0];
         }
@@ -778,16 +620,14 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
             };
         }
         10 => {
-            let [rt, ops, rid, tbl, np, root] = fd_batch(
+            read_fields!(
                 n,
-                [
-                    FD_AGGPLAN_SPEC_ROUTE,
-                    FD_AGGPLAN_OPS,
-                    FD_AGGPLAN_RELID,
-                    FD_AGGPLAN_IS_TABLE,
-                    FD_AGGPLAN_SPEC_NPARTS,
-                    FD_AGGPLAN_ROOT,
-                ],
+                rt = FD_AGGPLAN_SPEC_ROUTE,
+                ops = FD_AGGPLAN_OPS,
+                rid = FD_AGGPLAN_RELID,
+                tbl = FD_AGGPLAN_IS_TABLE,
+                np = FD_AGGPLAN_SPEC_NPARTS,
+                root = FD_AGGPLAN_ROOT
             );
             *out = [
                 rt,
@@ -819,10 +659,53 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
             )
         }
         _ => {
-            let mut ap = SiftApArgs::default();
             let args = [u64::from(c != 13), b, 0, 0, 0, 0, 0, 0, 0];
             *out = cat_ops::xdim_op(p2u(n), 7, &args)?;
         }
     }
     Ok(())
 }
+
+const OP_EXPR_FIELDS: [u16; 5] = [
+    FD_OPEXPR_ARGS,
+    FD_OPEXPR_OPNO,
+    FD_OPEXPR_OPFUNCID,
+    FD_OPEXPR_OPCOLLID,
+    FD_OPEXPR_INPUTCOLLID,
+];
+const FUNC_EXPR_FIELDS: [u16; 5] = [
+    FD_FUNCEXPR_ARGS,
+    FD_FUNCEXPR_FUNCID,
+    FD_FUNCEXPR_FUNCRESULTTYPE,
+    FD_FUNCEXPR_FUNCCOLLID,
+    FD_FUNCEXPR_INPUTCOLLID,
+];
+const IO_COERCION_FIELDS: [u16; 4] = [
+    FD_COERCEVIAIO_ARG,
+    FD_COERCEVIAIO_RESULTTYPE,
+    FD_COERCEVIAIO_COERCEFORMAT,
+    FD_COERCEVIAIO_RESULTCOLLID,
+];
+const TARGET_ENTRY_FIELDS: [u16; 4] = [
+    FD_TARGETENTRY_EXPR,
+    FD_TARGETENTRY_RESNO,
+    FD_TARGETENTRY_RESJUNK,
+    FD_TARGETENTRY_RESSORTGROUPREF,
+];
+const SCOPE_RESTRICTION_FIELDS: [u16; 4] = [
+    FD_RESTRICTINFO_CLAUSE,
+    FD_RESTRICTINFO_PSEUDOCONSTANT,
+    FD_RESTRICTINFO_REQUIRED_RELIDS,
+    FD_RESTRICTINFO_SECURITY_LEVEL,
+];
+const SCALAR_ARRAY_FIELDS: [u16; 4] = [
+    FD_SCALARARRAYOPEXPR_ARGS,
+    FD_SCALARARRAYOPEXPR_OPNO,
+    FD_SCALARARRAYOPEXPR_USEOR,
+    FD_SCALARARRAYOPEXPR_INPUTCOLLID,
+];
+const SUBLINK_FIELDS: [u16; 3] = [
+    FD_SUBLINK_SUBLINKTYPE,
+    FD_SUBLINK_SUBSELECT,
+    FD_SUBLINK_TESTEXPR,
+];

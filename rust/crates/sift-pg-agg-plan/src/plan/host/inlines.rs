@@ -16,6 +16,33 @@ use crate::plan::host::client::{
 };
 use crate::plan::host::fields::*;
 
+macro_rules! pack {
+    ($args:ident, $($field:ident $([$offset:literal])? = $values:expr),+ $(,)?) => {{
+        $({
+            let values = $values;
+            $args.$field $([$offset..])? [..values.len()].copy_from_slice(&values);
+        })+
+    }};
+}
+pub(crate) use pack;
+
+macro_rules! host_op {
+    ($args:ident, $op:expr, $($slots:tt)+) => {{
+        $crate::plan::host::inlines::pack!($args, $($slots)+);
+        $crate::plan::host::client::ap_op($op, &mut $args)
+    }};
+}
+pub(crate) use host_op;
+
+pub(crate) fn unary_ast(sub: u64, node: *mut c_void, arg: i64) -> Result<SiftApArgs, SiftError> {
+    super::client::ast_op(sub, node, ptr::null_mut(), ptr::null_mut(), 0, 0, arg, 0)
+}
+
+pub(crate) fn alloc_bytes(sub: u64, bytes: u64) -> Result<*mut c_void, SiftError> {
+    let null = ptr::null_mut();
+    mem_op(sub, null, null, null, bytes, 0, 0)
+}
+
 #[inline]
 fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
@@ -41,18 +68,10 @@ fn compat(
     i0: i64,
 ) -> Result<SiftApArgs, SiftError> {
     let mut a = SiftApArgs::default();
-    a.u[0] = sub;
-    a.u[1] = u1;
-    a.u[2] = u2;
-    a.i[0] = i0;
-    a.p[0] = p0;
-    a.p[1] = p1;
-    a.p[2] = p2;
+    pack!(a, u = [sub, u1, u2], i = [i0], p = [p0, p1, p2]);
     ap_op_raw(110, &mut a)?;
     Ok(a)
 }
-
-/* ---- PG-version-portable C compat leaves (`op 110`) ---- */
 
 pub fn pgstat_count_index_scan(rel: *mut c_void) -> Result<(), SiftError> {
     compat(0, rel, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
@@ -237,10 +256,7 @@ pub fn reset_expr_context(ec: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub fn sift_cscan_rescan(cs: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftApArgs::default();
-    a.u[0] = 9;
-    a.p[0] = cs;
-    ap_op_raw(404, &mut a)
+    ap_op_raw(404, &mut SiftApArgs::default().with_u(&[9]).with_p(&[cs]))
 }
 
 pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
@@ -645,18 +661,16 @@ fn run_pb_ext_cb(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    let mut args = crate::plan::host::client::SiftApArgs::default();
-    args.p[0] = ctx;
-    args.p[1] = in_u64.cast_mut().cast();
-    args.p[2] = in_i32.cast_mut().cast();
-    args.p[4] = out.cast();
-    args.u[0] = u64::from(op);
-    args.u[1] = a;
-    args.u[2] = b;
-    args.u[3] = c;
-    args.i[0] = i64::from(d);
-    args.i[1] = i64::from(n_u64);
-    args.i[2] = i64::from(n_i32);
+    let mut args = SiftApArgs::default()
+        .with_p(&[
+            ctx,
+            in_u64.cast_mut().cast(),
+            in_i32.cast_mut().cast(),
+            ptr::null_mut(),
+            out.cast(),
+        ])
+        .with_u(&[u64::from(op), a, b, c])
+        .with_i(&[i64::from(d), i64::from(n_u64), i64::from(n_i32)]);
     unsafe { crate::plan::pb::sift_rs_pb_cb(cb, &mut args, err) }
 }
 
@@ -791,16 +805,7 @@ fn rti_pool_add(
             p.cap = if p.cap == 0 { 32 } else { p.cap * 2 };
             let bytes = (p.cap as u64) * 4;
             p.data = if p.data.is_null() {
-                mem_op(
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    bytes,
-                    0,
-                    0,
-                )?
-                .cast()
+                alloc_bytes(0, bytes)?.cast()
             } else {
                 mem_op(
                     2,
@@ -828,16 +833,7 @@ pub fn sift_scope_pack_sjs(
 ) -> Result<*mut c_void, SiftError> {
     let n = list_length(list) as i64;
     let sjs = if n > 0 {
-        mem_op(
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            (n as u64) * struct_size(SZ_SIFTRSSPECIALJOIN),
-            0,
-            0,
-        )?
-        .cast::<SiftRsSpecialJoin>()
+        alloc_bytes(0, (n as u64) * struct_size(SZ_SIFTRSSPECIALJOIN))?.cast::<SiftRsSpecialJoin>()
     } else {
         ptr::null_mut()
     };
@@ -923,4 +919,81 @@ pub fn sift_vn_rewrite_tlist(tl: *mut c_void) -> Result<*mut c_void, SiftError> 
         crate::plan::s1::exports::sift_vn_rewrite_tlist_opts as *mut c_void,
         &[p2u(tl), 1],
     )?))
+}
+
+macro_rules! read_fields {
+    ($node:expr, $($name:ident = $id:expr),+ $(,)?) => {
+        let [$($name),+] = $crate::plan::host::client::fd_batch($node, [$($id),+]);
+    };
+}
+pub(crate) use read_fields;
+
+pub(crate) fn guc_args(group: u64) -> SiftApArgs {
+    let mut args = SiftApArgs::default().with_u(&[group]);
+    ap_q(10, &mut args);
+    args
+}
+
+pub(crate) fn scalar_op(op: u32, values: &[u64]) -> Result<SiftApArgs, SiftError> {
+    let mut args = SiftApArgs::default().with_u(values);
+    ap_op(op, &mut args)?;
+    Ok(args)
+}
+
+pub(crate) fn pointer_op<const N: usize>(
+    op: u32,
+    sub: u64,
+    pointers: &[u64; N],
+) -> Result<u64, SiftError> {
+    pointer_call(op, sub, pointers, &[])
+}
+
+pub(crate) fn pointer_call<const N: usize>(
+    op: u32,
+    sub: u64,
+    pointers: &[u64; N],
+    costs: &[f64],
+) -> Result<u64, SiftError> {
+    let mut args = SiftApArgs::default()
+        .with_u(&[sub])
+        .with_p(&pointers.map(u2p))
+        .with_d(costs);
+    ap_op(op, &mut args)?;
+    Ok(p2u(args.p[0]))
+}
+
+pub(crate) fn set_pointers<const N: usize>(node: *mut c_void, fields: [(u16, *mut c_void); N]) {
+    const {
+        assert!(N <= 4);
+    }
+    super::client::fd_set_batch(node, fields.map(|(id, ptr)| (id, p2u(ptr))));
+}
+
+pub(crate) fn copy_string(src: *mut c_void) -> Result<*mut c_void, SiftError> {
+    mem_op(4, src, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)
+}
+
+pub(crate) fn array_elements(array: *mut c_void, ty: u64) -> Result<SiftApArgs, SiftError> {
+    let info = scalar_op(101, &[0, ty])?;
+    let mut result = SiftApArgs::default();
+    host_op!(
+        result,
+        107,
+        u = [1, ty],
+        p = [array],
+        i = [info.i[0], info.u[0] as i64, info.u[1] as i64]
+    )?;
+    Ok(result)
+}
+
+pub(crate) fn new_node<const N: usize>(
+    tag: u64,
+    fields: [(u16, u64); N],
+) -> Result<*mut c_void, SiftError> {
+    const {
+        assert!(N <= 4);
+    }
+    let node = make_node_op(&mut SiftApArgs::default().with_u(&[0, tag]))?;
+    super::client::fd_set_batch(node, fields);
+    Ok(node)
 }

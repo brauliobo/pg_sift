@@ -3,6 +3,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
+use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op, unary_ast};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -11,8 +12,8 @@ use sift_host::SiftError;
 use super::{op_d, p2u, tfn, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_length, list_op, list_q, mem_op, read, struct_size,
+    SiftApArgs, ap_q, arr_rw, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
+    list_length, list_op, list_q, read, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -61,8 +62,6 @@ use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
 use crate::plan::unnest::plan::sift_agg_unnest_ready;
 
-unsafe extern "C" {}
-
 pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -72,15 +71,13 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         1 => tfn(134, sift_agg_key_types_agree as *mut c_void, &[a0, a1, a2]),
         2 => Ok(fd_get(u2p(a0), FD_PLANNERINFO_EQ_CLASSES)),
         3 => {
-            let [hc, hv, br, ms, co] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                    FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
-                    FD_EQUIVALENCECLASS_EC_BROKEN,
-                    FD_EQUIVALENCECLASS_EC_MEMBERS,
-                    FD_EQUIVALENCECLASS_EC_COLLATION,
-                ],
+                hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
+                hv = FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
+                br = FD_EQUIVALENCECLASS_EC_BROKEN,
+                ms = FD_EQUIVALENCECLASS_EC_MEMBERS,
+                co = FD_EQUIVALENCECLASS_EC_COLLATION
             );
             if hc != 0
                 || hv != 0
@@ -89,9 +86,11 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             {
                 return Ok(0);
             }
-            io.out[1] = ms;
-            io.out[2] = co;
-            io.out[3] = tfn(0, sift_agg_std_ec_ops as *mut c_void, &[a0])?;
+            io.out[1..4].copy_from_slice(&[
+                ms,
+                co,
+                tfn(0, sift_agg_std_ec_ops as *mut c_void, &[a0])?,
+            ]);
             Ok(1)
         }
         4 => {
@@ -105,17 +104,12 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let v = crate::plan::bridge::ast_helpers::plain_var_impl(ex);
             let eq = if v != 0 {
                 let mut tc = SiftApArgs::default();
-                tc.u[0] = 1;
-                tc.u[1] = read::var_type(v);
-                tc.i[0] = 1; // TYPECACHE_EQ_OPR
-                ap_op(103, &mut tc)?;
+                host_op!(tc, 103, u = [1, read::var_type(v)], i = [1])?;
                 tc.u[0]
             } else {
                 0
             };
-            io.out[1] = ic;
-            io.out[2] = eq;
-            io.out[3] = ex;
+            io.out[1..4].copy_from_slice(&[ic, eq, ex]);
             Ok(v)
         }
         5 => {
@@ -163,18 +157,8 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(0)
         }
         8 => {
-            let [rid, rids, tups, rows] = fd_batch(
-                u2p(a0),
-                [
-                    FD_RELOPTINFO_RELID,
-                    FD_RELOPTINFO_RELIDS,
-                    FD_RELOPTINFO_TUPLES,
-                    FD_RELOPTINFO_ROWS,
-                ],
-            );
-            io.out[1] = rid;
-            io.out[2] = rids;
-            io.out[3] = tups;
+            let [rid, rids, tups, rows] = fd_batch(u2p(a0), STAR_REL_SIZE_FIELDS);
+            io.out[1..4].copy_from_slice(&[rid, rids, tups]);
             Ok(rows)
         }
         9 => {
@@ -188,12 +172,13 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         10 => match i1 {
             0 => {
-                let [ext, dr, root] = fd_batch(
+                read_fields!(
                     u2p(a0),
-                    [FD_AGGPLAN_SPEC_EXT, FD_AGGPLAN_DIM_RELS, FD_AGGPLAN_ROOT],
+                    ext = FD_AGGPLAN_SPEC_EXT,
+                    dr = FD_AGGPLAN_DIM_RELS,
+                    root = FD_AGGPLAN_ROOT
                 );
-                io.out[1] = ext;
-                io.out[2] = dr;
+                io.out[1..3].copy_from_slice(&[ext, dr]);
                 Ok(root)
             }
             1 => {
@@ -207,7 +192,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(u64::from(ok_t) | (raises << 1))
             }
             2 => {
-                let v = ast_op(20, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let v = unary_ast(20, u2p(a1), 0)?.p[0];
                 let nr = read::var_nulling(v as u64);
                 let rr = fd_get(u2p(a2), FD_RELOPTINFO_RELIDS);
                 let inter = bms_op(6, u2p(nr), u2p(rr), 0, 0)?;
@@ -215,51 +200,36 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(p2u(v))
             }
             3 => {
-                ap.p[0] = u2p(a0);
-                ap.u[1] = a1;
-                ap.u[2] = a2;
-                ap.i[0] = 6;
+                pack!(ap, p = [u2p(a0)], u[1] = [a1, a2], i = [6]);
                 Ok(p2u(op_d(10, ap)?.p[0]))
             }
             _ => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a3);
-                ap.u[1] = a1;
-                ap.u[2] = a2;
-                ap.i[0] = 7;
+                pack!(ap, p = [u2p(a0), u2p(a3)], u[1] = [a1, a2], i = [7]);
                 let _ = op_d(10, ap)?;
                 Ok(0)
             }
         },
         11 => tfn(21, sift_agg_placeholder_above_join as *mut c_void, &[a0]),
         12 => {
-            ap.u[0] = 5;
-            ap.u[1] = a0;
-            ap_op(102, &mut ap)?;
+            host_op!(ap, 102, u = [5, a0])?;
             Ok(ap.u[2])
         }
         13 => Ok(fd_get(u2p(a0), FD_ALTERNATIVESUBPLAN_SUBPLANS)),
         14 => {
-            let [root, ext, dr, jo, jlo, ju] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_AGGPLAN_ROOT,
-                    FD_AGGPLAN_SPEC_EXT,
-                    FD_AGGPLAN_DERIVE_RAISES,
-                    FD_AGGPLAN_JEXPR_ORDER,
-                    FD_AGGPLAN_JEXPR_LAST_ORDER,
-                    FD_AGGPLAN_JEXPR_UNORDERED,
-                ],
+                root = FD_AGGPLAN_ROOT,
+                ext = FD_AGGPLAN_SPEC_EXT,
+                dr = FD_AGGPLAN_DERIVE_RAISES,
+                jo = FD_AGGPLAN_JEXPR_ORDER,
+                jlo = FD_AGGPLAN_JEXPR_LAST_ORDER,
+                ju = FD_AGGPLAN_JEXPR_UNORDERED
             );
             let sp = ap_host::fd_addr(u2p(a0), FD_AGGPLAN_SPEC);
             let gw = fd_get(sp, FD_SIFTAGGSPEC_GEN_WRITTEN);
             let mut ta = SiftApArgs::default();
-            ta.p[0] = u2p(a1);
-            ap_op(100, &mut ta)?;
-            let mut bt = SiftApArgs::default();
-            bt.u[0] = 1;
-            bt.u[1] = ta.u[0];
-            ap_op(101, &mut bt)?;
+            host_op!(ta, 100, p = [u2p(a1)])?;
+            let bt = scalar_op(101, &[1, ta.u[0]])?;
             let rt = bt.u[0];
             let raises = if root != 0 {
                 tfn(
@@ -279,7 +249,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let gr = u64::from(crate::plan::cte::cols_api::gen_raises_rs(gw)?);
             let abj = tfn(21, sift_agg_placeholder_above_join as *mut c_void, &[a1])?;
             let pgok = tfn(1, sift_agg_pgexpr_plan_ok as *mut c_void, &[root, abj])?;
-            let cvc = ast_op(4, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0];
+            let cvc = unary_ast(4, u2p(a1), 0)?.u[0];
             let nat = u64::from(crate::plan::node::datum::type_native(rt as u32)?);
             let gen_ok =
                 u64::from(a2 != 0 && type_generic(rt as u32)? && genkey_supported(rt as u32)?);
@@ -373,8 +343,12 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             if !ok {
                 return Ok(0);
             }
-            let [root, rel, xs] =
-                fd_batch(u2p(a0), [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL, FD_AGGPLAN_XSEED]);
+            read_fields!(
+                u2p(a0),
+                root = FD_AGGPLAN_ROOT,
+                rel = FD_AGGPLAN_REL,
+                xs = FD_AGGPLAN_XSEED
+            );
             let sp = ap_host::fd_addr(u2p(a0), FD_AGGPLAN_SPEC);
             let iq = fd_get(sp, FD_SIFTAGGSPEC_INDEXQUAL);
             if cut_eq && iq != 0 {
@@ -419,16 +393,14 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(0)
         }
         22 => {
-            let [it, root, ops, relid, ext, rel] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_AGGPLAN_IS_TABLE,
-                    FD_AGGPLAN_ROOT,
-                    FD_AGGPLAN_OPS,
-                    FD_AGGPLAN_RELID,
-                    FD_AGGPLAN_SPEC_EXT,
-                    FD_AGGPLAN_REL,
-                ],
+                it = FD_AGGPLAN_IS_TABLE,
+                root = FD_AGGPLAN_ROOT,
+                ops = FD_AGGPLAN_OPS,
+                relid = FD_AGGPLAN_RELID,
+                ext = FD_AGGPLAN_SPEC_EXT,
+                rel = FD_AGGPLAN_REL
             );
             let f = it == 0
                 && tfn(
@@ -492,8 +464,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 [FD_RELOPTINFO_INDEXLIST, FD_RELOPTINFO_PART_SCHEME],
             );
-            io.out[1] = il;
-            io.out[2] = fd_get(u2p(a1), FD_RELOPTINFO_PATHLIST);
+            io.out[1..3].copy_from_slice(&[il, fd_get(u2p(a1), FD_RELOPTINFO_PATHLIST)]);
             Ok(u64::from(force || ps != 0))
         }
         27 => tfn(141, sift_agg_dim_cost as *mut c_void, &[a0, a1, a2]),
@@ -504,10 +475,15 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let dis = ap_q(11, &mut ap);
             let noted = crate::plan::pb::refuse::arms_noted() && sift_agg_path_is_agg(u2p(a1));
             let mut pk = SiftApArgs::default();
-            pk.u[0] = 5;
-            pk.p[0] = u2p(fd_get(u2p(a0), FD_PLANNERINFO_QUERY_PATHKEYS));
-            pk.p[1] = u2p(fd_get(u2p(a1), FD_PATH_PATHKEYS));
-            ap_op(201, &mut pk)?;
+            host_op!(
+                pk,
+                201,
+                u = [5],
+                p = [
+                    u2p(fd_get(u2p(a0), FD_PLANNERINFO_QUERY_PATHKEYS)),
+                    u2p(fd_get(u2p(a1), FD_PATH_PATHKEYS))
+                ]
+            )?;
             Ok(dis | (u64::from(noted) << 1) | (pk.u[0] << 2))
         }
         29 => tfn(1, sift_agg_join_fact_ok as *mut c_void, &[a0, a1]),
@@ -523,13 +499,11 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         31 => Ok(fd_get(u2p(a0), FD_PLANNERINFO_JOIN_INFO_LIST)),
         32 => {
-            let [jt, sl, sr] = fd_batch(
+            read_fields!(
                 u2p(a0),
-                [
-                    FD_SPECIALJOININFO_JOINTYPE,
-                    FD_SPECIALJOININFO_SYN_LEFTHAND,
-                    FD_SPECIALJOININFO_SYN_RIGHTHAND,
-                ],
+                jt = FD_SPECIALJOININFO_JOINTYPE,
+                sl = FD_SPECIALJOININFO_SYN_LEFTHAND,
+                sr = FD_SPECIALJOININFO_SYN_RIGHTHAND
             );
             let sing = bms_q(9, u2p(sr), ptr::null(), 0) == 1;
             io.out[1] = if sing {
@@ -542,12 +516,16 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(jt | (u64::from(sing) << 8))
         }
         33 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.p[2] = u2p(a2);
-            ap.i[0] = 8;
+            pack!(ap, p = [a0, a1, a2].map(u2p), i = [8]);
             Ok(op_d(10, ap)?.u[0])
         }
         _ => return tail::star_plan_leaf_part(io),
     }
 }
+
+const STAR_REL_SIZE_FIELDS: [u16; 4] = [
+    FD_RELOPTINFO_RELID,
+    FD_RELOPTINFO_RELIDS,
+    FD_RELOPTINFO_TUPLES,
+    FD_RELOPTINFO_ROWS,
+];

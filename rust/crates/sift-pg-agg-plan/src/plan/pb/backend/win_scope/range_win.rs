@@ -1,5 +1,8 @@
 #![allow(unused_imports)]
 use super::*;
+use crate::plan::host::inlines::{
+    alloc_bytes, host_op, new_node, pack, read_fields, scalar_op, unary_ast,
+};
 
 pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -33,17 +36,15 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let s = a.p[0];
             let mut ex = ptr::null_mut();
             if !a.p[2].is_null() {
-                let [ntd, lc, nbb, tde, msv, bbv, lfv] = fd_batch(
+                read_fields!(
                     s,
-                    [
-                        FD_SCOPESPEC_NTOPK_DIMS,
-                        FD_SCOPESPEC_LIST_CUBE,
-                        FD_SCOPESPEC_NBIN_BANDS,
-                        FD_SCOPESPEC_TOPK_DIM_EXPRS,
-                        FD_SCOPESPEC_MAP_SLOT_VALS,
-                        FD_SCOPESPEC_BIN_BAND_VALS,
-                        FD_SCOPESPEC_LC_FILTER_VALS,
-                    ],
+                    ntd = FD_SCOPESPEC_NTOPK_DIMS,
+                    lc = FD_SCOPESPEC_LIST_CUBE,
+                    nbb = FD_SCOPESPEC_NBIN_BANDS,
+                    tde = FD_SCOPESPEC_TOPK_DIM_EXPRS,
+                    msv = FD_SCOPESPEC_MAP_SLOT_VALS,
+                    bbv = FD_SCOPESPEC_BIN_BAND_VALS,
+                    lfv = FD_SCOPESPEC_LC_FILTER_VALS
                 );
                 let mut qs = ptr::null_mut();
                 for k in 0..ntd as i64 {
@@ -54,13 +55,12 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     qs = list_op(0, qs, op_e(1, 8, qa)?.p[0], 0, 0)?.p[0];
                 }
                 let mut la = SiftApArgs::default();
-                la.u[0] = if lc != 0 || (nbb as i64) > 0 { 9 } else { 8 };
-                la.p[0] = a.p[2];
-                la.p[1] = qs;
-                la.p[2] = u2p(tde);
-                la.p[3] = u2p(msv);
-                la.p[4] = u2p(bbv);
-                ap_op(1, &mut la)?;
+                host_op!(
+                    la,
+                    1,
+                    u = [if lc != 0 || (nbb as i64) > 0 { 9 } else { 8 }],
+                    p = [a.p[2], qs, u2p(tde), u2p(msv), u2p(bbv)]
+                )?;
                 ex = if lc != 0 {
                     list_op(0, la.p[0], u2p(lfv), 0, 0)?.p[0]
                 } else {
@@ -70,26 +70,12 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [mm, pl] = fd_batch(s, [FD_SCOPESPEC_MAP_MEAS, FD_SCOPESPEC_PERIOD_LABELS]);
             let dp = u2p(tfn(21, sift_agg_scope_dim_pack as *mut c_void, &[p2u(s)])?);
             let mut la = SiftApArgs::default();
-            la.u[0] = 9;
-            la.p[0] = a.p[1];
-            la.p[1] = u2p(mm);
-            la.p[2] = dp;
-            la.p[3] = u2p(pl);
-            la.p[4] = ex;
-            ap_op(1, &mut la)?;
+            host_op!(la, 1, u = [9], p = [a.p[1], u2p(mm), dp, u2p(pl), ex])?;
             a.p[0] = la.p[0];
         }
         6 => {
             let pk = a.p[0];
-            let sp = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                672,
-                0,
-                0,
-            )?;
+            let sp = alloc_bytes(1, 672)?;
             fd_set_batch(
                 sp,
                 [
@@ -150,21 +136,13 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         11 => {
             let mut il = SiftApArgs::default();
-            il.u[0] = 16;
-            il.p[0] = a.p[0];
-            ap_op(103, &mut il)?;
+            host_op!(il, 103, u = [16], p = [a.p[0]])?;
             let mut ixs = ptr::null_mut();
             for i in 0..list_length(il.p[0]) as i64 {
                 let ix = list_q(3, il.p[0], i, ptr::null_mut(), 0);
-                let mut am = SiftApArgs::default();
-                am.u[0] = 6;
-                am.u[1] = ix;
-                ap_op(103, &mut am)?;
+                let am = scalar_op(103, &[6, ix])?;
                 if am.u[0] == a.u[1] || am.u[0] == a.u[2] {
-                    let mut sy = SiftApArgs::default();
-                    sy.u[0] = 3;
-                    sy.u[1] = ix;
-                    ap_op(104, &mut sy)?;
+                    let sy = scalar_op(104, &[3, ix])?;
                     if sy.u[0] != 0 && (sy.u[1] & 12) == 12 {
                         ixs = list_op(2, ixs, ptr::null_mut(), 0, ix)?.p[0];
                     }
@@ -195,25 +173,16 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.u[0] = op_e(1, 7, ap)?.u[0];
         }
         16 => {
-            ap.u[0] = 4;
-            ap.p[0] = a.p[0];
-            ap_op(108, &mut ap)?;
+            host_op!(ap, 108, u = [4], p = [a.p[0]])?;
             *a = SiftPbLeafArgs::default()
                 .with_u(&[ap.u[0]])
                 .with_d(&[ap.d[0], ap.d[1]]);
         }
         17 => {
             let mut tc = SiftApArgs::default();
-            tc.u[0] = 1;
-            tc.u[1] = a.u[2];
-            tc.i[0] = 0x200;
-            ap_op(103, &mut tc)?;
+            host_op!(tc, 103, u = [1, a.u[2]], i = [0x200])?;
             a.i[0] = if tc.u[3] != 0 {
-                let mut om = SiftApArgs::default();
-                om.u[0] = 8;
-                om.u[1] = a.u[1];
-                om.u[2] = tc.u[3];
-                ap_op(102, &mut om)?;
+                let om = scalar_op(102, &[8, a.u[1], tc.u[3]])?;
                 om.u[0] as i64
             } else {
                 0
@@ -221,63 +190,43 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         18 => {
             let mut ho = SiftApArgs::default();
-            ho.u[0] = 19;
-            ho.u[1] = a.u[1];
-            ho.i[0] = 1;
-            ap_op(103, &mut ho)?;
+            host_op!(ho, 103, u = [19, a.u[1]], i = [1])?;
             let hp = ho.p[0];
             let ixs = u2p(tfn(21, sift_scope_read_indexes as *mut c_void, &[p2u(hp)])?);
-            let buf = mem_op(
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                192 * 8,
-                0,
-                0,
-            )?;
+            let buf = alloc_bytes(0, 192 * 8)?;
             let mut cnt = 0i64;
             for i in 0..list_length(ixs) as i64 {
                 let mut ir_a = SiftApArgs::default();
-                ir_a.u[0] = 19;
-                ir_a.u[1] = list_q(3, ixs, i, ptr::null_mut(), 0);
-                ir_a.u[2] = 1;
-                ir_a.i[0] = 1;
-                ap_op(103, &mut ir_a)?;
+                host_op!(
+                    ir_a,
+                    103,
+                    u = [19, list_q(3, ixs, i, ptr::null_mut(), 0), 1],
+                    i = [1]
+                )?;
                 if !ir_a.p[0].is_null() {
                     let _ = collect_legs_buf(ir_a.p[0], buf.cast(), &mut cnt)?;
                     let mut cl = SiftApArgs::default();
-                    cl.u[0] = 11;
-                    cl.p[0] = ir_a.p[0];
-                    cl.i[0] = 1;
-                    ap_op(103, &mut cl)?;
+                    host_op!(cl, 103, u = [11], p = [ir_a.p[0]], i = [1])?;
                 }
             }
             let mut clh = SiftApArgs::default();
-            clh.u[0] = 11;
-            clh.p[0] = hp;
-            clh.i[0] = 1;
-            ap_op(103, &mut clh)?;
+            host_op!(clh, 103, u = [11], p = [hp], i = [1])?;
             *a = SiftPbLeafArgs::default().with_p(&[buf]).with_i(&[cnt]);
         }
         19 => {
             let [sa, te] = [a.p[0], a.p[1]];
             let [te_ex, rno] = fd_batch(te, [FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNO]);
             let mut et = SiftApArgs::default();
-            et.p[0] = u2p(te_ex);
-            ap_op(100, &mut et)?;
-            let mut pma = SiftApArgs::default();
-            pma.u[1] = 8; // Param
-            let pm = make_node_op(&mut pma)?;
-            fd_set_batch(
-                pm,
+            host_op!(et, 100, p = [u2p(te_ex)])?;
+            let pm = new_node(
+                8,
                 [
                     (FD_PARAM_PARAMKIND, 2),
                     (FD_PARAM_PARAMID, rno),
                     (FD_PARAM_PARAMTYPE, et.u[0]),
                     (FD_PARAM_PARAMTYPMOD, et.i[0] as u64),
                 ],
-            );
+            )?;
             fd_set_batch(
                 pm,
                 [
@@ -285,13 +234,11 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     (FD_PARAM_LOCATION, (-1i64) as u64),
                 ],
             );
-            let [opno, coll, sargs] = fd_batch(
+            read_fields!(
                 sa,
-                [
-                    FD_SCALARARRAYOPEXPR_OPNO,
-                    FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-                    FD_SCALARARRAYOPEXPR_ARGS,
-                ],
+                opno = FD_SCALARARRAYOPEXPR_OPNO,
+                coll = FD_SCALARARRAYOPEXPR_INPUTCOLLID,
+                sargs = FD_SCALARARRAYOPEXPR_ARGS
             );
             let mut oc = SiftApArgs::default();
             oc.u[0] = 3;
@@ -303,7 +250,7 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             oc.i[0] = 1;
             let oe = make_node_op(&mut oc)?;
             let mut sla = SiftApArgs::default();
-            sla.u[1] = 19; // SubLink
+            pack!(sla, u[1] = [19]);
             let inn = make_node_op(&mut sla)?;
             let sub2 = fd_get(u2p(list_ptr(u2p(sargs), 1)), FD_SUBLINK_SUBSELECT);
             fd_set_batch(
@@ -320,34 +267,30 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         20 => {
             let [inn, lhs] = [a.p[0], a.p[1]];
             let [te, ss] = fd_batch(inn, [FD_SUBLINK_TESTEXPR, FD_SUBLINK_SUBSELECT]);
-            let [opno, fnid, coll] = fd_batch(
+            read_fields!(
                 u2p(te),
-                [FD_OPEXPR_OPNO, FD_OPEXPR_OPFUNCID, FD_OPEXPR_INPUTCOLLID],
+                opno = FD_OPEXPR_OPNO,
+                fnid = FD_OPEXPR_OPFUNCID,
+                coll = FD_OPEXPR_INPUTCOLLID
             );
-            let mut sla = SiftApArgs::default();
-            sla.u[1] = 19;
-            let ar = make_node_op(&mut sla)?;
-            fd_set_batch(
-                ar,
+            let ar = new_node(
+                19,
                 [
                     (FD_SUBLINK_SUBLINKTYPE, 6),
                     (FD_SUBLINK_SUBSELECT, ss),
                     (FD_SUBLINK_LOCATION, (-1i64) as u64),
                 ],
-            );
-            let cp = ast_op(20, lhs, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-            let mut saa = SiftApArgs::default();
-            saa.u[1] = 18;
-            let sa = make_node_op(&mut saa)?;
-            fd_set_batch(
-                sa,
+            )?;
+            let cp = unary_ast(20, lhs, 0)?.p[0];
+            let sa = new_node(
+                18,
                 [
                     (FD_SCALARARRAYOPEXPR_OPNO, opno),
                     (FD_SCALARARRAYOPEXPR_OPFUNCID, fnid),
                     (FD_SCALARARRAYOPEXPR_USEOR, 1),
                     (FD_SCALARARRAYOPEXPR_INPUTCOLLID, coll),
                 ],
-            );
+            )?;
             fd_set_batch(
                 sa,
                 [
@@ -366,18 +309,11 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         22 => {
             let (mut ln, mut bv) = (-1i64, 0i64);
             if a.u[2] != 0 {
-                let mut ti = SiftApArgs::default();
-                ti.u[0] = 0;
-                ti.u[1] = a.u[2];
-                ap_op(101, &mut ti)?;
+                let ti = scalar_op(101, &[0, a.u[2]])?;
                 ln = ti.i[0];
                 bv = ti.u[0] as i64;
             }
-            ap.u[0] = 1;
-            ap.u[1] = a.u[1];
-            ap.i[0] = bv;
-            ap.i[1] = ln;
-            ap_op(106, &mut ap)?;
+            host_op!(ap, 106, u = [1, a.u[1]], i = [bv, ln])?;
             a.u[0] = ap.u[0];
         }
         23 => {

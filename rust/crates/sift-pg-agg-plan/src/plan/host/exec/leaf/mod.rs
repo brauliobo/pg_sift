@@ -4,6 +4,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
+use crate::plan::host::inlines::{host_op, pack, read_fields};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -11,7 +12,7 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
+    SiftApArgs, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
     make_node_op, mem_op, node_tags, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
@@ -93,18 +94,16 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let ga = a.p[1];
     match sub {
         1 if a.i[0] == 0 => {
-            let [cx, bv, tl] = fd_batch(
+            read_fields!(
                 ga,
-                [FD_AGGGENAGG_CX, FD_AGGGENAGG_TBYVAL, FD_AGGGENAGG_TLEN],
+                cx = FD_AGGGENAGG_CX,
+                bv = FD_AGGGENAGG_TBYVAL,
+                tl = FD_AGGGENAGG_TLEN
             );
             let ptm = fd_get(u2p(cx), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
             let old = mem_op(6, u2p(ptm), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
             let mut cp = SiftApArgs::default();
-            cp.u[0] = 1;
-            cp.u[1] = a.u[1];
-            cp.i[0] = bv as i64;
-            cp.i[1] = tl as i64;
-            ap_op(106, &mut cp)?;
+            host_op!(cp, 106, u = [1, a.u[1]], i = [bv as i64, tl as i64])?;
             let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
             a.u[0] = cp.u[0];
             Ok(true)
@@ -115,8 +114,7 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         6 if a.i[0] == 1 => {
             let mut ma = SiftApArgs::default();
-            ma.u[0] = 0;
-            ma.u[1] = 41; // AggState
+            pack!(ma, u = [0, 41]);
             let as_p = make_node_op(&mut ma)?;
             fd_set(as_p, FD_AGGSTATE_TMPCONTEXT, p2u(a.p[0]));
             a.p[0] = as_p;
@@ -139,13 +137,11 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             hs.u[1] = 2;
             hs.p[0] = u2p(pl);
             let has_sp = ap_q(11, &mut hs) != 0;
-            let [sp, nsrc, srcs] = fd_batch(
+            read_fields!(
                 st,
-                [
-                    FD_SIFTAGGSTATE_SPEC,
-                    FD_SIFTAGGSTATE_NSOURCES,
-                    FD_SIFTAGGSTATE_SOURCES,
-                ],
+                sp = FD_SIFTAGGSTATE_SPEC,
+                nsrc = FD_SIFTAGGSTATE_NSOURCES,
+                srcs = FD_SIFTAGGSTATE_SOURCES
             );
             if !has_sp
                 || sp == 0
@@ -157,16 +153,8 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 return Ok(true);
             }
             let ops = fd_get(u2p(srcs), FD_SIFTAGGSCANSRC_OPS);
-            let pa = if ops != 0 {
-                fd_get(u2p(ops), FD_SIFTSTOREOPS_PREAGG)
-            } else {
-                0
-            };
-            let kc = if pa != 0 {
-                fd_get(u2p(pa), FD_SIFTPREAGGOPS_KEEPS_CUBES)
-            } else {
-                0
-            };
+            let pa = fd_get(u2p(ops), FD_SIFTSTOREOPS_PREAGG);
+            let kc = fd_get(u2p(pa), FD_SIFTPREAGGOPS_KEEPS_CUBES);
             if kc == 0 {
                 a.u[0] = 0;
                 return Ok(true);

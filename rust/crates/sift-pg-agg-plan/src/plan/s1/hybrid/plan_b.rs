@@ -1,6 +1,9 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::list_length;
+use crate::plan::host::inlines::{
+    alloc_bytes, guc_args, host_op, new_node, pack, read_fields, scalar_op, unary_ast,
+};
 
 pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -9,16 +12,10 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     match k {
         14 => match sub {
             0 => {
-                let mut g0 = SiftApArgs::default();
-                ap_q(10, &mut g0);
-                let mut g6 = SiftApArgs::default();
-                g6.u[0] = 6;
-                ap_q(10, &mut g6);
+                let g0 = guc_args(0);
+                let g6 = guc_args(6);
                 let mut ra = SiftApArgs::default();
-                ra.u[0] = 3;
-                ra.p[0] = u2p(a0);
-                ra.u[1] = read::relopt_relid(a1);
-                ap_op(201, &mut ra)?;
+                host_op!(ra, 201, u = [3, read::relopt_relid(a1)], p = [u2p(a0)])?;
                 let rte = ra.p[0];
                 let [sq, sb] = fd_batch(
                     rte,
@@ -34,10 +31,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 let spar = (g0.u[0] & (1 << 4)) != 0;
                 let ps_ok = |n: u64| -> Result<bool, SiftError> {
                     let mut p = SiftApArgs::default();
-                    p.u[0] = 10;
-                    p.p[0] = u2p(a0);
-                    p.p[1] = u2p(n);
-                    ap_op(201, &mut p)?;
+                    host_op!(p, 201, u = [10], p = [u2p(a0), u2p(n)])?;
                     Ok(p.u[0] != 0)
                 };
                 let oex = fd_get(
@@ -46,14 +40,12 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 );
                 let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
                 let cd = tfn(199, sift_agg_par_count_distinct as *mut c_void, &[p2u(sp)])?;
-                let [nk, ns, lk, ext] = fd_batch(
+                read_fields!(
                     sp,
-                    [
-                        FD_SIFTAGGSPEC_NKEYS,
-                        FD_SIFTAGGSPEC_NSETS,
-                        FD_SIFTAGGSPEC_LOCK_K,
-                        FD_SIFTAGGSPEC_EXT,
-                    ],
+                    nk = FD_SIFTAGGSPEC_NKEYS,
+                    ns = FD_SIFTAGGSPEC_NSETS,
+                    lk = FD_SIFTAGGSPEC_LOCK_K,
+                    ext = FD_SIFTAGGSPEC_EXT
                 );
                 let ex_fl = (g0.u[0] & (1 << 3)) != 0;
                 let par_sp = (lk as i64) <= 0
@@ -73,8 +65,10 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     && ps_ok(a4)?
                     && ps_ok(oex)?
                     && ps_ok(a5)?;
-                io.out[1] = g0.i[3] as u64;
-                io.out[2] = cd | ((nk as u32 as u64) << 16) | ((ns as u32 as u64) << 32);
+                io.out[1..3].copy_from_slice(&[
+                    g0.i[3] as u64,
+                    cd | ((nk as u32 as u64) << 16) | ((ns as u32 as u64) << 32),
+                ]);
                 io.f[0] = g0.d[5];
                 io.f[1] = g0.d[1];
                 io.f[2] = g6.d[1];
@@ -111,15 +105,8 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             _ => {
                 let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-                let ps_buf = mem_op(
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC),
-                    0,
-                    0,
-                )?;
+                let ps_buf =
+                    alloc_bytes(0, crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC))?;
                 // SAFETY: `sp` is valid `*const SiftAggSpec` copied into `ps_buf`.
                 unsafe {
                     ptr::copy_nonoverlapping(
@@ -140,8 +127,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 let ls = u2p(a4);
                 let l = |i| u2p(list_ptr(ls, i));
                 let mut mi = SiftApArgs::default();
-                mi.u[0] = 13;
-                mi.i[0] = (a5 >> 32) as i32 as i64;
+                pack!(mi, u = [13], i = [(a5 >> 32) as i32 as i64]);
                 let ni = make_node_op(&mut mi)?;
                 let l5 = list_op(6, l(3), ni, 0, 0)?.p[0];
                 let pk = crate::ile::host_spec::spec_pack_impl(ps_buf.cast())?;
@@ -181,26 +167,20 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                         (FD_PATH_TOTAL_COST, io.f[0].to_bits()),
                     ],
                 );
-                ap.u[0] = 0;
-                ap.p[0] = u2p(a2);
-                ap.p[1] = g;
-                ap_op(200, &mut ap)?;
+                host_op!(ap, 200, u = [0], p = [u2p(a2), g])?;
                 Ok(0)
             }
         },
         15 => {
             let ls = u2p(a2);
             let ints = u2p(list_ptr(ls, 0));
-            ap.u[0] = 0;
-            ap.u[1] = 22; // CustomScan
+            pack!(ap, u = [0, 22]);
             let cs = make_node_op(&mut ap)?;
-            let [fl, pa, ps] = fd_batch(
+            read_fields!(
                 u2p(a1),
-                [
-                    FD_CUSTOMPATH_FLAGS,
-                    FD_PATH_PARALLEL_AWARE,
-                    FD_PATH_PARALLEL_SAFE,
-                ],
+                fl = FD_CUSTOMPATH_FLAGS,
+                pa = FD_PATH_PARALLEL_AWARE,
+                ps = FD_PATH_PARALLEL_SAFE
             );
             // SAFETY: `sift_ap_s1_cb(2/3)` return static `&sift_hybrid_*_plan_methods`.
             let meth = unsafe { sift_ap_s1_cb(if sub != 0 { 3 } else { 2 }) };
@@ -252,25 +232,17 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         16 => match sub {
             0 => {
-                let mut g6 = SiftApArgs::default();
-                g6.u[0] = 6;
-                ap_q(10, &mut g6);
-                let mut g7 = SiftApArgs::default();
-                g7.u[0] = 7;
-                ap_q(10, &mut g7);
-                io.out[1] = g7.u[4] | (((g6.u[6] >> 5) & 1) << 32);
-                io.out[2] = g7.u[6];
+                let g6 = guc_args(6);
+                let g7 = guc_args(7);
+                io.out[1..3].copy_from_slice(&[g7.u[4] | (((g6.u[6] >> 5) & 1) << 32), g7.u[6]]);
                 Ok(g7.u[2] | (g7.u[3] << 32))
             }
             1 => {
-                let s = ast_op(20, u2p(a0), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let s = unary_ast(20, u2p(a0), 0)?.p[0];
                 let [opno, coll] = fd_batch(u2p(a1), [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID]);
-                let mut oa = SiftApArgs::default();
-                oa.u[0] = 4;
-                oa.u[1] = opno;
-                ap_op(102, &mut oa)?;
+                let oa = scalar_op(102, &[4, opno])?;
                 let mut sl_a = SiftApArgs::default();
-                sl_a.u[1] = 19; // SubLink
+                pack!(sl_a, u[1] = [19]);
                 let arr = make_node_op(&mut sl_a)?;
                 // ARRAY_SUBLINK == 6
                 fd_set_batch(
@@ -281,21 +253,18 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                         (FD_SUBLINK_LOCATION, (-1i64) as u64),
                     ],
                 );
-                let cv = ast_op(20, u2p(a3), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let cv = unary_ast(20, u2p(a3), 0)?.p[0];
                 fd_set(cv, FD_VAR_VARLEVELSUP, 0);
                 let args = list_op(6, cv, arr, 0, 0)?.p[0];
-                let mut sa_a = SiftApArgs::default();
-                sa_a.u[1] = 18; // ScalarArrayOpExpr
-                let sa = make_node_op(&mut sa_a)?;
-                fd_set_batch(
-                    sa,
+                let sa = new_node(
+                    18,
                     [
                         (FD_SCALARARRAYOPEXPR_OPNO, opno),
                         (FD_SCALARARRAYOPEXPR_OPFUNCID, oa.u[0]),
                         (FD_SCALARARRAYOPEXPR_USEOR, 1),
                         (FD_SCALARARRAYOPEXPR_INPUTCOLLID, coll),
                     ],
-                );
+                )?;
                 fd_set_batch(
                     sa,
                     [
@@ -304,7 +273,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
                 let tl1 = list_op(5, u2p(a2), ptr::null_mut(), 0, 0)?.p[0];
-                let mq = ast_op(24, u2p(a4), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let mq = unary_ast(24, u2p(a4), 0)?.p[0];
                 fd_set_batch(
                     s,
                     [(FD_QUERY_TARGETLIST, p2u(tl1)), (FD_QUERY_LIMITCOUNT, a5)],
@@ -321,12 +290,13 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     io.f[0] = 0.0;
                     return Ok(0);
                 }
-                let [lt, rt, tc] = fd_batch(
+                read_fields!(
                     u2p(a0),
-                    [FD_PLAN_LEFTTREE, FD_PLAN_RIGHTTREE, FD_PLAN_TOTAL_COST],
+                    lt = FD_PLAN_LEFTTREE,
+                    rt = FD_PLAN_RIGHTTREE,
+                    tc = FD_PLAN_TOTAL_COST
                 );
-                io.out[1] = lt;
-                io.out[2] = rt;
+                io.out[1..3].copy_from_slice(&[lt, rt]);
                 io.f[0] = f64::from_bits(tc);
                 if node_tags(u2p(a0), false).2 != 20 {
                     return Ok(0);
@@ -340,16 +310,12 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 io.out[1] = u64::from(crate::ile::safety_pred::query_has_extern_param_impl(
                     a0 as *mut _,
                 )?);
-                let mut g6 = SiftApArgs::default();
-                g6.u[0] = 6;
-                ap_q(10, &mut g6);
-                let [ct, hsl, rm] = fd_batch(
+                let g6 = guc_args(6);
+                read_fields!(
                     u2p(a0),
-                    [
-                        FD_QUERY_COMMANDTYPE,
-                        FD_QUERY_HASSUBLINKS,
-                        FD_QUERY_ROWMARKS,
-                    ],
+                    ct = FD_QUERY_COMMANDTYPE,
+                    hsl = FD_QUERY_HASSUBLINKS,
+                    rm = FD_QUERY_ROWMARKS
                 );
                 Ok(u64::from(
                     ((g6.u[6] >> 5) & 1) != 0 && ct == 1 && hsl != 0 && rm == 0,
@@ -357,7 +323,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             4 => {
                 let mut l = u2p(a0);
-                let cp = ast_op(20, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let cp = unary_ast(20, u2p(a1), 0)?.p[0];
                 let _ = crate::plan::host::inlines::sift_agg_tlist_add(
                     &mut l,
                     cp,
@@ -377,7 +343,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             6 => crate::ile::unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from),
             7 => {
-                let mq = ast_op(24, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let mq = unary_ast(24, u2p(a1), 0)?.p[0];
                 fd_set(
                     u2p(fd_get(u2p(a0), FD_QUERY_JOINTREE)),
                     FD_FROMEXPR_QUALS,
@@ -390,10 +356,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             10 => Ok(fd_get(u2p(a0), FD_RESTRICTINFO_CLAUSE)),
             11 => match a2 {
                 0 => {
-                    ap.u[0] = 15;
-                    ap.p[0] = u2p(a1);
-                    ap.p[1] = u2p(a0);
-                    ap_op(201, &mut ap)?;
+                    host_op!(ap, 201, u = [15], p = [u2p(a1), u2p(a0)])?;
                     Ok(u64::from(!ap.p[0].is_null()))
                 }
                 1 => Ok(list_op(30, u2p(a0), u2p(a1), 0, 0)?.u[0]),
@@ -403,17 +366,11 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(crate::plan::host::inlines::sift_hyb_acl_push_max(a0 as i64, a1 as i64) as u64)
             }
             13 => {
-                ap.u[0] = 19;
-                ap.u[1] = a0;
-                ap.i[0] = 1;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [19, a0], i = [1])?;
                 Ok(p2u(ap.p[0]))
             }
             14 => {
-                ap.u[0] = 11;
-                ap.p[0] = u2p(a0);
-                ap.i[0] = 1;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [11], p = [u2p(a0)], i = [1])?;
                 Ok(0)
             }
             15 => {
@@ -451,8 +408,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 let ls = u2p(a2);
                 let l = |i| u2p(list_ptr(ls, i));
                 let mut mi = SiftApArgs::default();
-                mi.u[0] = 13;
-                mi.i[0] = st_len as i64;
+                pack!(mi, u = [13], i = [st_len as i64]);
                 let ni = make_node_op(&mut mi)?;
                 let l5 = list_op(6, l(3), ni, 0, 0)?.p[0];
                 let pk = crate::ile::host_spec::spec_pack_impl(sp.cast())?;

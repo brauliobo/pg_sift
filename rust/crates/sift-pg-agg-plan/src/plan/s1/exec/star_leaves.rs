@@ -1,78 +1,47 @@
 #![allow(unused_imports)]
 use super::*;
+use crate::plan::host::inlines::{guc_args, host_op, pack};
 
 pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
-    let sub = io.i[0];
-    let i1 = io.i[1];
+    let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, _] = io.a;
     let mut ap = SiftApArgs::default();
     match sub {
-        0 => {
-            ap.p[0] = u2p(a0);
-            ap.i[0] = 0;
-            let r = op_e(408, 2, ap)?;
-            io.out[1] = p2u(r.p[0]);
-            io.out[2] = p2u(r.p[1]);
-            io.out[3] = p2u(r.p[2]);
-            Ok(r.u[0])
-        }
+        0 => scan_state(io, 0),
         1 => {
             let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
             match i1 {
                 2 => {
                     let rd = fd_get(u2p(a0), FD_INDEXSCANSTATE_ISS_RELATIONDESC);
-                    let [iob, iqo, qual, idx] = fd_batch(
-                        pl,
-                        [
-                            FD_INDEXSCAN_INDEXORDERBY,
-                            FD_INDEXSCAN_INDEXQUALORIG,
-                            FD_PLAN_QUAL,
-                            FD_INDEXSCAN_INDEXID,
-                        ],
-                    );
+                    let [iob, iqo, qual, idx] = fd_batch(pl, INDEX_QUALS_FIELDS);
                     if rd == 0 || iob != 0 {
                         return Ok(0);
                     }
-                    io.out[1] = iqo;
-                    io.out[2] = qual;
-                    io.out[3] = idx;
+                    io.out[1..4].copy_from_slice(&[iqo, qual, idx]);
                     Ok(rd)
                 }
                 3 => {
                     let [bmo, qual] =
                         fd_batch(pl, [FD_BITMAPHEAPSCAN_BITMAPQUALORIG, FD_PLAN_QUAL]);
-                    io.out[1] = bmo;
-                    io.out[2] = qual;
+                    io.out[1..3].copy_from_slice(&[bmo, qual]);
                     Ok(fd_get(u2p(a0), FD_PLANSTATE_LEFTTREE))
                 }
                 4 => {
                     let rd = fd_get(u2p(a0), FD_INDEXONLYSCANSTATE_IOSS_RELATIONDESC);
-                    let [iob, itl, iq, rq] = fd_batch(
-                        pl,
-                        [
-                            FD_INDEXONLYSCAN_INDEXORDERBY,
-                            FD_INDEXONLYSCAN_INDEXTLIST,
-                            FD_INDEXONLYSCAN_INDEXQUAL,
-                            FD_INDEXONLYSCAN_RECHECKQUAL,
-                        ],
-                    );
+                    let [iob, itl, iq, rq] = fd_batch(pl, INDEX_ONLY_QUALS_FIELDS);
                     if rd == 0 || iob != 0 {
                         return Ok(0);
                     }
-                    io.out[1] = itl;
-                    io.out[2] = iq;
-                    io.out[3] = rq;
+                    io.out[1..4].copy_from_slice(&[itl, iq, rq]);
                     Ok(rd)
                 }
                 _ => Ok(fd_get(pl, FD_PLAN_QUAL)),
             }
         }
         2 => {
-            ap.p[0] = u2p(a0);
-            ap.i[0] = 1;
+            pack!(ap, p = [u2p(a0)], i = [1]);
             let r = op_e(408, 2, ap)?;
-            io.out[1] = p2u(r.p[0]);
-            io.out[2] = r.u[1];
+            io.out[1..3].copy_from_slice(&[p2u(r.p[0]), r.u[1]]);
             Ok(r.u[0])
         }
         3 => {
@@ -107,10 +76,7 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(1)
             }
             1 => {
-                ap.u[0] = 20;
-                ap.u[1] = a0;
-                ap.i[0] = 1; // AccessShareLock
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [20, a0], i = [1])?;
                 let ix = ap.p[0];
                 let mut r2 = SiftApArgs::default();
                 r2.p[0] = ix;
@@ -119,34 +85,19 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 io.out[1] = r.u[2];
                 Ok(p2u(ix))
             }
-            2 => {
-                tfn(32, sift_agg_input_init_rel as *mut c_void, &[a2, a3])?;
-                Ok(0)
-            }
-            3 => {
-                tfn(32, sift_agg_input_init_table as *mut c_void, &[a2, a3])?;
-                Ok(0)
-            }
+            2 => tfn(32, sift_agg_input_init_rel as *mut c_void, &[a2, a3]).map(|_| 0),
+            3 => tfn(32, sift_agg_input_init_table as *mut c_void, &[a2, a3]).map(|_| 0),
             4 => {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a2);
-                ap.i[0] = 1;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [12], p = [u2p(a2)], i = [1])?;
                 Ok(0)
             }
             _ => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a2);
-                ap.i[0] = 1;
-                ap_op(103, &mut ap)?;
+                host_op!(ap, 103, u = [10], p = [u2p(a2)], i = [1])?;
                 Ok(0)
             }
         },
         5 => {
-            ap.u[0] = if a1 != 0 { 18 } else { 20 };
-            ap.u[1] = a0;
-            ap.i[0] = 1;
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [if a1 != 0 { 18 } else { 20 }, a0], i = [1])?;
             let r = ap.p[0];
             let snap = fd_get(u2p(a2), FD_ESTATE_ES_SNAPSHOT);
             tfn(
@@ -166,15 +117,11 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }))
         }
         7 => {
-            ap.u[0] = 17;
-            ap.p[0] = u2p(a0);
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [17], p = [u2p(a0)])?;
             Ok(p2u(ap.p[0]))
         }
         8 => {
-            ap.u[0] = 16;
-            ap.p[0] = u2p(a0);
-            ap_op(103, &mut ap)?;
+            host_op!(ap, 103, u = [16], p = [u2p(a0)])?;
             Ok(p2u(ap.p[0]))
         }
         9 => Ok(list_q(3, u2p(a0), i1, ptr::null_mut(), 0)),
@@ -184,30 +131,17 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             ap_q(11, &mut ap);
             Ok(ap.u[4])
         }
-        11 => {
-            tfn(32, sift_agg_input_bind as *mut c_void, &[a0, a1])?;
-            Ok(0)
-        }
+        11 => tfn(32, sift_agg_input_bind as *mut c_void, &[a0, a1]).map(|_| 0),
         12 => {
-            ap.u[0] = 14;
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap_op(406, &mut ap)?;
+            host_op!(ap, 406, u = [14], p = [u2p(a0), u2p(a1)])?;
             Ok(ap.u[0])
         }
         13 => {
-            ap.u[0] = 15;
-            ap.p[0] = u2p(a0);
-            ap.u[1] = a1;
-            ap.u[2] = a2;
-            ap.i[0] = 1;
-            ap_op(406, &mut ap)?;
+            host_op!(ap, 406, u = [15, a1, a2], p = [u2p(a0)], i = [1])?;
             Ok(0)
         }
         14 => {
-            ap.u[0] = 15;
-            ap.p[0] = u2p(a0);
-            ap_op(406, &mut ap)?;
+            host_op!(ap, 406, u = [15], p = [u2p(a0)])?;
             Ok(0)
         }
         15 => Ok(fd_get(u2p(a0), FD_PLANSTATE_STATE)),
@@ -221,32 +155,24 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
 }
 
 pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
-    let sub = io.i[0];
-    let i1 = io.i[1];
+    let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, a5] = io.a;
     let mut ap = SiftApArgs::default();
     match sub {
         0 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a2);
-            ap.p[2] = u2p(a3);
-            ap.p[3] = u2p(a5);
-            ap.u[1] = a1;
-            ap.u[2] = a4;
-            ap.i[0] = 4;
-            ap.i[1] = i1;
+            pack!(
+                ap,
+                p = [a0, a2, a3, a5].map(u2p),
+                u[1] = [a1, a4],
+                i = [4, i1]
+            );
             Ok(op_e(408, 2, ap)?.u[0])
         }
         1 => {
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            ap.i[0] = 13;
-            ap.i[1] = i1;
+            pack!(ap, p = [u2p(a0), u2p(a1)], i = [13, i1]);
             let r = op_e(408, 3, ap)?;
             if i1 == 0 {
-                io.out[1] = p2u(r.p[1]);
-                io.out[2] = p2u(r.p[2]);
-                io.out[3] = p2u(r.p[3]);
+                io.out[1..4].copy_from_slice(&[p2u(r.p[1]), p2u(r.p[2]), p2u(r.p[3])]);
                 Ok(p2u(r.p[0]))
             } else if i1 == 1 {
                 Ok(r.u[0])
@@ -268,11 +194,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     ptr::null_mut(),
                     0,
                 );
-                ap.u[0] = 0;
-                ap.p[0] = u2p(cp);
-                ap.p[1] = u2p(es);
-                ap.i[0] = 0;
-                ap_op(404, &mut ap)?;
+                host_op!(ap, 404, u = [0], p = [u2p(cp), u2p(es)], i = [0])?;
                 let ps = ap.p[0];
                 let cps = u2p(fd_get(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS));
                 let nw = list_op(0, cps, ps, 0, 0)?.p[0];
@@ -282,11 +204,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             1 => {
                 let css = fd_get(u2p(a0), FD_SIFTAGGSTARRUN_CSS);
-                Ok(if css != 0 {
-                    fd_get(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS)
-                } else {
-                    0
-                })
+                Ok(fd_get(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS))
             }
             2..=5 => {
                 let pss = fd_addr(u2p(a0), FD_SIFTAGGSTARRUN_PS);
@@ -305,11 +223,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     }
                     4 => {
                         let pl = fd_get(u2p(ps), FD_PLANSTATE_PLAN);
-                        Ok(if pl != 0 {
-                            fd_get(u2p(pl), FD_PLAN_TOTAL_COST)
-                        } else {
-                            0
-                        })
+                        Ok(fd_get(u2p(pl), FD_PLAN_TOTAL_COST))
                     }
                     _ => {
                         let pl = fd_get(u2p(ps), FD_PLANSTATE_PLAN);
@@ -328,18 +242,9 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         },
         3 => match i1 {
-            0 => {
-                tfn(169, sift_star_shape_of as *mut c_void, &[a0, a1, a2, a3])?;
-                Ok(0)
-            }
-            1 => {
-                tfn(31, sift_star_dim_free as *mut c_void, &[a0])?;
-                Ok(0)
-            }
-            2 => {
-                tfn(31, sift_star_dim_finish as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            0 => tfn(169, sift_star_shape_of as *mut c_void, &[a0, a1, a2, a3]).map(|_| 0),
+            1 => tfn(31, sift_star_dim_free as *mut c_void, &[a0]).map(|_| 0),
+            2 => tfn(31, sift_star_dim_finish as *mut c_void, &[a0]).map(|_| 0),
             3 => tfn(1, sift_star_dim_add as *mut c_void, &[a0, a1]),
             4 => tfn(1, sift_star_dim_add_key as *mut c_void, &[a0, a1]),
             5 => Ok(crate::plan::host::inlines::sift_star_dim_peak_extra(u2p(
@@ -374,10 +279,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         4 => match i1 {
             0 => tfn(21, sift_star_radix_new as *mut c_void, &[a0]),
-            1 => {
-                tfn(31, sift_star_radix_free as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            1 => tfn(31, sift_star_radix_free as *mut c_void, &[a0]).map(|_| 0),
             2 => {
                 tfn(
                     172,
@@ -386,14 +288,9 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 )?;
                 Ok(0)
             }
-            3 => {
-                tfn(208, sift_star_radix_spill_dim as *mut c_void, &[a0, a1, a2])?;
-                Ok(0)
-            }
+            3 => tfn(208, sift_star_radix_spill_dim as *mut c_void, &[a0, a1, a2]).map(|_| 0),
             4 => {
-                let mut g7 = SiftApArgs::default();
-                g7.u[0] = 7;
-                ap_q(10, &mut g7);
+                let g7 = guc_args(7);
                 let maxp = (g7.u[0] >> 32) & 0xFFFF;
                 let mut ok = false;
                 let r = tfn(
@@ -464,10 +361,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             4 => tfn(22, sift_dimcache_keyed_open as *mut c_void, &[a0, a1]),
             5 => tfn(21, sift_dimcache_keyed_next as *mut c_void, &[a0]),
-            6 => {
-                tfn(31, sift_dimcache_keyed_close as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            6 => tfn(31, sift_dimcache_keyed_close as *mut c_void, &[a0]).map(|_| 0),
             7 => tfn(29, sift_dimcache_try as *mut c_void, &[a0, a1, a2, a3]),
             8 => tfn(177, sift_dimcache_find as *mut c_void, &[a0, a1, a2]),
             9 => tfn(0, sift_dimcache_stamped as *mut c_void, &[a0]),
@@ -485,15 +379,9 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 io.out[1] = u64::from(ld);
                 Ok(r)
             }
-            1 => {
-                tfn(31, sift_agg_shared_dim_abort as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            1 => tfn(31, sift_agg_shared_dim_abort as *mut c_void, &[a0]).map(|_| 0),
             2 => tfn(21, sift_agg_shared_dim_cx as *mut c_void, &[a0]),
-            3 => {
-                tfn(32, sift_agg_shared_dim_publish as *mut c_void, &[a0, a1])?;
-                Ok(0)
-            }
+            3 => tfn(32, sift_agg_shared_dim_publish as *mut c_void, &[a0, a1]).map(|_| 0),
             4 => {
                 tfn(
                     179,
@@ -502,10 +390,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 )?;
                 Ok(0)
             }
-            5 => {
-                tfn(62, sift_mem_used as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            5 => tfn(62, sift_mem_used as *mut c_void, &[a0]).map(|_| 0),
             6 => {
                 if a0 != 0 {
                     tfn(180, sift_mem_trim_os as *mut c_void, &[])?;
@@ -522,37 +407,36 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 a1,
             )),
-            9 => {
-                tfn(31, sift_agg_pipe_finish as *mut c_void, &[a0])?;
-                Ok(0)
-            }
+            9 => tfn(31, sift_agg_pipe_finish as *mut c_void, &[a0]).map(|_| 0),
             10 => {
-                ap.p[0] = u2p(a0);
-                ap.p[1] = u2p(a2);
-                ap.p[2] = u2p(a3);
-                ap.u[1] = a1;
-                ap.u[2] = a4;
-                ap.u[3] = a5;
-                ap.i[0] = 14;
-                let _ = op_e(408, 3, ap)?;
-                Ok(0)
+                pack!(ap, p = [a0, a2, a3].map(u2p), u[1] = [a1, a4, a5], i = [14]);
+                op_e(408, 3, ap).map(|_| 0)
             }
             11 => {
-                let mut g7 = SiftApArgs::default();
-                g7.u[0] = 7;
-                ap_q(10, &mut g7);
+                let g7 = guc_args(7);
                 Ok((g7.u[0] >> 32) & 0xFFFF)
             }
             12 => {
-                ap.u[0] = 9;
-                ap_op(201, &mut ap)?;
+                host_op!(ap, 201, u = [9])?;
                 Ok(ap.u[0])
             }
             _ => {
-                ap.p[0] = u2p(a0);
-                ap.i[0] = 2;
+                pack!(ap, p = [u2p(a0)], i = [2]);
                 Ok(op_e(408, 2, ap)?.d[0].to_bits())
             }
         },
     }
 }
+
+const INDEX_QUALS_FIELDS: [u16; 4] = [
+    FD_INDEXSCAN_INDEXORDERBY,
+    FD_INDEXSCAN_INDEXQUALORIG,
+    FD_PLAN_QUAL,
+    FD_INDEXSCAN_INDEXID,
+];
+const INDEX_ONLY_QUALS_FIELDS: [u16; 4] = [
+    FD_INDEXONLYSCAN_INDEXORDERBY,
+    FD_INDEXONLYSCAN_INDEXTLIST,
+    FD_INDEXONLYSCAN_INDEXQUAL,
+    FD_INDEXONLYSCAN_RECHECKQUAL,
+];
