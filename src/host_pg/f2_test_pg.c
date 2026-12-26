@@ -226,7 +226,7 @@ f2t_host_exec(int32 op, F2tCall *c)
 		Buffer		buf = c->i[0] == 0 ? sift_blk_read(rel, (BlockNumber) c->u[0], (int) c->i[1]) :
 			(c->i[0] == 2 ? sift_col_meta_lock(rel, (int) c->i[1]) : ReadBuffer(rel, (BlockNumber) c->u[0]));
 		if (c->i[0] == 1)
-			LockBuffer(buf, (int) c->i[1]);
+			sift_pg_lock_buffer(buf, (int) c->i[1]);
 		c->i[2] = buf;
 		c->p[1] = BufferGetPage(buf);
 		c->p[2] = SiftPageGetData((Page) c->p[1]);

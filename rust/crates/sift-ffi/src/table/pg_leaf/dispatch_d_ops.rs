@@ -274,6 +274,14 @@ pub(crate) fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
     }
 }
 
+/// `rel`, then room for the rest of C's `SiftTblFetchHeader`, which the table dispatch fills.
+#[repr(C)]
+struct F2FetchShell {
+    rel: *mut c_void,
+    header_room: [usize; 2],
+    rs: *mut c_void,
+}
+
 pub(crate) fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     match op {
         1 => {
@@ -469,22 +477,22 @@ pub(crate) fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), Sift
         }
         8 if io.a == 0 => {
             let mut eb = SiftErrBuf::zeroed();
+            let size = size_of::<F2FetchShell>();
             let raw =
-                unsafe { sift_host_alloc(io.p2.cast(), ptr::null_mut(), 24, 8, true, &mut eb) };
+                unsafe { sift_host_alloc(io.p2.cast(), ptr::null_mut(), size, 8, true, &mut eb) };
             if raw.is_null() {
                 return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
-            let p = raw.cast::<*const c_void>();
+            let shell = raw.cast::<F2FetchShell>();
             unsafe {
-                *p = io.p0.cast_const();
-                *p.add(1) = ptr::addr_of!(sift_tbl_v2_ops);
-                *p.add(2) = io.p3.cast_const();
+                (*shell).rel = io.p0;
+                (*shell).rs = io.p3;
             }
-            io.p1 = raw;
+            io.p1 = raw.cast();
             Ok(())
         }
         8 if io.a != 0 => {
-            io.p2 = unsafe { *io.p1.cast::<*mut c_void>().add(2) };
+            io.p2 = unsafe { (*io.p1.cast::<F2FetchShell>()).rs };
             Ok(())
         }
         9 => {

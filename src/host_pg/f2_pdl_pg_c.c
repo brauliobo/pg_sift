@@ -184,7 +184,7 @@ static void leaf_c_body(uint32 op, SiftPdlArgs *a) {
 		if (s == 0) {
 			Relation	idx = a->p[0];
 			BlockNumber blk = (BlockNumber) a->u[0];
-			Buffer		buf = sift_blk_read(idx, blk, BUFFER_LOCK_SHARE);
+			Buffer		buf = sift_blk_read(idx, blk, SIFT_BUF_LOCK_SHARE);
 			Page		pg = BufferGetPage(buf);
 
 			if (m == 0 || m == 1) {
@@ -276,7 +276,7 @@ static void leaf_c_body(uint32 op, SiftPdlArgs *a) {
 				a->u[0] = !pdl_bad_pred_walk(a->p[0], &req);
 			}
 		} else if (s == 2) {
-			Buffer		buf = sift_col_meta_lock(a->p[0], BUFFER_LOCK_EXCLUSIVE);
+			Buffer		buf = sift_col_meta_lock(a->p[0], SIFT_BUF_LOCK_EXCLUSIVE);
 
 			*(FullTransactionId *) a->p[2] = ReadNextFullTransactionId();
 			*(SiftXlog *) a->p[1] = sift_xlog_start(a->p[0]);

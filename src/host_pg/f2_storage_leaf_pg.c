@@ -541,7 +541,7 @@ st_op_part_tier(uint32 op, SiftF2StorReq *r) {
 		if (k == 10 || k == 12)
 			k == 10 ? sift_ios_exec_slices(rel, ST_C(SiftBlockReq, r->p[1]), r->u32s[0], ST_C(SiftCopySlice, r->p[2]), ST_M(char, r->p[3]), SIFT_PT_DATA, r->u64s[0], r->u32s[1], (SiftIoMode) r->i32s[1]) : sift_colz_require(r->i32s[1], "wide block");
 		else if (k == 8) {
-			Buffer		buf = sift_blk_read(rel, r->u32s[0], BUFFER_LOCK_SHARE);
+			Buffer		buf = sift_blk_read(rel, r->u32s[0], SIFT_BUF_LOCK_SHARE);
 			sift_page_expect(rel, BufferGetPage(buf), r->u32s[0], SIFT_PT_DATA, r->u64s[0], r->u32s[1]);
 			memcpy(r->p[1], SiftPageGetData(BufferGetPage(buf)), SIFT_PAGE_PAYLOAD);
 			UnlockReleaseBuffer(buf);

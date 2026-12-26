@@ -461,14 +461,6 @@ sift_host_mem_note_rust_delta(int64_t delta_bytes)
 
 /* Page / Buffer I/O */
 
-static int
-lock_mode_to_pg(uint8_t mode)
-{
-	if (mode == SIFT_BUF_LOCK_EXCLUSIVE)
-		return BUFFER_LOCK_EXCLUSIVE;
-	return BUFFER_LOCK_SHARE;
-}
-
 SiftStatus
 sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out, SiftErrBuf *err)
 {
@@ -488,7 +480,7 @@ sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out
 
 		buf = b;
 		if (lock_mode != SIFT_BUF_LOCK_NONE)
-			LockBuffer(b, lock_mode_to_pg(lock_mode));
+			sift_pg_lock_buffer(b, lock_mode);
 		out->id = (uint64_t) (int64_t) b;
 		out->page = (uint8_t *) BufferGetPage(b);
 		out->blkno = blkno;
@@ -525,7 +517,7 @@ sift_host_buf_read_batch(HostRel *rel, const SiftHostBlockRead *reqs,
 			Buffer		b = ReadBuffer((Relation) rel, (BlockNumber) reqs[i].blkno);
 
 			if (reqs[i].lock_mode != SIFT_BUF_LOCK_NONE)
-				LockBuffer(b, lock_mode_to_pg(reqs[i].lock_mode));
+				sift_pg_lock_buffer(b, reqs[i].lock_mode);
 			outs[i].id = (uint64_t) (int64_t) b;
 			outs[i].page = (uint8_t *) BufferGetPage(b);
 			outs[i].blkno = reqs[i].blkno;

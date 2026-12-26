@@ -154,7 +154,15 @@ static bool t_scan_next_tidr(TableScanDesc s, ScanDirection d, TupleTableSlot *s
 static Size t_par_est(Relation r) { return R_TAM(r)->parallelscan_estimate(r); }
 static Size t_par_init(Relation r, ParallelTableScanDesc p) { return R_TAM(r)->parallelscan_initialize(r, p); }
 static void t_par_reinit(Relation r, ParallelTableScanDesc p) { R_TAM(r)->parallelscan_reinitialize(r, p); }
-static IndexFetchTableData *t_fetch_begin(Relation r SIFT_TAM_FLAGS_PARAM) { return R_TAM(r)->index_fetch_begin(r SIFT_TAM_FLAGS_ARG); }
+static IndexFetchTableData *t_fetch_begin(Relation r SIFT_TAM_FLAGS_PARAM) {
+	const SiftTableFormatOps *ops = sift_tbl_ops(r);
+	SiftTblFetchHeader *d = (SiftTblFetchHeader *) ops->tam->index_fetch_begin(r SIFT_TAM_FLAGS_ARG);
+	d->ops = ops;
+#if PG_VERSION_NUM >= 190000
+	d->base.flags = flags;
+#endif
+	return &d->base;
+}
 static void t_fetch_reset(IndexFetchTableData *d) { F_TAM(d)->index_fetch_reset(d); }
 static void t_fetch_end(IndexFetchTableData *d) { F_TAM(d)->index_fetch_end(d); }
 static bool t_fetch_tup(IndexFetchTableData *d, ItemPointer tid, Snapshot s, TupleTableSlot *sl, bool *ca, bool *ad) { return F_TAM(d)->index_fetch_tuple(d, tid, s, sl, ca, ad); }

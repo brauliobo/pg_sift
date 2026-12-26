@@ -152,7 +152,7 @@ extern SiftShmIndexMeta sift_col_meta_shm(const Relation rel, const SiftColMetaP
 
 /* The checks of the open (core/meta.h) plus those of the anchors: ERROR for a format of another major, SIFT_CORRUPT for a damaged page */
 
-/* Block 0 read and checked, locked in the mode (BUFFER_LOCK_SHARE or _EXCLUSIVE) */
+/* Block 0 read and checked, locked in the mode (SIFT_BUF_LOCK_SHARE or _EXCLUSIVE) */
 extern Buffer sift_col_meta_lock(Relation rel, int lockmode);
 extern uint64 sift_col_meta_recheck_version(Relation rel);
 

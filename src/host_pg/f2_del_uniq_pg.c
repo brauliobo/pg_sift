@@ -302,11 +302,11 @@ du_dv_write_delta(Relation rel, const SiftPartDesc *d, const SiftDvAppend *appen
 	Buffer		root;
 	for (uint32 p = Max(first, 1); p <= last; p++) {
 		BlockNumber blk = (BlockNumber) ((uint64) d->dv_blk + p);
-		Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
+		Buffer		buf = sift_blk_read(rel, blk, SIFT_BUF_LOCK_EXCLUSIVE);
 		sift_page_expect(rel, BufferGetPage(buf), blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
 		pages[p - first] = sift_xlog_register(&x, buf, 0);
 	}
-	root = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);
+	root = sift_blk_read(rel, d->dv_blk, SIFT_BUF_LOCK_EXCLUSIVE);
 	sift_page_expect(rel, BufferGetPage(root), d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
 #ifdef SIFT_TESTING
 	const uint64 added = h->ndead_total - ((const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(root)))->ndead_total;
@@ -343,7 +343,7 @@ du_link_forward_page(Relation rel, uint32 part_id, BlockNumber old, BlockNumber 
 	PG_TRY();
 	{
 		Page		pg;
-		locked_buf = sift_pd_lock_page(rel, old, part_id, BUFFER_LOCK_EXCLUSIVE);
+		locked_buf = sift_pd_lock_page(rel, old, part_id, SIFT_BUF_LOCK_EXCLUSIVE);
 		*x = sift_xlog_start(rel);
 		pg = sift_xlog_register(x, locked_buf, 0);
 		locked_buf = InvalidBuffer;
@@ -512,7 +512,7 @@ du_op_del(uint32 op, SiftF2DuReq *r) {
 		else if (k == 11 || k == 12)
 			r->p[1] = k == 11 ? (void *) sift_part_gen_idx_find(DU_C(SiftPartGenIndex, r->p[0]), r->u64s[0]) : (void *) sift_part_granule_dir(rel, DU_M(SiftPart, r->p[1]));
 		else if (k == 14) {
-			Buffer		buf = sift_blk_read(rel, r->u32s[0], BUFFER_LOCK_SHARE);
+			Buffer		buf = sift_blk_read(rel, r->u32s[0], SIFT_BUF_LOCK_SHARE);
 			sift_page_expect(rel, BufferGetPage(buf), r->u32s[0], SIFT_PT_DELVEC, r->u64s[0], SIFT_PART_ID_ANY);
 			memcpy(r->p[1], SiftPageGetData(BufferGetPage(buf)), sizeof(SiftDvHeaderData));
 			r->u64s[1] = PageGetLSN(BufferGetPage(buf));
@@ -535,7 +535,7 @@ du_op_del(uint32 op, SiftF2DuReq *r) {
 			du_write_pd_batch(rel, &w, DU_C(SiftMetaNew, r->p[1]), DU_M(SiftXlPdAppend, r->p[2]), (const SiftPendDelRec **) r->p[3], r->i32s[1]);
 		}
 		else if (k == 1 || k == 2) {
-			Buffer		buf = sift_pd_lock_page(rel, r->u32s[0], r->u32s[1], k == 1 ? BUFFER_LOCK_SHARE : r->i32s[1]);
+			Buffer		buf = sift_pd_lock_page(rel, r->u32s[0], r->u32s[1], k == 1 ? SIFT_BUF_LOCK_SHARE : r->i32s[1]);
 			if (k == 1) {
 				memcpy(r->p[1], BufferGetPage(buf), BLCKSZ);
 				UnlockReleaseBuffer(buf);
@@ -547,7 +547,7 @@ du_op_del(uint32 op, SiftF2DuReq *r) {
 		}
 		else if (k == 3) {
 			SiftXlog	x = sift_xlog_start(rel);
-			Page		pg = sift_xlog_register(&x, sift_pd_lock_page(rel, r->u32s[0], r->u32s[1], BUFFER_LOCK_EXCLUSIVE), 0);
+			Page		pg = sift_xlog_register(&x, sift_pd_lock_page(rel, r->u32s[0], r->u32s[1], SIFT_BUF_LOCK_EXCLUSIVE), 0);
 			PD(pg)->prev_blk = InvalidBlockNumber;
 			sift_page_seal(pg);
 			sift_xlog_done(&x);

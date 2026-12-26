@@ -557,7 +557,7 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 			io->a = peek.vm_all_visible_vblocks;
 			io->b = peek.vm_all_frozen_vblocks;
 		} else if (op == 128)
-			io->i0 = (int64) sift_pd_lock_page(rel, io->a, io->b, BUFFER_LOCK_SHARE);
+			io->i0 = (int64) sift_pd_lock_page(rel, io->a, io->b, SIFT_BUF_LOCK_SHARE);
 		else if (op == 129)
 			io->p3 = io->a == 3 ? (void *) sift_f2_gbuf_load_lazy(rel, (SiftF2Store *) io->p1, (SiftF2PartPin *) io->p2, io->b, CurrentMemoryContext) : (void *) sift_mem_allocset_create((MemoryContext) io->p1, (const char *) io->p2);
 		else if (op == 130 && io->a == 1) {

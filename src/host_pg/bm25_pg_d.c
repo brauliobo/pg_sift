@@ -245,7 +245,7 @@ static void exec_wbuf_d(int32 op, Bm25PgCall *c) {
 	if (op == 1)
 		*c = (Bm25PgCall) {.p = {(void *) TYPEALIGN(PG_CACHE_LINE_SIZE, sift_dsm_join("sift_bm25_wbuf_open", 257 * PG_CACHE_LINE_SIZE, wbuf_dsm_init_cb))}, .u = {PG_CACHE_LINE_SIZE}};
 	else if (op == 2 && (sub == 0 || sub == 3)) {
-		Buffer hb = sift_lane_read_locked(c->p[0], (BlockNumber) c->u[0], sub == 3 ? BUFFER_LOCK_SHARE : (int) c->i[1]);
+		Buffer hb = sift_lane_read_locked(c->p[0], (BlockNumber) c->u[0], sub == 3 ? SIFT_BUF_LOCK_SHARE : (int) c->i[1]);
 		Page hp = BufferGetPage(hb);
 		bool ok = sift_page_layout_ok(hp);
 		if (sub == 3)

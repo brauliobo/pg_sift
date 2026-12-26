@@ -479,7 +479,7 @@ crt_op_run(uint32 op, SiftCrtLeafArgs *a)
 			}
 		case 50:
 			{
-				Buffer mb = lock_meta((Relation) a->p[0], BUFFER_LOCK_SHARE);
+				Buffer mb = lock_meta((Relation) a->p[0], SIFT_BUF_LOCK_SHARE);
 				BlockNumber hwm = META(BufferGetPage(mb))->high_water;
 				if (a->p[1] != NULL)
 				{
@@ -492,7 +492,7 @@ crt_op_run(uint32 op, SiftCrtLeafArgs *a)
 		case 51:
 			{
 				bool held = a->i[1] == 1 && a->i[0] != 0;
-				Buffer buf = held ? (Buffer) a->i[0] : a->i[1] == 1 ? ReadBufferExtended((Relation) a->p[0], MAIN_FORKNUM, (BlockNumber) a->u[0], RBM_NORMAL, NULL) : read_locked((Relation) a->p[0], (BlockNumber) a->u[0], BUFFER_LOCK_SHARE);
+				Buffer buf = held ? (Buffer) a->i[0] : a->i[1] == 1 ? ReadBufferExtended((Relation) a->p[0], MAIN_FORKNUM, (BlockNumber) a->u[0], RBM_NORMAL, NULL) : read_share_locked((Relation) a->p[0], (BlockNumber) a->u[0]);
 				Page pg;
 				if (a->i[1] == 1 && !held)
 					LockBuffer(buf, BUFFER_LOCK_SHARE);

@@ -25,7 +25,7 @@ use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENT
 struct MorselCxRs {
     part_cx: *mut c_void,
     pin: *mut CSiftF2PartPin,
-    pin_slot: [usize; 4], // SiftF2PinSlot (3 pointers max)
+    pin_slot: [usize; 4], // SiftF2PinSlot, which clears `pin` through its address
     desc: SiftPartDesc,
     part_gen: u64,
     part_id: u64,
@@ -42,14 +42,14 @@ struct MorselCxRs {
 
 impl MorselCxRs {
     unsafe fn release_pin(&mut self) {
-        if !self.pin.is_null() {
+        let pin = self.pin;
+        if !pin.is_null() {
             let mut c = F2rCall::new();
             c.i[0] = 4;
-            c.p[0] = self.pin.cast();
+            c.p[0] = pin.cast();
             c.p[1] = self.pin_slot.as_mut_ptr().cast();
             unsafe { c.e_void(98) };
-            unsafe { sift_f2_pin_release(self.pin.cast()) };
-            self.pin = ptr::null_mut();
+            unsafe { sift_f2_pin_release(pin.cast()) };
         }
     }
 }
@@ -249,8 +249,8 @@ pub(super) unsafe fn par_morsel_run_rs(
                 oc.p[6] = m.cx_buf;
                 oc.u[0] = r.part_id;
                 oc.u[1] = r.manifest_ver;
+                oc.p[7] = (&raw mut m.pin).cast();
                 host_try(|eb| oc.e(98, eb))?;
-                m.pin = oc.p[7].cast();
                 m.open = oc.b[0];
             }
             let mut rc = F2rCall::new();

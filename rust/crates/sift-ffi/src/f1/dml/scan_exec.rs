@@ -94,7 +94,7 @@ pub(crate) struct F1BuildCtxRs {
 #[repr(C)]
 struct F1FetchRs {
     rel: *mut c_void,
-    ops: *const c_void,
+    header_room: [usize; 2], // the rest of C's `SiftTblFetchHeader`, filled by the table dispatch
     parent: *mut c_void,
     cxt: *mut c_void,
     st: *mut c_void,
@@ -599,7 +599,6 @@ pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(rel: *mut c_void) -> *mut 
                 1,
             ) as usize as *mut c_void;
             (*f).rel = rel;
-            (*f).ops = &raw const sift_tbl_f1_ops;
             (*f).parent = cur_cx;
             (*f).st = st;
             (*f).fresh = true;

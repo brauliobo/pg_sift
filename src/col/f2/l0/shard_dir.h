@@ -74,7 +74,7 @@ typedef struct SiftL0PageIO
 	char	   *(*record_page) (void *ctx, BlockNumber blk, SiftPageType type, bool full_image);	/* exclusively locked working copy (a full image is a page of type); at most SIFT_L0_REC_PAGES per record */
 	void		(*record_done) (void *ctx);	/* one WAL record for every page of the record; unlocks them */
 	void		(*record_abort) (void *ctx);
-	const char *(*read_lock) (void *ctx, BlockNumber blk, SiftPageType type);	/* BUFFER_LOCK_SHARE */
+	const char *(*read_lock) (void *ctx, BlockNumber blk, SiftPageType type);	/* SIFT_BUF_LOCK_SHARE */
 	void		(*read_unlock) (void *ctx, BlockNumber blk);
 } SiftL0PageIO;
 

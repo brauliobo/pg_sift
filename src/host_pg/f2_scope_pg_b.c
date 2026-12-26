@@ -789,7 +789,7 @@ f2s_op_b_exec(uint32 op, uint64 s, F2ScopeArgs *a)
 		{
 			SiftXlog   *x = (SiftXlog *) a->p[0];
 
-			a->p[2] = sift_xlog_register(x, sift_blk_read((Relation) a->p[1], (BlockNumber) a->u[1], BUFFER_LOCK_EXCLUSIVE), 0);
+			a->p[2] = sift_xlog_register(x, sift_blk_read((Relation) a->p[1], (BlockNumber) a->u[1], SIFT_BUF_LOCK_EXCLUSIVE), 0);
 			a->p[3] = BufferGetPage(x->buf[x->n - 1]);
 		}
 		else if (s == 2)

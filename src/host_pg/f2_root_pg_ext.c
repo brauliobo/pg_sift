@@ -695,10 +695,10 @@ f2e_scan_storage_exec(int32 op, F2rCall *c)
 					sift_errctx_push(&ctx, RelationGetRelid(irel));
 					if (c->i[0] == 2)
 					{
-						SiftF2PartPin *pin = NULL;
-						(sift_f2_pin_slot_attach(sift_f2_scan_pin(irel, c->p[1], (uint32) c->u[0]), c->p[2], &pin), pin->ext_holds++, s->part = c->p[1], s->tids_unneeded = false, s->cands = NULL);
+						SiftF2PartPin **held = c->p[7];
+						(sift_f2_pin_slot_attach(sift_f2_scan_pin(irel, c->p[1], (uint32) c->u[0]), c->p[2], held), (*held)->ext_holds++, s->part = c->p[1], s->tids_unneeded = false, s->cands = NULL);
 						F2_STAT(parts_read);
-						(MemoryContextSwitchTo(c->p[3]), c->b[0] = part_open(irel, s, sc, c->p[4], c->p[5], c->u[1], pin, snap, PG_UINT32_MAX, c->p[6]), MemoryContextSwitchTo(s->cx), c->p[7] = pin);
+						(MemoryContextSwitchTo(c->p[3]), c->b[0] = part_open(irel, s, sc, c->p[4], c->p[5], c->u[1], *held, snap, PG_UINT32_MAX, c->p[6]), MemoryContextSwitchTo(s->cx));
 					}
 					else
 						(c->i[0] == 0 && c->b[0] ? (c->p[2] = sift_f2_pending_index_head(irel, c->u[0], (BlockNumber) c->u[1], snap, c->p[1]), 0) : c->i[0] == 1 ? (scan_slab(irel, s, sift_f2_rel(irel), sc, c->p[1], (BlockNumber) c->u[0], c->p[2], snap), 0) : c->i[0] == 3 ? (c->b[0] ? (scan_span(irel, s, sc, c->p[1], &((PartCx *) c->p[2])->pp, (uint32) c->u[0], (uint32) (c->u[0] + c->u[1]), c->p[3], snap), 0) : (s->grans ? (s->grans->pruned_dict += (uint32) c->u[1], 0) : 0)) : 0);

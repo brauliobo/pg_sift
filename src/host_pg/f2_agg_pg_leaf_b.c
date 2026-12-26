@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs leaf primitives follow caller MemoryContext */
 #include "host_pg/f2_agg_pg.h"
+#include "core/sift_rs_ffi.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/paths.h"
@@ -259,7 +260,7 @@ leaf_b_vis_stats(uint32 op, F2AggLeafArgs *a)
 			uint32		holdoff = InterruptHoldoffCount;
 			PG_TRY();
 			{
-				buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+				buf = sift_col_meta_lock(rel, SIFT_BUF_LOCK_EXCLUSIVE);
 				const SiftColMetaPageData *cur = SIFT_COL_META(BufferGetPage(buf));
 				if (cur->manifest_version == a->u[0] && cur->common.format_minor >= SIFT_F2_FMT_2_4 && sift_col_meta_base_size(cur) + (Size) a->u[1] <= SIFT_PAGE_PAYLOAD)
 				{

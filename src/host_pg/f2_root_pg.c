@@ -174,15 +174,15 @@ lock_meta(Relation rel, int lockmode, bool recheck pg_attribute_unused())
 	Buffer		buf;
 	uint32		holdoff;
 	Assert(!sift_extension_any_held());
-	(lockmode == BUFFER_LOCK_EXCLUSIVE ? (sift_col_meta_plan_cache_invalidate(&rel->rd_locator), 0) : 0, sift_standby_recycled_attach(), buf = sift_blk_pin(rel, SIFT_METAPAGE_BLKNO));
+	(lockmode == SIFT_BUF_LOCK_EXCLUSIVE ? (sift_col_meta_plan_cache_invalidate(&rel->rd_locator), 0) : 0, sift_standby_recycled_attach(), buf = sift_blk_pin(rel, SIFT_METAPAGE_BLKNO));
 #ifdef SIFT_TESTING
 	if (recheck)
 		SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_META);
 #endif
-	(holdoff = InterruptHoldoffCount, LockBuffer(buf, lockmode));
+	(holdoff = InterruptHoldoffCount, sift_pg_lock_buffer(buf, lockmode));
 	PG_TRY();
 	{
-		meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);
+		meta_validate(rel, BufferGetPage(buf), lockmode == SIFT_BUF_LOCK_EXCLUSIVE);
 	}
 	PG_CATCH();
 	{
@@ -361,7 +361,7 @@ f2r_exec(int32 op, F2rCall *c)
 		case 27:
 			if (c->i[0] == 0)
 			{
-				Buffer		buf = lock_meta(rel, BUFFER_LOCK_SHARE, true);
+				Buffer		buf = lock_meta(rel, SIFT_BUF_LOCK_SHARE, true);
 				return (c->u[0] = SIFT_COL_META(BufferGetPage(buf))->manifest_version, UnlockReleaseBuffer(buf), 0);
 			}
 			if (c->i[0] == 1 || c->i[0] == 9)

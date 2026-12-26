@@ -344,7 +344,7 @@ static SiftStatus pdl_page_read_try(void *arg, BlockNumber blk, uint8 *out, Sift
 	SiftStatus	st;
 
 	SIFT_HOST_TRY(err, st) {
-		Buffer		buf = sift_blk_read(c->index, blk, BUFFER_LOCK_SHARE);
+		Buffer		buf = sift_blk_read(c->index, blk, SIFT_BUF_LOCK_SHARE);
 
 		memcpy(out, BufferGetPage(buf), BLCKSZ);
 		UnlockReleaseBuffer(buf);

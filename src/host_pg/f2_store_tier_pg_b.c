@@ -434,7 +434,7 @@ SiftStatus sift_tier_pg_op_try(int op, SiftTierPgOp *a, SiftErrBuf *err)
 		}
 		else if (op == 25)
 		{
-			Buffer buf = sift_col_meta_lock(a->rel, BUFFER_LOCK_EXCLUSIVE);
+			Buffer buf = sift_col_meta_lock(a->rel, SIFT_BUF_LOCK_EXCLUSIVE);
 			SiftXlog x = sift_xlog_start(a->rel);
 			Page p0 = sift_xlog_register(&x, buf, 0);
 			SiftColMetaPageData *m = SIFT_COL_META(p0);

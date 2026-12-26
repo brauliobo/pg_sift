@@ -74,6 +74,7 @@ CHECKS+=(
 	'cache-budget	scripts/check/cache-budget.sh --selftest && scripts/check/cache-budget.sh'
 	'null-results	scripts/check/null.sh --selftest && scripts/check/null.sh'
 	'locks		scripts/check/locks.sh --selftest && scripts/check/locks.sh'
+	'buffer-locks	scripts/check/buffer-locks.sh --selftest && scripts/check/buffer-locks.sh'
 	'dir-snapshot	scripts/check/dir-snapshot.sh'
 	'focus		scripts/check/focus.sh --selftest && python3 -I scripts/ci/focus-merge.py --selftest && scripts/test/focus-measurement.sh && scripts/check/focus.sh'
 	'guards		scripts/check/guards.sh && scripts/check/guards.sh --selftest'

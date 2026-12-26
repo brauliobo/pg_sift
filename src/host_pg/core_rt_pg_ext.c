@@ -597,7 +597,7 @@ sift_crt_leaf_op_ext(uint32 op, SiftCrtLeafArgs *a)
 			}
 			if (a->i[0] == 6)
 			{
-				Buffer mb = lock_meta((Relation) a->p[0], BUFFER_LOCK_EXCLUSIVE);
+				Buffer mb = lock_meta((Relation) a->p[0], SIFT_BUF_LOCK_EXCLUSIVE);
 				uint32 got = 0;
 				BlockNumber s = a->i[1] ? alloc_blocks_below((Relation) a->p[0], mb, (uint32) a->u[0], (uint32) a->u[1], (BlockNumber) a->u[2], &got) : alloc_blocks((Relation) a->p[0], mb, (uint32) a->u[0], (uint32) a->u[1], &got);
 				UnlockReleaseBuffer(mb);

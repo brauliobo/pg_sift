@@ -935,7 +935,7 @@ bl_op_l0_stage(uint32 op, SiftF2BlReq *r) {
 			(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, h);
 		}
 		else if (s == 2) {
-			Buffer		b = r->i32s[2] == 0 ? sift_blk_new(rel, r->u32s[0]) : sift_blk_read(rel, r->u32s[0], r->i32s[2] == 1 ? BUFFER_LOCK_SHARE : BUFFER_LOCK_EXCLUSIVE);
+			Buffer		b = r->i32s[2] == 0 ? sift_blk_new(rel, r->u32s[0]) : sift_blk_read(rel, r->u32s[0], r->i32s[2] == 1 ? SIFT_BUF_LOCK_SHARE : SIFT_BUF_LOCK_EXCLUSIVE);
 			if (r->i32s[3] != 0)
 				sift_page_expect(rel, BufferGetPage(b), r->u32s[0], (SiftPageType) r->u32s[2], 0, r->u32s[1]);
 			r->i32s[4] = (int) b;

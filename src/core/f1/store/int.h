@@ -56,11 +56,11 @@ typedef struct FreePlan
 } FreePlan;
 
 static inline Buffer
-read_locked(Relation index, BlockNumber blkno, int mode)
+read_share_locked(Relation index, BlockNumber blkno)
 {
 	Buffer		buf = ReadBufferExtended(index, MAIN_FORKNUM, blkno, RBM_NORMAL, sift_maint_ring);
 
-	LockBuffer(buf, mode);
+	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	return buf;
 }
 

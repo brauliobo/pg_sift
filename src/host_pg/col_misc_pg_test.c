@@ -16,6 +16,7 @@ typedef int sift_col_misc_pg_test_empty_tu;
 #include "col/f1/wbuf/int.h"
 #include "core/f1/store/test_int.h"
 #include "core/subxact.h"
+#include "host_pg/ffi_pg.h"
 #include "storage/lock.h"
 #include "table/f1/reader.h"
 #include "utils/ruleutils.h"
@@ -344,7 +345,7 @@ static int wt_lock_busy(void *idx_p, SiftCWbufHint *hint, uint64 rnd, int *bufs)
 		for (int l = 0; l < SIFT_LANES; l++)
 			hint->tail[l] = hdr.lanes[l].tail;
 		for (int k = 0; hint->gen != 0 && k < (int) (rnd % 7); k++)
-			bufs[n++] = sift_lane_read_locked(idx_p, hdr.lanes[((uint32) MyProcNumber + k) % SIFT_LANES].tail, BUFFER_LOCK_EXCLUSIVE);
+			bufs[n++] = sift_lane_read_locked(idx_p, hdr.lanes[((uint32) MyProcNumber + k) % SIFT_LANES].tail, SIFT_BUF_LOCK_EXCLUSIVE);
 	}
 	sift_dir_free(snap);
 	return n;
@@ -356,7 +357,7 @@ static void wt_unlock_busy(const int *bufs, int n) {
 static void wt_fail_grow(int n) { sift_cwbuf_fail_grow = n; }
 static BlockNumber *wt_lane_blocks(void *idx, const SiftSegEntry *e, int *nb) { return sift_lane_blocks(idx, e, nb); }
 static void wt_page_head(void *idx, BlockNumber blk, uint16 *nrecs, uint16 *flags, int64 *kmin, int64 *kmax) {
-	Buffer buf = sift_lane_read_locked(idx, blk, BUFFER_LOCK_SHARE);
+	Buffer buf = sift_lane_read_locked(idx, blk, SIFT_BUF_LOCK_SHARE);
 	const SiftColPageHead *h = SiftColPageKeys(BufferGetPage(buf));
 	(void) ((*nrecs = h->lane.nrecs), (*flags = h->lane.flags), (*kmin = h->kmin), (*kmax = h->kmax), UnlockReleaseBuffer(buf));
 }
@@ -367,7 +368,7 @@ static int wt_lanes_used(void *idx, const SiftSegEntry *e) {
 	for (int l = 0; l < SIFT_LANES; l++) {
 		bool any = false;
 		for (BlockNumber blk = hdr.lanes[l].head; BlockNumberIsValid(blk);) {
-			Buffer buf = sift_lane_read_locked(idx, blk, BUFFER_LOCK_SHARE);
+			Buffer buf = sift_lane_read_locked(idx, blk, SIFT_BUF_LOCK_SHARE);
 			(void) ((any |= SiftLaneHead(BufferGetPage(buf))->nrecs > 0), (blk = SiftLaneHead(BufferGetPage(buf))->next), UnlockReleaseBuffer(buf));
 		}
 		used += any;
@@ -607,7 +608,7 @@ static void test_op_body(int32 op, CpgCall *c) {
 	} else if (op == 38) {
 		if (w == 1) {
 			Buffer buf = ReadBuffer(c->p[1], (BlockNumber) c->u[0]);
-			LockBuffer(buf, c->b[0] ? BUFFER_LOCK_EXCLUSIVE : BUFFER_LOCK_SHARE);
+			sift_pg_lock_buffer(buf, c->b[0] ? SIFT_BUF_LOCK_EXCLUSIVE : SIFT_BUF_LOCK_SHARE);
 			Page pg = BufferGetPage(buf);
 			if (c->b[0])
 				(void) (SiftPageSetUsed(pg, MAXALIGN(sizeof(SiftWbufHeaderData)) + offsetof(SiftTombHdr, chan)), (!c->b[1] ? memset(&SIFT_TOMB_HDR(pg)->chan, 0xFF, sizeof(SiftTombChan)) : NULL), MarkBufferDirty(buf));

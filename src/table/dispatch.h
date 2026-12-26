@@ -64,6 +64,8 @@ typedef struct SiftTblFetchHeader
 	IndexFetchTableData base;
 	const SiftTableFormatOps *ops;
 } SiftTblFetchHeader;
+/* the Rust fetch states start with three words for this header */
+StaticAssertDecl(sizeof(SiftTblFetchHeader) <= 3 * sizeof(void *), "fetch header room");
 
 static inline uint64
 sift_tbl_fetch_order(IndexFetchTableData *fetch, const ItemPointerData *tid)

@@ -131,9 +131,12 @@ sift_pg_mxid_precedes(MultiXactId a, MultiXactId b)
 void
 sift_pg_lock_buffer(Buffer buffer, int mode)
 {
-	LockBuffer(buffer,
-			   mode == 0 ? BUFFER_LOCK_UNLOCK :
-			   mode == 1 ? BUFFER_LOCK_SHARE : BUFFER_LOCK_EXCLUSIVE);
+	if (mode == SIFT_BUF_LOCK_NONE)
+		LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
+	else if (mode == SIFT_BUF_LOCK_SHARE)
+		LockBuffer(buffer, BUFFER_LOCK_SHARE);
+	else
+		LockBuffer(buffer, BUFFER_LOCK_EXCLUSIVE);
 }
 
 int

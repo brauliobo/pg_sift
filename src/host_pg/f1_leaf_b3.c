@@ -5,6 +5,7 @@
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/col_f1_rs.h"
+#include "core/sift_rs_ffi.h"
 #include "catalog/pg_operator_d.h"
 #include "storage/predicate.h"
 #include "utils/relfilenumbermap.h"
@@ -584,7 +585,7 @@ static uint64 f1b3_scan_wbuf_op(uint32 op, CpgCall *c) {
 		case 10: return sift_lane_seal(c->p[0], c->b[0], (Size) c->u[0], (uint16) c->u[1], SIFT_SEG_ROOTS_NOW, (uint32) c->u[2], c->b[1] ? quarter_unit_cb : has_rows_cb);
 		case 11: return sift_lane_rotate(c->p[0], (Size) c->u[0], (uint16) c->u[1], SIFT_SEG_ROOTS_NOW);
 		case 13: {
-			Buffer		buf = sift_lane_read_locked(c->p[0], (BlockNumber) c->u[0], BUFFER_LOCK_SHARE);
+			Buffer		buf = sift_lane_read_locked(c->p[0], (BlockNumber) c->u[0], SIFT_BUF_LOCK_SHARE);
 			sift_store_check_page(c->p[0], buf, SIFT_PT_WBUFDATA, c->u[1]);
 			memcpy(c->p[1], BufferGetPage(buf), BLCKSZ), c->u[2] = PageGetLSN(BufferGetPage(buf));
 			UnlockReleaseBuffer(buf);
