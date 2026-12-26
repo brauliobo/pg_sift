@@ -30,8 +30,8 @@ use super::safety_host::IleSafetyHost;
 const FRAMEOPTION_RANGE: u32 = 0x0000_0002;
 const TYPTYPE_BASE: u64 = b'b' as u64;
 const TYPTYPE_RANGE: u64 = b'r' as u64;
+use crate::abi::consts::RLS_ENABLED;
 const RLS_NONE: u64 = 0;
-const RLS_ENABLED: u64 = 2;
 
 const F_AVG_FLOAT4: u32 = 2104;
 const F_AVG_FLOAT8: u32 = 2105;
@@ -278,10 +278,10 @@ pub(crate) fn rte_has_rls_impl(
     } else {
         0
     };
-    if ile_op(117, &[0, rw[1], owner])? == RLS_ENABLED {
+    if ile_op(117, &[0, rw[1], owner])? == RLS_ENABLED as u64 {
         return Ok(true);
     }
-    Ok(invoker_too && owner != 0 && ile_op(117, &[0, rw[1], 0])? == RLS_ENABLED)
+    Ok(invoker_too && owner != 0 && ile_op(117, &[0, rw[1], 0])? == RLS_ENABLED as u64)
 }
 
 #[unsafe(no_mangle)]

@@ -22,7 +22,7 @@ use crate::r3_ajsp_ffi::scope_route::CSiftAggScopeRoute;
 use crate::r3_core_ffi::memtrack::{CMemTracker, sift_mem_end, sift_mem_init_sub, sift_mem_used};
 use crate::tbc_rest_ffi::agg_join_ffi::exports::child_resno;
 
-const EXEC_FLAG_EXPLAIN_ONLY: c_int = 0x0001;
+use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 
 // ---- PlanCustomPath & CustomExecMethods for Sift Join Key Aggregate ----
 

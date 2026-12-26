@@ -42,7 +42,7 @@ use super::topn_plan::{
 };
 
 pub(super) const FMGR_INFO_SIZE: usize = 48;
-pub(super) const SIFT_XI_KEEP: u32 = 1;
+pub(super) use crate::abi::consts::SIFT_XI_KEEP;
 
 unsafe fn tournament_rows(
     params: *mut c_void,

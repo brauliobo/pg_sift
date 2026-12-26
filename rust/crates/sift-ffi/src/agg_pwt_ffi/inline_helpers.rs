@@ -31,7 +31,7 @@ use super::pg_leaves::{
     work_mem,
 };
 
-const MCXT_ALLOC_HUGE: i32 = 0x01;
+use crate::abi::consts::MCXT_ALLOC_HUGE;
 const SIFT_AGG_ORD_LEAF: i32 = -2;
 const DIST_PHASE_FAST: u32 = 0;
 const DIST_TIER_MOVED: u32 = 2;

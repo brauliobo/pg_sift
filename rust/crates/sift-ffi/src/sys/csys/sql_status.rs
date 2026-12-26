@@ -30,7 +30,7 @@ use crate::sys::csys::sql_api::{
     SIFT_FMT_OTHER, api_am_is_derived, sift_api_am_name, sift_rs_api_space,
 };
 
-const SIFT_FORMAT_MINOR: u16 = 11;
+use crate::abi::consts::SIFT_FORMAT_MINOR;
 
 const ST_RELATION: usize = 0;
 const ST_TABLE_NAME: usize = 1;

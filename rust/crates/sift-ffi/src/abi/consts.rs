@@ -34,6 +34,7 @@ pub const LOCKTAG_PAGE: u8 = 3;
 pub const LOCKTAG_ADVISORY: u8 = 10;
 
 // ---- PostgreSQL memory / block / geometry limits ----
+pub const MCXT_ALLOC_HUGE: c_int = 0x01;
 pub const MAX_ALLOC_SIZE: usize = 0x3FFF_FFFF;
 pub const MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
 pub const MAX_KILOBYTES: c_int = i32::MAX;
@@ -58,9 +59,20 @@ pub const PARAM_EXTERN: u32 = 0;
 pub const PARAM_EXEC: u32 = 1;
 pub const BMS_SINGLETON: u64 = 1;
 
+pub const CMD_UPDATE: u32 = 2;
+pub const CMD_DELETE: u32 = 4;
+pub const CMD_MERGE: u32 = 5;
+
 pub const JOIN_LEFT: u64 = 1;
 pub const JOIN_SEMI: u64 = 4;
 pub const JOIN_ANTI: u64 = 5;
+pub const JOIN_UNIQUE_OUTER: u64 = 8;
+pub const JOIN_UNIQUE_INNER: u64 = 9;
+
+pub const EXEC_FLAG_EXPLAIN_ONLY: c_int = 0x0001;
+pub const RLS_ENABLED: c_int = 2;
+pub const UPPERREL_GROUP_AGG: c_int = 2;
+pub const SIFT_XI_KEEP: c_int = 1;
 
 pub const ARRAY_SUBLINK: u32 = 6;
 pub const AGGKIND_NORMAL: u64 = b'n' as u64;
@@ -125,6 +137,9 @@ pub const PROGRESS_CREATEIDX_COMMAND_CREATE: u64 = 1;
 pub const PROGRESS_CREATEIDX_COMMAND_CREATE_CONCURRENTLY: u64 = 2;
 pub const PROGRESS_CREATEIDX_COMMAND_REINDEX: u64 = 3;
 pub const PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY: u64 = 4;
+pub const PROGRESS_CREATEIDX_SUBPHASE: c_int = 10;
+pub const PROGRESS_CREATEIDX_TUPLES_TOTAL: c_int = 11;
+pub const PROGRESS_CREATEIDX_TUPLES_DONE: c_int = 12;
 
 // ---- PostgreSQL SQLSTATE encoding (`utils/errcodes.h`) ----
 #[inline]
@@ -150,6 +165,9 @@ pub const ERRCODE_PROGRAM_LIMIT_EXCEEDED: u32 = pg_sqlstate(b"54000");
 // ---- Sift page, segment, and superblock geometry (`src/core/page.h`, `src/core/sift.h`) ----
 pub const SIFT_PAGE_DATA_OFFSET: usize = 24;
 pub const SIFT_FORMAT_MAJOR: u16 = 1;
+pub const SIFT_FORMAT_MINOR: u16 = 11;
+pub const SIFT_LANES: usize = 8;
+pub const SIFT_META_BM25_64BIT: u32 = 2048;
 pub const SIFT_SEG_SCOPE: u16 = 0x0008;
 pub const SIFT_PT_SEGHEADER: u16 = 3;
 pub const SIFT_PT_WBUFDATA: u16 = 7;

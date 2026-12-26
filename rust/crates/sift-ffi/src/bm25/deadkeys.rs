@@ -14,7 +14,7 @@ use crate::bm25::consts::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB};
 const DEAD_BLOCK_BYTES: usize = 4 + SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8;
 const BOUND_ENTRY_BYTES: usize = 16 + SIFT_BLKS_PER_SB;
 
-use crate::r3_bm25_ffi::kernels::sift_kern_bound_u8;
+use crate::bm25::kernels::sift_kern_bound_u8;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct DeadKey {

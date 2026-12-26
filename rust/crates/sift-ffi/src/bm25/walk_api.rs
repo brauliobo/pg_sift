@@ -17,10 +17,17 @@ use crate::bm25::dict_read_api::{sift_dict_fst_bytes, sift_dict_scan};
 use crate::bm25::fielddl_api::{
     sift_seg_doc_field_dl, sift_seg_field_avgdl_ref, sift_seg_verify_fields,
 };
+use crate::bm25::host::{
+    check_interrupts, host_alloc_arr_checked, host_mcxt_create_checked, r3_host_mcxt_current,
+    r3_host_mcxt_delete, r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_pfree,
+};
 use crate::bm25::livebounds_walk::{
     SiftDfClassStats, SiftPartStats, sift_rs_df_class, sift_rs_walk_account_df_class,
     sift_rs_walk_account_term, sift_rs_walk_check_dl_row, sift_rs_walk_check_tids,
     sift_rs_walk_term_prefix,
+};
+use crate::bm25::livestream::{
+    sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw,
 };
 use crate::bm25::pos_api::{
     sift_pos_skip, sift_post_pos_ckpt_ok, sift_post_pos_next, sift_post_pos_reader,
@@ -32,34 +39,25 @@ use crate::bm25::posting_api::{
 };
 use crate::bm25::posting_tf_api::{sift_post_bounds, sift_post_check, sift_post_group_tf};
 use crate::bm25::query_api::check_r3;
-use crate::bm25::walk_verify_api::{verify_dead2, verify_live, verify_live2};
-use crate::r3_bm25_ffi::host::{
-    check_interrupts, host_alloc_arr_checked, host_mcxt_create_checked, r3_host_mcxt_current,
-    r3_host_mcxt_delete, r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_pfree,
-};
-use crate::r3_bm25_ffi::livestream::{
-    sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw,
-};
-use crate::r3_bm25_ffi::seg_abi::{
+use crate::bm25::seg_abi::{
     CDocCache, CDocMap, CSBDocs, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT,
     SIFT_SB_PAGES, SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
 };
-use crate::r3_bm25_ffi::segment::{
+use crate::bm25::segment::{
     sift_rs_r3_docmap, sift_rs_r3_expand_row, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
     sift_rs_r3_seg_docs_next, sift_rs_r3_seg_nfields,
 };
-use crate::r3_bm25_ffi::walk_post_ffi::{
+use crate::bm25::walk_post::{
     sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds, sift_rs_walk_verify_pos_record,
 };
+use crate::bm25::walk_verify_api::{verify_dead2, verify_live, verify_live2};
 
-const SIFT_DF_CLASSES: usize = 9;
-const SIFT_MAX_TERM_BYTES: usize = 255;
 const SIFT_DICT_BLOCK: u64 = 32;
 use crate::bm25::consts::{
-    SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_SEC_DICT, SIFT_SEC_DICTIDX,
-    SIFT_STEM_TS, SIFT_TERM_INLINE, SIFT_TERM_POS,
+    SIFT_DF_CLASSES, SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_MAX_TERM_BYTES,
+    SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_STEM_TS, SIFT_TERM_INLINE, SIFT_TERM_POS,
 };
-const SIFT_SEC_DOCMAP: usize = 0;
+use crate::bm25::seg_abi::SIFT_SEC_DOCMAP;
 
 /// C-ABI mirror of `SiftSegStats` in `src/bm25/segment/segment.h`.
 #[repr(C)]
@@ -94,11 +92,11 @@ pub type SiftWalkVisitFn = Option<
     ),
 >;
 
-use crate::r3_bm25_ffi::host_ops::io_ops::{
+use crate::bm25::host_ops::io_ops::{
     r3_host_analyzer_cfg_from_index, r3_host_walk_visit_try, r3_seg_corrupt_msg,
     r3_seg_maint_budget,
 };
-pub(super) use crate::r3_bm25_ffi::host_ops::io_ops::{
+pub(super) use crate::bm25::host_ops::io_ops::{
     r3_host_live2_bounds_header, r3_host_live2_dead_all, r3_seg_live_copy, r3_seg_live2_dirty,
     r3_seg_live2_header,
 };

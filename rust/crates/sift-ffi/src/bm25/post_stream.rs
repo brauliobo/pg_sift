@@ -510,9 +510,8 @@ pub unsafe extern "C" fn sift_rs_ps_group_all_tf1(
 ///
 /// # Safety
 /// `s`, `ops`, `tf_out[..blk_cnt]`, and `err` must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_ps_tf_range(
+pub(crate) unsafe fn sift_rs_ps_tf_range(
     s: *mut RsPostStream,
     ctx: *mut c_void,
     ops: *const SiftPostStreamOps,
@@ -574,9 +573,8 @@ pub unsafe extern "C" fn sift_rs_ps_bmw128_ub(
 ///
 /// # Safety
 /// `s`, `cur`, `ops`, `ls_seek_try`, `out_grp`, and `err` must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_ps_list_seek(
+pub(crate) unsafe fn sift_rs_ps_list_seek(
     s: *mut RsPostStream,
     cur: *mut SiftCur,
     ctx: *mut c_void,

@@ -7,9 +7,9 @@ use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::host::{r3_raise_err, sift_codec_corrupt};
 use crate::bm25_simd::{SiftGrp, SiftKernels, sift_kern_scalar};
 use crate::core_runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register, sift_simd_level_name};
-use crate::r3_bm25_ffi::host::{r3_raise_err, sift_codec_corrupt};
 
 use super::blob::sift_rs_blob_n;
 use super::chunk::{sift_rs_chunk_grp, sift_rs_keylist_decode};
@@ -36,7 +36,7 @@ const SIFT_SIMD_TOP_C: c_int = 2;
 static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 
-use crate::r3_bm25_ffi::host_ops::io_ops::{
+use crate::bm25::host_ops::io_ops::{
     r3_cur_group_peek_try, r3_cur_group_read_try, r3_cur_locate_try, r3_cur_seek_ext_try,
 };
 

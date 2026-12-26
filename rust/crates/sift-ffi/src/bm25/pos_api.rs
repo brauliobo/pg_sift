@@ -8,13 +8,13 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftPosBuf;
-use crate::bm25::posblk_api::sift_posbuf_grow;
-use crate::bm25::posting_api::CSiftPostingCursor;
-use crate::bm25::posting_tf_api::{pos_cursor_poslen, pos_cursor_view};
-use crate::r3_bm25_ffi::host::{
+use crate::bm25::host::{
     bm25_raise, r3_host_alloc, r3_host_mcxt_current, r3_host_spool_len, r3_host_spool_read,
     r3_host_spool_rewind, r3_host_spool_write, r3_raise_err, rs_register_drop,
 };
+use crate::bm25::posblk_api::sift_posbuf_grow;
+use crate::bm25::posting_api::CSiftPostingCursor;
+use crate::bm25::posting_tf_api::{pos_cursor_poslen, pos_cursor_view};
 
 use super::pos_driver::{
     RsKeySpoolRead, RsPosCache, RsPosReader, SiftKeySpoolOps, SiftPosIoOps, SiftPosMetaC,
@@ -83,9 +83,9 @@ struct CursorView {
     mcxt: *mut c_void,
 }
 
-use crate::r3_bm25_ffi::host_ops::io_ops::{r3_pos_sr_read_try, r3_pos_sw_write_try};
-use crate::r3_bm25_ffi::host_ops::stats::r3_pos_on_ckpt_bytes;
-use crate::r3_bm25_ffi::host_ops::{rs_drop_handle_now, rs_register_drop_handle};
+use crate::bm25::host_ops::io_ops::{r3_pos_sr_read_try, r3_pos_sw_write_try};
+use crate::bm25::host_ops::stats::r3_pos_on_ckpt_bytes;
+use crate::bm25::host_ops::{rs_drop_handle_now, rs_register_drop_handle};
 
 #[inline]
 pub(super) unsafe fn raise_r3_if_err(st: SiftStatus, eb: &SiftErrBuf) {

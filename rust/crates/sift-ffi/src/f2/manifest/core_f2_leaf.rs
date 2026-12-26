@@ -97,47 +97,30 @@ unsafe extern "C" {
     pub static NBuffers: i32;
     pub static max_standby_streaming_delay: c_int;
     pub static mut InterruptHoldoffCount: u32;
-    pub fn pfree(ptr: *mut c_void);
     pub fn MemoryContextReset(cx: *mut HostMemCtx);
     pub fn MemoryContextDelete(cx: *mut HostMemCtx);
     pub fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
-    pub fn UnlockReleaseBuffer(buf: i32);
-    pub fn ReleaseBuffer(buf: i32);
-    pub fn LockBuffer(buf: i32, mode: c_int);
-    pub fn BufferGetBlockNumber(buf: i32) -> u32;
-    pub fn UnlockPage(rel: *mut c_void, blkno: u32, lockmode: c_int);
     pub fn UnlockRelation(rel: *mut c_void, lockmode: c_int);
     pub fn UnlockRelationOid(relid: u32, lockmode: c_int);
     pub fn CheckRelationLockedByMe(rel: *mut c_void, lockmode: c_int, orstronger: bool) -> bool;
-    pub fn RecoveryInProgress() -> bool;
-    pub fn GetCurrentTimestamp() -> i64;
     pub fn ReadNextFullTransactionId() -> u64;
-    pub fn GetTopFullTransactionIdIfAny() -> u64;
-    pub fn IsTransactionState() -> bool;
-    pub fn GetCurrentSubTransactionId() -> u32;
-    pub fn IsInParallelMode() -> bool;
     pub fn hash_bytes_extended(k: *const u8, keylen: c_int, seed: u64) -> u64;
     pub fn GenericXLogAbort(state: *mut c_void);
-    pub fn BufFileClose(file: *mut c_void);
-    pub fn read_stream_end(stream: *mut c_void);
     pub fn FreeAccessStrategy(bas: *mut c_void);
-    pub fn index_close(rel: *mut c_void, lockmode: c_int);
-    pub fn relation_close(rel: *mut c_void, lockmode: c_int);
     pub fn pgstat_progress_start_command(cmdtype: c_int, relid: u32);
-    pub fn pgstat_progress_update_param(index: c_int, val: i64);
-    pub fn pgstat_progress_parallel_incr_param(index: c_int, incr: i64);
-    pub fn pgstat_progress_update_multi_param(
-        num_param: c_int,
-        index: *const c_int,
-        val: *const i64,
-    );
     pub fn pgstat_progress_end_command();
 
     /* Direct non-throwing sift C helpers in other shards */
-    pub fn sift_rs_owned_drop(slot: *mut c_void);
     pub fn sift_xid_unassignable() -> bool;
-
 }
+
+pub use crate::pg::externs::{
+    BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp,
+    GetTopFullTransactionIdIfAny, IsInParallelMode, IsTransactionState, LockBuffer,
+    RecoveryInProgress, ReleaseBuffer, UnlockPage, UnlockReleaseBuffer, index_close, pfree,
+    pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
+    pgstat_progress_update_param, read_stream_end, relation_close, sift_rs_owned_drop,
+};
 
 #[inline]
 pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {

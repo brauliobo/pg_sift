@@ -23,11 +23,9 @@ use crate::bm25::dict_driver::{
     sift_rs_tm_strip,
 };
 use crate::bm25::fst_api::{CSiftFstHeader, sift_fst_open_stream, sift_fst_scan_blocks};
+use crate::bm25::host::{host_alloc_typed, r3_host_mcxt_current, r3_host_pfree, rs_register_drop};
 use crate::bm25::query_api::{check_r3, sift_query_leaf_dead_prefix, sift_query_leaf_match};
-use crate::r3_bm25_ffi::host::{
-    host_alloc_typed, r3_host_mcxt_current, r3_host_pfree, rs_register_drop,
-};
-use crate::r3_bm25_ffi::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
+use crate::bm25::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
 
 pub(crate) unsafe fn dict_open_status(
     sr: *mut CSiftStreamReader,

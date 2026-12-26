@@ -8,6 +8,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::bm25::SiftTermFreq;
+#[cfg(feature = "host-pg")]
+use crate::bm25::host::r3_host_pfree;
+use crate::bm25::host::{
+    host_alloc_zero_checked, r3_host_alloc, r3_host_check_interrupts, r3_host_mcxt_create,
+    r3_host_mcxt_delete, r3_host_mcxt_switch,
+};
 #[cfg(not(feature = "host-embed"))]
 use crate::bm25::inv::sift_rs_inv_build_space;
 #[cfg(not(feature = "host-embed"))]
@@ -22,21 +28,15 @@ use crate::bm25::inv_driver::{
     sift_rs_ib_after, sift_rs_ib_attrs, sift_rs_ib_lifecycle, sift_rs_ib_write_fits,
 };
 use crate::bm25::query_api::check_r3;
+use crate::bm25::runs::runs_api::run_new;
 #[cfg(feature = "host-pg")]
-use crate::r3_bm25_ffi::host::r3_host_pfree;
-use crate::r3_bm25_ffi::host::{
-    host_alloc_zero_checked, r3_host_alloc, r3_host_check_interrupts, r3_host_mcxt_create,
-    r3_host_mcxt_delete, r3_host_mcxt_switch,
-};
-use crate::r3_bm25_ffi::runs::runs_api::run_new;
-#[cfg(feature = "host-pg")]
-use crate::r3_bm25_ffi::runs::runs_api::run_new_home;
-use crate::r3_bm25_ffi::runs::{
+use crate::bm25::runs::runs_api::run_new_home;
+use crate::bm25::runs::{
     CBatch, CRunIO, CSiftRun, batch_pos_limit, io_put_rs, sift_rs_r3_batch_flush,
     sift_rs_r3_batch_put, sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
 };
-use crate::r3_bm25_ffi::seg_abi::{CItemPointerData, CSiftScoreRef};
-use crate::r3_bm25_ffi::writer::{
+use crate::bm25::seg_abi::{CItemPointerData, CSiftScoreRef};
+use crate::bm25::writer::{
     CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs,
     sift_rs_r3_segw_begin, sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs,
     sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish, sift_segw_track,
@@ -58,13 +58,13 @@ pub struct CSiftInvBuf {
     pub io: *mut CRunIO,
 }
 
-use crate::r3_bm25_ffi::host_ops::io_ops::{
+use crate::bm25::host_ops::io_ops::{
     r3_host_attr_src_try, r3_host_blob_max, r3_host_dict_max, r3_host_inv_pool_max,
     r3_host_inv_run_docs_limit, r3_host_seg_postings_knob,
 };
 #[cfg(feature = "host-pg")]
-use crate::r3_bm25_ffi::host_ops::rs_drop_handle_now;
-use crate::r3_bm25_ffi::host_ops::{r3_host_inv_check_reserve, rs_register_drop_handle};
+use crate::bm25::host_ops::rs_drop_handle_now;
+use crate::bm25::host_ops::{r3_host_inv_check_reserve, rs_register_drop_handle};
 
 #[inline]
 fn tid_to_key(tid: *const CItemPointerData) -> u64 {

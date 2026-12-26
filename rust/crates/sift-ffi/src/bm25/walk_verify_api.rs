@@ -8,29 +8,27 @@ use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use crate::bm25::bmw128::sift_live2_bounds_checksum;
+use crate::bm25::host::{host_alloc_arr_checked, r3_host_mcxt_current, r3_host_pfree};
 use crate::bm25::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::bm25::livebounds_walk::{
     SiftLive2BoundEntry, sift_rs_verify_live2_bounds, sift_rs_verify_live2_page,
 };
+use crate::bm25::liveness::{sift_rs_r3_count_dead, sift_rs_r3_live2, sift_rs_r3_live2_rows};
 use crate::bm25::query_api::check_r3;
+use crate::bm25::seg_abi::{
+    CDocMap, CLive2, CSiftDocSBRef, CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES,
+    SIFT_SEG_DIRTY,
+};
+use crate::bm25::segment::{
+    sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
+};
 use crate::bm25::walk_api::{
     CSiftLiveHeaderData, Walk, dl_row_of, r3_host_live2_bounds_header, r3_host_live2_dead_all,
     r3_seg_live_copy, r3_seg_live2_dirty, r3_seg_live2_header, typealign8, walk_corrupt,
     walk_corrupt_fmt,
 };
+use crate::bm25::walk_post::sift_rs_walk_verify_live_legacy;
 use crate::bm25_simd::SiftGrp;
-use crate::r3_bm25_ffi::host::{host_alloc_arr_checked, r3_host_mcxt_current, r3_host_pfree};
-use crate::r3_bm25_ffi::liveness::{
-    sift_rs_r3_count_dead, sift_rs_r3_live2, sift_rs_r3_live2_rows,
-};
-use crate::r3_bm25_ffi::seg_abi::{
-    CDocMap, CLive2, CSiftDocSBRef, CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY,
-};
-use crate::r3_bm25_ffi::segment::{
-    sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
-};
-use crate::r3_bm25_ffi::walk_post_ffi::sift_rs_walk_verify_live_legacy;
 
 use crate::bm25::consts::SIFT_LIVE2_BOUNDS_MAX;
 

@@ -18,16 +18,15 @@ unsafe extern "C" {
     pub fn MemoryContextReset(cx: *mut c_void);
     pub fn MemoryContextSetParent(cx: *mut c_void, new_parent: *mut c_void);
     pub fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mut c_void);
-    pub fn MemoryContextAllocExtended(
-        cx: *mut c_void,
-        size: usize,
-        flags: c_int,
-    ) -> *mut c_void;
+    pub fn MemoryContextAllocExtended(cx: *mut c_void, size: usize, flags: c_int) -> *mut c_void;
     pub fn MemoryContextMemAllocated(cx: *mut c_void, recurse: bool) -> usize;
+    pub fn MemoryContextStrdup(cx: *mut c_void, s: *const c_char) -> *mut c_char;
     pub fn pfree(ptr: *mut c_void);
     pub fn FreeErrorData(edata: *mut c_void);
+    pub fn FreeExecutorState(estate: *mut c_void);
 
     pub fn hash_destroy(hashp: *mut c_void);
+    pub fn bms_is_subset(a: *const c_void, b: *const c_void) -> bool;
     pub fn bms_next_member(a: *const c_void, prevbit: c_int) -> c_int;
     pub fn heap_free_minimal_tuple(mtup: *mut c_void);
 
@@ -39,10 +38,12 @@ unsafe extern "C" {
     );
     pub fn ResourceOwnerDelete(owner: *mut c_void);
     pub fn BufFileClose(file: *mut c_void);
+    pub fn BufferGetBlockNumber(buf: i32) -> u32;
     pub fn LockBuffer(buffer: c_int, mode: c_int);
     pub fn ReleaseBuffer(buffer: c_int);
     pub fn UnlockReleaseBuffer(buffer: c_int);
     pub fn read_stream_end(stream: *mut c_void);
+    pub fn try_relation_open(relid: u32, lockmode: c_int) -> *mut c_void;
     pub fn relation_close(rel: *mut c_void, lockmode: c_int);
     pub fn table_close(rel: *mut c_void, lockmode: c_int);
     pub fn index_close(rel: *mut c_void, lockmode: c_int);
@@ -91,8 +92,17 @@ unsafe extern "C" {
     pub fn GetOuterUserId() -> u32;
     pub fn has_privs_of_role(member: u32, role: u32) -> bool;
     pub fn GetCurrentSubTransactionId() -> u32;
+    pub fn GetCurrentTimestamp() -> i64;
     pub fn GetCurrentStatementStartTimestamp() -> i64;
     pub fn GetCurrentCommandId(used: bool) -> u32;
+    pub fn RecoveryInProgress() -> bool;
+    pub fn pgstat_progress_update_param(index: c_int, val: i64);
+    pub fn pgstat_progress_parallel_incr_param(index: c_int, incr: i64);
+    pub fn pgstat_progress_update_multi_param(
+        num_param: c_int,
+        index: *const c_int,
+        val: *const i64,
+    );
     pub fn IsTransactionState() -> bool;
     pub fn IsInParallelMode() -> bool;
     pub fn GetTopFullTransactionIdIfAny() -> u64;
@@ -188,8 +198,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf)
-    -> SiftStatus;
+    pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
 
     pub fn sift_r3_host_rel_name(rel: *mut c_void) -> *const c_char;
     pub fn sift_r3_host_rel_oid(rel: *mut c_void) -> u32;
@@ -223,6 +232,7 @@ unsafe extern "C" {
     pub fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
     pub fn sift_par_host_pfree(p: *mut c_void);
     pub fn sift_pg_tbl_rel_name(rel: *mut c_void) -> *const c_char;
+    pub fn sift_rs_owned_drop(slot: *mut c_void);
     pub fn sift_library_build() -> *const c_char;
 
     // ---- Direct PG-exported globals ----

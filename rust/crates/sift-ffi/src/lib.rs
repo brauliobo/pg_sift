@@ -96,7 +96,6 @@ pub mod r3_ajsp_ffi;
 pub use agg_core::plan as r3_apc_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_apv_ffi;
-pub mod r3_bm25_ffi;
 pub mod r3_col_ffi;
 #[cfg(feature = "host-pg")]
 pub use sys::compat::r3_core_ffi;

@@ -8,6 +8,10 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk_stream::PosStreamBits;
 
+use crate::bm25::host::{
+    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
+    r3_host_spool_write, set_err,
+};
 use crate::bm25::pos_phrase::{
     sift_rs_posblk_bits_free, sift_rs_posblk_bits_gap, sift_rs_posblk_bits_new,
     sift_rs_posblk_bits_preamble, sift_rs_posblk_bits_take, sift_rs_posblk_stream_plan,
@@ -18,10 +22,6 @@ use crate::bm25::query_api::check_bm25;
 use crate::bm25::query_api::check_r3;
 use crate::bm25::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBuf, SiftPosBytes};
 use crate::c_host::{sift_host_buffile_read_exact, sift_host_buffile_seek};
-use crate::r3_bm25_ffi::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
-    r3_host_spool_write, set_err,
-};
 
 use crate::agg_core::consts::SEEK_SET;
 use crate::bm25::consts::BLK_RAW;

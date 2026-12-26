@@ -16,34 +16,34 @@ use crate::bm25::deadkeys::{
     sift_rs_deadkeys_oldest,
 };
 use crate::bm25::fielddl_api::sift_seg_field_avgdl_ref;
+use crate::bm25::host::{
+    r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_pfree,
+};
+use crate::bm25::liveness::{sift_rs_r3_seg_live_docs, sift_rs_r3_seg_page_mask_live};
 use crate::bm25::merge::{
     SiftMergePolicy, SiftMergeQueue, sift_rs_merge_immutables, sift_rs_merge_irreducible,
     sift_rs_merge_pick_plan, sift_rs_merge_replace,
 };
 use crate::bm25::query_api::check_r3;
-use crate::bm25::{SiftBm25, SiftSegEntry};
-use crate::r3_bm25_ffi::host::{
-    r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_pfree,
-};
-use crate::r3_bm25_ffi::liveness::{sift_rs_r3_seg_live_docs, sift_rs_r3_seg_page_mask_live};
-use crate::r3_bm25_ffi::seg_abi::{CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY};
-use crate::r3_bm25_ffi::segment::{
+use crate::bm25::seg_abi::{CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY};
+use crate::bm25::segment::{
     sift_rs_r3_seg_block_dl, sift_rs_r3_seg_block_field_dl, sift_rs_r3_seg_nfields,
     sift_rs_r3_seg_open, sift_seg_close,
 };
+use crate::bm25::{SiftBm25, SiftSegEntry};
 
 const SIFT_MERGE_DEAD_PCT: c_int = 25;
 use crate::bm25::consts::SIFT_BLK_PAGES;
 
-pub(super) use crate::r3_bm25_ffi::host_ops::eval_ops::r3_eval_mtab_count;
-pub(super) use crate::r3_bm25_ffi::host_ops::io_ops::{
+pub(super) use crate::bm25::host_ops::eval_ops::r3_eval_mtab_count;
+pub(super) use crate::bm25::host_ops::io_ops::{
     r3_host_cache_limit_bytes, r3_host_cache_lock, r3_host_cache_stress, r3_host_cache_tick,
     r3_host_cache_unlock, r3_host_rel_locator, r3_seg_sr_release,
 };
-use crate::r3_bm25_ffi::host_ops::io_ops::{
+use crate::bm25::host_ops::io_ops::{
     r3_host_cache_register, r3_host_call_mostly_dead_try, r3_host_dir_segs, r3_host_merge_phase,
 };
-use crate::r3_bm25_ffi::host_ops::stats::r3_host_merge_work;
+use crate::bm25::host_ops::stats::r3_host_merge_work;
 
 /* =========================================================================
  * 1. bm25/merge/merge.h

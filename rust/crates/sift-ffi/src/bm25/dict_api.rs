@@ -16,17 +16,17 @@ use crate::bm25::fst_api::{
     CSiftFstBuilder, CSiftFstHeader, fst_builder_add_status, sift_fst_builder_abort,
     sift_fst_builder_bytes,
 };
-use crate::bm25::query_api::check_r3;
-use crate::bm25::{SiftFst, SiftQNode};
-use crate::c_host::sift_host_limit_get;
-use crate::r3_bm25_ffi::host::{
+use crate::bm25::host::{
     host_alloc_typed, r3_host_alloc, r3_host_check_interrupts, r3_host_mcxt_current, r3_host_pfree,
     r3_host_spool_close, r3_host_spool_len, r3_host_spool_write, set_err,
 };
-use crate::r3_bm25_ffi::seg_abi::{
+use crate::bm25::query_api::check_r3;
+use crate::bm25::seg_abi::{
     CSiftSegHeaderData, CSiftStreamReader, r3_seg_spool_pool, r3_seg_spool_shared, r3_seg_sr_read,
     r3_seg_sr_unlock, r3_seg_sw_tell, r3_seg_sw_write_spool,
 };
+use crate::bm25::{SiftFst, SiftQNode};
+use crate::c_host::sift_host_limit_get;
 
 use crate::bm25::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
 pub(super) use crate::bm25::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX};
@@ -86,9 +86,9 @@ pub struct CSiftTermMatcher {
     pub rs: *mut RsTermMatcher,
 }
 
-use crate::r3_bm25_ffi::host_ops::io_ops::{r3_host_dict_max, r3_pos_sw_write_try};
-pub(super) use crate::r3_bm25_ffi::host_ops::stats::r3_host_dict_stat;
-pub(super) use crate::r3_bm25_ffi::host_ops::{
+use crate::bm25::host_ops::io_ops::{r3_host_dict_max, r3_pos_sw_write_try};
+pub(super) use crate::bm25::host_ops::stats::r3_host_dict_stat;
+pub(super) use crate::bm25::host_ops::{
     rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try,
     sift_bm25_host_dict_skip_try, sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
 };

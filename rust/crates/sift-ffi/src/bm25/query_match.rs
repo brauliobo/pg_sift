@@ -22,7 +22,7 @@ use crate::bm25::query::{bytes_to_pg_wchars, u32_to_qkind};
 use crate::bm25::{SiftBm25Limits, SiftQNode, SiftQuery};
 use crate::ffi_guard;
 
-use crate::r3_bm25_ffi::host_ops::sift_bm25_host_regex_exec;
+use crate::bm25::host_ops::sift_bm25_host_regex_exec;
 
 fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
     // SAFETY: `leaf.text` holds `leaf.textlen` readable bytes.

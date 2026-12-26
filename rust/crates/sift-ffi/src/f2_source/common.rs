@@ -4,18 +4,14 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+pub(crate) use crate::pg::externs::{
+    RecoveryInProgress, TransactionIdDidCommit, bms_is_subset, bms_next_member, get_rel_relkind,
+    pfree, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
+
 unsafe extern "C" {
-    pub(crate) fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf)
-    -> SiftStatus;
-    pub(crate) fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn RecoveryInProgress() -> bool;
-    pub(crate) fn TransactionIdDidCommit(xid: u32) -> bool;
     pub(crate) fn bms_is_member(x: c_int, a: *const c_void) -> bool;
-    pub(crate) fn bms_is_subset(a: *const c_void, b: *const c_void) -> bool;
-    pub(crate) fn bms_next_member(b: *const c_void, prev: c_int) -> c_int;
     pub(crate) fn get_rel_relam(relid: u32) -> u32;
-    pub(crate) fn get_rel_relkind(relid: u32) -> c_char;
-    pub(crate) fn pfree(ptr: *mut c_void);
     pub(crate) fn sift_col_index_stale(relid: u32) -> bool;
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const c_void) -> *const c_void;
     pub(crate) fn sift_f2agg_mcxt_create(

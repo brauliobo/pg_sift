@@ -23,9 +23,8 @@ use crate::bm25::{
 };
 use crate::ffi_guard;
 
-const SIFT_STEM_NONE: u8 = 0;
+use crate::bm25::consts::{SIFT_STEM_NONE, SIFT_STEM_TS};
 const SIFT_STEM_EN: u8 = 1;
-use crate::bm25::consts::SIFT_STEM_TS;
 const KEEP_BYTES: usize = 1024 * 1024;
 
 unsafe extern "C" {

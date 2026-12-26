@@ -19,20 +19,17 @@ use crate::bm25::analyze_doc::{
     SiftSourceTerm, sift_rs_analyze_doc, sift_rs_analyze_emit_word,
     sift_rs_analyzer_expand_prefixes,
 };
+use crate::bm25::host::{
+    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
+    rs_register_drop,
+};
 use crate::bm25::query_api::{
     check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits,
 };
 use crate::bm25::{SiftAnalyzerConfig, SiftTermFreq, SiftToken, SiftTokenStream};
 use crate::c_host::sift_host_limit_get;
-use crate::r3_bm25_ffi::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
-    rs_register_drop,
-};
 
-const SIFT_STEM_NONE: u32 = 0;
-use crate::bm25::consts::SIFT_STEM_TS;
-const SIFT_ANALYZER_KEYWORD: c_int = 1;
-const SIFT_FIELD_SEP: u8 = 0x1D;
+use crate::bm25::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
 const SIFT_FIELD_GAP: u32 = 65536;
 const SIFT_MAX_PREFIX_INDEX: usize = 15;
 /// C-ABI callback matching `SiftTextRead` in `src/bm25/analyze/analyze.h`.
@@ -40,7 +37,7 @@ pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u
 /// C-ABI callback matching `SiftTermEmit` in `src/bm25/analyze/analyze.h`.
 pub type SiftTermEmitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
-use crate::r3_bm25_ffi::host_ops::{
+use crate::bm25::host_ops::{
     sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_term_emit_try,
     sift_bm25_host_text_read_try, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
 };
@@ -149,17 +146,14 @@ pub unsafe extern "C" fn sift_analyzer_config_with_fields(
     // SAFETY: reads `SiftOptions` and populates `cfg`.
     unsafe {
         let s = OptionsSnapshot::load(opts);
-        sift_analyzer_config_set(cfg, s.case_fold, s.accent_fold, SIFT_STEM_NONE);
+        sift_analyzer_config_set(cfg, s.case_fold, s.accent_fold, u32::from(SIFT_STEM_NONE));
         sift_analyzer_config_set_stemmer(cfg, s.stemmer);
         if (*cfg).stemmer == SIFT_STEM_TS && !s.accent_fold_set {
             sift_analyzer_config_set_accent_fold(cfg, false);
         }
         sift_analyzer_config_set_synthetic(cfg, s.prefix_index, fields);
         if s.analyzer == SIFT_ANALYZER_KEYWORD {
-            if (*cfg).stemmer != SIFT_STEM_NONE as u8
-                || (*cfg).prefix_len != 0
-                || (*cfg).nfields != 0
-            {
+            if (*cfg).stemmer != SIFT_STEM_NONE || (*cfg).prefix_len != 0 || (*cfg).nfields != 0 {
                 let mut eb = SiftErrBuf::zeroed();
                 eb.status = SiftStatus::ErrInvalidParam as u32;
                 copy_c_field(

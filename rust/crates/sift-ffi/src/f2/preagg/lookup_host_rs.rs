@@ -265,11 +265,10 @@ const _: () = assert!(size_of::<CLookupPlannerFull>() == 296);
 unsafe extern "C" {
     static sift_format_version: c_int;
 
-    fn MemoryContextStrdup(cx: *mut c_void, s: *const c_char) -> *mut c_char;
-
     fn sift_col_options_preagg(index: *mut c_void) -> *const c_void;
-
 }
+
+use crate::pg::externs::MemoryContextStrdup;
 
 use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::common::MemoryContextReset;

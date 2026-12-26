@@ -340,14 +340,14 @@ unsafe extern "C" {
 }
 
 use crate::agg_core_b_ffi::shells::sift_ht_simd_init;
+pub(super) use crate::bm25::pg_a::ts::sift_analyze_validate_stemmer;
+use crate::bm25::pg_b::exports::{
+    sift_maint_worker_main, sift_read_promote_worker_main, sift_wbuf_init,
+};
 use crate::f1_tbl_dml_ffi::f1_vac_exec::{sift_tbl_maint_worker_main, sift_tbl_settle_worker_main};
 use crate::f2::manifest::core_f2_dsm_rt::sift_mf_combine_init;
 pub(super) use crate::f2::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
 pub(super) use crate::f2_source::common::get_rel_relam;
-pub(super) use crate::r3_bm25_ffi::pg_a::ts::sift_analyze_validate_stemmer;
-use crate::r3_bm25_ffi::pg_b::exports::{
-    sift_maint_worker_main, sift_read_promote_worker_main, sift_wbuf_init,
-};
 use crate::sys::crt::host::cache_prog::sift_cache_budget_define_gucs;
 use crate::sys::crt::host::misc_host::{sift_build_guard_init, sift_explain_init};
 #[cfg(feature = "testing")]
@@ -811,11 +811,11 @@ pub(super) unsafe fn pg_init_core() {
         crate::sys::runtime::shm_par::sift_radix_simd_init();
         crate::sys::csys::vis::sift_vis_init();
         sift_quarantine_plan_init();
-        crate::r3_bm25_ffi::kernels::sift_kernels_init();
+        crate::bm25::kernels::sift_kernels_init();
         crate::flip2_f1::col_kern_scalar::sift_col_kernels_init();
         crate::sketches::sift_sbbf_init();
         crate::bm25_engine::analyze::sift_analyze_init();
-        crate::r3_bm25_ffi::segment::sift_seg_init();
+        crate::bm25::segment::sift_seg_init();
         sift_wbuf_init();
         crate::bm25_engine::bmw128::sift_post_init();
         sift_col_init();

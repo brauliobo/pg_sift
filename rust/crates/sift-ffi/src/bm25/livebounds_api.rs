@@ -15,37 +15,37 @@ use crate::bm25::deadkeys::sift_bm25_row_max_bound;
 use crate::bm25::dict_api::CSiftDict;
 use crate::bm25::dict_read_api::sift_dict_scan;
 use crate::bm25::fielddl_api::sift_seg_field_avgdl_ref;
+use crate::bm25::host::{
+    check_interrupts, host_mcxt_create_checked, r3_host_alloc, r3_host_check_interrupts,
+    r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_reset,
+    r3_host_repalloc, rs_register_drop,
+};
 use crate::bm25::livebounds_walk::sift_rs_sb_dirty_blocks;
+use crate::bm25::liveness::{
+    sift_rs_r3_live2, sift_rs_r3_live2_rows, sift_rs_r3_seg_page_mask_live,
+};
 use crate::bm25::posting_api::{
     CSiftPostingCursor, sift_post_cursor, sift_post_open, sift_post_open_uncached,
     sift_post_window_bound, sift_post_window_seek,
 };
 use crate::bm25::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_all_tf1};
 use crate::bm25::query_api::check_r3;
+use crate::bm25::seg_abi::{
+    CDocMap, CLive2, CSiftDocChunk, CSiftDocSBRef, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef,
+    CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
+    SIFT_SEGFMT_LIVEROWS,
+};
+use crate::bm25::segment::{
+    sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
+    sift_rs_r3_seg_block_dl, sift_rs_r3_seg_block_field_dl, sift_rs_r3_seg_docs_next,
+    sift_rs_r3_seg_nfields,
+};
 use crate::bm25::walk_driver::{
     RsBoundSession, SiftLiveBoundsOps, sift_rs_lb_collect, sift_rs_lb_drain, sift_rs_lb_drop,
     sift_rs_lb_len, sift_rs_lb_term,
 };
 use crate::bm25::{SiftBm25, SiftCur, SiftTermInfo};
 use crate::bm25_simd::SiftGrp;
-use crate::r3_bm25_ffi::host::{
-    check_interrupts, host_mcxt_create_checked, r3_host_alloc, r3_host_check_interrupts,
-    r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_reset,
-    r3_host_repalloc, rs_register_drop,
-};
-use crate::r3_bm25_ffi::liveness::{
-    sift_rs_r3_live2, sift_rs_r3_live2_rows, sift_rs_r3_seg_page_mask_live,
-};
-use crate::r3_bm25_ffi::seg_abi::{
-    CDocMap, CLive2, CSiftDocChunk, CSiftDocSBRef, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef,
-    CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
-    SIFT_SEGFMT_LIVEROWS,
-};
-use crate::r3_bm25_ffi::segment::{
-    sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
-    sift_rs_r3_seg_block_dl, sift_rs_r3_seg_block_field_dl, sift_rs_r3_seg_docs_next,
-    sift_rs_r3_seg_nfields,
-};
 
 use crate::bm25::consts::{
     SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
@@ -64,12 +64,12 @@ pub struct CSiftLive2BoundsHdr {
 }
 
 #[cfg(not(feature = "host-embed"))]
-pub(super) use crate::r3_bm25_ffi::host_ops::io_ops::r3_host_seg_index_nfields_pg;
-pub(super) use crate::r3_bm25_ffi::host_ops::io_ops::{
+pub(super) use crate::bm25::host_ops::io_ops::r3_host_seg_index_nfields_pg;
+pub(super) use crate::bm25::host_ops::io_ops::{
     r3_host_budget_check_label, r3_host_live2_dead_fields, r3_seg_corrupt_msg, r3_seg_maint_budget,
     r3_seg_segcache_get, r3_seg_segcache_ready,
 };
-use crate::r3_bm25_ffi::host_ops::io_ops::{
+use crate::bm25::host_ops::io_ops::{
     r3_host_live2_bounds_header, r3_host_live2_bounds_read, r3_seg_live_copy, r3_seg_live2_header,
     r3_seg_sr_release, r3_seg_sr_unlock,
 };
@@ -84,7 +84,7 @@ unsafe fn r3_host_live2_set_bounds(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_bm25_ffi::host_ops::io_ops::r3_host_live2_set_bounds(
+        crate::bm25::host_ops::io_ops::r3_host_live2_set_bounds(
             l,
             h,
             entries.cast(),

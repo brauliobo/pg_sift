@@ -41,9 +41,8 @@ use super::{
     pg_equal, pg_expr_mut, pg_pred,
 };
 
+use crate::abi::consts::{JOIN_UNIQUE_INNER, JOIN_UNIQUE_OUTER};
 use crate::agg_core::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
-const JOIN_UNIQUE_OUTER: u64 = 8;
-const JOIN_UNIQUE_INNER: u64 = 9;
 const BT_EQUAL_STRAT: c_int = 3;
 const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;

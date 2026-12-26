@@ -12,13 +12,13 @@ use crate::bm25::fst::{
     sift_rs_fst_builder_seal, sift_rs_fst_builder_set_hash, sift_rs_fst_builder_take_chunk,
     sift_rs_fst_builder_written, sift_rs_fst_open_mem, sift_rs_fst_scan_collect,
 };
-use crate::bm25::posblk::sift_rs_vec_u8_free;
-use crate::bm25::query_api::{check_bm25, check_r3};
-use crate::bm25::{SiftFst, SiftQNode};
-use crate::r3_bm25_ffi::host::{
+use crate::bm25::host::{
     host_alloc_zero_checked, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree,
     r3_host_spool_close, r3_host_spool_write,
 };
+use crate::bm25::posblk::sift_rs_vec_u8_free;
+use crate::bm25::query_api::{check_bm25, check_r3};
+use crate::bm25::{SiftFst, SiftQNode};
 
 const FST_FLUSH_CHUNK: usize = 4096;
 use crate::bm25::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
@@ -44,10 +44,10 @@ pub struct CSiftFstBuilder {
     pub sw: *mut c_void,
 }
 
-use crate::r3_bm25_ffi::host_ops::io_ops::{
+use crate::bm25::host_ops::io_ops::{
     r3_host_spool_begin, r3_pos_sr_read_try, r3_pos_sw_write_try, r3_seg_sw_write_spool,
 };
-use crate::r3_bm25_ffi::host_ops::sift_bm25_host_fst_block_cb_try;
+use crate::bm25::host_ops::sift_bm25_host_fst_block_cb_try;
 
 pub(crate) unsafe fn fst_flush_chunk_status(
     b: *mut CSiftFstBuilder,

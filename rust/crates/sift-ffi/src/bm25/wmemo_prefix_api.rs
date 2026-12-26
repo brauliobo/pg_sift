@@ -16,24 +16,22 @@ use crate::bm25::caches_api::{
     r3_seg_sr_release,
 };
 use crate::bm25::dict_api::CSiftTermMatcher;
+use crate::bm25::eval_abi::{CEvalLeaf, CSiftPlan};
+use crate::bm25::host::{r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, rs_register_drop};
+use crate::bm25::liveness::sift_rs_r3_seg_live_totals;
+use crate::bm25::prefix::sift_rs_r3_prefix_union_build;
 use crate::bm25::prefix_cache::{
     PrefixProbe, sift_rs_prefix_bytes, sift_rs_prefix_cache_has, sift_rs_prefix_cache_pin,
     sift_rs_prefix_cache_put, sift_rs_prefix_cache_unpin, sift_rs_prefix_evict_all,
     sift_rs_prefix_evict_one, sift_rs_prefix_oldest,
 };
 use crate::bm25::query_api::check_r3;
+use crate::bm25::seg_abi::{CSiftScoreRef, CSiftSegment};
 use crate::bm25::wmemo::{
     SiftWideMemo, sift_rs_wmemo_bytes, sift_rs_wmemo_check, sift_rs_wmemo_evict_all,
     sift_rs_wmemo_evict_one, sift_rs_wmemo_find, sift_rs_wmemo_hint, sift_rs_wmemo_oldest,
     sift_rs_wmemo_store,
 };
-use crate::r3_bm25_ffi::eval_abi::{CEvalLeaf, CSiftPlan};
-use crate::r3_bm25_ffi::host::{
-    r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, rs_register_drop,
-};
-use crate::r3_bm25_ffi::liveness::sift_rs_r3_seg_live_totals;
-use crate::r3_bm25_ffi::prefix::sift_rs_r3_prefix_union_build;
-use crate::r3_bm25_ffi::seg_abi::{CSiftScoreRef, CSiftSegment};
 
 const SIFT_PREFIX_KEY_MAX: c_int = 257;
 

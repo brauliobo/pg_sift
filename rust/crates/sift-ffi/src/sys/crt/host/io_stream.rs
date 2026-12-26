@@ -24,7 +24,7 @@ use crate::sys::crt::writer::{
 };
 use crate::sys::crt::{INVALID_BLOCK_NUMBER, pg_rs_call};
 
-const SIFT_META_BM25_64BIT: u32 = 2048;
+use crate::abi::consts::SIFT_META_BM25_64BIT;
 
 // ---- Writer host adapters ----
 

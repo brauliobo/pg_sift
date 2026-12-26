@@ -5,24 +5,23 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_FIELDS;
 
+use crate::bm25::host::{
+    host_alloc_zero_checked, r3_host_alloc, r3_host_alloc_aligned, r3_host_check_interrupts,
+    r3_host_mcxt_switch, r3_host_pfree, r3_host_spool_budget, r3_host_spool_close,
+    r3_host_spool_write, r3_raise_err, rs_register_drop,
+};
+use crate::bm25::host_ops::io_ops::{
+    r3_host_blob_max, r3_host_spool_spilled, r3_seg_spool_pool, r3_seg_sw_tell, r3_seg_sw_write,
+    r3_seg_sw_write_spool,
+};
+use crate::bm25::host_ops::{call_op, call_op_ok};
 use crate::bm25::pos_api::{
     CSiftKeyRead, CSiftKeySpool, keyspool_add_status, keyspool_encode_list_status,
     keyspool_group_status, keyspool_read_status,
 };
 use crate::bm25::posblk_api::posblk_stream_status;
-use crate::r3_bm25_ffi::host::{
-    host_alloc_zero_checked, r3_host_alloc, r3_host_alloc_aligned, r3_host_check_interrupts,
-    r3_host_mcxt_switch, r3_host_pfree, r3_host_spool_budget, r3_host_spool_close,
-    r3_host_spool_write, r3_raise_err, rs_register_drop,
-};
-use crate::r3_bm25_ffi::host_ops::io_ops::{
-    r3_host_blob_max, r3_host_spool_spilled, r3_seg_spool_pool, r3_seg_sw_tell, r3_seg_sw_write,
-    r3_seg_sw_write_spool,
-};
-use crate::r3_bm25_ffi::host_ops::{call_op, call_op_ok};
-use crate::r3_bm25_ffi::seg_abi::CSiftSpoolPool;
+use crate::bm25::seg_abi::CSiftSpoolPool;
 
 use super::SiftTermInfo;
 use super::postw_driver::{
@@ -32,14 +31,7 @@ use super::postw_driver::{
 };
 
 /// C-ABI mirror of `SiftScoreRef` in `src/bm25/posting/posting.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScoreRef {
-    pub k1: f32,
-    pub b: f32,
-    pub avgdl: f32,
-    pub avgdl_ref: [f32; SIFT_MAX_FIELDS],
-}
+pub use crate::bm25::seg_abi::CSiftScoreRef;
 
 /// C-ABI mirror of `struct SiftPostingWriter` in `src/bm25/bridge/postw_int.h`.
 #[repr(C)]

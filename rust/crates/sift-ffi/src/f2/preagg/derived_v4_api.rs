@@ -86,10 +86,10 @@ unsafe extern "C" {
     ) -> SiftDerivedIoHostC;
 
     fn ExecDropSingleTupleTableSlot(slot: *mut c_void);
-    fn FreeExecutorState(estate: *mut c_void);
 }
 
 use crate::core_runtime::spool_ffi::sift_spool_rewind;
+use crate::pg::externs::FreeExecutorState;
 
 /// Reads Format 2.5 V4 derived directory root branch entries (`sift_derived_v4_read_root_branches`).
 ///

@@ -9,6 +9,9 @@ use sift_abi::{SIFT_RS_ERR_HINT_CAP, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 
 use crate::bm25::analyze::RsAnalyzer;
+use crate::bm25::host::{
+    bm25_raise, check_interrupts, r3_host_mcxt_current, r3_raise_err, rs_register_drop,
+};
 #[cfg(feature = "host-pg")]
 use crate::bm25::query::sift_rs_query_weigh;
 use crate::bm25::query::{
@@ -21,11 +24,8 @@ use crate::bm25::query_match::{
 };
 use crate::bm25::{SiftBm25Limits, SiftQNode, SiftQuery};
 use crate::c_host::sift_host_limit_get;
-use crate::r3_bm25_ffi::host::{
-    bm25_raise, check_interrupts, r3_host_mcxt_current, r3_raise_err, rs_register_drop,
-};
 
-use crate::r3_bm25_ffi::host_ops::{
+use crate::bm25::host_ops::{
     sift_bm25_host_analyzer_ts_begin, sift_bm25_host_is_utf8, sift_bm25_host_verify_mbstr_try,
 };
 

@@ -1,22 +1,79 @@
 //! Shared C-ABI constants for `bm25`.
 
-pub(crate) const BLK_RAW: u8 = 0x80;
-pub(crate) const SIFT_BLKS_PER_SB: usize = 16;
-pub(crate) const SIFT_BLK_PAGES: usize = 16;
-pub(crate) const SIFT_FIELD_BASE: u8 = 0x10;
+#![cfg_attr(not(feature = "host-pg"), allow(dead_code, unused_imports))]
+
+use core::ffi::c_int;
+
+pub(crate) use sift_bm25::dict::{
+    SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
+};
+pub(crate) use sift_bm25::posting::posblk_stream::BLK_RAW;
+pub(crate) use sift_bm25::{
+    SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF,
+    SIFT_PREFIX_SEP,
+};
+
+pub(crate) const ERR_FEATURE_NOT_SUPPORTED: c_int = 1;
+pub(crate) const ERR_INVALID_PARAM: c_int = 2;
+pub(crate) const ERR_PROGRAM_LIMIT: c_int = 3;
+pub(crate) const ERR_INSUFFICIENT_RESOURCES: c_int = 5;
+pub(crate) const INDEX_MAX_KEYS: usize = 32;
+pub(crate) const KNOB_RANGE_BYTES: c_int = 2;
+pub(crate) const KNOB_TESTING_ENABLED: c_int = 8;
+pub(crate) const LIMIT_FACET_CHUNK_SBS: c_int = 9;
+pub(crate) const MAX_MERGE_FANIN: usize = 256;
+pub(crate) const MAX_RANGES: usize = 64;
+pub(crate) const PG_BLCKSZ_U64: u64 = sift_abi::pg::BLCKSZ as u64;
+pub(crate) const PHASE_SCAN: c_int = 2;
+pub(crate) const PHASE_SPILL: c_int = 3;
+pub(crate) const PHASE_MERGE: c_int = 4;
+pub(crate) const PHASE_WRITE: c_int = 5;
+pub(crate) const PROGRESS_DOCS: u64 = 1024;
+pub(crate) const RANGES_PER_PARTICIPANT: c_int = 4;
+pub(crate) const RANGE_QUEUE_BYTES: usize = 8 * 1024;
+pub(crate) const SIFT_ANALYZER_KEYWORD: c_int = 1;
+pub(crate) const SIFT_ATTR_MAXCOLS: usize = 8;
+pub(crate) const SIFT_BIND_SCORE: c_int = 0x01;
+pub(crate) const SIFT_BIND_CAPPED: c_int = 0x02;
+pub(crate) const SIFT_SB_SHIFT: u32 = if cfg!(feature = "sb-shift-3") { 3 } else { 8 };
+pub(crate) const SIFT_BLK_SHIFT: u32 = if SIFT_SB_SHIFT < 4 { SIFT_SB_SHIFT } else { 4 };
+pub(crate) const SIFT_BLK_PAGES: usize = 1 << SIFT_BLK_SHIFT;
+pub(crate) const SIFT_BLKS_PER_SB: usize = crate::abi::consts::SIFT_SB_PAGES / SIFT_BLK_PAGES;
+pub(crate) const SIFT_CUR_BUF: usize = 32768;
+pub(crate) const SIFT_DF_CLASSES: usize = 9;
 pub(crate) const SIFT_FST_MAGIC: u32 = 0x4653_5431;
 pub(crate) const SIFT_FST_VERSION: u32 = 1;
 pub(crate) const SIFT_GRP_MAXTIDS: usize = 256 * 512;
 pub(crate) const SIFT_KERN_PAD: usize = 64;
 pub(crate) const SIFT_LIVE2_BOUNDS_MAX: u32 = 2048;
+pub(crate) const SIFT_MAX_OFFSET: usize = 291;
+pub(crate) const SIFT_MODE_UNORDERED: c_int = 0;
+pub(crate) const SIFT_MODE_RANKED: c_int = 1;
+pub(crate) const SIFT_MODE_COUNT: c_int = 2;
+pub(crate) const SIFT_PREFIX_KEY_MAX: usize = SIFT_MAX_TERM_BYTES + 2;
+pub(crate) const SIFT_PT_WBUFHEADER: u16 = 6;
 pub(crate) const SIFT_SEC_DICT: usize = 2;
 pub(crate) const SIFT_SEC_DICTIDX: usize = 3;
+pub(crate) const SIFT_SEG_DIRTY: u16 = 0x0001;
+pub(crate) const SIFT_SEG_POSITIONS: u16 = 0x0002;
+pub(crate) const SIFT_SEG_WBUF_OPEN: u8 = 2;
+pub(crate) const SIFT_SEG_WBUF_SEALED: u8 = 3;
+pub(crate) const SIFT_SEMI_MAX_SET: u64 = 65536;
+pub(crate) const SIFT_SEMI_OVER: c_int = -1;
 pub(crate) const SIFT_SIMD_ALIGN: usize = 64;
+pub(crate) const SIFT_STEM_NONE: u8 = 0;
 pub(crate) const SIFT_STEM_TS: u8 = 2;
-pub(crate) const SIFT_TERM_ALL_TF1: u8 = 0x04;
+pub(crate) const SIFT_TBR_EXACT: u32 = 3;
 pub(crate) const SIFT_TERM_FMT11: u8 = 0x80;
-pub(crate) const SIFT_TERM_INLINE: u8 = 0x02;
-pub(crate) const SIFT_TERM_POS: u8 = 0x08;
-pub(crate) const SIFT_TERM_SPARSE: u8 = 0x01;
+pub(crate) const SIFT_UNIQUE_TERM_BYTES: usize = 9;
+pub(crate) const SIFT_WBUFPAGE_DELETED: u16 = 0x0020;
+pub(crate) const SIFT_WBUFPAGE_SPANS: u16 = 0x0002;
+pub(crate) const SIFT_WBUFPAGE_WIDE: u16 = 0x0004;
+pub(crate) const SIFT_WBUF_FORMAT_WIDE: u16 = 6;
+pub(crate) const SIFT_WBUF_FORMAT_FIELDS: u16 = 8;
+pub(crate) const SIFT_WBUF_FORMAT_POS: u16 = 10;
+pub(crate) const SIFT_WBUF_SUMMARY_MAGIC: u32 = 0x5357_4253;
+pub(crate) const SIFT_WBUF_SUMMARY_OFF: usize = 104;
 pub(crate) const SQ_FUZZY: u32 = 4;
 pub(crate) const SQ_REGEX: u32 = 3;
+pub(crate) const WAIT_RANGE_FIN: c_int = 3;

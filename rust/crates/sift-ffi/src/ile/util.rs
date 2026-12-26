@@ -30,7 +30,7 @@ use super::pg_leaf::{
     list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in, pg_free, ptr_u64, u64_ptr,
 };
 
-const UPPERREL_GROUP_AGG: c_int = 2;
+use crate::abi::consts::UPPERREL_GROUP_AGG;
 const CSTRINGOID: u32 = 2275;
 
 #[repr(C)]

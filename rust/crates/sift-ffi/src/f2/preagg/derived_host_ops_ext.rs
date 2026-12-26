@@ -137,16 +137,11 @@ unsafe extern "C" {
     fn ConditionalLockRelation(rel: *mut c_void, lockmode: c_int) -> bool;
     fn UnlockRelation(rel: *mut c_void, lockmode: c_int);
     fn ConditionalLockRelationOid(relid: u32, lockmode: c_int) -> bool;
-
-    fn try_relation_open(relid: u32, lockmode: c_int) -> *mut c_void;
-    fn relation_close(rel: *mut c_void, lockmode: c_int);
-
-    fn table_close(rel: *mut c_void, lockmode: c_int);
-
 }
 
 use crate::f2::preagg::common::UnlockRelationOid;
 use crate::f2::preagg::common::index_close;
+use crate::pg::externs::{relation_close, table_close, try_relation_open};
 
 #[inline]
 unsafe fn sift_col_meta_read(rel: *mut c_void) -> CColMetaPageData {

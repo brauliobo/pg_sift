@@ -1,9 +1,10 @@
 /*
  * host_pg/bm25_pg_d.c - Thin PG leaf primitives, staging/maint/planner hooks,
- * and SQL trampolines for BM25 Slice B (Rust `r3_bm25_ffi::pg_b`).
+ * and SQL trampolines for BM25 Slice B (Rust `bm25::pg_b`).
  */
 #include "host_pg/ffi_pg.h"
 #include "access/nbtree.h"
+#include "access/xact.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_statistic.h"
 #include "datatype/timestamp.h"
@@ -16,9 +17,11 @@
 #include "optimizer/prep.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
+#include "storage/lock.h"
 #include "tcop/utility.h"
 #include "utils/fmgroids.h"
 #include "utils/selfuncs.h"
+#include "utils/timestamp.h"
 #include "agg/hybrid/int.h"
 #include "agg/join/join.h"
 #include "agg/join/push.h"
@@ -115,7 +118,12 @@ static set_join_pathlist_hook_type prev_join_hook;
 static create_upper_paths_hook_type prev_upper_hook;
 static planner_hook_type prev_planner_hook;
 
+extern void bm25_pg_start_xact_cmd(void);
 static void pg_b_call(int32 id, Bm25PgCall *c) { SIFT_RS_CALL(NULL, sift_rs_bm25_pg_entry(id, c, &_sift_eb)); }
+void bm25_pg_start_xact_cmd(void) {
+	SetCurrentStatementStartTimestamp();
+	StartTransactionCommand();
+}
 static Datum pg_b_sql(int32 id, FunctionCallInfo fcinfo) {
 	uint64 out = 0;
 	bool isnull = false;

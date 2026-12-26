@@ -1,4 +1,4 @@
-//! Unit tests for F2 BM25 live FFI cutover modules (`r3_bm25_ffi`).
+//! Unit tests for F2 BM25 live FFI cutover modules (`bm25`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -7,15 +7,15 @@ use core::ptr;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
-use sift_rs::r3_bm25_ffi::kernels::{
+use sift_rs::bm25::kernels::{
     SiftHit, SiftTopK, sift_kern_bm25_init, sift_kern_bound_u8, sift_kern_topk_init,
     sift_kern_topk_push, sift_kern_topk_sort, sift_kern_topk_theta, sift_kern_ub_weight,
 };
-use sift_rs::r3_bm25_ffi::rank_search::sift_rank_next_k;
-use sift_rs::r3_bm25_ffi::seg_abi::{
+use sift_rs::bm25::rank_search::sift_rank_next_k;
+use sift_rs::bm25::seg_abi::{
     CItemPointerData, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftSegHeaderData,
 };
-use sift_rs::r3_bm25_ffi::toast_decode::sift_toast_decode;
+use sift_rs::bm25::toast_decode::sift_toast_decode;
 use sift_rs::simd_ffi::bm25_kern::SiftBm25;
 
 #[test]

@@ -21,7 +21,7 @@ use crate::bm25::{
 };
 use crate::ffi_guard;
 
-use crate::r3_bm25_ffi::host_ops::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compile};
+use crate::bm25::host_ops::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compile};
 
 #[inline]
 pub(crate) fn u32_to_qkind(k: u32) -> QKind {

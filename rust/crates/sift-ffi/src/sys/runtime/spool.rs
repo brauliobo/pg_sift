@@ -30,7 +30,7 @@ const BUDGET_MAINT_MEM: u8 = 2;
 
 /// C-ABI mirror of `SiftSpoolPool` in `src/core/spool.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSpoolPool {
     pub budget: usize,
     pub used: usize,

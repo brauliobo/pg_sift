@@ -6,7 +6,7 @@
 //! query-scoped LRU + pinned page-visibility cache (`sift_shm::vis`), and
 //! heap/sift_table tuple fetch.
 
-use crate::r3_bm25_ffi::status::status_ok;
+use crate::bm25::status::status_ok;
 use crate::st_try;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};

@@ -12,6 +12,10 @@ use crate::bm25::bitmap_api::cur_next as sift_next;
 use crate::bm25::chunk::sift_grp_tids;
 use crate::bm25::dict_api::CSiftDict;
 use crate::bm25::dict_read_api::sift_dict_scan;
+use crate::bm25::host::{
+    host_alloc_arr_checked, host_mcxt_create_checked, r3_host_mcxt_current, r3_host_mcxt_delete,
+    r3_host_mcxt_reset, r3_host_pfree,
+};
 #[cfg(not(feature = "host-embed"))]
 use crate::bm25::livebounds_api::r3_host_seg_index_nfields_pg;
 use crate::bm25::livebounds_api::{
@@ -19,30 +23,25 @@ use crate::bm25::livebounds_api::{
     r3_seg_segcache_get, r3_seg_segcache_ready, seg_live_of, seg_post_open_local,
 };
 use crate::bm25::livebounds_walk::sift_rs_doc_rank;
+use crate::bm25::liveness::{
+    sift_rs_r3_live2, sift_rs_r3_seg_live_totals, sift_rs_r3_seg_page_live,
+};
 use crate::bm25::posting_api::sift_post_cursor;
 use crate::bm25::posting_tf_api::sift_post_group_tf;
 use crate::bm25::query_api::{check_r3, copy_c_field};
-use crate::bm25::walk_driver::{SiftFieldDlOps, sift_rs_fdl_dead_sums, sift_rs_fdl_verify};
-use crate::r3_bm25_ffi::host::{
-    host_alloc_arr_checked, host_mcxt_create_checked, r3_host_mcxt_current, r3_host_mcxt_delete,
-    r3_host_mcxt_reset, r3_host_pfree,
-};
-use crate::r3_bm25_ffi::liveness::{
-    sift_rs_r3_live2, sift_rs_r3_seg_live_totals, sift_rs_r3_seg_page_live,
-};
 #[cfg(not(feature = "host-embed"))]
-use crate::r3_bm25_ffi::seg_abi::SIFT_SEGFMT_FIELDDL;
-use crate::r3_bm25_ffi::seg_abi::{
+use crate::bm25::seg_abi::SIFT_SEGFMT_FIELDDL;
+use crate::bm25::seg_abi::{
     CDocMap, CLive2, CSiftDocChunk, CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES,
     SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
 };
-use crate::r3_bm25_ffi::segment::{
+use crate::bm25::segment::{
     sift_rs_r3_docmap, sift_rs_r3_indexed, sift_rs_r3_seg_block_field_dl, sift_rs_r3_seg_docs_next,
     sift_rs_r3_seg_field_sums, sift_rs_r3_seg_nfields, sift_rs_r3_seg_page,
 };
+use crate::bm25::walk_driver::{SiftFieldDlOps, sift_rs_fdl_dead_sums, sift_rs_fdl_verify};
 
-use crate::bm25::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD};
-const SIFT_PREFIX_SEP: u8 = 0x1E;
+use crate::bm25::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_PREFIX_SEP};
 const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
 
 /// Returns number of fields of `seg`'s index (`sift_seg_index_nfields`).

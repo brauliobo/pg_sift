@@ -6,7 +6,7 @@
 //! `sift_dsm_attach` / `sift_dsm_try` orchestration live here and in
 //! `sift_shm::dsmreg`.
 
-use crate::r3_bm25_ffi::status::status_ok;
+use crate::bm25::status::status_ok;
 use crate::st_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};

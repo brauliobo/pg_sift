@@ -287,9 +287,8 @@ fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
 ///
 /// # Safety
 /// `l1`, `nib`, optional `list_restarts[..nlist_restart*24]`, and `pos_io` must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tf_list_seek(
+pub(crate) unsafe fn sift_rs_tf_list_seek(
     pos_io: *mut sift_bm25::posting::tf_ops::CTfPos,
     r: u32,
     list_restarts: *const u8,
@@ -321,8 +320,7 @@ pub unsafe extern "C" fn sift_rs_tf_list_seek(
 ///
 /// # Safety
 /// `l1` and `nib` must cover `pos.rank + n` bits and `nnib` nibbles.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_tf_check_bounds(
+pub(crate) unsafe fn sift_rs_tf_check_bounds(
     l1: *const u8,
     nib: *const u8,
     nnib: u32,
@@ -345,9 +343,8 @@ pub unsafe extern "C" fn sift_rs_tf_check_bounds(
 ///
 /// # Safety
 /// All pointers must be valid for their stated lengths.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tf_grouped_block_seek(
+pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     base: u32,
     n: u32,
     blk_rank: u32,
@@ -387,9 +384,8 @@ pub unsafe extern "C" fn sift_rs_tf_grouped_block_seek(
 ///
 /// # Safety
 /// `list_restarts[..nlist_restart*24]` and output pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_list_restart_seek(
+pub(crate) unsafe fn sift_rs_list_restart_seek(
     list_restarts: *const u8,
     nlist_restart: u32,
     tkey: u64,
@@ -450,9 +446,8 @@ pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
 ///
 /// # Safety
 /// All non-null pointers must lie within `blob[..bloblen]` or match `info`/`ng`/`nwin`/`ntf_ckpts`/`nlist_restart`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_post_check_mem(
+pub(crate) unsafe fn sift_rs_post_check_mem(
     info: *const SiftTermInfo,
     blob: *const u8,
     bloblen: usize,

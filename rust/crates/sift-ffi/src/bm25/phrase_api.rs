@@ -10,25 +10,22 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
 
 use crate::bm25::analyze::RsAnalyzer;
+use crate::bm25::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
+use crate::bm25::host::{bm25_raise, check_interrupts, r3_host_alloc, r3_host_alloc_aligned};
 use crate::bm25::query_api::{
     sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf,
 };
 use crate::bm25::query_match::{RsDoc, sift_doc_field_dl, sift_doc_ntokens};
 use crate::bm25::{SiftPosBuf, SiftQNode, SiftQuery};
 use crate::bm25_simd::SiftGrp;
-use crate::r3_bm25_ffi::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
-use crate::r3_bm25_ffi::host::{
-    bm25_raise, check_interrupts, r3_host_alloc, r3_host_alloc_aligned,
-};
 use crate::simd_ffi::bm25_kern::SiftBm25;
 
+use super::SiftCur;
 use super::pos_api::{post_positions_rs, raise_r3_if_err};
 use super::pos_driver::{sift_rs_phrase_filter_group, sift_rs_phrase_match_eval};
 use super::pos_phrase::sift_rs_posctx_rank;
-use super::{SIFT_GRP_BYTES, SiftCur};
 
-const SIFT_CUR_BUF: usize = 2 * SIFT_GRP_BYTES;
-use crate::bm25::consts::SIFT_SIMD_ALIGN;
+use crate::bm25::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 
 /// C-ABI mirror of `PosCtx` in `src/bm25/eval/int.h`.
 #[repr(C)]
@@ -66,9 +63,9 @@ struct PhrasePredCtx {
 
 use crate::bm25::posting_api::{CSiftPostingCursor, sift_post_cursor};
 
-use crate::r3_bm25_ffi::host_ops::r3_pos_text_slice;
+use crate::bm25::host_ops::r3_pos_text_slice;
 
-use crate::r3_bm25_ffi::wbind::scoring::leaf_weighed;
+use crate::bm25::wbind::scoring::leaf_weighed;
 
 unsafe fn alloc_zero_array<T>(mcxt: *mut c_void, count: usize) -> *mut T {
     let mut raw: *mut c_void = ptr::null_mut();

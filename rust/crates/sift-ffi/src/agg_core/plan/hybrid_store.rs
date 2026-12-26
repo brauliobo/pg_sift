@@ -280,7 +280,7 @@ pub(crate) fn hybrid_bind_candidates(sh: u64, bridge: u64, scored: bool) -> Resu
     } else {
         // SAFETY: `plan` and `bridge` are valid pointers.
         unsafe {
-            crate::r3_bm25_ffi::eval::sift_plan_set_tidbridge(
+            crate::bm25::eval::sift_plan_set_tidbridge(
                 plan as usize as *mut _,
                 bridge as usize as *const _,
             );

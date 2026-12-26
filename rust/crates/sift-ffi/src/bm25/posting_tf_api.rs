@@ -14,6 +14,11 @@ use crate::bm25::bitmap_api::{
 };
 use crate::bm25::bmw128::sift_post_bmw128_ub_scan;
 use crate::bm25::chunk::sift_grp_count;
+use crate::bm25::host::{
+    host_alloc_arr_checked, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
+    sift_codec_corrupt,
+};
+use crate::bm25::kernels::sift_kern;
 use crate::bm25::pos_driver::RsPosCache;
 use crate::bm25::post_stream::{
     sift_rs_ps_bmw128_ub, sift_rs_ps_group_all_tf1, sift_rs_ps_is_list, sift_rs_ps_list_seek,
@@ -31,16 +36,9 @@ use crate::bm25::posting_api::{
     r3_host_segcache_get_sr, r3_seg_segcache_ready, raise_corrupt_blob,
 };
 use crate::bm25::query_api::check_r3;
+use crate::bm25::walk_post::{sift_rs_post_bmw128_ub_params, sift_rs_post_bounds_span_plan};
 use crate::bm25::{SIFT_GROUP_SHIFT, SIFT_LIST, SiftCur};
 use crate::bm25_simd::SiftGrp;
-use crate::r3_bm25_ffi::host::{
-    host_alloc_arr_checked, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
-    sift_codec_corrupt,
-};
-use crate::r3_bm25_ffi::kernels::sift_kern;
-use crate::r3_bm25_ffi::walk_post_ffi::{
-    sift_rs_post_bmw128_ub_params, sift_rs_post_bounds_span_plan,
-};
 
 /// Computes BMW128 upper-bound score across posting ranks `[rank_lo, rank_hi)` (`sift_post_bmw128_ub`).
 ///

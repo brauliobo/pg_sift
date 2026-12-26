@@ -13,7 +13,7 @@ use sift_bm25::merge_policy::{
 
 use super::SiftSegEntry;
 
-const SIFT_SEG_DIRTY: u16 = 0x0001;
+use crate::bm25::consts::SIFT_SEG_DIRTY;
 
 /// C-ABI mirror of `SiftMergeQueue` in `src/bm25/merge/merge.h`.
 #[repr(C)]

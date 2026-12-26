@@ -16,6 +16,11 @@ use crate::bm25::query_api::{check_r3, copy_c_field};
 use crate::bm25_simd::SiftGrp;
 use crate::c_host::sift_host_limit_get;
 
+use crate::bm25::host::{
+    host_alloc_zero_checked, r3_host_alloc, r3_host_alloc_aligned, r3_host_check_interrupts,
+    rs_register_drop, sift_codec_corrupt,
+};
+use crate::bm25::kernels::sift_kern;
 use crate::bm25::pos_driver::RsPosCache;
 use crate::bm25::post_stream::{
     RsPostStream, SiftPostStreamOpenOut, SiftPostStreamOps, sift_rs_ps_clone, sift_rs_ps_drop,
@@ -25,17 +30,12 @@ use crate::bm25::post_stream::{
 };
 use crate::bm25::posting::{SiftPostSidecar, sift_rs_post_attach_parse, sift_rs_post_fmt11_bytes};
 use crate::bm25::posting_tf_api::sift_post_rewind;
-use crate::bm25::{SIFT_LIST_BLOCK, SiftCur, SiftTermInfo};
-use crate::r3_bm25_ffi::host::{
-    host_alloc_zero_checked, r3_host_alloc, r3_host_alloc_aligned, r3_host_check_interrupts,
-    rs_register_drop, sift_codec_corrupt,
-};
-use crate::r3_bm25_ffi::kernels::sift_kern;
-use crate::r3_bm25_ffi::seg_abi::CSiftStreamReader;
-use crate::r3_bm25_ffi::walk_post_ffi::{
+use crate::bm25::seg_abi::CSiftStreamReader;
+use crate::bm25::walk_post::{
     sift_rs_post_blob_len, sift_rs_post_count_blkbound, sift_rs_post_cursor_buf_size,
     sift_rs_post_stream_preferred, sift_rs_post_validate_inline,
 };
+use crate::bm25::{SIFT_LIST_BLOCK, SiftCur, SiftTermInfo};
 
 const BLOB_KEEP_MIN: i64 = 8192;
 pub(super) const BOUNDS_CACHE_MIN_NG: u32 = 64;
@@ -90,14 +90,14 @@ pub struct CSiftPostingCursor {
     pub mcxt: *mut c_void,
 }
 
-pub(super) use crate::r3_bm25_ffi::host_ops::io_ops::{
+pub(super) use crate::bm25::host_ops::io_ops::{
     r3_cur_seek_ext_try, r3_host_post_phase, r3_host_segcache_get_sr, r3_seg_segcache_ready,
 };
-use crate::r3_bm25_ffi::host_ops::io_ops::{
+use crate::bm25::host_ops::io_ops::{
     r3_host_segcache_can_keep, r3_host_segcache_has, r3_seg_sr_read, r3_seg_sr_unlock,
 };
-use crate::r3_bm25_ffi::host_ops::r3_host_mem_chunk_space;
-pub(super) use crate::r3_bm25_ffi::host_ops::stats::r3_host_post_stat;
+use crate::bm25::host_ops::r3_host_mem_chunk_space;
+pub(super) use crate::bm25::host_ops::stats::r3_host_post_stat;
 
 #[inline]
 fn blob_keep_min() -> usize {
@@ -114,7 +114,7 @@ pub(super) unsafe fn raise_corrupt_blob(info: *const SiftTermInfo) -> ! {
     copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
     drop(msg);
     // SAFETY: zero live `Drop` locals.
-    unsafe { crate::r3_bm25_ffi::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
+    unsafe { crate::bm25::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
 
 unsafe fn raise_malformed_blob(info: *const SiftTermInfo, detail: *const c_char) -> ! {
@@ -134,7 +134,7 @@ unsafe fn raise_malformed_blob(info: *const SiftTermInfo, detail: *const c_char)
         }
     }
     // SAFETY: zero live `Drop` locals.
-    unsafe { crate::r3_bm25_ffi::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
+    unsafe { crate::bm25::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
 
 unsafe fn blob_len_checked(info: *const SiftTermInfo) -> usize {

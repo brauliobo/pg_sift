@@ -4,7 +4,7 @@
 //! cross-format capability intersections (`sift_store_caps_intersect`) for
 //! partitioned tables spanning multiple storage formats.
 
-use crate::r3_bm25_ffi::status::status_ok;
+use crate::bm25::status::status_ok;
 use crate::st_try;
 pub(crate) use crate::sys::crt::host::store_host::{
     sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_mcxt_alloc,

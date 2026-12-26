@@ -19,11 +19,10 @@ use super::{
     CFullTransactionId, INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, fxid_is_valid, set_err,
     sift_r3_host_check_interrupts,
 };
-use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
+use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_LANES, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
 use crate::r3_f1_ws_ffi::scan::check_status;
 
 const SIFT_METAPAGE_BLKNO: u32 = 0;
-const SIFT_LANES: usize = 8;
 const SIFT_SEG_VALRUN: u8 = 5;
 const SIFT_PT_DIRROOT: u16 = 10;
 const SIFT_PT_DIRLEAF: u16 = 11;
