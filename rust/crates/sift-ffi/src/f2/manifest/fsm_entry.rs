@@ -26,7 +26,8 @@ use crate::f2::manifest::fsm_release_guard::{
     sift_rs_uncommitted_guard_transfer,
 };
 use crate::f2::manifest::fsm_shrink::{
-    CSiftTailShrinkResult, sift_rs_fsm_tail_pending_meta_blocks, sift_rs_fsm_tail_shrink,
+    CSiftTailShrinkResult, sift_rs_fsm_suffix_blocks, sift_rs_fsm_tail_pending_meta_blocks,
+    sift_rs_fsm_tail_shrink,
 };
 use crate::f2::manifest::pg_io::CFsmCtx;
 use crate::f2::manifest::{CSiftExtent, CSiftFsmStats, CSiftTailCoarse};
@@ -226,7 +227,8 @@ pub(crate) unsafe fn sift_fsm_rehome_lists(rel: *mut c_void, from: u32) -> u32 {
 ///
 /// # Safety
 /// `rel` must be valid.
-pub(crate) unsafe fn sift_fsm_tail_coarse(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_fsm_tail_coarse(
     rel: *mut c_void,
     hw: u32,
     nblocks: u32,
@@ -239,6 +241,26 @@ pub(crate) unsafe fn sift_fsm_tail_coarse(
         })
     };
     c
+}
+
+/// Direct C-ABI export replacing `sift_fsm_suffix_blocks`.
+///
+/// # Safety
+/// `rel` and `matured` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_fsm_suffix_blocks(
+    rel: *mut c_void,
+    nblocks: u32,
+    matured: *mut u64,
+) -> u64 {
+    let mut b = 0u64;
+    // SAFETY: delegates through `pg_rs_call`.
+    unsafe {
+        pg_rs_call(rel, |eb| {
+            sift_rs_fsm_suffix_blocks(rel, nblocks, matured, &mut b, eb)
+        })
+    };
+    b
 }
 
 /// Direct C-ABI export replacing `sift_fsm_tail_pending_meta_blocks`.

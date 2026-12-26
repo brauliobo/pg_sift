@@ -129,7 +129,8 @@ pub(crate) unsafe fn sift_fsm_queue_summarize(p: *mut u8) {
 }
 
 /// Direct C-ABI export replacing `sift_fsm_tail_enough` (`src/core/f2/fsm/shrink.c`).
-pub fn sift_fsm_tail_enough(blocks: u64, total: u32, relocated: bool) -> bool {
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_fsm_tail_enough(blocks: u64, total: u32, relocated: bool) -> bool {
     tail_enough(blocks, total, relocated)
 }
 
@@ -137,6 +138,7 @@ pub fn sift_fsm_tail_enough(blocks: u64, total: u32, relocated: bool) -> bool {
 ///
 /// # Safety
 /// `coarse` must point to a valid `SiftTailCoarse`.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_coarse_eligible(
     coarse: *const CSiftTailCoarse,
     hw: u32,

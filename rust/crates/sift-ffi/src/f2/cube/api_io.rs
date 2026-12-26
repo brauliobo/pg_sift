@@ -491,3 +491,21 @@ pub(crate) unsafe fn sift_scube_view(
         rs_void(|eb| crate::f2::cube::cube::sift_rs_f2a_scube_view(a, shape, leaf, eb));
     }
 }
+
+/// Direct C-ABI entrypoint `sift_spm_range_hits` (called from `col/f2/cube/pair_ckpt.h`).
+///
+/// # Safety
+/// `pm` must be valid per C contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_spm_range_hits(
+    pm: *const SiftScopePairMapC,
+    lo: i64,
+    hi: i64,
+) -> bool {
+    // SAFETY: delegates via `rs_out` to `pairmap::diff::sift_rs_f2a_spm_range_hits`.
+    unsafe {
+        rs_out(false, |o, eb| {
+            crate::f2::cube::pairmap::diff::sift_rs_f2a_spm_range_hits(pm, lo, hi, o, eb)
+        })
+    }
+}
