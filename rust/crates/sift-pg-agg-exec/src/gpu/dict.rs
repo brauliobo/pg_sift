@@ -22,15 +22,18 @@ use crate::vexpr::compile::sift_vexpr_compile;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 
-/// C-ABI mirror of `SiftGpuDictView` (`src/agg/gpu/dict.h`, size 24).
+use sift_pg_col::f2::gpu_plan::CSiftGpuDictView as DictView;
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftGpuDictView {
+pub struct PaddedDictView {
     pub n: u32,
     pub _pad: u32,
     pub off: *const u32,
     pub bytes: *const c_char,
 }
+
+pub use PaddedDictView as CSiftGpuDictView;
 
 /// C-ABI mirror of `SiftVkTopk` (`src/agg/vk/vk.h`, size 20).
 #[repr(C)]
@@ -48,8 +51,10 @@ pub struct CSiftVkTopk {
 /// # Safety
 /// `d` and `s` (when `len > 0`) must be valid pointers.
 pub unsafe fn sift_rs_gpu_dict_code_in(d: *const CSiftGpuDictView, s: *const u8, len: u32) -> i64 {
-    // SAFETY: `d` is valid.
-    let dv = unsafe { &*d };
+    unsafe { dict_code_in(&*d.cast::<DictView>(), s, len) }
+}
+
+unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
     let needle = if len > 0 {
         // SAFETY: `s` covers `len` readable bytes.
         unsafe { slice::from_raw_parts(s, len as usize) }
@@ -191,11 +196,7 @@ pub unsafe extern "C" fn sift_gpu_units(
                     for j in 0..((*dq).n as usize) {
                         let cmp = &(*dq).cmp[j];
                         let dv = c_try(|| (ops.dict)(p, i, cmp.slot))?;
-                        code[j] = sift_rs_gpu_dict_code_in(
-                            (&raw const dv).cast(),
-                            cmp.str_ptr.cast(),
-                            cmp.len,
-                        );
+                        code[j] = dict_code_in(&dv, cmp.str_ptr.cast(), cmp.len);
                         none |= code[j] < 0 && !cmp.ne;
                     }
                 }

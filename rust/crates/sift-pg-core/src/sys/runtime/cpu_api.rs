@@ -17,7 +17,7 @@ use sift_abi::{
 use super::spool::{sift_rs_cpu_level_from_flags, sift_rs_cpu_parse_level, sift_rs_cpu_pdep_slow};
 
 const HAVE_NEON_BOOL: bool = cfg!(target_arch = "aarch64");
-const SIFT_SIMD_TOP_C: c_int = if cfg!(target_arch = "aarch64") { 1 } else { 2 };
+pub const SIFT_SIMD_TOP_C: c_int = if cfg!(target_arch = "aarch64") { 1 } else { 2 };
 
 const SIFT_SIMD_AUTO: c_int = SIFT_SIMD_TOP_C + 1;
 

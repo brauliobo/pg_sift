@@ -420,8 +420,8 @@ pub unsafe fn sift_ht_ext(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64)
 }
 
 #[repr(C)]
-struct WideKeyHdr {
-    len: u32,
+pub(crate) struct WideKeyHdr {
+    pub(crate) len: u32,
     bytes: [u8; 0],
 }
 

@@ -123,7 +123,7 @@ pub(crate) fn with_srf_segs(
 }
 
 pub(crate) fn sql_sift_segments(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    const KINDS: [u8; 17] = [
+    const SEGMENTS_KINDS: [u8; 17] = [
         COL_I64, COL_CSTR, COL_I64, COL_I64, COL_F64, COL_I64, COL_I32, COL_I32, COL_BOOL, COL_I64,
         COL_F64, COL_I64, COL_I64, COL_I64, COL_I64, COL_I32, COL_I64,
     ];
@@ -177,7 +177,7 @@ pub(crate) fn sql_sift_segments(fcinfo: *mut c_void) -> Result<(), SiftError> {
                     vals[16] = e.ndocs.saturating_sub(live_docs);
                     nulls[9..17].fill(false);
                 }
-                pg_emit_row(fcinfo, &KINDS, &vals, &nulls)?;
+                pg_emit_row(fcinfo, &SEGMENTS_KINDS, &vals, &nulls)?;
                 if e.kind == SIFT_SEG_IMMUTABLE {
                     unsafe { r3_host_mcxt_reset(cxt) };
                 }
@@ -265,7 +265,7 @@ pub(crate) fn sql_sift_index_info(fcinfo: *mut c_void, out: *mut u64) -> Result<
         maintenance_busy(index)?
     };
     let _ = pg_op(30, 3, |c| c.p[0] = index);
-    const KINDS: [u8; 10] = [
+    const INDEX_INFO_KINDS: [u8; 10] = [
         COL_I64, COL_I64, COL_I64, COL_I64, COL_I64, COL_I32, COL_I32, COL_I64, COL_I64, COL_BOOL,
     ];
     let vals = [
@@ -282,7 +282,7 @@ pub(crate) fn sql_sift_index_info(fcinfo: *mut c_void, out: *mut u64) -> Result<
     ];
     let mut nulls = [false; 10];
     nulls[9] = in_rec;
-    let d = pg_result_row(fcinfo, &KINDS, &vals, &nulls)?;
+    let d = pg_result_row(fcinfo, &INDEX_INFO_KINDS, &vals, &nulls)?;
     unsafe { *out = d };
     Ok(())
 }
@@ -304,7 +304,7 @@ pub(crate) fn sql_sift_worker_state_dir(
     let failed_at = r.i[2];
     let in_rec = r.b[1];
     let busy = r.b[2];
-    const KINDS: [u8; 8] = [
+    const WORKER_STATE_DIR_KINDS: [u8; 8] = [
         COL_I32, COL_I32, COL_BOOL, COL_I32, COL_TS, COL_TS, COL_CSTR, COL_CSTR,
     ];
     let vals = [
@@ -327,7 +327,7 @@ pub(crate) fn sql_sift_worker_state_dir(
         failed_at == 0,
         failed_at == 0,
     ];
-    let d = pg_result_row(fcinfo, &KINDS, &vals, &nulls)?;
+    let d = pg_result_row(fcinfo, &WORKER_STATE_DIR_KINDS, &vals, &nulls)?;
     unsafe {
         *out = d;
         *isnull = false;
@@ -348,9 +348,9 @@ pub(crate) fn sql_sift_worker_history_dir(
         unsafe { *isnull = true };
         return Ok(());
     }
-    const KINDS: [u8; 4] = [COL_TS, COL_CSTR, COL_I64, COL_I64];
+    const WORKER_HISTORY_DIR_KINDS: [u8; 4] = [COL_TS, COL_CSTR, COL_I64, COL_I64];
     if r.b[1] {
-        let d = pg_result_row(fcinfo, &KINDS, &[0; 4], &[true; 4])?;
+        let d = pg_result_row(fcinfo, &WORKER_HISTORY_DIR_KINDS, &[0; 4], &[true; 4])?;
         unsafe {
             *out = d;
             *isnull = false;
@@ -360,7 +360,7 @@ pub(crate) fn sql_sift_worker_history_dir(
     let ok_at = r.i[1];
     let vals = [ok_at as u64, r.p[1] as usize as u64, r.i[2] as u64, r.u[0]];
     let nulls = [ok_at == 0, ok_at == 0, ok_at == 0, false];
-    let d = pg_result_row(fcinfo, &KINDS, &vals, &nulls)?;
+    let d = pg_result_row(fcinfo, &WORKER_HISTORY_DIR_KINDS, &vals, &nulls)?;
     unsafe {
         *out = d;
         *isnull = false;
@@ -369,7 +369,7 @@ pub(crate) fn sql_sift_worker_history_dir(
 }
 
 pub(crate) fn sql_sift_segment_postings(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    const KINDS: [u8; 10] = [
+    const SEGMENT_POSTINGS_KINDS: [u8; 10] = [
         COL_I64, COL_CSTR, COL_I64, COL_I64, COL_I64, COL_I64, COL_I64, COL_I64, COL_I64, COL_F64,
     ];
     let nulls = [false; 10];
@@ -414,7 +414,7 @@ pub(crate) fn sql_sift_segment_postings(fcinfo: *mut c_void) -> Result<(), SiftE
                     s.sidecar_bytes,
                     bpp.to_bits(),
                 ];
-                pg_emit_row(fcinfo, &KINDS, &vals, &nulls)?;
+                pg_emit_row(fcinfo, &SEGMENT_POSTINGS_KINDS, &vals, &nulls)?;
             }
             unsafe { r3_host_mcxt_reset(cxt) };
         }

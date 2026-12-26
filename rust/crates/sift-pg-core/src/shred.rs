@@ -394,12 +394,7 @@ pub unsafe extern "C" fn sift_like_fold_ascii(src: *const u8, dst: *mut u8, len:
 
 /// # Safety
 /// `nd` must be initialized; `s` valid for `len` bytes when `len > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_like_test(
-    nd: *const SiftLikeNeedle,
-    s: *const u8,
-    len: u32,
-) -> SiftLikeVerdict {
+pub unsafe fn sift_like_test(nd: *const SiftLikeNeedle, s: *const u8, len: u32) -> SiftLikeVerdict {
     if nd.is_null() {
         return SiftLikeVerdict::No;
     }
@@ -434,8 +429,7 @@ unsafe fn eq_raw_bytes(a: *const u8, b: *const u8, m: usize) -> bool {
 
 /// # Safety
 /// `lit` must be initialized; `s` valid for `len` bytes when `len > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_like_shape_holds(
+pub unsafe fn sift_like_shape_holds(
     shape: SiftLikeShape,
     lit: *const SiftLikeNeedle,
     s: *const u8,

@@ -425,13 +425,15 @@ pub unsafe fn sift_agg_winx_filters(
 unsafe fn var_numeric(fs: &CSiftWinxFunc, v: &CSiftWinxVal) -> Result<u64, SiftError> {
     // SAFETY: computes exact PostgreSQL numeric variance / stddev.
     unsafe {
-        if (v.var.num[0] | v.var.num[1] | v.var.num[2] | v.var.num[3]) == 0 {
+        if (v.var.num.w[0] | v.var.num.w[1] | v.var.num.w[2] | v.var.num.w[3]) == 0 {
             return c_try(|| int64_to_numeric(0) as usize as u64);
         }
         let num_d =
-            c_try(|| sift_agg_numeric_from_words(v.var.num.as_ptr(), 4, false, 2 * fs.scale))?
+            c_try(|| sift_agg_numeric_from_words(v.var.num.w.as_ptr(), 4, false, 2 * fs.scale))?
                 as u64;
-        let den_d = c_try(|| sift_agg_numeric_from_words(v.var.den.as_ptr(), 2, false, 0))? as u64;
+        let den_d = c_try(|| {
+            sift_agg_numeric_from_words([v.var.den.lo, v.var.den.hi].as_ptr(), 2, false, 0)
+        })? as u64;
         let quotient = c_try(|| DirectFunctionCall2Coll(numeric_div, 0, num_d, den_d))?;
         if !winx_is_stddev(fs.kind) {
             return Ok(quotient);

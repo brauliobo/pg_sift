@@ -146,7 +146,7 @@ pub const AGG_KEYS_ALL: u32 = u32::MAX;
 pub const AGG_RESET_EXPORT: u32 = 1;
 pub const AGG_RESET_RECYCLE: u32 = 2;
 pub const CMP_MAX_WORDS: usize = 32;
-pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
+pub use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 pub const SIFT_AGG_XFLAG_VATT: i32 = 3 << 12;
 pub const SIFT_AGG_XTESTS: usize = 16;
 pub const SIFT_GPU_OFF: c_int = 0;

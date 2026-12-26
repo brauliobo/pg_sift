@@ -55,79 +55,7 @@ pub unsafe extern "C" fn sift_f2_slot_getattr_single(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_f2_slot_store`.
-///
-/// # Safety
-/// All required pointers must be valid.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_slot_store(
-    slot: *mut c_void,
-    rel: *mut c_void,
-    store: *mut c_void,
-    gb: *mut c_void,
-    row: u16,
-    map: *mut c_void,
-    gm: *const c_void,
-    rowcx: *mut c_void,
-    frames: *mut *mut c_void,
-) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            crate::f2::slot_fetch::sift_rs_f2_slot_store(
-                slot, rel, store, gb, row, map, gm, rowcx, frames, eb,
-            )
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_f2_slot_store_packed`.
-///
-/// # Safety
-/// All required pointers must be valid.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_slot_store_packed(
-    slot: *mut c_void,
-    rel: *mut c_void,
-    store: *mut c_void,
-    pin: *mut c_void,
-    granule_id: u32,
-    row: u16,
-    blk: *const c_void,
-    blk_row: u32,
-    tid: u64,
-    gb: *mut c_void,
-    map: *mut c_void,
-    gm: *const c_void,
-    rowcx: *mut c_void,
-) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            crate::f2::slot_fetch::sift_rs_f2_slot_store_packed(
-                slot, rel, store, pin, granule_id, row, blk, blk_row, tid, gb, map, gm, rowcx, eb,
-            )
-        })
-    }
-}
-
 /* ---- index / point fetch ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_flush_host_pending`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_flush_host_pending(rel: *mut c_void) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_flush_host_pending(rel, out, eb)
-        })
-    }
-}
 
 /// Normalized C-ABI target for PG17/18/19 `sift_tbl_f2_index_fetch_begin`.
 ///
@@ -239,34 +167,11 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_fetch_row_version`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_tuple_fetch_row_version(
-    rel: *mut c_void,
-    tid: *const CItemPointerData,
-    snap: *mut c_void,
-    slot: *mut c_void,
-) -> bool {
-    // SAFETY: packs TID and invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let packed = item_ptr_bound_pack(*tid);
-        rs_out(rel, false, |out, eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version(
-                rel, packed, snap, slot, out, eb,
-            )
-        })
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_tbl_f2_store_locked_row`.
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_store_locked_row(
+pub unsafe fn sift_tbl_f2_store_locked_row(
     rel: *mut c_void,
     store: *mut c_void,
     loc: *mut c_void,
@@ -318,7 +223,6 @@ pub extern "C" fn sift_vac_cutoff_fx(next: CFullTransactionId, xid: u32) -> CFul
 ///
 /// # Safety
 /// `vc` and `tids` (when `ntids > 0`) must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_vacuum_dead_tids(
     vc: *mut c_void,
     tids: *const u64,

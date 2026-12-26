@@ -336,9 +336,9 @@ unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
         let n = (*sp).nparts.max(1);
         let mut str_mode = false;
         let bgt = sift_mem_raw_bytes(if (*sp).rows {
-            SIFT_BUDGET_WORK_MEM as i32
+            SIFT_BUDGET_WORK_MEM
         } else {
-            SIFT_BUDGET_HASH_MEM as i32
+            SIFT_BUDGET_HASH_MEM
         });
         for k in 0..n {
             let ops = sift_store_ops_for_oid(

@@ -26,7 +26,7 @@ use crate::spill::rows::sift_rs_group_rows_stats as group_rows_stats;
 
 #[inline]
 unsafe fn set_bytes(set: &CAggSet) -> u64 {
-    let tlht: *const CSiftTwoLevelHT = set.tlht;
+    let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
     if !tlht.is_null() {
         // SAFETY: `tlht` is a valid `CSiftTwoLevelHT`.
         unsafe { sift_tlht_bytes(tlht) }
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_rs_group_tlht_next_slot(
     // SAFETY: caller guarantees `set_raw` and `set->tlht` are valid.
     let (set, tlht) = unsafe {
         let set = &mut *set_raw.cast::<CAggSet>();
-        let tlht = &*set.tlht;
+        let tlht = &*set.tlht.cast::<CSiftTwoLevelHT>();
         (set, tlht)
     };
     let mut bucket = set.tlht_bucket;

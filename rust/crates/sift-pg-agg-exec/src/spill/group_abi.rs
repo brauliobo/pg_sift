@@ -44,13 +44,13 @@ pub use crate::abi::vec::SIFT_HT_MAX_LOAD_DEN;
 pub use crate::abi::vec::SIFT_HT_MAX_LOAD_NUM;
 pub use crate::consts::SIFT_HT_MIN_SLOTS;
 pub const SIFT_SPILL_LOCAL_CAP: u64 = 4096;
-pub use crate::consts::SIFT_TWOLEVEL_BUCKETS;
-pub use crate::consts::SIFT_TWOLEVEL_THRESHOLD;
-pub const SIFT_MEM_MIN_QUERY_BYTES: u64 = 262_144;
 pub use crate::consts::MAX_ALLOC_SIZE;
 pub use crate::consts::SIFT_AGG_MAX_KEYS;
 pub use crate::consts::SIFT_PACK_MAX_KEYS;
 pub use crate::consts::SIFT_REC_OWN;
+pub use crate::consts::SIFT_TWOLEVEL_BUCKETS;
+pub use crate::consts::SIFT_TWOLEVEL_THRESHOLD;
+pub use sift_pg_base::abi::consts::SIFT_MEM_MIN_QUERY_BYTES;
 pub const OWN_HDR: usize = 24;
 pub use crate::consts::SIFT_TSLOT_INLINE;
 pub const TSLOT_SAME_SHIFT: u32 = 1;
@@ -644,7 +644,7 @@ pub unsafe fn spill_local_cap(g: *const c_void) -> u32 {
         } else {
             avail / active / 4
         };
-        let floor = if (active == 1 && avail < SIFT_MEM_MIN_QUERY_BYTES)
+        let floor = if (active == 1 && avail < SIFT_MEM_MIN_QUERY_BYTES as u64)
             || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP
         {
             SIFT_SPILL_LOCAL_CAP

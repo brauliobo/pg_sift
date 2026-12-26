@@ -19,7 +19,8 @@ use crate::abi::vec::CSiftBatchSel;
 use crate::filter::eval::{CSiftClause, sift_clause_eval};
 use crate::shared::exec_abi_vec::CSiftVec;
 
-use crate::abi::agg::{CSiftAggCall, CSiftAggGroup};
+use crate::abi::agg::CSiftAggGroup;
+use crate::abi::spec::CSiftAggCall;
 use crate::common::{spec_fvec, spec_nvec};
 use crate::consts::SIFT_AGG_MAX_DERIVE;
 

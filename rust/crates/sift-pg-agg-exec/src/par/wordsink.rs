@@ -13,13 +13,14 @@ use crate::c_host::sift_host_limit_get;
 use crate::par::group_key::{CSiftParGroupSpec, CSiftStrRef};
 use crate::shared::exec_abi_vec::CSiftVec;
 
-use crate::abi::agg::{CSiftAggCol, CSiftAggSpec};
+use crate::abi::spec::CSiftAggSpec;
 use crate::common::{agg_class_of_oid, vec_is_valid};
 use crate::consts::{
     INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR,
     SAGG_SUM,
 };
 use crate::par::group::CSiftParGroupBatch;
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 
 const SIGN_FLIP: u64 = 1u64 << 63;
 const NULL_WORD: u64 = u64::MAX;

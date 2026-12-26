@@ -78,23 +78,25 @@ pub struct CSiftAggBatch {
     pub raises: *const *const u64,
 }
 
-/// C-ABI mirror of `SiftAggSource` (size 48).
+pub trait BatchAbi {
+    type Callback<F: Copy + core::fmt::Debug>: Copy + core::fmt::Debug;
+    type Datum;
+}
+
+impl BatchAbi for CSiftAggBatch {
+    type Callback<F: Copy + core::fmt::Debug> = Option<F>;
+    type Datum = u64;
+}
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftAggSource {
-    pub next: Option<unsafe extern "C" fn(*mut CSiftAggSource, *mut CSiftAggBatch) -> bool>,
-    pub skip: Option<unsafe extern "C" fn(*mut CSiftAggSource, *const i64, *const bool)>,
-    pub fetch: Option<
-        unsafe extern "C" fn(
-            *mut CSiftAggSource,
-            u64,
-            *const i16,
-            i32,
-            *mut u64,
-            *mut bool,
-        ) -> bool,
+pub struct CSiftAggSource<B: BatchAbi = CSiftAggBatch> {
+    pub next: B::Callback<unsafe extern "C" fn(*mut Self, *mut B) -> bool>,
+    pub skip: Option<unsafe extern "C" fn(*mut Self, *const i64, *const bool)>,
+    pub fetch: B::Callback<
+        unsafe extern "C" fn(*mut Self, u64, *const i16, i32, *mut B::Datum, *mut bool) -> bool,
     >,
-    pub close: Option<unsafe extern "C" fn(*mut CSiftAggSource)>,
+    pub close: B::Callback<unsafe extern "C" fn(*mut Self)>,
     pub _pad: [u64; 2],
 }
 

@@ -29,7 +29,6 @@ pub const SIFT_SEL_SLACK: usize = 8;
 pub type SiftAggDistPutFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32);
 pub type SiftAggDistFusedPutFn =
     unsafe extern "C" fn(*mut c_void, u32, u32, *const CSiftAggSlot64, u64, u64);
-pub type SiftAggRowPrepareFn = unsafe extern "C" fn(*mut c_void);
 
 pub use crate::abi::vec::CSiftRadixShape;
 
@@ -121,7 +120,7 @@ pub struct CAggSet {
     pub dstate: CAggDistState,
     pub it: *mut c_void,
     pub out: *const CSiftSaltedHT,
-    pub cmp: *mut c_void,
+    pub cmp: *mut crate::group::cmp::CSiftCompact,
     pub cmp_off: bool,
     pub lock: CSiftLockSet,
     pub frozen: bool,
@@ -232,7 +231,7 @@ pub struct CSiftAggGroup {
     pub bulk: *mut c_void,
     pub frozen: bool,
     pub rows: *mut c_void,
-    pub row_prepare: Option<SiftAggRowPrepareFn>,
+    pub row_prepare: *const c_void,
     pub row_prepare_arg: *mut c_void,
 }
 

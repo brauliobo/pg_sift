@@ -174,7 +174,7 @@ pub const F1_OPT_META: [(c_int, usize, c_int, u32); 17] = [
 
 /* ---- Common leaf op codes (1..199, handled in src/host_pg/table_f1_pg.c) ---- */
 
-pub const OP_OWNER_SQL: u32 = 1;
+pub const F2_OWNER_SQL: u32 = 1;
 pub const OP_SYSCAT: u32 = 4;
 pub const OP_DERIVED: u32 = 5;
 pub const OP_AST: u32 = 6;

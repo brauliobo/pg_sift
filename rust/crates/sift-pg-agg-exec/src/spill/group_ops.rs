@@ -435,7 +435,7 @@ unsafe fn arena_full(g: *const c_void) -> bool {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let limit = sift_r3_sp_arena_limit();
-        if limit < MAX_ALLOC_SIZE / 2 {
+        if limit < MAX_ALLOC_SIZE as u64 / 2 {
             let nsets: i32 = rd(g, G_NSETS);
             for s in 0..nsets {
                 let set = set_at(g, s);

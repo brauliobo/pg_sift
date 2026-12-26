@@ -357,7 +357,7 @@ unsafe fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
             sift_agg_arm_priced(c"topn".as_ptr(), total, norm);
             sift_agg_arm_refused_by(
                 c"topn".as_ptr(),
-                AGG_REFUSE_COST as u32,
+                AGG_REFUSE_COST,
                 c"the normal plan with the LIMIT reads fewer rows".as_ptr(),
             );
         })?;
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
                 c_try(|| {
                     sift_agg_refuse(
                         c"topn".as_ptr(),
-                        AGG_REFUSE_NO_SOURCE,
+                        AGG_REFUSE_NO_SOURCE as i32,
                         ptr::null(),
                         0.0,
                         -1.0,

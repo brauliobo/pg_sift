@@ -596,7 +596,7 @@ pub unsafe fn cdi_plan_try(
             if (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov {
                 let c = &mut plan.cols[nc as usize];
                 c.attnum = a as i16;
-                c.kind = unsafe { *store.kinds.add(lf as usize) };
+                c.kind = unsafe { *store.kinds.add(lf as usize) } as u32;
                 c.cell = cell;
                 c.key_absent = false;
                 c.group_replace = false;

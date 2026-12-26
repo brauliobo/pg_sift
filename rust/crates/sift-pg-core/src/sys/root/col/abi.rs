@@ -126,9 +126,9 @@ impl SiftColValue {
 /// C-ABI `SiftColPred` (`src/col/api/source.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct SiftColPred {
+pub struct SiftColPred<Op = c_int> {
     pub col: c_int,
-    pub op: c_int,
+    pub op: Op,
     pub nvals: c_int,
     pub vals: *const SiftColValue,
     pub collid: u32,

@@ -580,7 +580,7 @@ pub unsafe fn par_quals_of(
                 if c_try(|| {
                     sift_text_qual_of(
                         cl,
-                        SIFT_AGG_BQ_RELID as u32,
+                        SIFT_AGG_BQ_RELID,
                         (*q).text.as_mut_ptr().cast(),
                         (&raw mut v_ptr).cast(),
                     )
@@ -646,7 +646,7 @@ pub unsafe fn par_quals_of(
                     let ctype = cf[0] as u32;
                     let cisnull = cf[1] != 0;
                     let cval = cf[2];
-                    if varno != SIFT_AGG_BQ_RELID
+                    if varno != SIFT_AGG_BQ_RELID as i32
                         || vatt <= 0
                         || vatt >= SIFT_AGG_IXPR_VATT
                         || cisnull

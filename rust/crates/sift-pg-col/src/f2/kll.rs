@@ -165,7 +165,6 @@ use crate::{
     host::f2_store::sift_r3_kll_resolve_index_col,
 };
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_kll_type_ok(typid: u32) -> bool {
     matches!(
         typid,
@@ -383,7 +382,6 @@ pub unsafe fn sift_rs_f2_kll_begin(
 
 /// # Safety
 /// `b` must be a valid `SiftF2KllBuild` created by `sift_f2_kll_begin`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
     if b.is_null() {
         return;
@@ -449,7 +447,6 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
 ///
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_kll_add_granule`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_add_granule(
     b: *mut CSiftF2KllBuild,
     v: *const CGranuleView,
@@ -608,7 +605,6 @@ pub unsafe fn kll_load_impl(
 ///
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_kll_load`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_load(
     rel: *mut c_void,
     part: *const c_void,
@@ -642,7 +638,6 @@ pub unsafe fn sift_rs_f2_kll_load(
 
 /// # Safety
 /// `sec` and `dst` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_merge_col(
     sec: *const CSiftF2KllSec,
     col: u16,
@@ -662,25 +657,6 @@ pub unsafe extern "C" fn sift_f2_kll_merge_col(
             &mut len,
             &mut n,
         ) && sift_kll_merge_wire(dst, blob, len)
-    }
-}
-
-/// Direct C-ABI entrypoint replacing `sift_f2_kll_merge_part`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_kll_merge_part`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_kll_merge_part(
-    b: *mut CSiftF2KllBuild,
-    rel: *mut c_void,
-    part: *const c_void,
-    desc: *const CPartDesc,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::pg_rs_call_out(rel, false, |ok, eb| {
-            sift_rs_f2_kll_merge_part(b, rel, part, desc, ok, eb)
-        })
     }
 }
 

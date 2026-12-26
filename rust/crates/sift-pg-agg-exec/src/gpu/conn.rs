@@ -439,7 +439,7 @@ unsafe fn remote_run_impl(
     };
     unsafe {
         sift_gpu_wire_layout(&mut (*s).job, job);
-        if (*s).job.wire_bytes > MAX_ALLOC_SIZE {
+        if (*s).job.wire_bytes > MAX_ALLOC_SIZE as u64 {
             write_cstr(
                 c.error.as_mut_ptr(),
                 c.error.len(),

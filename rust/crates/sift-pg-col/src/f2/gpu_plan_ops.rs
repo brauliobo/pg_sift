@@ -180,8 +180,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
 ///
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_gpu_f2_plan`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_f2_plan(
+pub unsafe fn sift_gpu_f2_plan(
     q: *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftGpuPlan {
@@ -200,8 +199,7 @@ pub unsafe extern "C" fn sift_gpu_f2_plan(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_gpu_f2_load`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_f2_load(
+pub unsafe fn sift_gpu_f2_load(
     p: *mut CSiftGpuPlan,
     g0: u32,
     gmax: u32,

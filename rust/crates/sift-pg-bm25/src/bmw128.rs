@@ -48,10 +48,7 @@ pub unsafe extern "C" fn sift_post_bmw128_ub_scan(
 // BND2 live-bounds helpers (`sift-bm25::segment::live`)
 // ============================================================================
 
-#[cfg(feature = "sb-shift-3")]
-const LIVE2_BLKS_PER_SB: usize = 1;
-#[cfg(not(feature = "sb-shift-3"))]
-const LIVE2_BLKS_PER_SB: usize = 16;
+use crate::consts::SIFT_BLKS_PER_SB as LIVE2_BLKS_PER_SB;
 
 /// C-ABI mirror of `SiftLive2BoundEntry` in `src/core/f1/page.h`.
 #[repr(C)]

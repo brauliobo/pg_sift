@@ -264,10 +264,10 @@ pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<
             }
         }
         let due = open_buffer_due(index, true)?;
-        const KINDS: [u8; 4] = [COL_I64, COL_I64, COL_BOOL, COL_I32];
+        const SQL_TEST_WBUF_READS_KINDS: [u8; 4] = [COL_I64, COL_I64, COL_BOOL, COL_I32];
         pg_result_row(
             fcinfo,
-            &KINDS,
+            &SQL_TEST_WBUF_READS_KINDS,
             &[decoded, ndocs_out, u64::from(due), fmt as u64],
             &[false; 4],
         )
@@ -389,11 +389,11 @@ pub(crate) fn sql_test_read_stats(fcinfo: *mut c_void) -> Result<(), SiftError> 
             c"preagg_rollup_priced",
             c"preagg_rollup_priced_pages",
         ];
-        const KINDS: [u8; 2] = [COL_CSTR, COL_I64];
+        const SQL_TEST_READ_STATS_KINDS: [u8; 2] = [COL_CSTR, COL_I64];
         for (i, name) in EXT_NAMES.iter().enumerate() {
             pg_emit_row(
                 fcinfo,
-                &KINDS,
+                &SQL_TEST_READ_STATS_KINDS,
                 &[name.as_ptr() as usize as u64, ext[i]],
                 &[false; 2],
             )?;
@@ -401,7 +401,7 @@ pub(crate) fn sql_test_read_stats(fcinfo: *mut c_void) -> Result<(), SiftError> 
         for (k, v) in rs_vals {
             pg_emit_row(
                 fcinfo,
-                &KINDS,
+                &SQL_TEST_READ_STATS_KINDS,
                 &[k.as_ptr() as usize as u64, v],
                 &[false; 2],
             )?;
@@ -499,7 +499,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
                     ip_posid: 0,
                 };
                 let mut sc = 0.0f32;
-                const KINDS: [u8; 2] = [COL_RAW, COL_F32];
+                const SQL_TEST_BRIDGE_SEARCH_KINDS: [u8; 2] = [COL_RAW, COL_F32];
                 loop {
                     if k > 0 && nret >= k {
                         break;
@@ -515,7 +515,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
                     unsafe { r3_host_mcxt_switch(old) };
                     let er = pg_emit_row(
                         fcinfo,
-                        &KINDS,
+                        &SQL_TEST_BRIDGE_SEARCH_KINDS,
                         &[(&raw const tid) as usize as u64, u64::from(sc.to_bits())],
                         &[false; 2],
                     );

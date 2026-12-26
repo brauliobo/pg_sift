@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use sift_pg_base::abi::consts::INDEX_MAX_KEYS;
 use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 
-pub const SIFT_AGG_MAX_MASKS: usize = 16;
+pub use crate::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 
 /// C-ABI mirror of `SiftAggInMask` (`src/agg/batch_source.h`).
 #[repr(C)]

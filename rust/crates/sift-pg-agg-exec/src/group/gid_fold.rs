@@ -446,7 +446,7 @@ pub unsafe fn gid_sum_i128(
 
 #[inline]
 pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) -> *mut u8 {
-    let tlht: *const CSiftTwoLevelHT = set.tlht;
+    let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
     if !tlht.is_null() {
         // SAFETY: `tlht` is a valid `CSiftTwoLevelHT`.
         let t = unsafe { &*tlht };

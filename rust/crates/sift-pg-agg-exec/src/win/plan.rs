@@ -847,8 +847,8 @@ pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
     unsafe {
         run_ffi(err, || {
             let priv_: *const c_void = u64_p(node_fields(16, best)?[5]);
-            let quals = if list_len(priv_) > PRIV_QUALS {
-                list_nth_ptr(priv_, PRIV_QUALS)
+            let quals = if list_len(priv_) > WIN_PRIV_QUALS {
+                list_nth_ptr(priv_, WIN_PRIV_QUALS)
             } else {
                 ptr::null_mut()
             };

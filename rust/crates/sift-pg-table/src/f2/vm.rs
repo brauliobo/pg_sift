@@ -572,8 +572,7 @@ pub extern "C" fn sift_vm_horizon_xid(fx: CFullTransactionId, next: CFullTransac
 ///
 /// # Safety
 /// `rel` and `seen` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_orphan_prep(
+pub unsafe fn sift_tbl_vm_orphan_prep(
     rel: *mut c_void,
     oldest: CFullTransactionId,
     seen: *mut c_void,
@@ -626,8 +625,7 @@ pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_reaped(
 ///
 /// # Safety
 /// `prep` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_complete(prep: *const c_void) -> bool {
+pub unsafe fn sift_tbl_vm_orphan_prep_complete(prep: *const c_void) -> bool {
     if prep.is_null() {
         return false;
     }
@@ -639,8 +637,7 @@ pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_complete(prep: *const c_void) -
 ///
 /// # Safety
 /// `prep` may be null or allocated by `sift_tbl_vm_orphan_prep`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_free(prep: *mut c_void) {
+pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut c_void) {
     if !prep.is_null() {
         // SAFETY: `prep` was created via `Box::into_raw` in `sift_tbl_vm_orphan_prep`.
         let _ = unsafe { Box::from_raw(prep.cast::<VmOrphanPrep>()) };
@@ -651,9 +648,8 @@ pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_free(prep: *mut c_void) {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_tbl_vm_vacuum_opts(
+pub unsafe fn sift_tbl_vm_vacuum_opts(
     rel: *mut c_void,
     oldest: CFullTransactionId,
     freeze: CFullTransactionId,

@@ -474,8 +474,7 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
 
 /// # Safety
 /// `dst` must be initialized; `blob` must be valid for `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_kll_merge_wire(dst: *mut SiftKll, blob: *const u8, len: u32) -> bool {
+pub unsafe fn sift_kll_merge_wire(dst: *mut SiftKll, blob: *const u8, len: u32) -> bool {
     if dst.is_null() {
         return false;
     }
@@ -492,7 +491,6 @@ pub unsafe extern "C" fn sift_kll_merge_wire(dst: *mut SiftKll, blob: *const u8,
     true
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_kll_dirty_ok(rows: u64, dirty: u64, ppm: u32) -> bool {
+pub fn sift_kll_dirty_ok(rows: u64, dirty: u64, ppm: u32) -> bool {
     dirty_ok(rows, dirty, ppm)
 }

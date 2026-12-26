@@ -9,22 +9,22 @@ use core::mem::{align_of, offset_of, size_of};
 use sift_abi::HostMemCtx;
 
 use crate::abi::vec::CSiftI128;
-use crate::abi::vec::{CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT, CSiftTwoLevelHT};
-use crate::group::cmp::{CSiftArena, CSiftCompact, CSiftPackSpec};
+use crate::group::cmp::CSiftArena;
 
 use crate::abi::vec::CSiftGranuleDict;
-use crate::consts::{SIFT_AGG_MAX_DERIVE, SIFT_AGG_MAX_KEYS};
-use crate::group::fast::CSiftInlineKey16;
+use crate::consts::SIFT_AGG_MAX_KEYS;
 
 pub use crate::consts::SIFT_AGG_ELSE_BYTES;
 pub use crate::consts::SIFT_AGG_MAX_CASE;
 pub use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 pub use sift_pg_base::abi::consts::SIFT_PAR_MAX_THREADS;
 
-/// C-ABI mirror of `SiftAggCol` (`src/agg/engine.h`, size 44).
+pub type CSiftAggCall = crate::abi::spec::CSiftAggCall<ScopeKey>;
+pub type CSiftAggSpec = crate::abi::spec::CSiftAggSpec<*const ScopeKey, ScopeKey>;
+pub use ScopeKey as CSiftAggCol;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftAggCol {
+pub struct ScopeKey {
     pub attno: i32,
     pub typid: u32,
     pub scale: i32,
@@ -41,22 +41,6 @@ pub struct CSiftAggCol {
     pub collid: u32,
 }
 
-/// C-ABI mirror of `SiftAggCall` (`src/agg/engine.h`, size 424).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggCall {
-    pub kind: u32,
-    pub arg: CSiftAggCol,
-    pub arg2: CSiftAggCol,
-    pub nxcols: i32,
-    pub xcol: [CSiftAggCol; 7],
-    pub fclause: i32,
-    pub dist_fuse_key: i16,
-    pub _pad0: u16,
-    pub restype: u32,
-    pub sep: *const c_void,
-}
-
 /// C-ABI mirror of `SiftAggFunc` (`src/agg/engine.h`, size 132).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -67,109 +51,11 @@ pub struct CSiftAggFunc {
 
 pub use crate::abi::spec::CSiftAggBin;
 
-/// C-ABI mirror of `SiftAggDerive` (`src/agg/engine.h`, size 296).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggDerive {
-    pub kind: u32,
-    pub src: CSiftAggCol,
-    pub aux: i64,
-    pub ncond: i32,
-    pub cond: [CSiftAggCol; SIFT_AGG_MAX_CASE],
-    pub _pad0: u32,
-    pub cval: [i64; SIFT_AGG_MAX_CASE],
-    pub else_len: i32,
-    pub else_bytes: [u8; SIFT_AGG_ELSE_BYTES],
-    pub utf8: bool,
-    pub _pad1: [u8; 7],
-}
-
-/// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`, size 26552).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftAggSpec {
-    pub _pad0: [u8; 20],
-    pub is_table: bool,
-    pub _pad1: [u8; 3],
-    pub nparts: i32,
-    pub _pad2: [u8; 76],
-    pub nkeys: i32,
-    pub _pad3: u32,
-    pub key: *const CSiftAggCol,
-    pub naggs: i32,
-    pub _pad4: u32,
-    pub agg: *const CSiftAggCall,
-    pub nsets: i32,
-    pub _pad5: u32,
-    pub set_mask: *const u32,
-    pub nfuncs: i32,
-    pub _pad6: u32,
-    pub func: *const CSiftAggFunc,
-    pub _pad7: [u8; 16],
-    pub nfilters: i32,
-    pub _pad8: [u8; 12],
-    pub nfcols: i32,
-    pub _pad9: [u8; 5632],
-    pub nbins: i32,
-    pub bin: [CSiftAggBin; SIFT_AGG_MAX_KEYS],
-    pub _pad10: [u8; 16],
-    pub jsonqual: *const c_void,
-    pub vqual: *const c_void,
-    pub _pad11: [u8; 16],
-    pub text_indexoid: u32,
-    pub _pad12: [u8; 20],
-    pub nderive: i32,
-    pub _pad13: u32,
-    pub derive: [CSiftAggDerive; SIFT_AGG_MAX_DERIVE],
-    pub affine: bool,
-    pub _pad14: [u8; 135],
-    pub rows: bool,
-    pub _pad15: [u8; 3],
-    pub groups_est: u32,
-    pub topk: u32,
-    pub _pad16: [u8; 484],
-    pub lock_k: u32,
-    pub _pad17: [u8; 28],
-}
+pub use crate::vexpr::expr_str::CSiftAggDerive;
 
 pub use crate::group::abi::CAggDistState;
 
-/// C-ABI mirror of `AggSet` (`src/agg/group/int.h`, size 2616).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CAggSet {
-    pub owner: *mut CSiftAggGroup,
-    pub mask: u32,
-    pub nk: i32,
-    pub kidx: [i32; SIFT_AGG_MAX_KEYS],
-    pub wide: bool,
-    pub packed: bool,
-    pub _pad0: [u8; 2],
-    pub pack: CSiftPackSpec,
-    pub _pad1: u32,
-    pub ht: CSiftSaltedHT,
-    pub tlht: *mut CSiftTwoLevelHT,
-    pub tlht_bucket: u32,
-    pub _pad2: u32,
-    pub plain: *mut CAggAcc,
-    pub plain_row: bool,
-    pub _pad3: [u8; 7],
-    pub emit_at: u64,
-    pub emitted: bool,
-    pub _pad4: [u8; 7],
-    pub shape: CSiftRadixShape,
-    pub spill: *mut c_void,
-    pub dstate: CAggDistState,
-    pub it: *mut c_void,
-    pub out: *const CSiftSaltedHT,
-    pub cmp: *mut CSiftCompact,
-    pub cmp_off: bool,
-    pub _pad5: [u8; 2057],
-    pub last_ng: u16,
-    pub last_n: u16,
-    pub gid_skip: u8,
-    pub _pad6: u8,
-}
+pub use crate::group::abi::CAggSet;
 
 /// C-ABI mirror of `SiftTextArena` (`src/agg/group/ext.h`, size 24).
 #[repr(C)]
@@ -180,82 +66,7 @@ pub struct CSiftTextArena {
     pub cap: u64,
 }
 
-/// C-ABI mirror of `SiftAggGroup` (`src/agg/group/int.h`, size 71224).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftAggGroup {
-    pub spec: *const CSiftAggSpec,
-    pub gkeys: *mut c_void,
-    pub codes_in_flight: bool,
-    pub merge_cells: bool,
-    pub _pad0: [u8; 6],
-    pub cx: *mut HostMemCtx,
-    pub nsets: i32,
-    pub _pad1: u32,
-    pub set: *mut CAggSet,
-    pub fold: i32,
-    pub fold_off: bool,
-    pub fold_owed: bool,
-    pub _pad2: [u8; 2],
-    pub cur: i32,
-    pub stride: u32,
-    pub off: *mut u32,
-    pub dist_off: u32,
-    pub ndist: i32,
-    pub _pad3: [u8; 24],
-    pub dist_count_pieces: u64,
-    pub dist_done: bool,
-    pub _pad4: [u8; 7],
-    pub dslot: *mut i32,
-    pub _pad5: [u8; 32],
-    pub dist_budget: u64,
-    pub dist_peak_bytes: u64,
-    pub dist_spill_puts: u64,
-    pub dist_spill_bytes: u64,
-    pub dist_spill_parts: u64,
-    pub peak_bytes: u64,
-    pub budget: u64,
-    pub local_budget: CSiftAggBudget,
-    pub exec_budget: *mut CSiftAggBudget,
-    pub tracked_group: u64,
-    pub tracked_dist: u64,
-    pub _pad6: [u8; 120],
-    pub spilled: bool,
-    pub may_overflow: bool,
-    pub spill_overflow: bool,
-    pub merge_raises: bool,
-    pub used_twolevel: bool,
-    pub own_recs: bool,
-    pub _pad7: [u8; 2],
-    pub kbuf: CSiftHugeBytes,
-    pub _pad8: [u8; 88],
-    pub dist_put: *const c_void,
-    pub _pad9: [u8; 40],
-    pub nfilters: i32,
-    pub _pad10: u32,
-    pub clause: *mut c_void,
-    pub fmasks: *mut c_void,
-    pub filter_cached: bool,
-    pub filter_sliced: bool,
-    pub filter_n_raw: u16,
-    pub _pad11: u32,
-    pub filter_mask: [u64; 32],
-    pub filter_all_true: u64,
-    pub filters_active: bool,
-    pub _pad12: [u8; 7],
-    pub dclause: [u64; SIFT_AGG_MAX_DERIVE],
-    pub sel: [u16; 2056],
-    pub hash: [u64; 2048],
-    pub ikey: [CSiftInlineKey16; 2048],
-    pub slots: [*mut CSiftAggSlot64; 2048],
-    pub _pad13: [u8; 32],
-    pub tx: CSiftTextArena,
-    pub r#gen: *mut c_void,
-    pub bulk: *mut c_void,
-    pub _pad14: [u8; 16],
-    pub row_prepare: *const c_void,
-    pub row_prepare_arg: *mut c_void,
-}
+pub use crate::group::abi::CSiftAggGroup;
 
 pub type MaskAndFn = unsafe extern "C" fn(*mut u64, *const u64, *const u64, u16) -> u16;
 pub type MaskToSel16Fn = unsafe extern "C" fn(*mut u16, *const u64, u16) -> u16;

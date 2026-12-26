@@ -14,9 +14,10 @@ use sift_agg_vexpr::ast_host::PgAstHost;
 use sift_agg_vexpr::lateral_keys_ops::LateralKeysHost;
 use sift_host::SiftError;
 
-use crate::abi::agg::{CAggAcc, CSiftAggSpec};
+use crate::abi::agg::CAggAcc;
 use crate::abi::core_args::{CB_DU_STATS_PTR, SiftCoreBArgs, cb_core};
 use crate::abi::spec::CSiftAggCall;
+use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{SVEC_BOOL, SVEC_I32};
 use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::consts::*;

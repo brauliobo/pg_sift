@@ -61,12 +61,12 @@ const OP_REL_INDEX_LIST: i32 = 12;
 const OP_JOURNAL_CAND_CHECK: i32 = 13;
 const OP_JOURNAL_CAND_RANK: i32 = 14;
 const OP_JOURNAL_CLOSE: i32 = 15;
-const OP_IS_BINARY_UPGRADE: i32 = 16;
+const MAKE_IS_BINARY_UPGRADE: i32 = 16;
 const OP_ALTER_CHECK: i32 = 17;
 
 fn sm_is_binary_upgrade() -> Result<bool, SiftError> {
     let mut c = CpgCall::default();
-    cpg_call(sift_cpg_sm_op, OP_IS_BINARY_UPGRADE, &mut c)?;
+    cpg_call(sift_cpg_sm_op, MAKE_IS_BINARY_UPGRADE, &mut c)?;
     Ok(c.b[0])
 }
 

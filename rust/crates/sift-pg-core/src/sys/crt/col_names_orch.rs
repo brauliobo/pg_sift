@@ -187,8 +187,7 @@ unsafe fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
 
 /// # Safety
 /// All pointers must be valid for their lengths and callbacks valid for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_names_rewrite_connect(
+pub unsafe fn sift_rs_names_rewrite_connect(
     mcxt: *mut HostMemCtx,
     automatic: bool,
     items: *const CConnItem,
@@ -231,8 +230,7 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_connect(
 
 /// # Safety
 /// All pointers must be valid for their lengths and callbacks valid for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_names_rewrite_scope(
+pub unsafe fn sift_rs_names_rewrite_scope(
     mcxt: *mut HostMemCtx,
     items: *const CScopeItem,
     n: c_int,
@@ -278,8 +276,7 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_scope(
 
 /// # Safety
 /// All pointers must be valid for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_names_rewrite_pairs(
+pub unsafe fn sift_rs_names_rewrite_pairs(
     mcxt: *mut HostMemCtx,
     rel: *const CScopeRel,
     has_joined: bool,
@@ -311,8 +308,7 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_pairs(
 
 /// # Safety
 /// All pointers must be valid for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_names_rewrite_list_lookup(
+pub unsafe fn sift_rs_names_rewrite_list_lookup(
     mcxt: *mut HostMemCtx,
     item: *const CListLookupItem,
     host: u32,

@@ -16,18 +16,20 @@ use crate::abi::vec::CSiftBatchSel;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::win::tseries::sift_datebin_row;
 
-use crate::abi::agg::{CSiftAggBin, CSiftAggCol, CSiftAggSpec};
+use crate::abi::agg::CSiftAggBin;
+use crate::abi::spec::CSiftAggSpec;
 use crate::common::{agg_class_of_oid, int_width_of_oid, vec_int_at, vec_is_valid};
 use crate::consts::{
     SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX,
     SAGG_MIN, SAGG_SUM,
 };
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 
 const SWEEP_ACTIVE: usize = 64;
 const SWEEP_FAR: f64 = 1e30;
 const SIFT_PACK_MAX_BYTES: u32 = 12;
 use crate::consts::SIFT_PACK_MAX_KEYS;
-pub const SDB_OK: u32 = 0;
+pub use crate::shared::plan_consts::SDB_OK;
 
 /// C-ABI mirror of `SiftAggSweepLead` (`src/agg/sweep.h`, size 40).
 #[repr(C)]
@@ -45,12 +47,12 @@ pub struct CSiftAggSweepLead {
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-struct Place {
+struct SweepPlace {
     tier: u8,
     u: u64,
 }
 
-impl Place {
+impl SweepPlace {
     #[inline]
     fn cmp_place(self, other: Self) -> core::cmp::Ordering {
         self.tier
@@ -79,7 +81,7 @@ struct SweepUnit {
     rows: u32,
     lrows: u32,
     exact: bool,
-    lo: Place,
+    lo: SweepPlace,
     dlo: f64,
     dhi: f64,
     llo: f64,
@@ -99,7 +101,7 @@ pub struct RsSweepPlan {
     desc: bool,
     nulls_first: bool,
     units: Vec<SweepUnit>,
-    front: Vec<Place>,
+    front: Vec<SweepPlace>,
     read: usize,
     total_rows: f64,
     inexact_rows: u32,
@@ -110,24 +112,24 @@ pub struct RsSweepPlan {
 
 impl RsSweepPlan {
     #[inline]
-    fn value_place(&self, v: i64) -> Place {
+    fn value_place(&self, v: i64) -> SweepPlace {
         let u = (v as u64) ^ (1u64 << 63);
-        Place {
+        SweepPlace {
             tier: 1,
             u: if self.desc { !u } else { u },
         }
     }
 
     #[inline]
-    fn null_place(&self) -> Place {
-        Place {
+    fn null_place(&self) -> SweepPlace {
+        SweepPlace {
             tier: if self.nulls_first { 0 } else { 2 },
             u: 0,
         }
     }
 
     #[inline]
-    fn band_of(&self, p: Place) -> usize {
+    fn band_of(&self, p: SweepPlace) -> usize {
         let mut lo = self.read;
         let mut hi = self.units.len() - 1;
         while lo < hi {
@@ -157,14 +159,14 @@ unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {
     }
 }
 
-fn places_of(desc: bool, a: i64, b: i64) -> (Place, f64, f64) {
+fn places_of(desc: bool, a: i64, b: i64) -> (SweepPlace, f64, f64) {
     let ua = (a as u64) ^ (1u64 << 63);
     let ub = (b as u64) ^ (1u64 << 63);
-    let pa = Place {
+    let pa = SweepPlace {
         tier: 1,
         u: if desc { !ua } else { ua },
     };
-    let pb = Place {
+    let pb = SweepPlace {
         tier: 1,
         u: if desc { !ub } else { ub },
     };
@@ -304,7 +306,7 @@ pub unsafe fn sift_rs_sweep_plan_new(
     let mut most = 0u32;
     let mut inexact_units = 0u32;
     let mut inexact_rows = 0u64;
-    let null_p = Place {
+    let null_p = SweepPlace {
         tier: if lead.nulls_first { 0 } else { 2 },
         u: 0,
     };
@@ -323,7 +325,7 @@ pub unsafe fn sift_rs_sweep_plan_new(
             rows: z.rows,
             lrows: 0,
             exact: false,
-            lo: Place { tier: 0, u: 0 },
+            lo: SweepPlace { tier: 0, u: 0 },
             dlo: -SWEEP_FAR,
             dhi: SWEEP_FAR,
             llo: 0.0,
@@ -408,7 +410,7 @@ pub unsafe fn sift_rs_sweep_plan_new(
     for i in 0..(n_u - 1) {
         front.push(units[i + 1].lo);
     }
-    front.push(Place { tier: 3, u: 0 });
+    front.push(SweepPlace { tier: 3, u: 0 });
     Box::into_raw(Box::new(RsSweepPlan {
         desc: lead.desc,
         nulls_first: lead.nulls_first,

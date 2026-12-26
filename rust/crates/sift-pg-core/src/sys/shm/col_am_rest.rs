@@ -85,8 +85,7 @@ pub extern "C" fn sift_rs_col_track_end_xact() {
 ///
 /// # Safety
 /// `out_needs_refresh` and `out_gen` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_get(
+pub unsafe fn sift_rs_col_track_get(
     trigger: u32,
     sinval_counter: u64,
     out_needs_refresh: *mut bool,
@@ -186,7 +185,6 @@ pub extern "C" fn sift_rs_ioss_cur() -> *mut c_void {
     IOSS.with(|cell| cell.borrow().cur)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_ioss_pending_len() -> i32 {
+pub fn sift_rs_ioss_pending_len() -> i32 {
     IOSS.with(|cell| cell.borrow().pending.len() as i32)
 }

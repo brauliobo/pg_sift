@@ -13,8 +13,6 @@ use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_ORDER_MAX};
 #[cfg(feature = "host-pg")]
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS};
 use sift_f2_wire::daymask::SiftDaymaskGran;
-#[cfg(feature = "host-pg")]
-use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_sketches::kll::Kll;
 
 #[cfg(feature = "host-pg")]
@@ -352,17 +350,7 @@ pub struct CDvGran {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftColPred` in `src/col/api/source.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColPred {
-    pub col: i32,
-    pub op: u32,
-    pub nvals: i32,
-    pub vals: *const SiftColValue,
-    pub collid: u32,
-    pub exc_pass: bool,
-}
+pub type SiftColPred = sift_pg_core::sys::root::col::abi::SiftColPred<u32>;
 
 /// Host-context-allocated builder backing opaque `SiftDaymaskBuilder`.
 /// All internal buffers live in `CurrentMemoryContext` so a PostgreSQL

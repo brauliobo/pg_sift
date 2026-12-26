@@ -2,6 +2,7 @@
 //! `src/agg/par/threads_pg_ext.c`.
 
 use crate::pg::externs::work_mem;
+use crate::shared::externs::sift_f2e_pg_collate_is_c;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
@@ -143,7 +144,6 @@ unsafe fn sift_agg_rows_put_raw(
 }
 
 unsafe extern "C" {
-    fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
     fn sift_par_host_ordering_desc(sortop: u32) -> bool;
 }
 

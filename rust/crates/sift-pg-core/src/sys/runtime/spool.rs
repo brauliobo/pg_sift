@@ -311,21 +311,18 @@ pub unsafe extern "C" fn sift_spool_arena_used(arena: *mut c_void) -> usize {
 
 /// # Safety
 /// `arena` must point to a valid `SiftSpoolArena`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spool_arena_free(arena: *mut c_void) -> usize {
+pub unsafe fn sift_spool_arena_free(arena: *mut c_void) -> usize {
     // SAFETY: `arena` is valid.
     unsafe { spool_arena_free(arena_tail(arena).nblocks, sift_spool_arena_used(arena)) }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_spool_resident(sref: CSiftSpoolRef) -> usize {
+pub fn sift_spool_resident(sref: CSiftSpoolRef) -> usize {
     spool_resident_bytes(sref.mem)
 }
 
 /// # Safety
 /// `sp` must point to a valid `SiftSpool`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spool_limit_resident(sp: *mut c_void, bytes: usize) {
+pub unsafe fn sift_spool_limit_resident(sp: *mut c_void, bytes: usize) {
     // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<CSiftSpool>()).resident_blocks = spool_limit_resident_blocks(bytes) };
 }
@@ -477,8 +474,7 @@ pub unsafe extern "C" fn sift_spool_open(
 
 /// # Safety
 /// `sp` must point to a valid `SiftSpool`; consumes and frees `sp`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef {
+pub unsafe fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef {
     let sp_t = sp.cast::<CSiftSpool>();
     // SAFETY: exports backing fileset (if any), disowns arena chain, and closes `sp`.
     unsafe {
@@ -636,16 +632,7 @@ pub unsafe extern "C" fn sift_spool_read(sp: *mut c_void, dst: *mut c_void, len:
 
 /// # Safety
 /// `sp` must point to a valid `SiftSpool`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spool_skip(sp: *mut c_void, len: usize) {
-    // SAFETY: `spool_read_try` with null `dst` skips `len` bytes.
-    unsafe { raise_on_err(|eb| spool_read_try(sp, ptr::null_mut(), len, eb)) };
-}
-
-/// # Safety
-/// `sp` must point to a valid `SiftSpool`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spool_seek(sp: *mut c_void, pos: u64) {
+pub unsafe fn sift_spool_seek(sp: *mut c_void, pos: u64) {
     // SAFETY: `sp` is valid.
     let s = unsafe { &mut *sp.cast::<CSiftSpool>() };
     match plan_spool_seek(pos, s.pos, s.sref.len, s.sref.mem, !s.file.is_null()) {

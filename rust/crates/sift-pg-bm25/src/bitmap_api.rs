@@ -29,10 +29,7 @@ use super::{SiftCur, sift_k};
 const SIFT_NISA: c_int = 3;
 const SIFT_ISA_SCALAR: c_int = 0;
 
-#[cfg(target_arch = "aarch64")]
-const SIFT_SIMD_TOP_C: c_int = 1;
-#[cfg(not(target_arch = "aarch64"))]
-const SIFT_SIMD_TOP_C: c_int = 2;
+use sift_pg_core::sys::runtime::cpu_api::SIFT_SIMD_TOP_C;
 
 static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);

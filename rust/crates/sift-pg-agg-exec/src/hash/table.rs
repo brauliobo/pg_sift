@@ -31,10 +31,7 @@ struct HtChunkHdr {
     used: usize,
 }
 
-#[repr(C)]
-struct WideKeyHdr {
-    len: u32,
-}
+use crate::abi::inline::WideKeyHdr;
 
 const WIDE_KEY_BYTES_OFF: usize = size_of::<WideKeyHdr>();
 

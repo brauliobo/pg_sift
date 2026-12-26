@@ -30,12 +30,12 @@ use crate::abi::vec::CSiftGranuleDict;
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 
 // `SiftPredOp` (`src/agg/filter/eval.h`).
-const SPO_EQ: u32 = 0;
+const FILTER_SPO_EQ: u32 = 0;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_GT;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_NE;
-const SPO_GE: u32 = 5;
+const FILTER_SPO_GE: u32 = 5;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_IN;
 #[allow(unused_imports)]
@@ -420,7 +420,7 @@ unsafe fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
         return hit != (p.op == SPO_NOT_IN);
     }
     if nan {
-        return matches!(p.op, SPO_NE | SPO_GT | SPO_GE);
+        return matches!(p.op, SPO_NE | SPO_GT | FILTER_SPO_GE);
     }
     if !valid {
         return false;
@@ -448,7 +448,7 @@ unsafe fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
             let pb = unsafe { slice::from_raw_parts(p.s.bytes, p.s.len as usize) };
             bytes == pb
         });
-    eq == (p.op == SPO_EQ)
+    eq == (p.op == FILTER_SPO_EQ)
 }
 
 /// Checks whether any predicate in `c` reads vector index `vec` (`sift_clause_reads`).
@@ -594,7 +594,7 @@ pub unsafe extern "C" fn sift_clause_eval(
             } else if nan.is_none()
                 && p.kind == SPK_STR
                 && v.r#type == SVEC_DICT32
-                && matches!(p.op, SPO_EQ | SPO_NE | SPO_IN | SPO_NOT_IN)
+                && matches!(p.op, FILTER_SPO_EQ | SPO_NE | SPO_IN | SPO_NOT_IN)
                 && !(matches!(p.op, SPO_IN | SPO_NOT_IN) && p.empty_array)
                 // SAFETY: evaluates dict32 LUT fast path.
                 && unsafe {
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn sift_clause_eval(
             {
                 // Handled by dict32 LUT fast path.
             } else if nan.is_none()
-                && p.op <= SPO_GE
+                && p.op <= FILTER_SPO_GE
                 && ((p.kind == SPK_INT
                     && matches!(v.r#type, SVEC_I32 | SVEC_I64 | SVEC_NUM64 | SVEC_BOOL))
                     || (p.kind == SPK_F64 && v.r#type == SVEC_F64))

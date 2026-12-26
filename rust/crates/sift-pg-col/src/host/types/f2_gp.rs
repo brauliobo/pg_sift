@@ -204,17 +204,16 @@ pub struct CR3DictPredCache {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftVec` (64 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVec {
+#[derive(Debug, Copy, Clone, Default)]
+pub struct SiftVec {
     pub data: *mut c_void,
     pub valid: *mut u64,
     pub sel: *mut u16,
     pub len: u16,
     pub all_valid: bool,
     pub dense: bool,
-    pub vtype: c_int,
+    pub vtype: i32,
     pub scale: i16,
     pub _pad0: [u8; 6],
     pub dict: *const c_void,
@@ -224,6 +223,9 @@ pub struct CSiftVec {
     pub typbyval: bool,
     pub _pad1: u8,
 }
+
+#[cfg(feature = "host-pg")]
+pub use SiftVec as CSiftVec;
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftStrMemo` (336 bytes).

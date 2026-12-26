@@ -13,7 +13,8 @@ use sift_abi::agg::SAGG_VAR_SAMP;
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 
 use crate::abi::agg::CAggAcc;
-use crate::abi::agg::{CAggSet, CSiftAggCall, CSiftAggGroup, CSiftAggSpec};
+use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::common::{agg_class_of_oid, agg_is_ext};
 use crate::consts::{
     FLOAT4OID, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_TEXT, SAGG_SUM, SAGG_SUM_DISTINCT,
@@ -170,6 +171,7 @@ pub unsafe extern "C" fn sift_rs_grouping_value(
     let f = unsafe {
         &*(*spec_raw.cast::<CSiftAggSpec>())
             .func
+            .cast::<crate::abi::agg::CSiftAggFunc>()
             .add(func_idx as usize)
     };
     let nargs = f.nargs as usize;

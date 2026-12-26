@@ -48,8 +48,7 @@ fn cmp_terms(a: &[u8], b: &[u8]) -> Ordering {
 
 /// # Safety
 /// `all` must point to `nall` valid `CRunSample`s; `cuts` must hold at least `target` `CTermCut`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn runs_choose_cuts(
+pub unsafe fn runs_choose_cuts(
     all: *mut CRunSample,
     nall: i32,
     min_bytes: u64,

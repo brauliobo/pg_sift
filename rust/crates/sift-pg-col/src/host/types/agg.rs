@@ -101,7 +101,7 @@ pub struct CSiftPfPlan {
 }
 
 #[derive(Debug)]
-pub struct CScopeRel {
+pub struct OwnedScopeRel {
     pub schema: Option<CString>,
     pub name: CString,
     pub a: CString,
@@ -109,7 +109,9 @@ pub struct CScopeRel {
     pub index_name: Option<CString>,
 }
 
-impl CScopeRel {
+pub use OwnedScopeRel as CScopeRel;
+
+impl OwnedScopeRel {
     pub fn from_decl(d: &ScopeRelDecl) -> Self {
         let to_cs = |s: &str| CString::new(s).unwrap_or_default();
         Self {
@@ -192,9 +194,9 @@ pub struct CSiftPfRun {
 pub struct CScopeSpec {
     pub key_name: CString,
     pub fk: CString,
-    pub rel: CScopeRel,
-    pub joined: Option<CScopeRel>,
-    pub via: Option<CScopeRel>,
+    pub rel: OwnedScopeRel,
+    pub joined: Option<OwnedScopeRel>,
+    pub via: Option<OwnedScopeRel>,
     pub cols: Vec<CString>,
     pub max_multiplicity: f64,
     pub raw_text: CString,
@@ -206,9 +208,9 @@ impl CScopeSpec {
         Self {
             key_name: to_cs(&d.key_name),
             fk: to_cs(&d.fk),
-            rel: CScopeRel::from_decl(&d.rel),
-            joined: d.joined.as_ref().map(CScopeRel::from_decl),
-            via: d.via.as_ref().map(CScopeRel::from_decl),
+            rel: OwnedScopeRel::from_decl(&d.rel),
+            joined: d.joined.as_ref().map(OwnedScopeRel::from_decl),
+            via: d.via.as_ref().map(OwnedScopeRel::from_decl),
             cols: d.cols.iter().map(|c| to_cs(c)).collect(),
             max_multiplicity: d.max_multiplicity.unwrap_or(0.0),
             raw_text: to_cs(&d.raw_text),

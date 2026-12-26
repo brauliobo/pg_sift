@@ -49,8 +49,7 @@ pub unsafe extern "C" fn sift_bound_push_key_null(b: *mut SiftBound, flags: c_ui
 ///
 /// # Safety
 /// `b` must point to a valid writable `SiftBound`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bound_push_i64(b: *mut SiftBound, v: i64) -> bool {
+pub unsafe fn sift_bound_push_i64(b: *mut SiftBound, v: i64) -> bool {
     // SAFETY: caller guarantees `b` is valid.
     unsafe { b.as_mut() }.is_some_and(|b| b.push_key_i64(v, 0))
 }
@@ -107,8 +106,7 @@ pub unsafe extern "C" fn sift_bound_unpack(input: *const u8, b: *mut SiftBound) 
 ///
 /// # Safety
 /// `b` must be readable; when returning `SiftComp::Value`, `v` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bound_comp(b: *const SiftBound, i: u32, v: *mut i64) -> SiftComp {
+pub unsafe fn sift_bound_comp(b: *const SiftBound, i: u32, v: *mut i64) -> SiftComp {
     // SAFETY: caller guarantees `b` is readable and `v` is null or writable.
     let Some(b) = (unsafe { b.as_ref() }) else {
         return SiftComp::None;
@@ -127,8 +125,7 @@ pub unsafe extern "C" fn sift_bound_comp(b: *const SiftBound, i: u32, v: *mut i6
 ///
 /// # Safety
 /// `b` must be readable and `tid` must be writable when returning `true`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bound_tid(b: *const SiftBound, tid: *mut u64) -> bool {
+pub unsafe fn sift_bound_tid(b: *const SiftBound, tid: *mut u64) -> bool {
     // SAFETY: caller guarantees `b` is readable.
     let Some(t) = (unsafe { b.as_ref() }).and_then(SiftBound::tid) else {
         return false;

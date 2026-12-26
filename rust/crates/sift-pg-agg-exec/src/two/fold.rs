@@ -71,32 +71,7 @@ const SPEC_CONSTANT_GROUPS: usize = 26480;
 const PLAN_REWRITE_DIST_ID: usize = 152;
 const PLAN_AGG: usize = 168;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftVec {
-    data: *mut c_void,
-    valid: *mut u64,
-    sel: *mut u16,
-    len: u16,
-    all_valid: bool,
-    dense: bool,
-    vtype: i32,
-    scale: i16,
-    _pad0: [u8; 6],
-    dict: *const c_void,
-    nan: *const u64,
-    typid: u32,
-    typlen: i16,
-    typbyval: bool,
-    _pad1: u8,
-}
-
-impl Default for SiftVec {
-    fn default() -> Self {
-        // SAFETY: All-zero SiftVec is valid.
-        unsafe { core::mem::zeroed() }
-    }
-}
+pub use crate::spill::rows_abi::SiftVec;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -13,12 +13,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::par::threads_pack::fsum_of_double as safe_fsum_of_double;
 use sift_ht::hash::{hash_bytes, hash1};
 
-use crate::abi::vec::{CSiftSaltedHT, PG_MAX_ALLOC_SIZE};
+use crate::abi::vec::{CSiftSaltedHT, CSiftTwoLevelHT, PG_MAX_ALLOC_SIZE};
 use crate::hash::table::{sift_rs_ht_reserve, sift_rs_ht_upsert_batch, sift_rs_ht_upsert_wide};
 use crate::hash::twolevel::sift_rs_tlht_upsert_batch;
 
+use crate::abi::agg::CSiftAggGroup;
 use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
-use crate::abi::agg::{CSiftAggCall, CSiftAggGroup};
+use crate::abi::spec::CSiftAggCall;
 use crate::common::{agg_class_of_oid, alloc_pg_bytes, realloc_pg_bytes, set_err};
 use crate::consts::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_SUM, SAGG_SUM_DISTINCT,
@@ -162,7 +163,7 @@ pub unsafe fn sift_rs_group_rec_state(
         unsafe { *state_out = set.plain.cast::<u8>() };
         return SiftStatus::Ok;
     }
-    let tlht = set.tlht;
+    let tlht = set.tlht.cast::<CSiftTwoLevelHT>();
     let packed = set.packed;
     let wide = set.wide;
     let ghash = g.hash.as_mut_ptr();
@@ -481,7 +482,7 @@ pub unsafe extern "C" fn sift_rs_group_bulk_needs_flush(g_raw: *const c_void) ->
     let set0 = unsafe { &*g.set };
     let cnt = if !set0.tlht.is_null() {
         // SAFETY: `set0.tlht` is non-null and valid.
-        unsafe { (*set0.tlht).count }
+        unsafe { (*set0.tlht.cast::<CSiftTwoLevelHT>()).count }
     } else {
         u64::from(set0.ht.count)
     };

@@ -32,7 +32,7 @@ use crate::filter::sip::{CSiftSipProbeState, CSiftSipStats};
 /// C-ABI mirror of `SiftAggBatch` (`src/agg/batch_source.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftAggBatch {
+pub struct SipBatch {
     pub n: u16,
     pub _pad: [u8; 6],
     pub col: *const CSiftVec,
@@ -43,23 +43,13 @@ pub struct CSiftAggBatch {
     pub _tail: [u8; 8],
 }
 
-/// C-ABI mirror of `SiftAggSource` (`src/agg/engine.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggSource {
-    pub next: unsafe extern "C" fn(*mut CSiftAggSource, *mut CSiftAggBatch) -> bool,
-    pub skip: Option<unsafe extern "C" fn(*mut CSiftAggSource, *const i64, *const bool)>,
-    pub fetch: unsafe extern "C" fn(
-        *mut CSiftAggSource,
-        u64,
-        *const i16,
-        c_int,
-        *mut usize,
-        *mut bool,
-    ) -> bool,
-    pub close: unsafe extern "C" fn(*mut CSiftAggSource),
-    pub _tail: [u8; 16],
+impl crate::win::partsort::BatchAbi for SipBatch {
+    type Callback<F: Copy + core::fmt::Debug> = F;
+    type Datum = usize;
 }
+
+pub use SipBatch as CSiftAggBatch;
+pub type CSiftAggSource = crate::win::partsort::CSiftAggSource<SipBatch>;
 
 #[repr(C)]
 struct CSipSource {
@@ -252,14 +242,18 @@ pub unsafe extern "C" fn sift_rs_agg_sip_wrap(
     if raw.is_null() {
         return SiftStatus::ErrOom;
     }
-    // SAFETY: `raw` is freshly zeroed and aligned for `CSipSource`.
-    let w = unsafe { &mut *raw.cast::<CSipSource>() };
-    w.base = CSiftAggSource {
+    let base = CSiftAggSource {
         next: wrap_next,
         skip: Some(wrap_skip),
         fetch: wrap_fetch,
         close: wrap_close,
-        _tail: [0; 16],
+        _pad: [0; 2],
+    };
+    // SAFETY: initialize the required callbacks before borrowing the zeroed allocation.
+    let w = unsafe {
+        let ptr = raw.cast::<CSipSource>();
+        (&raw mut (*ptr).base).write(base);
+        &mut *ptr
     };
     w.inner = inner;
     w.sip = sip;

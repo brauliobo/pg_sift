@@ -57,7 +57,7 @@ unsafe extern "C" fn test_emit_post_cb(
     let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
     let ts = unsafe { opt_slice(tfs, n.max(0) as usize) };
     let ds = unsafe { opt_slice(dls, n.max(0) as usize) };
-    const KINDS: [u8; 5] = [COL_I64, COL_CSTR, COL_RAW, COL_I32, COL_I32];
+    const TEST_EMIT_POST_CB_KINDS: [u8; 5] = [COL_I64, COL_CSTR, COL_RAW, COL_I32, COL_I32];
     let nulls = [false; 5];
     for i in 0..ks.len() {
         let blk = (ks[i] >> 16) as u32;
@@ -73,7 +73,7 @@ unsafe extern "C" fn test_emit_post_cb(
             u64::from(ts[i]),
             u64::from(ds[i]),
         ];
-        if let Err(e) = pg_emit_row(po.fcinfo, &KINDS, &vals, &nulls) {
+        if let Err(e) = pg_emit_row(po.fcinfo, &TEST_EMIT_POST_CB_KINDS, &vals, &nulls) {
             po.err = Some(e);
             return;
         }
@@ -114,7 +114,7 @@ pub(crate) fn sql_test_postings(fcinfo: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    const KINDS: [u8; 4] = [COL_I64, COL_CSTR, COL_I64, COL_I64];
+    const SQL_TEST_SEGMENT_PARTS_KINDS: [u8; 4] = [COL_I64, COL_CSTR, COL_I64, COL_I64];
     with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
         let score_ref = meta_ref_from_snap(snap);
         for e in segs {
@@ -172,7 +172,12 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
             for (name, bytes, items) in rows {
                 known += bytes;
                 let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, items];
-                pg_emit_row(fcinfo, &KINDS, &vals, &[false, false, false, items == 0])?;
+                pg_emit_row(
+                    fcinfo,
+                    &SQL_TEST_SEGMENT_PARTS_KINDS,
+                    &vals,
+                    &[false, false, false, items == 0],
+                )?;
             }
             for (name, bytes) in [
                 (c"live pages", live),
@@ -183,7 +188,12 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
                 (c"segment total", e.bytes),
             ] {
                 let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, 0];
-                pg_emit_row(fcinfo, &KINDS, &vals, &[false, false, false, true])?;
+                pg_emit_row(
+                    fcinfo,
+                    &SQL_TEST_SEGMENT_PARTS_KINDS,
+                    &vals,
+                    &[false, false, false, true],
+                )?;
             }
             unsafe { r3_host_mcxt_reset(cxt) };
         }
@@ -192,7 +202,8 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
 }
 
 pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    const KINDS: [u8; 6] = [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
+    const SQL_TEST_ATTR_DUMP_KINDS: [u8; 6] =
+        [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
     const NAMES: [&CStr; 3] = [c"value", c"null", c"unknown"];
     with_srf_segs(fcinfo, None, |index, _snap, cxt, _fm, segs| {
         for e in segs {
@@ -268,7 +279,12 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
                                     ];
                                     let nulls = [false, false, false, false, false, st != 0];
                                     unsafe { r3_host_mcxt_switch(old) };
-                                    let er = pg_emit_row(fcinfo, &KINDS, &vals, &nulls);
+                                    let er = pg_emit_row(
+                                        fcinfo,
+                                        &SQL_TEST_ATTR_DUMP_KINDS,
+                                        &vals,
+                                        &nulls,
+                                    );
                                     unsafe { r3_host_mcxt_switch(cxt) };
                                     er?;
                                 }
@@ -290,7 +306,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(crate) fn sql_test_segment_formats(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    const KINDS: [u8; 3] = [COL_I64, COL_CSTR, COL_I32];
+    const SQL_TEST_SEGMENT_FORMATS_KINDS: [u8; 3] = [COL_I64, COL_CSTR, COL_I32];
     let nulls = [false; 3];
     with_srf_segs(fcinfo, None, |_index, _snap, _cxt, format_minor, segs| {
         for e in segs {
@@ -299,10 +315,10 @@ pub(crate) fn sql_test_segment_formats(fcinfo: *mut c_void) -> Result<(), SiftEr
                 kind_name_cstr(e.kind).as_ptr() as usize as u64,
                 u64::from(e.format),
             ];
-            pg_emit_row(fcinfo, &KINDS, &vals, &nulls)?;
+            pg_emit_row(fcinfo, &SQL_TEST_SEGMENT_FORMATS_KINDS, &vals, &nulls)?;
         }
         let vals = [0, c"metapage minor".as_ptr() as usize as u64, format_minor];
-        pg_emit_row(fcinfo, &KINDS, &vals, &nulls)?;
+        pg_emit_row(fcinfo, &SQL_TEST_SEGMENT_FORMATS_KINDS, &vals, &nulls)?;
         Ok(())
     })
 }
@@ -421,7 +437,8 @@ pub(crate) fn sql_test_blob_op(
                     c.u[0] = len as u64;
                 })?
                 .u[0];
-                const KINDS: [u8; 5] = [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
+                const SQL_TEST_BLOB_OP_KINDS: [u8; 5] =
+                    [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
                 let vals = [
                     bdatum,
                     u64::from(info.flags & !(SIFT_TERM_POS | SIFT_TERM_POS2)),
@@ -429,7 +446,12 @@ pub(crate) fn sql_test_blob_op(
                     u64::from(info.codec_len),
                     u64::from(info.nnib),
                 ];
-                return Ok(Some(pg_result_row(fcinfo, &KINDS, &vals, &[false; 5])?));
+                return Ok(Some(pg_result_row(
+                    fcinfo,
+                    &SQL_TEST_BLOB_OP_KINDS,
+                    &vals,
+                    &[false; 5],
+                )?));
             }
             Ok(None)
         })();
@@ -453,8 +475,8 @@ pub(crate) fn sql_test_blob_op(
         }
     }
     let r = pg_op(32, 1, |c| c.p[0] = fcinfo)?;
-    const KINDS: [u8; 2] = [COL_I64, COL_I64];
-    let d = pg_result_row(fcinfo, &KINDS, &[r.u[0], r.u[1]], &[false; 2])?;
+    const BLOB_STATS_KINDS: [u8; 2] = [COL_I64, COL_I64];
+    let d = pg_result_row(fcinfo, &BLOB_STATS_KINDS, &[r.u[0], r.u[1]], &[false; 2])?;
     unsafe {
         *out = d;
         *isnull = false;

@@ -31,9 +31,7 @@ use sift_pg_base::abi::consts::XACT_EVENT_PARALLEL_ABORT;
 use sift_pg_base::abi::consts::XACT_EVENT_PARALLEL_COMMIT;
 use sift_pg_base::abi::consts::XACT_EVENT_PREPARE;
 
-unsafe extern "C" {
-    fn on_proc_exit(function: unsafe extern "C" fn(c_int, u64), arg: u64);
-}
+use sift_pg_base::pg::externs::on_proc_exit;
 
 struct LocalDevice {
     seat: SiftVkSeat,
@@ -66,11 +64,7 @@ thread_local! {
 static LOCAL_HOST_BYTES: AtomicI64 = AtomicI64::new(0);
 static LOCAL_ERR: [AtomicU8; 200] = [const { AtomicU8::new(0) }; 200];
 
-struct SyncCacheKind(CCacheKind);
-
-// SAFETY: `LOCAL_CACHE_KIND` holds immutable function pointers and a static C string
-// registered on the single-threaded PostgreSQL backend.
-unsafe impl Sync for SyncCacheKind {}
+use sift_pg_table::common::SyncCacheKind;
 
 static LOCAL_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"gpu local".as_ptr(),
@@ -91,7 +85,7 @@ unsafe extern "C" fn local_bytes(_ctx: *mut c_void) -> usize {
     LOCAL_HOST_BYTES.load(Ordering::Relaxed).max(0) as usize
 }
 
-unsafe extern "C" fn local_exit(_code: c_int, _arg: u64) {
+unsafe extern "C" fn local_exit(_code: c_int, _arg: usize) {
     LOCAL.with(|cell| {
         let mut dev = cell.borrow_mut();
         // SAFETY: `dev.seat` is exclusively owned by this backend thread.

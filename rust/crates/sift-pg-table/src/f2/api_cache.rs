@@ -33,8 +33,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
 ///
 /// # Safety
 /// `v` must be a valid `SiftTblVis`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
+pub unsafe fn sift_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
     // SAFETY: checks delta visibility against `v`.
     unsafe { crate::f2::mvcc::sift_rs_tbl_f2_delta_visible(v, xmin, cid) }
 }
@@ -58,30 +57,10 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_f2_pending_dead`.
-///
-/// # Safety
-/// `v` and `entry` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_pending_dead(
-    v: *mut c_void,
-    entry: *const c_void,
-    tid: u64,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let rel = sift_pg_tbl_vis_rel(v);
-        rs_out(rel, false, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_pending_dead(v, entry, tid, out, eb)
-        })
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_tbl_f2_vis_row`.
 ///
 /// # Safety
 /// `v` and `gb` must be valid pointers; `pdel` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_vis_row(
     v: *mut c_void,
     gb: *mut c_void,
@@ -97,80 +76,10 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_row(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_f2_vis_point`.
-///
-/// # Safety
-/// `v`, `gb`, and `entry` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_vis_point(
-    v: *mut c_void,
-    gb: *mut c_void,
-    row: u16,
-    entry: *const c_void,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let rel = sift_pg_tbl_vis_rel(v);
-        rs_out(rel, false, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_point(v, gb, row, entry, out, eb)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_vis_inserts`.
-///
-/// # Safety
-/// `v`, `gb`, and `sel` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_vis_inserts(
-    v: *mut c_void,
-    gb: *mut c_void,
-    sel: *mut u64,
-) -> u16 {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let rel = sift_pg_tbl_vis_rel(v);
-        rs_out(rel, 0u16, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_inserts(v, gb, sel, out, eb)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_vis_failed_inserts`.
-///
-/// # Safety
-/// `gb` and `sel` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_vis_failed_inserts(gb: *const c_void, sel: *const u64) -> u16 {
-    // SAFETY: forwards to infallible Rust counter.
-    unsafe { crate::f2::mvcc::sift_rs_tbl_f2_vis_failed_inserts(gb, sel) }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_vis_deletes`.
-///
-/// # Safety
-/// `v`, `gb`, and `sel` must be valid pointers; `pdel` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_vis_deletes(
-    v: *mut c_void,
-    gb: *mut c_void,
-    pdel: *const c_void,
-    sel: *mut u64,
-) -> u16 {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let rel = sift_pg_tbl_vis_rel(v);
-        rs_out(rel, 0u16, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_deletes(v, gb, pdel, sel, out, eb)
-        })
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_tbl_f2_vis_granule`.
 ///
 /// # Safety
 /// `v`, `gb`, and `sel` must be valid pointers; `pdel` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
     v: *mut c_void,
     gb: *mut c_void,
@@ -186,141 +95,15 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_f2_vis_scan_dirty_row`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_vis_scan_dirty_row(
-    v: *mut c_void,
-    store: *mut *mut c_void,
-    gb: *mut c_void,
-    row: u16,
-    entry: *const c_void,
-    manifest_ver: u64,
-    relocated: *mut c_void,
-    use_relocated: *mut bool,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let rel = sift_pg_tbl_vis_rel(v);
-        rs_out(rel, false, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_scan_dirty_row(
-                v,
-                rel,
-                store,
-                gb,
-                row,
-                entry,
-                manifest_ver,
-                relocated,
-                use_relocated,
-                out,
-                eb,
-            )
-        })
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_tbl_f2_predicate_scan`.
 ///
 /// # Safety
 /// `rel` and `snap` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(rel: *mut c_void, snap: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
             crate::f2::mvcc::sift_rs_tbl_f2_predicate_scan(rel, snap, eb)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_predicate_point`.
-///
-/// # Safety
-/// `rel` and `snap` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_predicate_point(
-    rel: *mut c_void,
-    tid: u64,
-    snap: *mut c_void,
-) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_predicate_point(rel, tid, snap, eb)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_conflict_in`.
-///
-/// # Safety
-/// `rel` must be a valid pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_conflict_in(rel: *mut c_void, tid: u64) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_conflict_in(rel, tid, eb)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_filter_page`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_filter_page(
-    vis: *mut c_void,
-    vblock: u32,
-    offmask: *mut u64,
-    pdel: *mut *mut c_void,
-    cx: *mut c_void,
-) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let rel = sift_pg_tbl_vis_rel(vis);
-        rs_void(rel, |eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_filter_page(vis, vblock, offmask, pdel, cx, eb)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_locate_visible`.
-///
-/// # Safety
-/// All required pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_locate_visible(
-    rel: *mut c_void,
-    store: *mut *mut c_void,
-    tid: u64,
-    vis: *mut c_void,
-    hold_gb: bool,
-    loc: *mut c_void,
-    manifest_ver: *mut u64,
-    waiting: *mut bool,
-    packed: *mut c_void,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_locate_visible(
-                rel,
-                store,
-                tid,
-                vis,
-                hold_gb,
-                loc,
-                manifest_ver,
-                waiting,
-                packed,
-                out,
-                eb,
-            )
         })
     }
 }
@@ -344,32 +127,6 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
 }
 
 /* ---- chain cache ---- */
-
-/// Direct C-ABI entrypoint `sift_pend_del_log`.
-///
-/// # Safety
-/// `rel` and `entry` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_log(
-    rel: *mut c_void,
-    entry: *const c_void,
-    captured_version: u64,
-    epoch: u64,
-) -> *const c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_out(rel, ptr::null(), |out, eb| {
-            crate::f2::chain_cache::sift_rs_pend_del_log(
-                rel,
-                entry,
-                captured_version,
-                epoch,
-                out,
-                eb,
-            )
-        })
-    }
-}
 
 /// Direct C-ABI entrypoint `sift_col_delta_log_fits`.
 ///
@@ -409,26 +166,10 @@ pub unsafe extern "C" fn sift_col_delta_log(
 
 /* ---- granule / frame / row-pack cache ---- */
 
-/// Direct C-ABI entrypoint `sift_f2_gcache_has`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gcache_has(
-    rel: *mut c_void,
-    store: *mut c_void,
-    pin: *mut c_void,
-    g: u32,
-) -> bool {
-    // SAFETY: forwards to infallible Rust cache probe.
-    unsafe { crate::f2::gcache::sift_rs_f2_gcache_has(rel, store, pin, g) }
-}
-
 /// Direct C-ABI entrypoint `sift_f2_gcache_get`.
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gcache_get(
     rel: *mut c_void,
     store: *mut c_void,
@@ -444,8 +185,7 @@ pub unsafe extern "C" fn sift_f2_gcache_get(
 }
 
 /// Direct C-ABI entrypoint `sift_f2_gcache_frame_new`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
+pub fn sift_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
     crate::f2::gcache_fb::sift_rs_f2_gcache_frame_new(cx)
 }
 
@@ -453,8 +193,7 @@ pub extern "C" fn sift_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
 ///
 /// # Safety
 /// `f` must be null or returned by `sift_f2_gcache_frame_new`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gcache_frame_free(f: *mut c_void) {
+pub unsafe fn sift_f2_gcache_frame_free(f: *mut c_void) {
     // SAFETY: forwards to infallible Rust cleanup.
     unsafe { crate::f2::gcache_fb::sift_rs_f2_gcache_frame_free(f) }
 }
@@ -463,8 +202,7 @@ pub unsafe extern "C" fn sift_f2_gcache_frame_free(f: *mut c_void) {
 ///
 /// # Safety
 /// All required pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gcache_cell_str(
+pub unsafe fn sift_f2_gcache_cell_str(
     rel: *mut c_void,
     gb: *const c_void,
     phys: c_int,
@@ -486,8 +224,7 @@ pub unsafe extern "C" fn sift_f2_gcache_cell_str(
 ///
 /// # Safety
 /// All required pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gcache_cell_f8(
+pub unsafe fn sift_f2_gcache_cell_f8(
     rel: *mut c_void,
     gb: *const c_void,
     phys: c_int,
@@ -507,8 +244,7 @@ pub unsafe extern "C" fn sift_f2_gcache_cell_f8(
 ///
 /// # Safety
 /// `rel` and `pin` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gcache_row_pack_block(
+pub unsafe fn sift_f2_gcache_row_pack_block(
     rel: *mut c_void,
     pin: *mut c_void,
     blk: u32,
@@ -525,27 +261,7 @@ pub unsafe extern "C" fn sift_f2_gcache_row_pack_block(
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gcache_forget(loc: *const RelFileLocator) {
+pub unsafe fn sift_f2_gcache_forget(loc: *const RelFileLocator) {
     // SAFETY: forwards to infallible Rust eviction.
     unsafe { crate::f2::gcache_fb::sift_rs_f2_gcache_forget(loc) }
-}
-
-/// Direct C-ABI entrypoint `sift_f2_locate_cached_read`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_locate_cached_read(
-    rel: *mut c_void,
-    store: *mut c_void,
-    tid: u64,
-    loc: *mut c_void,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::gcache_fb::sift_rs_f2_locate_cached_read(rel, store, tid, loc, out, eb)
-        })
-    }
 }

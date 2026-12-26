@@ -12,7 +12,7 @@ use sift_bm25::posting::postw_logic::{
     CWinDirEnt as SiftWinDirEnt,
 };
 
-const SIFT_BLKS_PER_SB: u64 = 16;
+use sift_bm25::SIFT_BLKS_PER_SB;
 pub(crate) const SIFT_POST_WINDOW: u64 = 8;
 use crate::abi::SIFT_POS_EVERY;
 const SIFT_BMW128_SIZE: u64 = 128;
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
                 for i in 0..sc.ng as usize {
                     if ((*sc.gs.add(i)).flags & SIFT_GS_BLKBOUND) != 0 {
                         nrows_cnt += 1;
-                        blk_bytes += SIFT_BLKS_PER_SB;
+                        blk_bytes += SIFT_BLKS_PER_SB as u64;
                     }
                 }
                 if (inf.flags & SIFT_TERM_FMT11) != 0 && nrows_cnt != nrows_hdr {
@@ -437,8 +437,8 @@ pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
         .iter()
         .filter(|s| (s.flags & SIFT_GS_BLKBOUND) != 0)
         .count();
-    // SAFETY: `rows` covers `nrows * 16` readable bytes.
-    let rs = unsafe { crate::guard::opt_slice(rows, nrows * 16) };
+    // SAFETY: `rows` covers `nrows * SIFT_BLKS_PER_SB` readable bytes.
+    let rs = unsafe { crate::guard::opt_slice(rows, nrows * SIFT_BLKS_PER_SB) };
     sift_bm25::posting::tf_ops::expand_bounds(ks, scs, rs, bs);
 }
 
@@ -486,7 +486,7 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
     // SAFETY: sidecar slices are readable for their verified lengths.
     let (br, cks, wd, lr_raw) = unsafe {
         (
-            crate::guard::opt_slice(blkrows, nrows * 16),
+            crate::guard::opt_slice(blkrows, nrows * SIFT_BLKS_PER_SB),
             crate::guard::opt_slice(tf_ckpts, ntf_ckpts as usize),
             crate::guard::opt_slice(windir, nwin as usize),
             crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24),

@@ -295,8 +295,7 @@ pub unsafe extern "C" fn sift_gpu_part_eligible(
 
 /// # Safety
 /// `d` and `g` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_granule_eligible(
+pub unsafe fn sift_gpu_granule_eligible(
     d: *const CPartDesc,
     g: *const CGranuleDesc,
     snap_xmin: u64,

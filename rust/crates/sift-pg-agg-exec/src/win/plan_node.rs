@@ -30,13 +30,13 @@ use crate::shared::plan_expr_lower::CSiftAggInput;
 use crate::win::func::sift_agg_win_func_spec;
 use crate::win::winx_glue::{sift_agg_winx_spec, sift_agg_winx_wanted};
 
-const PRIV_INTS: i32 = 0;
+const WIN_PRIV_INTS: i32 = 0;
 pub const PRIV_PART: i32 = 2;
 pub const PRIV_ORD: i32 = 3;
 pub const PRIV_FUNCS: i32 = 4;
 pub const PRIV_BOUND: i32 = 5;
 pub const PRIV_FRAME: i32 = 6;
-pub const PRIV_QUALS: i32 = 7;
+pub const WIN_PRIV_QUALS: i32 = 7;
 const PRIV_ROLLING: i32 = 8;
 
 pub const WIN_EXACT: i32 = 0;
@@ -195,7 +195,7 @@ pub unsafe fn build_window_spec(
 ) -> Result<bool, SiftError> {
     // SAFETY: decodes private plan list into `out`.
     unsafe {
-        let ints = list_nth_ptr(priv_, PRIV_INTS);
+        let ints = list_nth_ptr(priv_, WIN_PRIV_INTS);
         let funcs = list_nth_ptr(priv_, PRIV_FUNCS);
         let part = list_nth_ptr(priv_, PRIV_PART);
         let ord = list_nth_ptr(priv_, PRIV_ORD);

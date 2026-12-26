@@ -23,7 +23,8 @@ use crate::group::str_keys::sstr_batch;
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::abi::agg::CSiftKeyDict;
-use crate::abi::agg::{CAggSet, CSiftAggCall, CSiftAggGroup, CSiftAggSpec};
+use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::common::{
     agg_class_of_oid, agg_col_class, alloc_pg_bytes, int_width_of_oid, set_err, vec_int_at,
     vec_is_valid,

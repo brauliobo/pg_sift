@@ -23,7 +23,8 @@ use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::abi::agg::CAggAcc;
-use crate::abi::agg::{CSiftAggCall, CSiftAggGroup};
+use crate::abi::agg::CSiftAggGroup;
+use crate::abi::spec::CSiftAggCall;
 use crate::common::{set_err, vec_int_at, vec_is_valid};
 use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_STDDEV_SAMP};
 use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};

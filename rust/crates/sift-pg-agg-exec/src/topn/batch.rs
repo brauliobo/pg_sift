@@ -315,7 +315,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 } else {
                     let q = c_try(|| copyObjectImpl(clause))?;
                     let rti = spec.rti as i32;
-                    c_try(|| ChangeVarNodes(q, rti, crate::abi::par::SIFT_AGG_BQ_RELID, 0))?;
+                    c_try(|| ChangeVarNodes(q, rti, crate::abi::par::SIFT_AGG_BQ_RELID as i32, 0))?;
                     vqual = c_try(|| lappend(vqual, q))?;
                 }
             }

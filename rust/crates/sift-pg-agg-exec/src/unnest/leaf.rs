@@ -51,23 +51,7 @@ use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 
 pub use sift_abi::ffi::CSiftColDef;
 
-/// C-ABI mirror of `SiftColSchema` (`src/col/api/schema.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSchema {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub cols: *mut CSiftColDef,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-}
+pub type CSiftColSchema = sift_pg_table::types::CSiftColSchema<CSiftColDef>;
 
 /// C-ABI mirror of `SiftAggLeaves` (`src/agg/plan/int.h`).
 #[repr(C)]

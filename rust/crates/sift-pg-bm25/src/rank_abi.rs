@@ -19,8 +19,8 @@ use super::seg_abi::{
     CSiftAttrTest, CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, SIFT_MAX_FIELDS,
 };
 
+pub(crate) use crate::bm25_kern::SIFT_KERN_SLOTS;
 pub(crate) use crate::posting::SIFT_POST_WINDOW;
-pub(crate) const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
 pub(crate) const SIFT_ATTR_TABLE: usize = 16384;
 pub(crate) const RANK_SEED: usize = 32;

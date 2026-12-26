@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_agg_par_shape_fill(
                 + (naggs.max(1) as usize) * size_of::<CAggAcc>())
                 as u32,
             lookup_bytes: lkb,
-            mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM as i32) as u64,
+            mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
             prefix_bytes: 0,
             leader_bytes: 0,
             shared_bytes: 0,
@@ -385,7 +385,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
         } else {
             SIFT_BUDGET_HASH_MEM
         };
-        let raw = sift_mem_budget_bytes(cls as i32, 1, 1);
+        let raw = sift_mem_budget_bytes(cls, 1, 1);
         let ldr = sift_agg_par_leader_bytes(pn);
         let bgt = raw.max(ldr.saturating_add((*pn).plan_window));
         let grant = (*pn).owner.grant.as_mut_ptr().cast::<c_void>();
@@ -544,7 +544,7 @@ unsafe fn estimate_shape(
                 n_staged_dead: (*pn).plan.nstaged,
                 lookup_bytes: lkb,
                 leader_bytes: ldr,
-                mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM as i32) as u64,
+                mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) as u64,
                 ..Default::default()
             };
             if !(*pn).alone
@@ -606,7 +606,7 @@ unsafe fn estimate_shape(
                 n_staged_dead: (*pn).plan.nstaged,
                 lookup_bytes: lkb,
                 leader_bytes: ldr,
-                mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM as i32) as u64,
+                mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
                 ..Default::default()
             };
             return Ok(sift_agg_par_dsm_size((&raw const (*pn).shape).cast()));
@@ -643,7 +643,7 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(
                 } else {
                     SIFT_BUDGET_HASH_MEM
                 };
-                let raw = sift_mem_raw_bytes(cls as i32);
+                let raw = sift_mem_raw_bytes(cls);
                 if !(*pn).alone
                     && (*pn).plan_window != 0
                     && !sift_mem_fits(raw, sift_agg_par_leader_bytes(pn), (*pn).plan_window)

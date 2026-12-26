@@ -99,40 +99,9 @@ pub struct SiftHugeBytes {
     pub cap: usize,
 }
 
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SiftVec {
-    pub data: *mut c_void,
-    pub valid: *mut u64,
-    pub sel: *mut u16,
-    pub len: u16,
-    pub all_valid: bool,
-    pub dense: bool,
-    pub vtype: i32,
-    pub scale: i16,
-    pub _pad0: [u8; 6],
-    pub dict: *const c_void,
-    pub nan: *const u64,
-    pub typid: u32,
-    pub typlen: i16,
-    pub typbyval: bool,
-    pub _pad1: u8,
-}
+pub use sift_pg_col::host::types::SiftVec;
 
-impl Default for SiftVec {
-    fn default() -> Self {
-        // SAFETY: All-zero SiftVec is a valid zero-initialized C struct.
-        unsafe { core::mem::zeroed() }
-    }
-}
-
-#[repr(C, align(16))]
-#[derive(Debug, Copy, Clone)]
-pub struct SiftStrView {
-    pub len: u32,
-    pub prefix: [u8; 4],
-    pub u: u64,
-}
+pub use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]

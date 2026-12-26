@@ -281,7 +281,6 @@ mod x86 {
     /// Caller ensures AVX2 is supported and `p[..n]` / `out[..ceil(n/64)]` are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_range_w8_avx2(
         p: *const u8,
         n: u32,
@@ -324,7 +323,6 @@ mod x86 {
     /// Caller ensures AVX2 is supported and `packed` / `out` buffers cover `n` values.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_range_hpack_avx2(
         packed: *const u8,
         bits: u32,
@@ -362,7 +360,6 @@ mod x86 {
     /// Caller ensures AVX2 is supported and `packed`, `bm`, and `out` buffers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_bitmap_hpack_avx2(
         packed: *const u8,
         bits: u32,
@@ -411,7 +408,6 @@ mod x86 {
     /// Caller ensures AVX2 is supported and `packed`, `vals[..nset]`, and `out` are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_set_hpack_avx2(
         packed: *const u8,
         bits: u32,
@@ -567,7 +563,6 @@ mod x86 {
     /// Caller ensures AVX2 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_set_avx2(
         src: *const u8,
         w: u32,
@@ -607,7 +602,6 @@ mod x86 {
     /// Caller ensures AVX2 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx2(
         src: *const u8,
         w: u32,
@@ -660,7 +654,6 @@ mod x86 {
     /// Caller ensures AVX-512 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_set_avx512(
         src: *const u8,
         w: u32,
@@ -699,7 +692,6 @@ mod x86 {
     /// Caller ensures AVX-512 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx512(
         src: *const u8,
         w: u32,
@@ -764,7 +756,6 @@ mod x86_fallback {
 
     /// # Safety
     /// Caller guarantees valid `p[..n]` and `out[..ceil(n/64)]`.
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_range_w8_avx2(
         p: *const u8,
         n: u32,
@@ -776,7 +767,6 @@ mod x86_fallback {
         unsafe { range_w8_sc(p, n, a, span, out) };
     }
 
-    #[unsafe(no_mangle)]
     pub extern "C" fn sift_cf_range_hpack_avx2(
         _packed: *const u8,
         _bits: u32,
@@ -788,7 +778,6 @@ mod x86_fallback {
         0
     }
 
-    #[unsafe(no_mangle)]
     pub extern "C" fn sift_cf_bitmap_hpack_avx2(
         _packed: *const u8,
         _bits: u32,
@@ -800,7 +789,6 @@ mod x86_fallback {
         0
     }
 
-    #[unsafe(no_mangle)]
     pub extern "C" fn sift_cf_set_hpack_avx2(
         _packed: *const u8,
         _bits: u32,
@@ -814,7 +802,6 @@ mod x86_fallback {
 
     /// # Safety
     /// Caller guarantees valid vertical block pointers.
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_set_avx2(
         src: *const u8,
         w: u32,
@@ -829,7 +816,6 @@ mod x86_fallback {
 
     /// # Safety
     /// Caller guarantees valid vertical block pointers.
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_set_avx512(
         src: *const u8,
         w: u32,
@@ -844,7 +830,6 @@ mod x86_fallback {
 
     /// # Safety
     /// Caller guarantees valid vertical block pointers.
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx2(
         src: *const u8,
         w: u32,
@@ -859,7 +844,6 @@ mod x86_fallback {
 
     /// # Safety
     /// Caller guarantees valid vertical block pointers.
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx512(
         src: *const u8,
         w: u32,
@@ -889,7 +873,6 @@ pub use x86_fallback::{
 
 /// # Safety
 /// Caller guarantees valid `p[..n]` and `out[..ceil(n/64)]`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_range_w8_neon(
     p: *const u8,
     n: u32,
@@ -901,7 +884,6 @@ pub unsafe extern "C" fn sift_cf_range_w8_neon(
     unsafe { range_w8_sc(p, n, a, span, out) };
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cf_range_hpack_neon(
     _packed: *const u8,
     _bits: u32,
@@ -913,7 +895,6 @@ pub extern "C" fn sift_cf_range_hpack_neon(
     0
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cf_bitmap_hpack_neon(
     _packed: *const u8,
     _bits: u32,
@@ -925,7 +906,6 @@ pub extern "C" fn sift_cf_bitmap_hpack_neon(
     0
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cf_set_hpack_neon(
     _packed: *const u8,
     _bits: u32,
@@ -939,7 +919,6 @@ pub extern "C" fn sift_cf_set_hpack_neon(
 
 /// # Safety
 /// Caller guarantees valid vertical block pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_vblock_set_neon(
     src: *const u8,
     w: u32,
@@ -954,7 +933,6 @@ pub unsafe extern "C" fn sift_cf_vblock_set_neon(
 
 /// # Safety
 /// Caller guarantees valid vertical block pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_vblock_bitmap_neon(
     src: *const u8,
     w: u32,

@@ -49,7 +49,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             let aggtype = (pg_op(16, a, 0, 0)? >> 32) as u32;
             let args = pg_op(16, a, 0, 1)?;
             let fl = pg_op(16, a, 0, 3)?;
-            let aggkind = (fl & 0xff) as u8;
+            let aggkind = fl & 0xff;
             let has_distinct = ((fl >> 11) & 1) != 0;
             let sc = s1_ast_q(25, u64::from(fnoid), 0, 0, 0, 0)?[0];
             let ck = s1_ast_q(26, p, a, 0, 0, 0)?;
@@ -143,7 +143,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             let (root, a) = (r.a[0], r.a[1]);
             let fnoid = pg_op(16, a, 0, 0)? as u32;
             let fl = pg_op(16, a, 0, 3)?;
-            let kind = (fl & 0xff) as u8;
+            let kind = fl & 0xff;
             let has_ord = ((fl >> 10) & 1) != 0;
             let has_dist = ((fl >> 11) & 1) != 0;
             let sc = s1_ast_q(25, u64::from(fnoid), root, a, 0, 0)?;

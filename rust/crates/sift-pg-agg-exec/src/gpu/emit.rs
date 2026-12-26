@@ -17,7 +17,7 @@ use sift_abi::pg::{
     VARCHAROID,
 };
 
-use crate::abi::agg::CSiftAggSpec;
+use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
@@ -104,34 +104,7 @@ struct CSiftGpuQuery {
     _pad5: [u8; 48],
 }
 
-/// C-ABI mirror of `SiftVkJob` (`src/agg/vk/vk.h`, size 296).
-#[repr(C)]
-struct CSiftVkJob {
-    mode: u32,
-    ncols: u32,
-    ngran: u32,
-    _pad0: u32,
-    gran: *const c_void,
-    nops: u32,
-    _pad1: u32,
-    ops: *const u32,
-    npool: u32,
-    _pad2: u32,
-    pool: *const u32,
-    where_slot: u32,
-    nkeys: u32,
-    key_reg: [u8; SIFT_VK_MAXKEYS],
-    naggs: u32,
-    agg: [CSiftVkAgg; SIFT_VK_MAXAGGS],
-    _pad3: [u8; 72],
-    topn_k: u32,
-    topn_desc: bool,
-    topn_nulls: bool,
-    sort_float: bool,
-    _pad4: u8,
-    sort_reg: u32,
-    _pad5: [u8; 88],
-}
+use crate::gpu::wire::CSiftVkJob;
 
 #[inline]
 fn query_slot(q: &CSiftGpuQuery, attno: i32) -> i32 {

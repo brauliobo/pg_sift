@@ -28,10 +28,12 @@ use crate::group::dist_tiered::{
     DIST_PHASE_FINISHED, group_dist_live_bytes, sift_rs_group_dist_fused_init,
 };
 
+pub use GroupDictSrc as CSiftDictSrc;
+
 /// C-ABI mirror of `SiftDictSrc` (`src/agg/dictseen.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftDictSrc {
+pub struct GroupDictSrc {
     pub r#gen: u64,
     pub n: u32,
     pub off: *const u32,

@@ -730,7 +730,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
                 c"agg_participant".as_ptr(),
                 cx.cast(),
                 false,
-                SIFT_BUDGET_HASH_MEM as i32,
+                SIFT_BUDGET_HASH_MEM,
                 (*hdr).mem_budget.slot_bytes as usize,
             );
             sift_mem_init_slice(
@@ -738,7 +738,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
                 c"agg_scan".as_ptr(),
                 (*e).scan_cx.cast(),
                 false,
-                SIFT_BUDGET_HASH_MEM as i32,
+                SIFT_BUDGET_HASH_MEM,
                 (*hdr).mem_budget.slot_bytes as usize,
             );
             (*e).scan_mt.parent = &raw mut (*e).owner;

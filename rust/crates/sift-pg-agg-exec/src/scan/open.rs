@@ -21,20 +21,7 @@ use sift_pg_base::abi::consts::SAGG_SRC_DIM;
 use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 use sift_pg_base::abi::consts::SVD_PG_EXPR;
 
-/// C-ABI mirror of `SiftAggInCol` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggInCol {
-    pub attno: i16,
-    pub typid: u32,
-    pub r#type: u32,
-    pub scale: i16,
-    pub prec: u8,
-    pub path: *const c_void,
-    pub numeric_match: *const c_void,
-    pub jsonb_cast: bool,
-    pub jint: bool,
-}
+pub use crate::shared::plan_abi_unnest::CSiftAggInCol;
 
 #[inline]
 unsafe fn sift_agg_pgexpr_sourceless(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> bool {

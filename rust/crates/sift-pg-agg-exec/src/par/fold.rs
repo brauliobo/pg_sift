@@ -37,7 +37,7 @@ use crate::abi::pg_leaves::{
     sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes,
     sift_mem_fits, sift_tslot_bytes, test_phase_gate,
 };
-use crate::abi::win_topn::{AGG_GEN_ONE_SORTED_OFF, CAggGen, CSiftTextSlot};
+use crate::abi::win_topn::{CAggGen, CSiftTextSlot};
 use crate::generic::exports::{
     agg_gen_bytes, agg_gen_state_put, agg_gen_state_stream, agg_gen_state_take,
 };
@@ -94,11 +94,11 @@ pub struct TailCur {
 }
 
 unsafe fn gen_is_sorted(g: *const CSiftAggGroup, k: usize) -> bool {
-    // SAFETY: reads `g->gen->agg[k]->sorted` at verified offset `AGG_GEN_ONE_SORTED_OFF`.
+    // SAFETY: reads `g->gen->agg[k]->sorted`.
     unsafe {
         let g_gen = (*g).r#gen.cast::<CAggGen>();
         let one = *(*g_gen).agg.add(k);
-        *one.add(AGG_GEN_ONE_SORTED_OFF) != 0
+        (*one).sorted
     }
 }
 

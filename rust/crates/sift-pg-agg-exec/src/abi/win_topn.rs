@@ -253,27 +253,9 @@ pub struct CSiftSpoolArena {
     pub nblocks: usize,
 }
 
-/// C-ABI mirror of `SiftSpoolRef` (`src/core/spool.h`, size 24).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftSpoolRef {
-    pub len: u64,
-    pub mem: u64,
-    pub first: usize,
-}
+pub use sift_pg_base::abi::engine::CSiftSpoolRef;
 
-/// C-ABI mirror of `SiftF2Bound` (`src/core/scan_types.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftF2Bound {
-    pub active: bool,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub ties: bool,
-    pub worst_null: bool,
-    pub _pad: [u8; 3],
-    pub value: i64,
-}
+pub use sift_pg_table::types::CSiftF2Bound;
 
 /// C-ABI mirror of `SiftAggAggPrice` (`src/agg/cost/card.h`, size 128).
 #[repr(C)]
@@ -577,36 +559,7 @@ pub struct CTwoArm {
 
 pub use crate::two::abi::CTwoDim;
 
-/// C-ABI mirror of `TwoPlan` (`src/agg/two/plan_int.h`, size 160).
-#[repr(C)]
-pub struct CTwoPlan {
-    pub root: *mut c_void,
-    pub input: *mut c_void,
-    pub rel: *mut c_void,
-    pub srti: u32,
-    pub ndims: c_int,
-    pub dim: *mut CTwoDim,
-    pub post_quals: *mut c_void,
-    pub ncols: c_int,
-    pub narms: c_int,
-    pub arm_capacity: c_int,
-    _pad0: u32,
-    pub arm: *mut CTwoArm,
-    pub spec: *mut CSiftAggSpec,
-    pub inputs: *mut c_void,
-    pub dist_bases: *mut c_void,
-    pub scan_tlist: *mut c_void,
-    pub group_exprs: *mut c_void,
-    pub sorted: bool,
-    _pad1: [u8; 7],
-    pub sort: *mut c_void,
-    pub sort_clauses: *mut c_void,
-    pub why_code: u32,
-    _pad2: u32,
-    pub why: *mut c_char,
-    pub candidate: bool,
-    _pad3: [u8; 7],
-}
+pub use crate::two::abi::CTwoPlan;
 
 /// C-ABI mirror of `SiftTextSlot` (`src/agg/group/ext.h`, size 32).
 #[repr(C)]
@@ -618,16 +571,7 @@ pub struct CSiftTextSlot {
     pub pad: u64,
 }
 
-/// C-ABI mirror of `AggGen` (`src/agg/gen/gen.h`, size 112).
-#[repr(C)]
-pub struct CAggGen {
-    _head: [u8; 64],
-    pub agg: *mut *mut u8,
-    pub limit: u64,
-    _tail: [u8; 32],
-}
-
-pub const AGG_GEN_ONE_SORTED_OFF: usize = 191;
+pub use crate::generic::eval::CAggGen;
 
 /// C-ABI mirror of `SiftParCfg` (`src/core/par/morsel.h`, size 16).
 #[repr(C)]

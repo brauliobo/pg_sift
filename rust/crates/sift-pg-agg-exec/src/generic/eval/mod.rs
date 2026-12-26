@@ -33,8 +33,8 @@ const FUNC_MAX_ARGS: usize = 100;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::RECORDOID;
 const RECORDARRAYOID: u32 = 2287;
+use sift_pg_base::abi::consts::AGGKIND_NORMAL;
 pub use sift_pg_base::abi::consts::INTERNALOID;
-const AGGKIND_NORMAL: u8 = b'n';
 
 const WHY_DISTINCT: &CStr = c"DISTINCT keeps the values of a group in one sort or set";
 const WHY_ORDER: &CStr = c"the ORDER BY of its inputs keeps the values of a group in one sort";
@@ -167,7 +167,7 @@ fn sort_kb_of(spec: &CSiftAggSpec) -> Result<c_int, SiftError> {
     let mut s: c_int = 0;
     for i in 0..n {
         let fl = pg_op(16, pg_op(2, genref, 0, i)?, 0, 3)?;
-        if (fl & 0xff) as u8 != AGGKIND_NORMAL || ((fl >> 10) & 1) != 0 || ((fl >> 11) & 1) != 0 {
+        if fl & 0xff != AGGKIND_NORMAL || ((fl >> 10) & 1) != 0 || ((fl >> 11) & 1) != 0 {
             s += 1;
         }
     }

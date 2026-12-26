@@ -63,7 +63,7 @@ pub const SIFT_LIST_SLICE: u32 = 16;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_GROUP_SHIFT;
 /// `SIFT_GROUP_PAGES` (256) matching `src/bm25/bitmap/bitmap.h`.
-pub const SIFT_GROUP_PAGES: u32 = 256;
+pub use sift_pg_core::bm25_simd::SIFT_GROUP_PAGES;
 /// `SIFT_LIST_OB_MAX` (9) matching `src/bm25/bitmap/bitmap.h`.
 pub const SIFT_LIST_OB_MAX: u32 = 9;
 /// `SIFT_MAX_W` (64) matching `src/bm25/bitmap/bitmap.h`.

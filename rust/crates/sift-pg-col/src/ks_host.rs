@@ -541,7 +541,7 @@ pub unsafe fn sift_ks_try_merge_lock_try(
 }
 
 pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut c_void) {
-    unsafe { sift_cpg_unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK as c_int) };
+    unsafe { sift_cpg_unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
 
 pub unsafe fn sift_ks_test_intern_gate_try(err: *mut SiftErrBuf) -> SiftStatus {

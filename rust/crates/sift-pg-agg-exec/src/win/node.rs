@@ -442,8 +442,8 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
             let tlist = list_nth_ptr(priv_, 1);
             let funcs = list_nth_ptr(priv_, PRIV_FUNCS);
-            let quals = if list_len(priv_) > PRIV_QUALS {
-                list_nth_ptr(priv_, PRIV_QUALS)
+            let quals = if list_len(priv_) > WIN_PRIV_QUALS {
+                list_nth_ptr(priv_, WIN_PRIV_QUALS)
             } else {
                 ptr::null_mut()
             };

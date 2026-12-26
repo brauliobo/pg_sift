@@ -285,7 +285,7 @@ unsafe fn serve_run(
     let sr = unsafe { &mut *s };
     let mut buf = stage;
     if sr.job.wire_bytes > SIFT_GPU_STAGE_BYTES as u64 {
-        let limit = sift_rs_gpu_worker_wire_limit(sr.job.host_budget, MAX_ALLOC_SIZE);
+        let limit = sift_rs_gpu_worker_wire_limit(sr.job.host_budget, MAX_ALLOC_SIZE as u64);
         if sr.job.wire_bytes > limit {
             // SAFETY: fails slot due to wire limit.
             unsafe { sift_rs_gpu_slot_fail_wire_limit(s) };

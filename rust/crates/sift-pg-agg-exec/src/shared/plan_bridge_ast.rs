@@ -148,7 +148,8 @@ pub const BMS_OVERLAP: u64 = 3;
 
 pub const BMS_NUM_MEMBERS: u64 = 4;
 
-pub const BMS_SINGLETON: u64 = 5;
+pub use AST_BMS_SINGLETON as BMS_SINGLETON;
+pub const AST_BMS_SINGLETON: u64 = 5;
 
 pub const BMS_ADD_MEMBER: u64 = 6;
 
@@ -527,7 +528,7 @@ impl LateralKeysHost for PgAstBridge {
     }
 
     fn bms_singleton(&mut self, a: PgPtr) -> Result<Option<u32>, Self::Err> {
-        let o = self.call(OP_BMS_OP, a, 0, BMS_SINGLETON)?;
+        let o = self.call(OP_BMS_OP, a, 0, AST_BMS_SINGLETON)?;
         Ok((o[0] != 0).then_some(o[1] as u32))
     }
 

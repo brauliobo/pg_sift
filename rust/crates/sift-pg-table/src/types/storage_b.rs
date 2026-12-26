@@ -298,8 +298,10 @@ pub struct CSiftF2Bound {
     pub active: bool,
     pub desc: bool,
     pub nulls_first: bool,
-    pub _pad: [u8; 5],
-    pub bound: i64,
+    pub ties: bool,
+    pub worst_null: bool,
+    pub _pad: [u8; 3],
+    pub value: i64,
 }
 
 #[cfg(feature = "host-pg")]

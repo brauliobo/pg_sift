@@ -38,7 +38,7 @@ pub(super) const STREAM_POSTINGS: u32 = (SIFT_SB_PAGES * 291) as u32;
 pub(super) const STREAM_POS_KEEP: usize = 128 * 1024;
 pub(super) const STREAM_SLICE_PAGES: usize = 32;
 pub(super) const STREAM_SLICES: usize = SIFT_SB_PAGES / STREAM_SLICE_PAGES;
-pub(super) const SIFT_GRP_BYTES: usize = SIFT_SB_PAGES * 64;
+pub(super) const LIVE_GROUP_BYTES: usize = SIFT_SB_PAGES * 64;
 
 #[repr(C)]
 #[derive(Debug)]
@@ -166,7 +166,7 @@ pub fn sift_seg_input_bytes() -> usize {
 /// Exported directly as `sift_seg_term_bytes`.
 pub fn sift_seg_term_bytes() -> usize {
     size_of::<CStreamWork>()
-        + SIFT_GRP_BYTES
+        + LIVE_GROUP_BYTES
         + BLCKSZ
         + 256 * (size_of::<u64>() + size_of::<u64>() + 1 + size_of::<u16>() + size_of::<u32>())
 }

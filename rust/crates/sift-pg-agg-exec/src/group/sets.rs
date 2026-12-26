@@ -12,7 +12,8 @@ use sift_agg_group::filter::{
 
 use crate::abi::vec::{CSiftAggSlot64, SIFT_HT_MIN_SLOTS};
 
-use crate::abi::agg::{CAggSet, CSiftAggCall, CSiftAggGroup, CSiftAggSpec};
+use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::common::{agg_col_class, ht_bytes};
 use crate::consts::{
     SAGG_AVG, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR,
@@ -79,7 +80,7 @@ pub unsafe extern "C" fn sift_rs_group_sets_plan(
     let tx_cap = g.tx.cap;
     let stride = u64::from(g.stride);
 
-    let use_parts = g.dist_put.is_null()
+    let use_parts = g.dist_put.is_none()
         && (!fine.spill.is_null()
             || (!g.fold_off
                 && fine.nk > 0

@@ -268,7 +268,7 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
                 if tid_gid(x) != gid {
                     break;
                 }
-                let pg = tid_blk(x) & (SIFT_GROUP_PAGES - 1);
+                let pg = tid_blk(x) & (SIFT_GROUP_PAGES as u32 - 1);
                 let off = tid_off(x) - 1;
                 if let Err(msg) = b.add(pg, off) {
                     set_err(err_out, msg);

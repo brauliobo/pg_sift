@@ -471,8 +471,7 @@ pub unsafe extern "C" fn sift_hll_check(blob: *const u8, len: u32) -> bool {
 }
 
 /// Hashes a 32-bit integer using the host's extended hash (seed 0).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_hll_hash_i32(v: i32) -> u64 {
+pub fn sift_hll_hash_i32(v: i32) -> u64 {
     hash_i32(&CAbiHost, v)
 }
 
@@ -486,8 +485,7 @@ pub extern "C" fn sift_hll_hash_i64(v: i64) -> u64 {
 ///
 /// # Safety
 /// When `len > 0`, `p` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
+pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
     if len <= 0 || p.is_null() {
         return hash_bytes(&CAbiHost, &[]);
     }
@@ -556,8 +554,7 @@ unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
 ///
 /// # Safety
 /// `def`, `c`, and (for STR store) `dict` must point to valid C structs; `out` must hold `cap` writable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hll_build_buf(
+pub unsafe fn sift_hll_build_buf(
     def: *const SiftColDef,
     c: *const SiftCPaggCol,
     dict: *const SiftCDictHead,

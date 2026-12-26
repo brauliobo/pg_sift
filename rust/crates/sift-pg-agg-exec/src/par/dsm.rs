@@ -43,43 +43,7 @@ use crate::abi::par::SIFT_BUDGET_WORK_MEM;
 
 use crate::abi::par::CSiftAggParShape;
 
-/// C-ABI mirror of `SiftAggParDsmHdr` (`src/agg/par/par.h`, size 1536, align 128).
-#[repr(C, align(128))]
-struct CSiftAggParDsmHdr {
-    _pad0: [u8; 56],
-    part_ref_bytes: usize,
-    parts_off: usize,
-    staged_dead_off: usize,
-    morsel_off: usize,
-    coord_off: usize,
-    plain_off: usize,
-    dist_off: usize,
-    stats_off: usize,
-    lookup_off: usize,
-    lookup_bytes: usize,
-    total_bytes: usize,
-    _pad1: [u8; 1392],
-}
-
-impl CSiftAggParDsmHdr {
-    fn zeroed() -> Self {
-        Self {
-            _pad0: [0; 56],
-            part_ref_bytes: 0,
-            parts_off: 0,
-            staged_dead_off: 0,
-            morsel_off: 0,
-            coord_off: 0,
-            plain_off: 0,
-            dist_off: 0,
-            stats_off: 0,
-            lookup_off: 0,
-            lookup_bytes: 0,
-            total_bytes: 0,
-            _pad1: [0; 1392],
-        }
-    }
-}
+use crate::abi::par::CSiftAggParDsmHdr;
 
 use crate::par::radix::sift_par_coord_size_custom;
 
@@ -216,7 +180,8 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(sh_raw: *const c_void, h_raw
 /// # Safety
 /// `sh_raw` must be a valid `SiftAggParShape *`.
 pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
-    let mut hdr = CSiftAggParDsmHdr::zeroed();
+    // SAFETY: The DSM header contains integers, flags, atomics and byte arrays.
+    let mut hdr: CSiftAggParDsmHdr = unsafe { core::mem::zeroed() };
     // SAFETY: writes layout offsets into local `hdr`.
     unsafe { sift_rs_agg_par_dsm_layout(sh_raw, core::ptr::from_mut(&mut hdr).cast()) };
     hdr.total_bytes + BLOCK_ALIGN
@@ -225,9 +190,9 @@ pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
 /// Computes maximum workers fitting budget (`sift_agg_par_fit_workers`).
 pub extern "C" fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct: bool) -> c_int {
     let budget = sift_mem_raw_bytes(if rows {
-        SIFT_BUDGET_WORK_MEM as i32
+        SIFT_BUDGET_WORK_MEM
     } else {
-        SIFT_BUDGET_HASH_MEM as i32
+        SIFT_BUDGET_HASH_MEM
     }) as u64;
     let sh = CSiftAggParShape {
         strategy: if rows {

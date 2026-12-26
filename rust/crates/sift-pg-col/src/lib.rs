@@ -10,7 +10,7 @@ pub mod admin;
 pub mod am;
 pub mod colk;
 pub mod common;
-pub mod compat;
+pub use crate as compat;
 pub mod compress;
 #[cfg(feature = "host-pg")]
 pub mod f2;

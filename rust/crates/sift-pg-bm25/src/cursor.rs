@@ -462,9 +462,9 @@ pub unsafe extern "C" fn sift_rs_gr_decode(
     for k in 0..n {
         // SAFETY: `p` has `n * es` readable bytes.
         let (pg, o) = unsafe { super::chunk::read_array_entry(p, w, k) };
-        bad |= pg >= SIFT_GROUP_PAGES || o >= olim;
+        bad |= pg >= SIFT_GROUP_PAGES as u32 || o >= olim;
         // SAFETY: `pg` and `o` are masked into valid bounds; `bad` raises after loop.
-        if let Err(msg) = unsafe { b.add(pg & (SIFT_GROUP_PAGES - 1), o & omask) } {
+        if let Err(msg) = unsafe { b.add(pg & (SIFT_GROUP_PAGES as u32 - 1), o & omask) } {
             // SAFETY: `err_out` is writable.
             unsafe { set_err(err_out, msg) };
             return ptr::null();

@@ -13,7 +13,7 @@ use crate::common::{
     tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{
-    OP_CHECK_REQ, OP_OPS_CALL, OP_OWNER_SQL, Q_REL_NAME, sift_tbl_is_table, syscat, syscat_ptr,
+    F2_OWNER_SQL, OP_CHECK_REQ, OP_OPS_CALL, Q_REL_NAME, sift_tbl_is_table, syscat, syscat_ptr,
     tbl_call, tbl_q_cstr,
 };
 
@@ -53,7 +53,7 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
             CatalogForgetTarget::TierPolicies => (c"tier_policies", c"relid"),
         };
         let _ = tbl_call(
-            OP_OWNER_SQL,
+            F2_OWNER_SQL,
             &[
                 cat.as_ptr().cast_mut().cast(),
                 key.as_ptr().cast_mut().cast(),

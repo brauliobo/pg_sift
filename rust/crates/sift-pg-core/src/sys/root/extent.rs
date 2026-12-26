@@ -27,8 +27,7 @@ pub struct SiftExtVec {
 /// # Safety
 /// `v` and `e` must be valid non-null pointers; `v.ext` must be null or host-allocated
 /// with capacity at least `v.cap` elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ext_vec_add(v: *mut SiftExtVec, e: *const SiftExtent) {
+pub unsafe fn sift_ext_vec_add(v: *mut SiftExtVec, e: *const SiftExtent) {
     if v.is_null() || e.is_null() {
         return;
     }
@@ -69,8 +68,7 @@ pub unsafe extern "C" fn sift_ext_vec_add(v: *mut SiftExtVec, e: *const SiftExte
 /// `ext` and `n` must be valid non-null pointers; when `nsrc > 0`, `src` must point to
 /// `nsrc` readable `SiftExtent` elements, and `*ext` must be null or host-allocated with
 /// at least `*n` readable elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ext_append(
+pub unsafe fn sift_ext_append(
     ext: *mut *mut SiftExtent,
     n: *mut i32,
     src: *const SiftExtent,
@@ -122,12 +120,7 @@ pub unsafe extern "C" fn sift_ext_append(
 ///
 /// # Safety
 /// `v`, `ext`, and `n` must satisfy the preconditions of `sift_ext_append`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ext_vec_drain(
-    v: *mut SiftExtVec,
-    ext: *mut *mut SiftExtent,
-    n: *mut i32,
-) {
+pub unsafe fn sift_ext_vec_drain(v: *mut SiftExtVec, ext: *mut *mut SiftExtent, n: *mut i32) {
     if v.is_null() {
         return;
     }

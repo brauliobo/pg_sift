@@ -13,7 +13,7 @@ use crate::am::utility_pg::{CBrinCheckInfo, CUtilityPreInfo};
 use crate::common::{INVALID_OID, cstr_str};
 use crate::f2::cache_util::classify_idx_opt_raw;
 use crate::f2::leaf::{
-    OP_AST, OP_CHECK_REQ, OP_DERIVED, OP_OWNER_SQL, OP_UTIL_CONSTRAINT_ATT, OP_UTIL_DROP_SESS,
+    F2_OWNER_SQL, OP_AST, OP_CHECK_REQ, OP_DERIVED, OP_UTIL_CONSTRAINT_ATT, OP_UTIL_DROP_SESS,
     OP_UTIL_EVTRIG_SPI, OP_UTIL_REINDEX_READY, OP_UTIL_VAL_OP, Q_UTIL_LIST_LEN,
     Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, list_free, sift_am_oid_is_derived,
     sift_db_has_extension, sift_maint_here_available, sift_tbl_is_table, syscat, syscat_ptr,
@@ -215,7 +215,7 @@ pub fn rebind_read_leaf(
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
     let _ = tbl_call(
-        OP_OWNER_SQL,
+        F2_OWNER_SQL,
         &[
             c"tier_policies".as_ptr().cast_mut().cast(),
             cb as *mut c_void,
@@ -237,7 +237,7 @@ pub fn rebind_one_leaf(relid: u32, table: u32, nsp: u32, name: *const u8) -> Res
         && syscat(3, &[], &[u64::from(found)], 0, 0)? as u32 == table
     {
         let _ = tbl_call(
-            OP_OWNER_SQL,
+            F2_OWNER_SQL,
             &[c"tier_policies".as_ptr().cast_mut().cast()],
             &[u64::from(relid), u64::from(found)],
             &[2],

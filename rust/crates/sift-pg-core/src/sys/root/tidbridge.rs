@@ -657,12 +657,7 @@ pub unsafe extern "C" fn sift_tidbridge_add_tid(br: *mut SiftTidBridge, key: u64
 /// # Safety
 /// `br` must be a valid unfinalized `SiftTidBridge` and `offmask` must hold
 /// `SIFT_OFFMASK_WORDS` readable `u64`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tidbridge_add_page_mask(
-    br: *mut SiftTidBridge,
-    blk: u32,
-    offmask: *const u64,
-) {
+pub unsafe fn sift_tidbridge_add_page_mask(br: *mut SiftTidBridge, blk: u32, offmask: *const u64) {
     if br.is_null() || offmask.is_null() {
         return;
     }

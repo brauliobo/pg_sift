@@ -50,7 +50,7 @@ pub const SIFT_TBLOPT_N: usize = 17;
 const SIFT_TBL_F2_OPTIONS: usize = 13;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 pub const ROW_EXCL_LOCK: i64 = 3;
-const GUC_UNIT_KB: i64 = 1;
+const OPT_UNIT_KB: i64 = 1;
 const GUC_UNIT_MB: i64 = 2;
 
 fn validate_scope_opt(
@@ -325,7 +325,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 1 => parse_bool_rs(io.cp0)?.0,
                 2 => parse_int_in(io.cp0, 0, 1, 100)?,
                 _ => {
-                    let unit = if io.i0 == 3 { GUC_UNIT_KB } else { GUC_UNIT_MB };
+                    let unit = if io.i0 == 3 { OPT_UNIT_KB } else { GUC_UNIT_MB };
                     parse_int_in(io.cp0, unit, 0, i64::from(i32::MAX))?
                 }
             };
@@ -437,7 +437,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 io.b1 = b;
             } else if kind == 1 {
                 let unit = match unit_kind {
-                    1 => GUC_UNIT_KB,
+                    1 => OPT_UNIT_KB,
                     2 => GUC_UNIT_MB,
                     _ => 0,
                 };
@@ -884,7 +884,7 @@ pub fn f1_opts_load_rs(relid: u32, cxt: *mut HostMemCtx) -> Result<*mut SiftTblO
                 v = c_int::from(b);
             } else if kind == 1 {
                 let unit = match unit_kind {
-                    1 => GUC_UNIT_KB,
+                    1 => OPT_UNIT_KB,
                     2 => GUC_UNIT_MB,
                     _ => 0,
                 };

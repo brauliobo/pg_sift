@@ -84,8 +84,7 @@ unsafe fn morsel_part_of(q: *const CMorselQueue, g: u32) -> u32 {
 
 /// # Safety
 /// `q` must be valid; `lane_ends` must hold `q.n_lanes` elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32) {
+pub unsafe fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32) {
     if q.is_null() || lane_ends.is_null() {
         return;
     }
@@ -116,8 +115,7 @@ pub unsafe extern "C" fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: 
 
 /// # Safety
 /// `p` must be a valid writable `SiftMorselLanePlan`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_morsel_lane_plan_init(
+pub unsafe fn sift_morsel_lane_plan_init(
     p: *mut CMorselLanePlan,
     n_lanes: u32,
     total: u32,
@@ -142,12 +140,7 @@ pub unsafe extern "C" fn sift_morsel_lane_plan_init(
 
 /// # Safety
 /// `p` must be initialized by `sift_morsel_lane_plan_init`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_morsel_lane_plan_add(
-    p: *mut CMorselLanePlan,
-    ngranules: u32,
-    work: u64,
-) {
+pub unsafe fn sift_morsel_lane_plan_add(p: *mut CMorselLanePlan, ngranules: u32, work: u64) {
     if p.is_null() || ngranules == 0 {
         return;
     }
@@ -184,11 +177,7 @@ pub unsafe extern "C" fn sift_morsel_lane_plan_add(
 
 /// # Safety
 /// `p` and `q` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_morsel_lane_plan_finish(
-    p: *mut CMorselLanePlan,
-    q: *mut CMorselQueue,
-) {
+pub unsafe fn sift_morsel_lane_plan_finish(p: *mut CMorselLanePlan, q: *mut CMorselQueue) {
     if p.is_null() || q.is_null() {
         return;
     }
@@ -375,8 +364,7 @@ pub unsafe extern "C" fn sift_morsel_claim(
 
 /// # Safety
 /// `q` must be initialized.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_morsel_drain(q: *mut CMorselQueue) -> u32 {
+pub unsafe fn sift_morsel_drain(q: *mut CMorselQueue) -> u32 {
     if q.is_null() {
         return 0;
     }
@@ -395,8 +383,7 @@ pub unsafe extern "C" fn sift_morsel_drain(q: *mut CMorselQueue) -> u32 {
 
 /// # Safety
 /// `q` must be initialized.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_morsel_theta_load(q: *mut CMorselQueue) -> u64 {
+pub unsafe fn sift_morsel_theta_load(q: *mut CMorselQueue) -> u64 {
     if q.is_null() {
         return 0;
     }
@@ -406,8 +393,7 @@ pub unsafe extern "C" fn sift_morsel_theta_load(q: *mut CMorselQueue) -> u64 {
 
 /// # Safety
 /// `q` must be initialized.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_morsel_theta_raise(q: *mut CMorselQueue, bits: u64) {
+pub unsafe fn sift_morsel_theta_raise(q: *mut CMorselQueue, bits: u64) {
     if q.is_null() {
         return;
     }

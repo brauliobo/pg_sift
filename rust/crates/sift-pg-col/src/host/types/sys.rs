@@ -104,13 +104,17 @@ pub enum SiftNameKind {
 }
 
 #[cfg(feature = "host-pg")]
-pub const EXCLUSIVE_LOCK: i64 = 7;
+pub use sift_pg_base::abi::consts::EXCLUSIVE_LOCK;
 
 #[cfg(feature = "host-pg")]
-pub const ROW_EXCLUSIVE_LOCK: i64 = 3;
+pub const HOST_ROW_EXCLUSIVE_LOCK: i64 = sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK as i64;
+#[cfg(feature = "host-pg")]
+pub use HOST_ROW_EXCLUSIVE_LOCK as ROW_EXCLUSIVE_LOCK;
 
 #[cfg(feature = "host-pg")]
-pub const SIFT_FORMAT_MAJOR: u32 = 1;
+pub const HOST_FORMAT_MAJOR: u32 = sift_pg_base::abi::consts::SIFT_FORMAT_MAJOR as u32;
+#[cfg(feature = "host-pg")]
+pub use HOST_FORMAT_MAJOR as SIFT_FORMAT_MAJOR;
 
 #[cfg(feature = "host-pg")]
 #[repr(C)]

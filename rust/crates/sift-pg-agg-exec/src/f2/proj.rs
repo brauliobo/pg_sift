@@ -34,9 +34,12 @@ pub const SPO_LT: u8 = 0;
 pub const SPO_LE: u8 = 1;
 pub const SPO_EQ: u8 = 2;
 pub const SPO_GE: u8 = 3;
-pub const SPO_GT: u8 = 4;
-pub const SPO_IN: u8 = 6;
-pub const SPO_IS_NULL: u8 = 7;
+pub const PROJ_GT: u8 = sift_pg_base::abi::consts_shared::SPO_GT as u8;
+pub use PROJ_GT as SPO_GT;
+pub const PROJ_IN: u8 = sift_pg_base::abi::consts_shared::SPO_IN as u8;
+pub use PROJ_IN as SPO_IN;
+pub const PROJ_IS_NULL: u8 = sift_pg_base::abi::consts_shared::SPO_IS_NULL as u8;
+pub use PROJ_IS_NULL as SPO_IS_NULL;
 pub const SPO_IS_NOT_NULL: u8 = 8;
 
 pub const SRV_TAKE: u32 = 0;

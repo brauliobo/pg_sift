@@ -321,8 +321,7 @@ pub unsafe extern "C" fn sift_kll_sec_check(sec: *const u8, len: u32) -> bool {
 
 /// # Safety
 /// `sec` must be valid for `len` bytes; `blob`, `bloblen`, `n` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_kll_sec_find(
+pub unsafe fn sift_kll_sec_find(
     sec: *const u8,
     len: u32,
     col: u16,

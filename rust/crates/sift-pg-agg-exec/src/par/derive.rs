@@ -34,10 +34,11 @@ pub struct CParSrc {
     pub _pad0: u32,
 }
 
-/// C-ABI mirror of `ColView` (`src/agg/par/run_int.h` / `col/f2`, size 96).
+pub use ParColView as CColView;
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CColView {
+pub struct ParColView {
     pub _pad0: [u8; 8],
     pub i: *const i64,
     pub f: *const f64,

@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_par_grp_fill(
                     ptr::addr_of!(ld).cast(),
                     s,
                 );
-                o.str_cols[j] = s.cast();
+                o.str_vals[j] = s.cast();
             } else {
                 let k = par_rows_array(sc, nact, 8, err).cast::<u64>();
                 if k.is_null() {

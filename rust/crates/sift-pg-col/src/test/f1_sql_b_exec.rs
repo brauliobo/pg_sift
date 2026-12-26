@@ -566,10 +566,10 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
             result_row(fcinfo, &[ent as usize, bytes as usize], &[false, false])
         }
         12 => {
-            const NAMES: [&str; 4] = ["unknown", "committed", "open", "aborted"];
+            const STATUS_NAMES: [&str; 4] = ["unknown", "committed", "open", "aborted"];
             let xid = unsafe { sift_cpg_arg_xid(fcinfo, 0) };
             let st = (unsafe { sift_cpg_xid_state(xid) } as usize).min(3);
-            f1t_text_datum(NAMES[st])
+            f1t_text_datum(STATUS_NAMES[st])
         }
         14 => {
             let idx = f1t_open_col(

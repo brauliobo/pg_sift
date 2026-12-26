@@ -36,7 +36,7 @@ pub const SIFT_WIN_BATCH_CAP: usize = 256;
 pub const SIFT_TOURN_MAX_KEYS: usize = 4;
 pub use crate::consts::SIFT_TOURN_MAX_K;
 pub const SIFT_AGG_PARAM_ROWS: f64 = 100.0;
-pub const SIFT_AGG_BQ_RELID: i32 = 1;
+pub use sift_pg_base::abi::consts::SIFT_AGG_BQ_RELID;
 pub const SIFT_AGG_IXPR_VATT: i16 = 1 << 13;
 pub const SIFT_AGG_ROWS_ALL: u32 = u32::MAX;
 pub const SIFT_ROWS_MORSELS: u8 = 0x10;
@@ -62,10 +62,10 @@ pub const SAGG_S_LOCAL: u32 = 1;
 pub const SAGG_S_PARTS: u32 = 2;
 pub const SAGG_S_DONE: u32 = 3;
 
-pub const SIFT_BUDGET_WORK_MEM: u32 = 0;
-pub const SIFT_BUDGET_HASH_MEM: u32 = 1;
 pub use crate::consts::AGG_RESET_EXPORT;
 pub use crate::consts::AGG_RESET_RECYCLE;
+pub use sift_pg_base::abi::consts::SIFT_BUDGET_WORK_MEM;
+pub use sift_pg_base::abi::consts_shared::SIFT_BUDGET_HASH_MEM;
 
 pub use crate::consts::SSO_SCAN;
 pub const SIFT_PAR_RING: u32 = 1;
@@ -81,8 +81,8 @@ pub const SAGG_OUT_KEY: u32 = 1;
 pub const SAGG_OUT_TOTAL: u32 = 2;
 pub const SAGG_OUT_DIM_HEAP: u32 = 3;
 
-pub const AGG_REFUSE_NO_SOURCE: i32 = 2;
-pub const AGG_REFUSE_COST: i32 = 11;
+pub use sift_pg_base::abi::consts_shared::AGG_REFUSE_COST;
+pub use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
 pub const AGG_REFUSE_WINDOW_FIRST: i32 = 14;
 pub const TWO_ARM_STORED: u32 = 2;
 pub use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;

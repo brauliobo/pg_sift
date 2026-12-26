@@ -30,8 +30,8 @@ use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
 use crate::common::{pg_alloc_in, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
 
 use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
-const SIFT_AGG_SCALE_DATUM: i16 = -1;
-const FIRST_LOW_INVALID_HEAP_ATT: c_int = -7;
+use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
+use sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT;
 
 pub const SCAN_OP_COL_REL_INFO: u32 = 40;
 pub const SCAN_OP_COL_ALLOC_SRCS: u32 = 41;
@@ -124,7 +124,7 @@ unsafe fn col_scan_add_attr_rs(
             attno: target_att,
             typid,
             r#type: SVEC_DATUM,
-            scale: SIFT_AGG_SCALE_DATUM,
+            scale: SIFT_AGG_SCALE_DATUM as i16,
             prec: 0,
             path: ptr::null(),
             numeric_match: ptr::null(),

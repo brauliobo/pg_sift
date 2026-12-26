@@ -62,12 +62,7 @@ pub unsafe extern "C" fn sift_horizon_ring_init(r: *mut CStandbyHorizon) {
 
 /// # Safety
 /// `r` must point to a valid `SiftStandbyHorizon` in SHM or backend memory.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_horizon_ring_record(
-    r: *mut CStandbyHorizon,
-    now: i64,
-    raw: u64,
-) -> bool {
+pub unsafe fn sift_horizon_ring_record(r: *mut CStandbyHorizon, now: i64, raw: u64) -> bool {
     if r.is_null() {
         return false;
     }
@@ -160,13 +155,7 @@ pub fn sift_rs_horizon_wraparound_urgent(
 // 2. WAL Rate Bucket & Page Pacing (`src/core/maint/pace.h`)
 // ============================================================================
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_pace_deadline_us(
-    now_us: u64,
-    wal_due_us: u64,
-    units: u32,
-    delay_ms: c_int,
-) -> u64 {
+pub fn sift_f2_pace_deadline_us(now_us: u64, wal_due_us: u64, units: u32, delay_ms: c_int) -> u64 {
     pace_deadline_us(now_us, wal_due_us, units, delay_ms)
 }
 

@@ -122,8 +122,7 @@ pub extern "C" fn sift_rs_dml_tid_subxact_end(event: c_int, my_sub: u32, parent_
 }
 
 /// Entrypoint for `sift_tbl_tid_written`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_tid_written(relid: u32) -> bool {
+pub fn sift_tbl_tid_written(relid: u32) -> bool {
     TID_TRK.with(|c| c.borrow().touched.iter().any(|t| t.relid == relid))
 }
 

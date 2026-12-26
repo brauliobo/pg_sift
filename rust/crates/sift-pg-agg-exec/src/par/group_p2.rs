@@ -20,9 +20,9 @@ use crate::par::tseries::CSiftErr;
 use crate::abi::agg::CSiftParArenas;
 use crate::par::group::{
     ARENAS_ELEM_SIZE, ARENAS_OFF_STATE, ARENAS_OFF_W, ARENAS_OFF_WORK, CSiftParGroup,
-    CSiftParGroupHooks, FOLD_CHUNK, GroupWorker, PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN,
+    CSiftParGroupHooks, FOLD_CHUNK, GroupWalk, GroupWorker, PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN,
     SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS, SIFT_RADIX_PARTS,
-    SiftTopEnt, TAB_FIRST, Walk, deliver_table, ent_better, ent_store, fail_mem, group_phase1,
+    SiftTopEnt, TAB_FIRST, deliver_table, ent_better, ent_store, fail_mem, group_phase1,
     group_prepare, group_seal, minmax_mask, tab_open, table_each, top_ent_bytes, top_ent_key,
     words_hash,
 };
@@ -210,7 +210,7 @@ unsafe extern "C" fn group_phase2(
         }
     }
     if ok {
-        let wk = Walk {
+        let wk = GroupWalk {
             g: ptr::from_mut(g),
             t: t as usize,
             from: &mut tab,
@@ -230,15 +230,15 @@ unsafe extern "C" fn group_phase2(
     true
 }
 
-struct DrainCtx {
+struct PartialDrainCtx {
     g: *const CSiftParGroup,
     worker: c_int,
     partial: bool,
 }
 
 unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bool {
-    // SAFETY: `arg` is `DrainCtx *`.
-    let d = unsafe { &*arg.cast::<DrainCtx>() };
+    // SAFETY: `arg` is `PartialDrainCtx *`.
+    let d = unsafe { &*arg.cast::<PartialDrainCtx>() };
     // SAFETY: `d.g` is valid.
     let g = unsafe { &*d.g };
     let Some(emit) = g.hooks.emit else {
@@ -267,7 +267,7 @@ unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bo
 
 unsafe fn flush_fin(g: &CSiftParGroup) {
     for t in 0..(g.nw as usize) {
-        let mut d = DrainCtx {
+        let mut d = PartialDrainCtx {
             g,
             worker: t as c_int,
             partial: true,
@@ -345,7 +345,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
         // SAFETY: `g.w[v]` is valid.
         let wv = unsafe { &mut *g.w.add(v) };
         if !wv.local.tab.is_null() {
-            let wk = Walk {
+            let wk = GroupWalk {
                 g: ptr::from_mut(g),
                 t: v,
                 from: &mut wv.local,
@@ -368,7 +368,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
             continue;
         }
         for v in 0..(g.nw as usize) {
-            let mut d = DrainCtx {
+            let mut d = PartialDrainCtx {
                 g,
                 worker: v as c_int,
                 partial: false,

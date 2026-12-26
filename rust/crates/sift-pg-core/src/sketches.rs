@@ -479,8 +479,7 @@ fn sbbf_active_ops() -> &'static SiftSbbfOps {
     unsafe { &*ptr }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_sbbf_init() {
+pub fn sift_sbbf_init() {
     // Active level is read atomically from `sift_simd::cpu_state()`.
 }
 
@@ -588,8 +587,7 @@ unsafe fn sbbf_probe_groups(
 
 /// # Safety
 /// `ops` must be valid; `blocks` must hold `nblocks * 32` bytes; `hashes` must hold `nhashes` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sbbf_probe_any_at(
+pub unsafe fn sift_sbbf_probe_any_at(
     ops: *const SiftSbbfOps,
     blocks: *const c_void,
     nblocks: u32,
@@ -605,8 +603,7 @@ pub unsafe extern "C" fn sift_sbbf_probe_any_at(
 
 /// # Safety
 /// `ops` must be valid; `blocks` must hold `nblocks * 32` bytes; `hashes` must hold `nhashes` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sbbf_probe_all_at(
+pub unsafe fn sift_sbbf_probe_all_at(
     ops: *const SiftSbbfOps,
     blocks: *const c_void,
     nblocks: u32,

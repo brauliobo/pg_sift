@@ -58,9 +58,7 @@ pub unsafe extern "C" fn pgk_batch_bytes(
             continue;
         }
         // SAFETY: `batch.str_cols[j]` points to `batch.n` `CSiftStrRef`s.
-        let col = unsafe {
-            slice::from_raw_parts(batch.str_cols[j].cast::<CSiftStrRef>(), batch.n as usize)
-        };
+        let col = unsafe { slice::from_raw_parts(batch.str_vals[j], batch.n as usize) };
         for sr in col {
             bytes += u64::from(pad8(sr.len));
             if sr.len != SIFT_STR_NULL {

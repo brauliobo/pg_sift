@@ -437,7 +437,6 @@ pub unsafe fn sift_rs_f2_prefetch_cols(
 ///
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_prefetch_spans`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_prefetch_spans(
     rel: *mut c_void,
     part: *const c_void,

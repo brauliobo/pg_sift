@@ -45,24 +45,9 @@ pub struct CSiftNumAvg {
 
 pub use crate::win::tseries::CSiftWinVarF64;
 
-/// C-ABI mirror of `SiftWinVarInt` (`src/agg/win/x_var.h`, size 56, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWinVarInt {
-    pub n: u64,
-    pub sx: [u64; 2],
-    pub sxx: [u64; 4],
-}
+pub use crate::win::tseries::CSiftWinVarInt;
 
-/// C-ABI mirror of `SiftWinVarExact` (`src/agg/win/x_var.h`, size 56, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWinVarExact {
-    pub null: bool,
-    pub _pad: [u8; 7],
-    pub num: [u64; 4],
-    pub den: [u64; 2],
-}
+pub use crate::win::tseries::CSiftWinVarExact;
 
 /// C-ABI mirror of `SiftWinxVal` (`src/agg/win/datebin.h`, size 144, align 16).
 #[repr(C, align(16))]

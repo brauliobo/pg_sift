@@ -176,15 +176,7 @@ pub struct CSiftColDeltaWriters {
 #[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaVerdict;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaCol {
-    pub attnum: i16,
-    pub kind: c_int,
-    pub cell: CSiftCell,
-    pub key_absent: bool,
-    pub group_replace: bool,
-}
+pub use crate::types::CSiftColDeltaCol;
 
 #[repr(C)]
 #[derive(Debug)]

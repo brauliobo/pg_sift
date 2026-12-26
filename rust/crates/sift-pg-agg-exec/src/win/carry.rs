@@ -21,17 +21,7 @@ pub struct CSiftWinCarrySpec {
     pub max_bytes: u64,
 }
 
-/// C-ABI mirror of `SiftAggBatch` (`src/agg/batch.h`, size 48).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggBatch {
-    pub n: u16,
-    pub col: *mut CSiftVec,
-    pub ncols: c_int,
-    pub mask: *const u64,
-    pub tag: *const u64,
-    pub tids: *const c_void,
-}
+pub use crate::win::partsort::CSiftAggBatch;
 
 /// Checks whether `(typid, vec_type)` can be carried directly as a PG Datum (`sift_rs_win_carry_type_ok`).
 pub fn sift_rs_win_carry_type_ok(typid: u32, vec_type: u32) -> bool {

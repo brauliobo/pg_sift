@@ -216,12 +216,12 @@ pub struct CSiftAggExplainStats {
 /// C-ABI mirror of `SiftAggCall` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftAggCall {
+pub struct CSiftAggCall<Col = CSiftAggCol> {
     pub kind: u32,
-    pub arg: CSiftAggCol,
-    pub arg2: CSiftAggCol,
+    pub arg: Col,
+    pub arg2: Col,
     pub nxcols: c_int,
-    pub xcol: [CSiftAggCol; SIFT_AGG_MAX_DCOLS - 1],
+    pub xcol: [Col; SIFT_AGG_MAX_DCOLS - 1],
     pub fclause: c_int,
     pub dist_fuse_key: i16,
     pub restype: u32,
@@ -251,7 +251,7 @@ pub struct CSiftAggRowOut {
 /// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftAggSpec {
+pub struct CSiftAggSpec<Key = *mut CSiftAggCol, Col = CSiftAggCol> {
     pub cpu_rows: *const c_void,
     pub scope_weights: *const c_void,
     pub relid: u32,
@@ -269,9 +269,9 @@ pub struct CSiftAggSpec {
     pub parts_none: bool,
     pub part_finish: bool,
     pub nkeys: c_int,
-    pub key: *mut CSiftAggCol,
+    pub key: Key,
     pub naggs: c_int,
-    pub agg: *mut CSiftAggCall,
+    pub agg: *mut CSiftAggCall<Col>,
     pub nsets: c_int,
     pub set_mask: *mut u32,
     pub nfuncs: c_int,

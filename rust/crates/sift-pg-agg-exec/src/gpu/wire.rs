@@ -1,6 +1,6 @@
 //! Wire job layout and slice packer for GPU worker protocol (`src/agg/gpu/slot.c`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
@@ -13,19 +13,7 @@ use sift_gpu::{
 
 use crate::gpu::dict::CSiftVkTopk;
 
-/// C-ABI mirror of `SiftVkKey` (`src/agg/vk/vk.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkKey {
-    pub spc: u32,
-    pub db: u32,
-    pub rel: u64,
-    pub part_id: u32,
-    pub col_id: u32,
-    pub part_gen: u64,
-    pub granule_id: u32,
-    pub flags: u32,
-}
+pub use sift_gpu::SiftVkKey as CSiftVkKey;
 
 /// C-ABI mirror of `SiftVkTabKey` (`src/agg/vk/vk.h`).
 #[repr(C)]
@@ -40,32 +28,9 @@ pub struct CSiftVkTabKey {
     pub strided: u64,
 }
 
-/// C-ABI mirror of `SiftVkChunk` (`src/agg/vk/vk.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkChunk {
-    pub key: CSiftVkKey,
-    pub bytes: *const c_void,
-    pub len: u32,
-    pub enc: u32,
-    pub flags: u32,
-    pub nrows: u32,
-    pub nnonnull: u32,
-    pub vlen: u32,
-    pub rawlen: u32,
-    pub w: u32,
-    pub base: i64,
-}
+pub use sift_pg_col::f2::gpu_chunk::CSiftVkChunk;
 
-/// C-ABI mirror of `SiftVkGranule` (`src/agg/vk/vk.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkGranule {
-    pub id: u32,
-    pub nrows: u32,
-    pub dead: *const u32,
-    pub col: [*const CSiftVkChunk; SIFT_VK_MAXCOLS],
-}
+pub use sift_pg_col::f2::gpu_plan::CSiftVkGranule;
 
 /// C-ABI mirror of `SiftVkAgg` (`src/agg/vk/vk.h`).
 #[repr(C)]

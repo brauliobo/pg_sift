@@ -30,8 +30,8 @@ use crate::abi::agg::CSiftWinFuncSpec;
 
 const RUN_LEN: usize = 8;
 
-const SIFT_ERR_CORRUPT: u32 = 1;
 pub use sift_pg_base::abi::consts::SIFT_ERR_SERIAL;
+use sift_pg_core::sys::runtime::arena::SIFT_ERR_CORRUPT;
 
 /// C-ABI mirror of `SiftParWinKey` (`src/agg/par/winpart.h`, size 3).
 #[repr(C)]

@@ -43,8 +43,8 @@ const TAB_PART_MAX: u64 = 16_384;
 const WORDS_CHUNK: usize = 32;
 pub const FOLD_CHUNK: usize = 16;
 
-pub const SIFT_ERR_UNSUPPORTED: u32 = 2;
-pub const SIFT_ERR_INVALID_PARAM: u32 = 4;
+pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_INVALID_PARAM;
+pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_UNSUPPORTED;
 
 pub const ARENAS_OFF_W: usize = 128;
 pub const ARENAS_ELEM_SIZE: usize = 128;
@@ -227,14 +227,17 @@ pub fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
 }
 
 #[derive(Debug)]
-pub struct Walk {
+pub struct GroupWalk {
     pub g: *mut CSiftParGroup,
     pub t: usize,
     pub from: *mut CSiftCompact,
     pub to: *mut CSiftCompact,
 }
 
-pub unsafe fn table_each(wk: &Walk, mut f: impl FnMut(&Walk, &CSiftParGroupRow) -> bool) -> bool {
+pub unsafe fn table_each(
+    wk: &GroupWalk,
+    mut f: impl FnMut(&GroupWalk, &CSiftParGroupRow) -> bool,
+) -> bool {
     // SAFETY: `wk.from` and `wk.g` are valid.
     let c = unsafe { &*wk.from };
     // SAFETY: `wk.g` is valid.
@@ -267,8 +270,8 @@ pub unsafe fn table_each(wk: &Walk, mut f: impl FnMut(&Walk, &CSiftParGroupRow) 
 
 unsafe fn radix_whole(
     out: *mut CSiftRadixOut,
-    wk: &Walk,
-    f: impl FnMut(&Walk, &CSiftParGroupRow) -> bool,
+    wk: &GroupWalk,
+    f: impl FnMut(&GroupWalk, &CSiftParGroupRow) -> bool,
 ) -> bool {
     let mut m = CSiftRadixMark { raw: [0; 5448] };
     // SAFETY: marks `out`.
@@ -285,7 +288,7 @@ unsafe fn radix_whole(
 unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bool {
     // SAFETY: `g.w` covers `t`.
     let w = unsafe { &mut *g.w.add(t) };
-    let wk = Walk {
+    let wk = GroupWalk {
         g: ptr::from_mut(g),
         t,
         from: &mut w.local,
@@ -656,7 +659,7 @@ pub unsafe extern "C" fn ent_store(
     true
 }
 
-pub unsafe fn deliver_table(wk: &Walk) -> bool {
+pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
     // SAFETY: `wk.g` is valid.
     let g = unsafe { &mut *wk.g };
     if g.sp.topk != 0 {
@@ -756,7 +759,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         if !ok {
             break;
         }
-        let wk = Walk {
+        let wk = GroupWalk {
             g: ptr::from_mut(g),
             t: 0,
             // SAFETY: `&g.w[t].local`.
@@ -767,7 +770,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         ok = unsafe { table_each(&wk, |wki, r| pgk_add(wki.to, &(*wki.g).sp, r, ptr::null())) };
     }
     if ok {
-        let wk = Walk {
+        let wk = GroupWalk {
             g: ptr::from_mut(g),
             t: 0,
             from: &mut m,

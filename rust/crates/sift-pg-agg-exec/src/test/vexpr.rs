@@ -26,12 +26,12 @@ use crate::test::pg_host::{
 use crate::test::win::fmt_scaled_i128;
 
 const ERRCODE_SYNTAX_ERROR: i32 = 0x0100_0212;
-const ERRCODE_FEATURE_NOT_SUPPORTED: i32 = 0x0000_0030;
 use crate::consts::{
     SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
     SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN,
     SVX_MOD, SVX_MUL, SVX_NEG, SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
 };
+use sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 
 // ---- 2. Vexpr prefix-expression parser & runner ----
@@ -430,7 +430,7 @@ pub fn run_vexpr(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, 
     let (ok, ts_kind) = compile_vx_text(&text, &mut prog, err)?;
     if !ok {
         return Err(pg_raise(
-            ERRCODE_FEATURE_NOT_SUPPORTED,
+            ERRCODE_FEATURE_NOT_SUPPORTED as i32,
             "the program is not one the machine runs",
             err,
         ));

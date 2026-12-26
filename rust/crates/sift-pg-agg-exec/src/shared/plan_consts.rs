@@ -14,8 +14,9 @@ pub const TAG_NULLTEST: u64 = 7;
 
 pub const TAG_OPEXPR: u64 = 4;
 
-pub const PVC_RECURSE_PLACEHOLDERS: i64 =
+pub const PLAN_RECURSE_PLACEHOLDERS: i64 =
     sift_pg_base::abi::consts::PVC_RECURSE_PLACEHOLDERS as i64;
+pub use PLAN_RECURSE_PLACEHOLDERS as PVC_RECURSE_PLACEHOLDERS;
 
 pub const SDB_OK: u32 = 0;
 

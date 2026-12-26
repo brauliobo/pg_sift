@@ -60,15 +60,7 @@ pub struct CSiftParCol {
     pub isnull: *const bool,
 }
 
-/// C-ABI mirror of `SiftParGroupBatch` (`src/agg/par/group.h`, size 1040).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParGroupBatch {
-    pub n: u32,
-    pub key: [*const u64; 33],
-    pub str_cols: [*const core::ffi::c_void; 32],
-    pub arg: [*const u64; 64],
-}
+pub use crate::par::group::CSiftParGroupBatch;
 
 /// C-ABI mirror of `SiftErr` (`src/core/par/arena.h`, size 120).
 #[repr(C)]

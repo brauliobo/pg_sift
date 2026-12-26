@@ -24,7 +24,7 @@ use crate::two::plan_exports::{
 };
 use crate::two::spine::two_side;
 
-const SIFT_AGG_SCALE_DATUM: i16 = -1;
+use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 const AGG_REFUSE_AGGREGATE: u32 = 4;
 const AGG_REFUSE_KEY: u32 = 5;
 pub const AGG_REFUSE_TWO_ARMS: u32 = 13;
@@ -337,11 +337,7 @@ unsafe fn input_col(
     let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
     col.attno = attno;
     col.typid = typid;
-    col.scale = if native {
-        0
-    } else {
-        i32::from(SIFT_AGG_SCALE_DATUM)
-    };
+    col.scale = if native { 0 } else { SIFT_AGG_SCALE_DATUM };
     col.collid = collid;
     Ok(col)
 }

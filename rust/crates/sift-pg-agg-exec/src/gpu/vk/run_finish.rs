@@ -24,17 +24,17 @@ const TK_BINS: u64 = 256;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct Cand {
+struct GpuCandidate {
     key: i64,
     tag: u64,
 }
 
 #[inline]
-const fn cand_null(c: &Cand) -> bool {
+const fn cand_null(c: &GpuCandidate) -> bool {
     ((c.tag >> 62) & 1) != 0
 }
 
-fn cand_cmp(a: &Cand, b: &Cand, desc: bool, nulls_first: bool) -> Ordering {
+fn cand_cmp(a: &GpuCandidate, b: &GpuCandidate, desc: bool, nulls_first: bool) -> Ordering {
     let (an, bn) = (cand_null(a), cand_null(b));
     if an != bn {
         return if an == nulls_first {
@@ -343,7 +343,7 @@ fn finish_result(rc: &mut RunCtx<'_>) -> u32 {
     SIFT_VK_OK
 }
 
-fn keep_best(c: &mut [Cand], k: usize, desc: bool, nulls_first: bool) -> usize {
+fn keep_best(c: &mut [GpuCandidate], k: usize, desc: bool, nulls_first: bool) -> usize {
     if c.len() <= k {
         return c.len();
     }
@@ -353,7 +353,7 @@ fn keep_best(c: &mut [Cand], k: usize, desc: bool, nulls_first: bool) -> usize {
     k
 }
 
-fn stash_cands(vk: &mut SiftVk, job: &SiftVkJob, keep: usize, src: &[Cand]) -> bool {
+fn stash_cands(vk: &mut SiftVk, job: &SiftVkJob, keep: usize, src: &[GpuCandidate]) -> bool {
     let cap = keep + src.len();
     let need = (cap * 16) as u64;
     let prev = (vk.topn_buf.len() * 8) as u64;
@@ -368,9 +368,10 @@ fn stash_cands(vk: &mut SiftVk, job: &SiftVkJob, keep: usize, src: &[Cand]) -> b
         vk.topn_buf.resize(cap * 2, 0);
         account_job_host(vk, (need as i64) - (prev as i64));
     }
-    // SAFETY: `topn_buf` has `cap * 2` u64s = `cap` `Cand`s.
-    let dst =
-        unsafe { core::slice::from_raw_parts_mut(vk.topn_buf.as_mut_ptr().cast::<Cand>(), cap) };
+    // SAFETY: `topn_buf` has `cap * 2` u64s = `cap` `GpuCandidate`s.
+    let dst = unsafe {
+        core::slice::from_raw_parts_mut(vk.topn_buf.as_mut_ptr().cast::<GpuCandidate>(), cap)
+    };
     dst[keep..keep + src.len()].copy_from_slice(src);
     true
 }
@@ -394,9 +395,12 @@ unsafe fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
             return st;
         }
         let mut cands = if rc.res.ncand > 0 {
-            // SAFETY: `rc.res.cand` holds `rc.res.ncand` `Cand`s.
+            // SAFETY: `rc.res.cand` holds `rc.res.ncand` `GpuCandidate`s.
             unsafe {
-                core::slice::from_raw_parts(rc.res.cand.cast::<Cand>(), rc.res.ncand as usize)
+                core::slice::from_raw_parts(
+                    rc.res.cand.cast::<GpuCandidate>(),
+                    rc.res.ncand as usize,
+                )
             }
             .to_vec()
         } else {
@@ -424,8 +428,10 @@ unsafe fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
         return st;
     }
     let second = if rc.res.ncand > 0 {
-        // SAFETY: `rc.res.cand` holds `rc.res.ncand` `Cand`s.
-        unsafe { core::slice::from_raw_parts(rc.res.cand.cast::<Cand>(), rc.res.ncand as usize) }
+        // SAFETY: `rc.res.cand` holds `rc.res.ncand` `GpuCandidate`s.
+        unsafe {
+            core::slice::from_raw_parts(rc.res.cand.cast::<GpuCandidate>(), rc.res.ncand as usize)
+        }
     } else {
         &[]
     };
@@ -433,9 +439,9 @@ unsafe fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
         return SIFT_VK_FAIL;
     }
     let total = kept + second.len();
-    // SAFETY: `topn_buf` holds `total` `Cand`s.
+    // SAFETY: `topn_buf` holds `total` `GpuCandidate`s.
     let slice = unsafe {
-        core::slice::from_raw_parts_mut(rc.vk.topn_buf.as_mut_ptr().cast::<Cand>(), total)
+        core::slice::from_raw_parts_mut(rc.vk.topn_buf.as_mut_ptr().cast::<GpuCandidate>(), total)
     };
     let nbest = keep_best(slice, k, desc, nulls_first);
     slice[..nbest].sort_unstable_by(|a, b| cand_cmp(a, b, desc, nulls_first));
