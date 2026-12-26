@@ -423,7 +423,10 @@ typedef struct SiftPlanRelKey
 {
 	Oid			relid;
 	bool		is_table;
+	char		zero[3];		/* hashed as a blob: no padding bytes */
 } SiftPlanRelKey;
+
+StaticAssertDecl(sizeof(SiftPlanRelKey) == offsetof(SiftPlanRelKey, zero) + 3, "SiftPlanRelKey has padding");
 
 static inline SiftPlanRelKey
 sift_col_plan_rel_key(Oid relid, bool is_table)
