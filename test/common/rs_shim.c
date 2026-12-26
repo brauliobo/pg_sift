@@ -48,8 +48,6 @@ sift_quar_table(void)
 }
 
 #ifdef SIFT_TESTING
-__attribute__((weak)) int64_t sift_limit_eff[SIFT_LIM_COUNT];
-__attribute__((weak)) const int64_t sift_limit_default[SIFT_LIM_COUNT];
 __attribute__((weak)) SiftExecDictStats sift_exec_dict_stats;
 #endif
 
@@ -553,6 +551,50 @@ __attribute__((weak)) void
 sift_host_mem_release_os(uint64_t bytes)
 {
 	(void) bytes;
+}
+
+__attribute__((weak)) SiftStatus
+sift_host_mcxt_register_cb(MemoryContext cx, MemoryContextCallbackFunction func, void *arg, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	RS_SHIM_TRY(err, st)
+	{
+		MemoryContextCallback *cb = MemoryContextAllocZero(cx, sizeof(*cb));
+
+		cb->func = func;
+		cb->arg = arg;
+		MemoryContextRegisterResetCallback(cx, cb);
+	}
+	RS_SHIM_CATCH();
+	return st;
+}
+
+__attribute__((weak)) SysScanDesc
+sift_host_oid_scan_begin(Oid relid, Oid idxid, AttrNumber attnum, Oid key_oid, Relation *cat_out)
+{
+	(void) relid;
+	(void) idxid;
+	(void) attnum;
+	(void) key_oid;
+	if (cat_out != NULL)
+		*cat_out = NULL;
+	return NULL;
+}
+
+__attribute__((weak)) void
+sift_host_register_simd_guc(int *var, int boot, void (*assign)(int, void *))
+{
+	if (var != NULL)
+		*var = boot;
+	if (assign != NULL)
+		assign(boot, NULL);
+}
+
+/* No PG shared memory in standalone unit harnesses (overridden when a test links col_misc_gran_pg.c directly). */
+__attribute__((weak)) void
+sift_cfilt_shm_ensure(void)
+{
 }
 
 #else /* !SIFT_RS_SHIM_HOST_PG: minimal standalone harness (host-embed) */

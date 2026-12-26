@@ -39,6 +39,17 @@ extern void LockBuffer(Buffer buffer, int mode) __attribute__((weak));
 extern void ReleaseBuffer(Buffer buffer) __attribute__((weak));
 extern void UnlockReleaseBuffer(Buffer buffer) __attribute__((weak));
 
+__attribute__((weak)) Buffer
+ReadBufferExtended(Relation reln, ForkNumber forkNum, BlockNumber blockNum, ReadBufferMode mode, BufferAccessStrategy strategy)
+{
+	(void) forkNum;
+	(void) mode;
+	(void) strategy;
+	if (ReadBuffer != NULL)
+		return ReadBuffer(reln, blockNum);
+	return InvalidBuffer;
+}
+
 static int
 rs_lock_mode_to_pg(uint8_t mode)
 {
@@ -662,49 +673,6 @@ sift_s1_exec_leaf(uint32_t op, S1IoShim *io, SiftErrBuf *err)
 	return st;
 }
 
-/* Weak trapping fallbacks for Slice 1 leaf-referenced PG hooks in standalone unit tests
- * that link only a subset of src/ (overridden by strong definitions whenever linked). */
-#define S1_WEAK_TRAP_V(ret, name, params) \
-	__attribute__((weak)) ret name params; \
-	__attribute__((weak)) ret name params { pgshim_unreached(#name); }
-
-S1_WEAK_TRAP_V(bool, agg_node_may_raise, (const void *n))
-S1_WEAK_TRAP_V(bool, agg_node_quiet, (const void *n))
-S1_WEAK_TRAP_V(bool, agg_query_has_extern_param, (const void *n))
-S1_WEAK_TRAP_V(bool, agg_type_equal_image, (uint32_t t))
-S1_WEAK_TRAP_V(bool, agg_lookup_skip_unsafe, (const void *n))
-S1_WEAK_TRAP_V(bool, initplan_ok, (const void *r, const void *p))
-S1_WEAK_TRAP_V(bool, lut_subplan_ok, (const void *r, const void *s))
-S1_WEAK_TRAP_V(const void *, osa_round, (bool arr))
-S1_WEAK_TRAP_V(void *, sift_agg_collapse_offset_sums, (void *n))
-S1_WEAK_TRAP_V(void, sift_agg_exec_detach_bypassed, (void *c))
-S1_WEAK_TRAP_V(bool, sift_agg_key_generic, (const void *s, const void *c))
-S1_WEAK_TRAP_V(uint64_t, sift_agg_native_datum, (const void *v, uint16_t r, uint32_t t, int s))
-S1_WEAK_TRAP_V(uint64_t, sift_agg_numeric_nan, (void))
-S1_WEAK_TRAP_V(bool, sift_agg_param_value, (const void *p, const void *pi, uint64_t *v, bool *nu))
-S1_WEAK_TRAP_V(void, sift_agg_result_put, (uint32_t t, void *d, uint16_t r, uint64_t v))
-S1_WEAK_TRAP_V(int, sift_agg_result_vec_type, (uint32_t t))
-S1_WEAK_TRAP_V(void *, sift_agg_route_keys, (void *r))
-S1_WEAK_TRAP_V(bool, sift_agg_step_open, (MemoryContext cx, const void *n, uint32_t rel, void *s, const void **c))
-S1_WEAK_TRAP_V(void, sift_agg_step_runs, (void *s, const void *v, const void *bs, void *h, uint16_t *ho))
-S1_WEAK_TRAP_V(bool, sift_agg_type_native, (uint32_t t))
-S1_WEAK_TRAP_V(uint64_t, sift_agg_vec_datum, (const void *v, uint16_t r, uint32_t t, int s, bool *nu))
-S1_WEAK_TRAP_V(int64_t, sift_col_numeric_key, (int sc, uint64_t d, int mode))
-S1_WEAK_TRAP_V(bool, sift_flip7_types_numeric_fits, (int sc, uint64_t d))
-S1_WEAK_TRAP_V(bool, sift_has_agg_spec, (const void *p))
-S1_WEAK_TRAP_V(MemoryContext, sift_mem_allocset_create, (MemoryContext p, const char *n))
-S1_WEAK_TRAP_V(void, sift_star_read_of, (const void *a, void *b, void *c))
-S1_WEAK_TRAP_V(bool, sift_star_lazy_match_const_col, (void *a, void *b, void *c, void *d, void *e, void *f))
-S1_WEAK_TRAP_V(bool, sift_star_lazy_match_index_keys_at, (void *a, void *b, int c, void *d, void *e, void *f, void *g))
-S1_WEAK_TRAP_V(const void *, sift_star_lazy_resolve_ios_var, (void *a, const void *b))
-S1_WEAK_TRAP_V(void *, sift_star_lazy_rewrite_ios_expr, (void *a, void *b))
-S1_WEAK_TRAP_V(void, sift_star_lazy_set_index, (void *a, void *b, void *c, void *d, void *e))
-S1_WEAK_TRAP_V(bool, sift_text_bytes_equal, (uint32_t c))
-S1_WEAK_TRAP_V(SiftStatus, sift_agg_pg_host_op, (void *a, uint32_t op, uint64_t x, uint64_t y, int64_t z, uint64_t *o, SiftErrBuf *e))
-S1_WEAK_TRAP_V(SiftStatus, sift_agg_pg_host_slice, (void *a, uint32_t op, uint64_t x, uint64_t y, int64_t z, const uint64_t *s1, int n1, const uint64_t *s2, int n2, uint64_t *o, SiftErrBuf *e))
-S1_WEAK_TRAP_V(SiftStatus, sift_agg_pg_children, (uint64_t n, uint32_t f, uint32_t r, bool b, uint64_t *o, int c, int *l, SiftErrBuf *e))
-#undef S1_WEAK_TRAP_V
-
 __attribute__((weak)) void
 sift_pg_phase_visit_cow(int kind)
 {
@@ -793,6 +761,8 @@ sift_pdl_leaf_a_op(uint32_t op, SiftPdlArgsShim *a, SiftErrBuf *err)
 	{
 		if (op == 2 && a->i[0] == 0)
 			ereport((int) a->i[1], (errcode((int) a->u[0]), errmsg("%s", (const char *) a->p[0])));
+		else if (op == 2 && (a->i[0] == 3 || a->i[0] == 4 || a->i[0] == 5))
+			ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("%s", (const char *) a->p[1])));
 		else if (op == 2 && a->i[0] == 6)
 			ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("%s", (const char *) a->p[0])));
 	}
@@ -804,7 +774,7 @@ __attribute__((weak)) uint64_t
 sift_pdl_leaf_b_query(uint32_t op, const void *p0, const void *p1, int64_t i0)
 {
 	if (op == 1 && i0 == 7)
-		return (uintptr_t) CurrentMemoryContext;
+		return (uintptr_t) GetMemoryChunkContext(unconstify(void *, p0));
 	if (op == 1 && i0 == 8)
 		return (uint64_t) hash_bytes((const unsigned char *) p0, (int) (uintptr_t) p1);
 	return 0;
@@ -970,7 +940,7 @@ sift_bm25_host_op(int32_t op, Bm25ShimCall *c, SiftErrBuf *err)
 			else if (sub == 1)
 				c->p[0] = MemoryContextSwitchTo((MemoryContext) c->p[0]);
 			else if (sub == 2)
-				c->p[0] = AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], c->b[0] ? ALLOCSET_SMALL_SIZES : ALLOCSET_DEFAULT_SIZES);
+				c->p[0] = c->b[0] ? AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_SMALL_SIZES) : AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_DEFAULT_SIZES);
 			else if (sub == 3)
 				MemoryContextReset((MemoryContext) c->p[0]);
 			else if (sub == 4)

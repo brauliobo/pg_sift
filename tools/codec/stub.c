@@ -29,6 +29,13 @@ __attribute__((weak)) void r3_raise_err(SiftStatus st pg_attribute_unused(), con
 }
 
 __attribute__((weak)) SiftStatus
+r3_host_try(void (*fn) (void *), void *arg, SiftErrBuf *err pg_attribute_unused())
+{
+	fn(arg);
+	return SIFT_STATUS_OK;
+}
+
+__attribute__((weak)) SiftStatus
 r3_cur_seek_ext_try(sift_cur *c, uint32_t target, const sift_grp **out, SiftErrBuf *err pg_attribute_unused())
 {
 	*out = c->seek(c, target);

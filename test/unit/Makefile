@@ -33,11 +33,11 @@ SIFT_LLD ?= auto
 ifeq ($(filter-out compile clean,$(or $(MAKECMDGOALS),all)),)
 SIFT_FAST_LD :=
 else
-SIFT_FAST_LD := $(if $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD))), \
+SIFT_FAST_LD := $(strip $(if $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD))), \
   $(if $(and $(shell command -v mold 2>/dev/null || command -v ld.mold 2>/dev/null), \
              $(shell echo 'int main(void) { return 0; }' | $(CC) $(OPT_$(MODE)) $(GC_LDFLAGS) -fuse-ld=mold -x c - -o /dev/null 2>/dev/null && echo ok)),mold, \
   $(if $(and $(shell command -v ld.lld 2>/dev/null), \
-             $(shell echo 'int main(void) { return 0; }' | $(CC) $(OPT_$(MODE)) $(GC_LDFLAGS) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok)),lld)))
+             $(shell echo 'int main(void) { return 0; }' | $(CC) $(OPT_$(MODE)) $(GC_LDFLAGS) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok)),lld))))
 endif
 ifeq ($(SIFT_FAST_LD),mold)
 FAST_LDFLAGS := -fuse-ld=mold
@@ -70,9 +70,15 @@ $(B)/fx/%.o: lib/%.c | $(B)/core/code_id.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
 
+$(B)/lib/host_pg/%.o: $(SRC)/host_pg/%.c | $(B)/core/code_id.h
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) -DSIFT_TESTING $(DEPFLAGS) -c -o $@ $<
+
 $(B)/lib/%.o: $(SRC)/%.c | $(B)/core/code_id.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
+
+$(eval $(call sift_host_pg_archive,$(B),$(B)/lib))
 
 $(eval $(call common_obj,$(B),pgshim))
 $(eval $(call common_obj,$(B),mcxtshim))
@@ -95,19 +101,18 @@ $(AUTOSTUB_INDEX): $(AUTOSTUB_DEPS)
 	@mkdir -p $(@D)
 	$(COMMON)/autostub.sh --build-index $@
 
-link = $(CC) $(CFLAGS) $(XFLAGS_$*) -o $@ $< $(call objs,$*) $(SHIM) $(FX_$*) $(SIFT_RS_LIB) $(SIFT_RS_SHIM) $(LDFLAGS) $(LDLIBS)
+link = $(CC) $(CFLAGS) $(XFLAGS_$*) -o $@ $< $(call objs,$*) $(SHIM) $(FX_$*) $(RS_GROUP) $(LDFLAGS) $(LDLIBS)
 stubs = $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c
 autolink = LC_ALL=C $(link) 2>$@.log || { $(stubs) && $(link) $@.stubs.c $@.stubs.vars.c; }
 
 .SECONDEXPANSION:
-$(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(SIFT_RS_LIB) $(SIFT_RS_SHIM) $(COMMON)/trapped.def $$(if $$(filter $$*,$$(AUTOSTUB)),$$(AUTOSTUB_INDEX))
-	$(if $(filter $*,$(AUTOSTUB)),$(autolink),$(link))
+$(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(SIFT_RS_LIB) $(SIFT_RS_SHIM) $(HOST_PG_LIB) $(COMMON)/trapped.def $(AUTOSTUB_INDEX)
+	$(autolink)
 
 # 2 GB and more each under TSan (up to 9 GB, core/f2/fsm), measured one at a time on the 16 GB runner of ci-san.yml: four of them at once were killed for
 # memory there. The others stay under 2 GB, so -j4 of them and one of these at a time both fit
 HEAVY    = agg/ht/core agg/par/sink_limit agg/spill \
-           agg/star/exec bm25/analyze_huge bm25/doctext_window \
-           col/f2/compact/adopt col/f2/compact/hybrid_dict col/f2/del/delvec_big
+           agg/star/exec bm25/analyze_huge
 
 compile: $(addprefix $(B)/,$(addsuffix .o,$(TESTS) $(BENCHES)))
 

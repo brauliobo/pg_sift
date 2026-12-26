@@ -116,7 +116,11 @@ static const R3LimitRow r3_limit_rows[SIFT_LIM_COUNT] = {
 	SIFT_LIMITS(X)
 #undef X
 };
-int64_t		sift_limit_eff[SIFT_LIM_COUNT];
+int64_t		sift_limit_eff[SIFT_LIM_COUNT] = {
+#define X(id, macro, file, value, unit, what, behaviour, setting, hooked) [SIFT_LIM_##id] = (value),
+	SIFT_LIMITS(X)
+#undef X
+};
 R3_G0(char *sift_r3_test_limits_val);
 #endif
 extern uint64 sift_crt_cb(uint32 id, void *p0, void *p1, int64 i0, int64 i1);

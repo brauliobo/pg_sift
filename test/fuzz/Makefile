@@ -103,22 +103,34 @@ $(OUT)/c/driver.o: c/driver.c
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) -O1 -g -Wall -Werror $(DSAN) $(SIFT_PREFIX_MAP) -c -o $@ $<
 
-fzlink = $(CC) $(CFLAGS) $(LINKFZ) $(FZ_GC_LDFLAGS) -o $@ $^
+$(eval $(call sift_host_pg_archive,$(OUT),$(OUT)/obj))
 
-$(OUT)/colchunk: $(OUT)/c/colchunk.o $(OBJ) $(DRIVER) $(RS_LINK)
-	$(fzlink) $(LDLIBS)
+AUTOSTUB_INDEX = $(OUT)/.autostub-index.json
+AUTOSTUB_DEPS  = $(COMMON)/autostub.sh $(wildcard $(COMMON)/*.c) \
+                 $(wildcard $(shell $(PG_CONFIG) --bindir 2>/dev/null)/postgres) \
+                 $(wildcard $(SRC)/*/*.c $(SRC)/*/*/*.c $(SRC)/*/*/*/*.c $(SRC)/*/*/*/*/*.c \
+                            $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h \
+                            c/*.c)
 
-$(OUT)/bm25: $(OUT)/c/bm25.o $(BM25OBJ) $(OBJ) $(DRIVER) $(RS_LINK)
-	$(fzlink) $(LDLIBS)
+$(AUTOSTUB_INDEX): $(AUTOSTUB_DEPS)
+	@mkdir -p $(@D)
+	$(COMMON)/autostub.sh --build-index $@
 
-$(OUT)/shred: $(OUT)/c/shred.o $(SHREDOBJ) $(OBJ) $(DRIVER) $(RS_LINK)
-	$(fzlink) $(LDLIBS)
+fzlink = $(CC) $(CFLAGS) $(LINKFZ) $(FZ_GC_LDFLAGS) -o $@ $(filter-out $(AUTOSTUB_INDEX) $(RS_LINK) $(HOST_PG_LIB),$^) $(RS_GROUP)
+fzautolink = LC_ALL=C $(fzlink) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c && $(fzlink) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
+
+$(OUT)/colchunk: $(OUT)/c/colchunk.o $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
+
+$(OUT)/bm25: $(OUT)/c/bm25.o $(BM25OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
+
+$(OUT)/shred: $(OUT)/c/shred.o $(SHREDOBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
 
 # the Format 2 decoders, which include the server's headers: the symbols of the server they do not reach link as stubs (test/common/autostub.sh: functions trap, variables are zeroed),
 # with the granule fixture and its storage stand-ins of test/unit/col/granule
-F2SRC    = $(patsubst $(SRC)/%.c,%,$(wildcard $(SRC)/host_pg/*.c))
-F2LIVE   = $(patsubst $(SRC)/%.c,%,$(wildcard $(addsuffix .c,$(addprefix $(SRC)/,$(sort $(F2SRC))))))
-F2OBJ    = $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2LIVE)))
+F2OBJ    = $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o
 
 $(OUT)/fx/%.o: ../unit/col/granule/%.c $(HDR)
 	@mkdir -p $(@D)
@@ -130,9 +142,8 @@ $(OUT)/fx/crc.o: ../unit/lib/crc.c $(HDR)
 
 $(OUT)/obj/col/f2/preagg/pg_engine_bridge.o $(OUT)/c/f2sec.o: CFLAGS += -DSIFT_TESTING
 
-f2link = $(fzlink)
-$(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER) $(RS_LINK)
-	LC_ALL=C $(f2link) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh $@.log $@.stubs.c && $(f2link) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
+$(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
 
 # Standalone sanitizer harnesses built for scripts/run/fuzz.sh, sharing libsift_rs.a and rs_shim without libFuzzer coverage hooks
 TOOL_CFLAGS = -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \

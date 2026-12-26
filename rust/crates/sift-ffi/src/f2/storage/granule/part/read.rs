@@ -671,7 +671,11 @@ pub(super) fn read_granule_into_impl(
     let hdrlen = part_granule_hdrlen(part);
     let data_len = gd_data_len(d);
     let base = sec_off(gs) + gd_data_off(d);
-    let prefix = if want.is_null() {
+    let is_sec_inline =
+        (unsafe { (*gs.cast::<crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry>()).flags }
+            & crate::r3_f2_gp_ffi::f2_part_ffi::SIFT_SEC_FLAG_INLINE)
+            != 0;
+    let prefix = if want.is_null() || is_sec_inline {
         data_len
     } else if part_remote(part).is_null() && part_wide(part).is_null() {
         granule_prefix_len(base, hdrlen, data_len)
@@ -680,7 +684,23 @@ pub(super) fn read_granule_into_impl(
     };
     crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_gp_part_read_bytes_try(rel, part, base, prefix as u64, rec.cast(), eb) }
+        if is_sec_inline {
+            unsafe {
+                sift_r3_del_part_read_sec_bytes_try(
+                    rel,
+                    part,
+                    gs,
+                    gd_data_off(d),
+                    prefix as u64,
+                    rec.cast(),
+                    eb,
+                )
+            }
+        } else {
+            unsafe {
+                sift_r3_gp_part_read_bytes_try(rel, part, base, prefix as u64, rec.cast(), eb)
+            }
+        }
     })?;
     if !want.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

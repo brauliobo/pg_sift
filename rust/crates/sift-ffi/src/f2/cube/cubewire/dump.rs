@@ -58,6 +58,25 @@ pub unsafe extern "C" fn sift_rs_f2a_scube_read_needs(
     unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out, err) }
 }
 
+/// Direct C-ABI export of `sift_scube_read` (`src/col/f2/cube/meta.h`).
+///
+/// # Safety
+/// `p` (for `len` bytes) and `a` must be valid.
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_scube_read(
+    p: *const c_char,
+    len: u32,
+    a: *mut SiftScopeCubeAccC,
+) -> bool {
+    // SAFETY: `pg_rs_call_out` drops Rust locals before raising any PG error.
+    unsafe {
+        crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
+            sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out, eb)
+        })
+    }
+}
+
 /// FFI entrypoint for `sift_scube_read_bytes`.
 ///
 /// # Safety

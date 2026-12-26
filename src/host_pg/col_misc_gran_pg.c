@@ -125,11 +125,13 @@ void *sift_f2d_scope_alloc(size_t bytes, bool zero, SiftErrBuf *err) {
 	jmp_buf jmp;
 	void *p = NULL;
 	sift_scope_enter(&sc, sift_scope->arena, &gerr, &jmp);
-	if (_setjmp(jmp) == 0)
+	if (_setjmp(jmp) == 0) {
 		p = zero ? sift_alloc0(n) : sift_alloc(n);
-	else
+		sift_scope_leave(&sc);
+	} else {
+		sift_scope_leave(&sc);
 		(void) gran_capture_err(&gerr, err);
-	sift_scope_leave(&sc);
+	}
 	return p;
 }
 void *sift_f2d_scope_alloc_huge(size_t bytes, SiftErrBuf *err) {

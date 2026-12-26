@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "utils/memutils.h"
+#include "utils/typcache.h"
 
 #include "agg/osa/ship.h"
 #include "test/common/check.h"
@@ -22,6 +23,16 @@ get_typlenbyval(Oid typid, int16 *typlen, bool *typbyval)
 	(void) typid;
 	*typlen = sizeof(int64);
 	*typbyval = true;
+}
+
+TypeCacheEntry *
+lookup_type_cache(Oid type_id, int flags)
+{
+	static TypeCacheEntry ent = {.typlen = sizeof(int64), .typbyval = true};
+
+	(void) type_id;
+	(void) flags;
+	return &ent;
 }
 
 void

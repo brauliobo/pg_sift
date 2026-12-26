@@ -170,6 +170,11 @@ main(void)
 	return sift_check_summary();
 }
 
-/* Explicit unreached in-tree test doubles (not autostubbed) */
-extern void pgshim_unreached(const char *what) __attribute__((noreturn));
-const SiftCatalog * sift_catalog(void) { pgshim_unreached("sift_catalog"); }
+/* Explicit in-tree test double (not autostubbed) */
+const SiftCatalog *
+sift_catalog(void)
+{
+	static const SiftCatalog empty;
+
+	return &empty;
+}

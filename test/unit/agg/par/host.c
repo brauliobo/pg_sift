@@ -181,6 +181,7 @@ tsan_pool_stop(void *arg)
 void
 __wrap_sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx)
 {
+	__tsan_acquire(&tsan_pool_done);
 	tsan_pool_wrap = (TsanPoolWrap) {.fn = fn,.stop = stop,.ctx = ctx};
 	__tsan_release(&tsan_pool_go);
 	__real_sift_par_pool_start(nthreads, tsan_pool_fn, stop != NULL ? tsan_pool_stop : NULL, &tsan_pool_wrap);
@@ -362,6 +363,7 @@ __wrap_sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, Sif
 	}
 	PG_FINALLY();
 	{
+		__tsan_acquire(&tsan_pool_done);
 		__tsan_acquire(&wrap.p1_done);
 		__tsan_acquire(&wrap.p2_done);
 	}

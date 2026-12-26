@@ -357,7 +357,8 @@ pub(crate) unsafe fn sift_scope_cow_has_range(
 ///
 /// # Safety
 /// `dir` and `key` must be valid pointers.
-pub(crate) unsafe fn sift_scope_cow_key(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_scope_cow_key(
     dir: *const CScopeCowDir,
     off: u64,
     len: u64,

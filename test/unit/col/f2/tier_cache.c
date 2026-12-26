@@ -28,22 +28,6 @@ ProcessInterrupts(void)
 	interrupts++;
 }
 
-/* No shared memory here: the file cache works from its directory alone, and the quota of a directory is one block of the process */
-void *
-sift_dsm_try(const char *name, Size size, SiftDsmInit init)
-{
-	static void *quota;
-
-	if (strstr(name, "quota") == NULL)
-		return NULL;
-	if (quota == NULL)
-	{
-		quota = calloc(1, size);
-		SIFT_DSM_INIT_CALL(init, quota);
-	}
-	return quota;
-}
-
 int
 sift_tranche_shared(const char *name)
 {
@@ -356,9 +340,13 @@ test_multi_backend_shared_quota(void)
 	}
 }
 
+extern char *sift_test_dsm_fail;
+
 int
 main(void)
 {
+	/* Disable shared file-cache SHM so the cache runs from its directory while sharing the quota DSM block. */
+	sift_test_dsm_fail = "sift_tier_filecache";
 	test_cached_chunks_are_not_fetched_again();
 	test_full_cache_stays_within_budget();
 	test_peer_lock_keeps_budget();

@@ -201,6 +201,7 @@ unsafe extern "C" {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     pub fn mallinfo2() -> CMallinfo2;
     pub fn sigfillset(set: *mut c_void) -> c_int;
+    pub fn sigdelset(set: *mut c_void, signum: c_int) -> c_int;
     pub fn pthread_sigmask(how: c_int, set: *const c_void, oldset: *mut c_void) -> c_int;
     pub fn pthread_atfork(
         prepare: Option<unsafe extern "C" fn()>,

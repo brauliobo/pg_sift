@@ -29,6 +29,20 @@ sift_agg_json_check_vatt_safe(const AggPlan *p, int attno)
 	return false;
 }
 
+int32
+exprTypmod(const Node *expr)
+{
+	(void) expr;
+	return -1;
+}
+
+RegProcedure
+get_opcode(Oid opno)
+{
+	(void) opno;
+	return InvalidOid;
+}
+
 bool
 expression_tree_walker_impl(Node *node, tree_walker_callback walker, void *context)
 {

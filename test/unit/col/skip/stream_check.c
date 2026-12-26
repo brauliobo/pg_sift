@@ -24,7 +24,6 @@
 #include "test/common/pgshim.h"
 
 volatile sig_atomic_t InterruptPending = 0;
-int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 
 void
 ProcessInterrupts(void)
@@ -49,34 +48,21 @@ static MockSkipSection mock_sec;
 static FormData_pg_class mock_pg_class = {.relname = {"mock_skip_idx"}};
 static RelationData mock_rel = {.rd_rel = &mock_pg_class};
 
-const SiftSecDirEntry *
-sift_part_section(const SiftPart *part, uint16 tag)
-{
-	if (tag == SEC_SKIP_INDEX && mock_sec.data != NULL)
-		return &mock_sec.entry;
-	return NULL;
-}
-
-void
-sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
-{
-	SIFT_CHECKF(off <= mock_sec.len && len <= mock_sec.len - off,
-				"mock read out of bounds: off=%llu len=%llu sec_len=%llu",
-				(unsigned long long) off, (unsigned long long) len, (unsigned long long) mock_sec.len);
-	if (len > 0)
-		memcpy(dst, mock_sec.data + off, (size_t) len);
-}
-
 static void
-bind_mock_section(const void *data, uint64 len)
+bind_mock_section(SiftPart *part, const void *data, uint64 len)
 {
 	mock_sec.data = (const uint8 *) data;
 	mock_sec.len = len;
 	mock_sec.entry = (SiftSecDirEntry) {
 		.tag = SEC_SKIP_INDEX,
+		.flags = SIFT_SEC_FLAG_INLINE | SIFT_SEC_FLAG_NO_CRC,
 		.off = 0,
 		.len = len
 	};
+	part->hdr.nsec = 1;
+	part->secdir = &mock_sec.entry;
+	part->inline_payload = (char *) data;
+	part->inline_len = len;
 }
 
 typedef struct CheckArg
@@ -224,7 +210,7 @@ test_stream_skip_gcap_oob_and_check(void)
 	part.hdr.part_gen = 7;
 	part.hdr.ncols = (uint16) f.ncols;
 	part.hdr.ngranules = NGRAN;
-	bind_mock_section(out.data, out.len);
+	bind_mock_section(&part, out.data, out.len);
 	SIFT_CHECKF(call_skip_check(&part), "valid streamed SEC_SKIP_INDEX failed sift_skip_check: %s", pgshim_errmsg);
 
 	/* Also verify probing early and late granules on every stream does not raise corruption */
@@ -252,7 +238,7 @@ test_stream_skip_gcap_oob_and_check(void)
 		/* 1. Invalid flag value */
 		memcpy(mut, out.data, (Size) out.len);
 		mut[flags_off + 70] = 99;
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "invalid flag value");
 
 		/* 2. Nonzero off[0] */
@@ -262,7 +248,7 @@ test_stream_skip_gcap_oob_and_check(void)
 
 			memcpy(mut + meta_off, &bad, 4);
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "nonzero off[0]");
 
 		/* 3. Non-monotonic offsets (off[11] < off[10]) */
@@ -275,7 +261,7 @@ test_stream_skip_gcap_oob_and_check(void)
 			bad = v10 - 4;
 			memcpy(mut + meta_off + 11 * 4, &bad, 4);
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "non-monotonic offsets");
 
 		/* 4. PRESENT granule with zero-length payload (off[1] == off[0]) */
@@ -286,7 +272,7 @@ test_stream_skip_gcap_oob_and_check(void)
 			mut[flags_off + 0] = SIFT_SKIP_GRAN_PRESENT;
 			memcpy(mut + meta_off + 1 * 4, &v0, 4);
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "empty PRESENT payload");
 
 		/* 5. NONE granule with non-empty payload (off[71] > off[70]) */
@@ -300,7 +286,7 @@ test_stream_skip_gcap_oob_and_check(void)
 			mut[flags_off + 70] = SIFT_SKIP_GRAN_NONE;
 			memcpy(mut + meta_off + 71 * 4, &bad, 4);
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "NONE granule with payload bytes");
 
 		/* 6. EMPTY granule with non-empty payload */
@@ -314,7 +300,7 @@ test_stream_skip_gcap_oob_and_check(void)
 			mut[flags_off + 70] = SIFT_SKIP_GRAN_EMPTY;
 			memcpy(mut + meta_off + 71 * 4, &bad, 4);
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "EMPTY granule with payload bytes");
 
 		/* 7. End offset extends past sec.len */
@@ -325,7 +311,7 @@ test_stream_skip_gcap_oob_and_check(void)
 			mut[flags_off + (NGRAN - 1)] = SIFT_SKIP_GRAN_PRESENT;
 			memcpy(mut + meta_off + (Size) NGRAN * 4, &past, 4);
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "end offset past sec.len");
 
 		/* 8. Overflow-safe end offset (off[ng] = UINT32_MAX) */
@@ -336,7 +322,7 @@ test_stream_skip_gcap_oob_and_check(void)
 			mut[flags_off + (NGRAN - 1)] = SIFT_SKIP_GRAN_PRESENT;
 			memcpy(mut + meta_off + (Size) NGRAN * 4, &huge, 4);
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "uint32-max end offset");
 
 		/* 9. meta_off overlapping header/descriptors */
@@ -347,7 +333,7 @@ test_stream_skip_gcap_oob_and_check(void)
 			bad_d.meta_off = 0;
 			memcpy(mut + sizeof(*h), &bad_d, sizeof(bad_d));
 		}
-		bind_mock_section(mut, out.len);
+		bind_mock_section(&part, mut, out.len);
 		expect_corrupt(&part, "meta_off overlapping header");
 
 		pfree(mut);
@@ -401,7 +387,7 @@ test_skip_check_multichunk(void)
 	part.hdr.part_gen = 9;
 	part.hdr.ncols = 1;
 	part.hdr.ngranules = NG;
-	bind_mock_section(buf, total);
+	bind_mock_section(&part, buf, total);
 	SIFT_CHECKF(call_skip_check(&part), "valid multi-chunk SEC_SKIP_INDEX failed: %s", pgshim_errmsg);
 
 	/* Corrupt a flag past the 4096 chunk boundary */

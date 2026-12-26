@@ -401,21 +401,11 @@ pub unsafe extern "C" fn sift_maint_pick_derived_incr(
 
 pub(crate) fn maint_p0_starving(m: *const c_void, now: i64) -> bool {
     let p = fetch_shmem_ptrs(m.cast_mut());
-    // SAFETY: `p[30]` is `queued_tier`, `p[53]` is `ready_age[0]`, `p[58]` is `nready_age`, `p[22]` is `first_due`, `p[16]` is `slot`, `p[6]` is `naptime_ms`.
+    // SAFETY: `p[4]` is `max_workers` (`AtomicU32`), `p[8]` is `nclaimed` (`u32`).
     unsafe {
-        if *p[30].cast::<u32>() == 0 {
-            return false;
-        }
-        let n_age = *p[58].cast::<u32>();
-        if n_age == 0 {
-            return false;
-        }
-        let idx = *p[53].cast::<u16>() as usize;
-        let sl = &*p[16].cast::<CMaintSlot>().add(idx);
-        let fd = *p[22].cast::<i64>().add(idx);
-        let nap = i64::from(*p[6].cast::<u32>()) * 1000;
-        let thresh = (nap * 2).min(SIFT_MAINT_DEFER_STARVE_US);
-        u32::from(sl.tier) == SIFT_TIER_P0 && sl.not_before <= now && now - fd >= thresh
+        let maxw = (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32;
+        let nclaimed = *p[8].cast::<u32>();
+        maxw > 0 && nclaimed >= maxw as u32 && sift_maint_has_due_p0(m, 0, now)
     }
 }
 

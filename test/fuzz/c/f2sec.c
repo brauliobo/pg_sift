@@ -22,6 +22,7 @@
 #include "col/f2/preagg/v2.h"
 #include "col/f2/tier/tier.h"
 #include "col/skip/skip.h"
+#include "host_pg/ffi_pg.h"
 #include "f2sec.h"
 #include "shim.h"
 #include "../unit/col/granule/fixture.h"
@@ -55,6 +56,62 @@ sift_tier_host_read(Relation rel, SiftTierRemote *remote, uint64 off, uint64 len
 		ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("sift: a read of %llu bytes at %llu is past the object of %u bytes",
 																	(unsigned long long) len, (unsigned long long) off, part_len)));
 	memcpy(dst, part_img + off, len);
+}
+
+typedef struct F2SecStorReq
+{
+	uint64		u64s[6];
+	int64		i64s[2];
+	double		f64s[2];
+	void	   *p[8];
+	uint32		u32s[8];
+	int32		i32s[8];
+} F2SecStorReq;
+
+/* Intercept Rust's tier host open/read op5 so remote parts read directly from the fuzz input. */
+SiftStatus
+sift_pg_f2_stor_op5(F2SecStorReq *r, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		int32		k = r->i32s[0];
+		Relation	rel = (Relation) r->p[0];
+
+		if (k == 3)
+		{
+			SiftPartDesc d = {.part_gen = r->u64s[0]};
+			char	   *image = NULL;
+			uint32		image_len = 0;
+			SiftTierRemote *rem = NULL;
+
+			sift_tier_host_open(rel, &d, &image, &image_len, &rem);
+			*r = (F2SecStorReq) {.p = {rel, image, rem}, .u32s = {image_len, rem->ref.part_id}};
+		}
+		else if (k == 4)
+		{
+			SiftTierRemote *rem = (SiftTierRemote *) r->p[1];
+
+			if (r->i32s[1] == 0)
+				r->p[2] = NULL;
+			else if (r->i32s[1] == 2)
+			{
+				const SiftByteRange *ranges = (const SiftByteRange *) r->p[2];
+				char	   *dst = (char *) r->p[3];
+
+				for (int i = 0; i < r->i32s[2]; i++)
+				{
+					sift_tier_host_read(rel, rem, ranges[i].off, ranges[i].len, dst);
+					dst += ranges[i].len;
+				}
+			}
+			else
+				sift_tier_host_read(rel, rem, r->u64s[0], r->u64s[1], r->p[2]);
+		}
+	}
+	SIFT_HOST_CATCH();
+	return st;
 }
 
 /* The header names the part the reader opens, and the checksum of each section whose bytes are in the input is theirs */

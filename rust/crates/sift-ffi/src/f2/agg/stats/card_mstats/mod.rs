@@ -318,6 +318,34 @@ unsafe fn fold_mstats_col(
     true
 }
 
+/// Direct C-ABI export of `sift_f2_card_fill_col_stats` (`src/col/f2/agg/card_mstats.h`).
+///
+/// # Safety
+/// `cs` must be valid; `srcs` must hold `nparts` valid entries.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
+    cs: *mut CSiftColCardStats,
+    srcs: *const CF2CardMStatsSrc,
+    nparts: c_int,
+    leaf: c_int,
+    read_rows: u64,
+    represented_rows: u64,
+    total_rows: u64,
+) {
+    // SAFETY: forwards caller-validated pointers to `card_fill_col_stats_impl`.
+    unsafe {
+        card_fill_col_stats_impl(
+            cs,
+            srcs,
+            nparts,
+            leaf,
+            read_rows,
+            represented_rows,
+            total_rows,
+        );
+    }
+}
+
 /// Folds per-column NDV sketch, MCVs, equi-depth histogram, bytes, and nulls into `cs`
 /// (`sift_f2_card_fill_col_stats`).
 ///

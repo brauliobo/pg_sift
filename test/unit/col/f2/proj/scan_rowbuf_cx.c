@@ -19,6 +19,7 @@
 #include "col/f2/proj/proj.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/granule/granule.h"
+#include "host_pg/ffi_pg.h"
 
 struct SiftProjRead
 {
@@ -50,6 +51,19 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 		nmade++;
 	}
 	return cx;
+}
+
+MemoryContext
+sift_mem_allocset_exact_create(MemoryContext parent, const char *name)
+{
+	return sift_mem_allocset_create(parent, name);
+}
+
+SiftStatus
+sift_r3_host_alloc_exact_cx(MemoryContext parent, const char *name, MemoryContext *out, SiftErrBuf *err)
+{
+	*out = sift_mem_allocset_create(parent, name);
+	return SIFT_STATUS_OK;
 }
 
 /* Reads the granule of one part through the cursor from caller, a context reset between calls, and checks where each buffer was made */

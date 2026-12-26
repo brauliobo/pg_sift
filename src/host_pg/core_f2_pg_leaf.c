@@ -779,19 +779,21 @@ sift_core_f2_pg_query(uint32 op, SiftCoreF2PgArgs *a)
 	else if (op == 3)
 	{
 		Relation	rel = a->p[0];
-		a->p[1] = &rel->rd_locator;
-		a->p[2] = (void *) RelationGetRelationName(rel);
-		a->n[0] = (rel->rd_rel->relkind == RELKIND_INDEX ? 1U : 0U) | (RelationNeedsWAL(rel) ? 2U : 0U)
-			| ((rel->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(rel->rd_rel->relam)) ? 4U : 0U)
-			| ((rel->rd_createSubid != InvalidSubTransactionId || rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId) ? 8U : 0U)
-			| ((!RecoveryInProgress() && rel->rd_createSubid == InvalidSubTransactionId && rel->rd_firstRelfilelocatorSubid == InvalidSubTransactionId && (rel->rd_rel->relkind != RELKIND_INDEX || rel->rd_index->indisready)) ? 16U : 0U)
-			| ((rel->rd_createSubid != InvalidSubTransactionId || (rel->rd_index != NULL && !rel->rd_index->indisready)) ? 32U : 0U)
-			| (RelationUsesLocalBuffers(rel) ? 64U : 0U) | ((sift_maint_file_is_new(rel) || (rel->rd_rel->relkind == RELKIND_INDEX && !sift_index_ready(rel))) ? 128U : 0U)
-			| (rel->rd_rel->relispartition ? 256U : 0U) | ((rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_MATVIEW) ? 512U : 0U)
-			| (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? 1024U : 0U);
-		a->n[1] = RelationGetRelid(rel);
-		a->i[0] = (int64) rel->rd_rel->reltuples;
-		a->n[2] = rel->rd_index != NULL ? rel->rd_index->indrelid : RelationGetRelid(rel);
+		bool		has_rel = rel != NULL && rel->rd_rel != NULL;
+		a->p[1] = rel != NULL ? &rel->rd_locator : NULL;
+		a->p[2] = has_rel ? (void *) RelationGetRelationName(rel) : (void *) "";
+		a->n[0] = !has_rel ? 0U
+			: ((rel->rd_rel->relkind == RELKIND_INDEX ? 1U : 0U) | (RelationNeedsWAL(rel) ? 2U : 0U)
+			   | ((rel->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(rel->rd_rel->relam)) ? 4U : 0U)
+			   | ((rel->rd_createSubid != InvalidSubTransactionId || rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId) ? 8U : 0U)
+			   | ((!RecoveryInProgress() && rel->rd_createSubid == InvalidSubTransactionId && rel->rd_firstRelfilelocatorSubid == InvalidSubTransactionId && (rel->rd_rel->relkind != RELKIND_INDEX || (rel->rd_index != NULL && rel->rd_index->indisready))) ? 16U : 0U)
+			   | ((rel->rd_createSubid != InvalidSubTransactionId || (rel->rd_index != NULL && !rel->rd_index->indisready)) ? 32U : 0U)
+			   | (RelationUsesLocalBuffers(rel) ? 64U : 0U) | ((sift_maint_file_is_new(rel) || (rel->rd_rel->relkind == RELKIND_INDEX && rel->rd_index != NULL && !sift_index_ready(rel))) ? 128U : 0U)
+			   | (rel->rd_rel->relispartition ? 256U : 0U) | ((rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_MATVIEW) ? 512U : 0U)
+			   | (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? 1024U : 0U));
+		a->n[1] = rel != NULL ? RelationGetRelid(rel) : InvalidOid;
+		a->i[0] = has_rel ? (int64) rel->rd_rel->reltuples : 0;
+		a->n[2] = (rel != NULL && rel->rd_index != NULL) ? rel->rd_index->indrelid : a->n[1];
 	}
 	else if (op == 4)
 	{

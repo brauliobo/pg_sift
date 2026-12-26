@@ -19,10 +19,22 @@
 
 static FormData_pg_class fake_class;
 static RelationData fake_rel = {.rd_rel = &fake_class};
-static const uint8 *active_sec;
-static uint64 active_len;
+static SiftSecDirEntry active_entry;
 
-int64_t		sift_limit_eff[SIFT_LIM_COUNT];
+static void
+bind_active_sec(SiftPart *part, const uint8 *sec, uint64 len)
+{
+	active_entry = (SiftSecDirEntry) {
+		.tag = SEC_PREAGG,
+		.flags = SIFT_SEC_FLAG_INLINE | SIFT_SEC_FLAG_NO_CRC,
+		.off = 0,
+		.len = len,
+	};
+	part->hdr.nsec = 1;
+	part->secdir = &active_entry;
+	part->inline_payload = (char *) sec;
+	part->inline_len = len;
+}
 
 MemoryContext
 GetMemoryChunkContext(void *pointer)
@@ -34,41 +46,6 @@ const char *
 sift_index_ident(Relation index)
 {
 	return "wire_compat_idx";
-}
-
-const SiftSecDirEntry *
-sift_part_section(const SiftPart *part, uint16 tag)
-{
-	static SiftSecDirEntry entry;
-
-	if (tag != SEC_PREAGG)
-		return NULL;
-	entry = (SiftSecDirEntry) {.tag = SEC_PREAGG,.len = active_len};
-	return &entry;
-}
-
-uint64
-sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
-{
-	return active_len;
-}
-
-void *
-sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len)
-{
-	char	   *copy = palloc(active_len);
-
-	memcpy(copy, active_sec, active_len);
-	*len = active_len;
-	return copy;
-}
-
-void
-sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
-							 uint64 off, uint64 len, void *dst)
-{
-	SIFT_CHECK(off <= active_len && len <= active_len - off);
-	memcpy(dst, active_sec + off, len);
 }
 
 static SiftPart
@@ -330,8 +307,7 @@ test_legacy_version(uint16 version)
 	SIFT_CHECKF(err == NULL, "check_aux accepts legacy v%u (err=%s)", version, err ? err : "none");
 
 	/* 2. sift_preagg_part_open + gran_read + gran_read_view decode cleanly */
-	active_sec = sec;
-	active_len = slen;
+	bind_active_sec(&part, sec, slen);
 	pp = sift_preagg_part_open(&fake_rel, &part);
 	SIFT_CHECK(pp != NULL);
 	verify_decoded_part(pp, version, with_sketch, with_packed);
@@ -342,8 +318,7 @@ test_legacy_version(uint16 version)
 	SIFT_CHECK(((const SiftPreaggSecHdr *) joined)->version == expected_upgraded);
 	err = sift_aux_check(&aux, SEC_PREAGG, joined, jlen);
 	SIFT_CHECKF(err == NULL, "check_aux accepts upgraded v%u (err=%s)", expected_upgraded, err ? err : "none");
-	active_sec = joined;
-	active_len = jlen;
+	bind_active_sec(&part, joined, jlen);
 	pp = sift_preagg_part_open(&fake_rel, &part);
 	SIFT_CHECK(pp != NULL);
 	verify_decoded_part(pp, expected_upgraded, with_sketch, with_packed);
@@ -365,8 +340,7 @@ test_negative_guards(void)
 	/* Legacy v2 with ndims = 5 (> SIFT_PREAGG_V2_MAX_DIMS) must be rejected */
 	((SiftPreaggCubeDescV2 *) (sec + sizeof(SiftPreaggSecHdr)))->ndims = 5;
 	SIFT_CHECK(sift_aux_check(&aux, SEC_PREAGG, sec, slen) != NULL);
-	active_sec = sec;
-	active_len = slen;
+	bind_active_sec(&part, sec, slen);
 	SIFT_CHECK(!pgshim_try(open_it, &oa));
 	((SiftPreaggCubeDescV2 *) (sec + sizeof(SiftPreaggSecHdr)))->ndims = 2;
 
@@ -627,8 +601,7 @@ verify_archived_fixture(const FixtureSpec *fs)
 	err = sift_aux_check(&aux, SEC_PREAGG, sec, slen);
 	SIFT_CHECKF(err == NULL, "check_aux accepts fixture %s (err=%s)", fs->name, err ? err : "none");
 
-	active_sec = sec;
-	active_len = slen;
+	bind_active_sec(&part, sec, slen);
 	pp = sift_preagg_part_open(&fake_rel, &part);
 	SIFT_CHECK(pp != NULL);
 	SIFT_CHECK(pp->wire_layout == (fs->rc8 ? SIFT_PAG_WIRE_LEGACY_RC8 : SIFT_PAG_WIRE_LEGACY_V2));
@@ -675,8 +648,7 @@ verify_archived_fixture(const FixtureSpec *fs)
 	SIFT_CHECK(joined != NULL && ((const SiftPreaggSecHdr *) joined)->version >= SIFT_PREAGG_VERSION);
 	err = sift_aux_check(&aux, SEC_PREAGG, joined, jlen);
 	SIFT_CHECKF(err == NULL, "check_aux accepts upgraded fixture %s (err=%s)", fs->name, err ? err : "none");
-	active_sec = joined;
-	active_len = jlen;
+	bind_active_sec(&part, joined, jlen);
 	pp = sift_preagg_part_open(&fake_rel, &part);
 	SIFT_CHECK(pp != NULL && pp->wire_layout == SIFT_PAG_WIRE_COMPACT);
 	if (fs->rc8)
@@ -841,8 +813,7 @@ test_rc8_legacy_version(uint16 version)
 	SIFT_CHECK(sift_preagg_wire_layout_buf(sec, slen) == SIFT_PAG_WIRE_LEGACY_RC8);
 	SIFT_CHECKF(sift_aux_check(&aux, SEC_PREAGG, sec, slen) == NULL,
 				"RC8 legacy v%u failed check_aux: %s", version, sift_aux_check(&aux, SEC_PREAGG, sec, slen));
-	active_sec = sec;
-	active_len = slen;
+	bind_active_sec(&part, sec, slen);
 	pp = sift_preagg_part_open(&fake_rel, &part);
 	SIFT_CHECK(pp != NULL && pp->wire_layout == SIFT_PAG_WIRE_LEGACY_RC8 && pp->cube[0].ndims == 6 && pp->cube[0].nmeasures == 9);
 	sift_preagg_gran_read(&fake_rel, pp, 0, 0, &g0);

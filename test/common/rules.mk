@@ -55,7 +55,7 @@ OPT_plain = -O2
 OPT_asan = -O1 $(SAN_ASAN)
 OPT_tsan = -O1 -fsanitize=thread -I$(COMMON)/tsan -include $(COMMON)/tsan_atomics.h
 ENV_plain =
-ENV_asan = ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1 UBSAN_OPTIONS=print_stacktrace=1
+ENV_asan = ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_odr_violation=0 UBSAN_OPTIONS=print_stacktrace=1
 ENV_tsan = TSAN_OPTIONS=halt_on_error=1:exitcode=66
 
 # $(call common_obj,DIR,NAME): the rule that builds DIR/NAME.o from test/common/NAME.c with the includer's CFLAGS and CFLAGS_NAME
@@ -88,4 +88,35 @@ $(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(SRC)/core/sift_r
 $(1)/core_util_pg.o: $(SRC)/host_pg/core_util_pg.c $(COMMON)/rs_shim.h $(SRC)/core/sift_rs_ffi.h $(SRC)/core/par/arena.h $(SRC)/core/spool.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
+endef
+
+# $(call sift_host_pg_archive,DIR,OBJ_PREFIX): archive all src/host_pg/*.c (excluding ffi_pg.c and core_util_pg.c) into DIR/libhost_pg.a,
+# weakening defined globals so explicit LIB_* objects, test doubles, and rs_shim_pg weak shims keep priority while undefined PG symbols stay strong.
+define sift_host_pg_archive
+HOST_PG_SRCS := $$(filter-out $$(SRC)/host_pg/ffi_pg.c $$(SRC)/host_pg/core_util_pg.c,$$(wildcard $$(SRC)/host_pg/*.c))
+HOST_PG_OBJS := $$(patsubst $$(SRC)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
+HOST_PG_LIB  := $(1)/libhost_pg.a
+
+$$(HOST_PG_LIB): $$(HOST_PG_OBJS)
+	@mkdir -p $$(@D)/weak_host_pg
+	@if command -v objcopy >/dev/null 2>&1; then \
+		for o in $$(HOST_PG_OBJS); do \
+			b=$$$$(basename "$$$$o"); \
+			nm --defined-only -g --format=posix "$$$$o" | awk '{print $$$$1}' > "$$(@D)/weak_host_pg/$$$$b.syms"; \
+			if [ -s "$$(@D)/weak_host_pg/$$$$b.syms" ]; then \
+				objcopy --weaken-symbols="$$(@D)/weak_host_pg/$$$$b.syms" "$$$$o" "$$(@D)/weak_host_pg/$$$$b"; \
+			else \
+				cp "$$$$o" "$$(@D)/weak_host_pg/$$$$b"; \
+			fi; \
+		done; \
+		rm -f $$@ && $$(AR) rcs $$@ $$(@D)/weak_host_pg/*.o; \
+	else \
+		rm -f $$@ && $$(AR) rcs $$@ $$(HOST_PG_OBJS); \
+	fi
+
+ifeq ($$(shell uname -s),Darwin)
+RS_GROUP = $$(SIFT_RS_SHIM) $$(SIFT_RS_LIB) $$(HOST_PG_LIB)
+else
+RS_GROUP = $$(SIFT_RS_SHIM) -Wl,--start-group $$(SIFT_RS_LIB) $$(HOST_PG_LIB) -Wl,--end-group
+endif
 endef

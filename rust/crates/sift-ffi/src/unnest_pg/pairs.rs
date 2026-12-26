@@ -33,7 +33,7 @@ use crate::unnest_pg::abi::{
 use crate::unnest_pg::host::{
     SiftUnPgReq, cstr_to_text_datum, exec_op, list_concat, list_copy, list_len, list_make2,
     list_nth, mcxt_alloc, mcxt_alloc_aligned, mcxt_current, mcxt_switch, node_inspect, pgexpr_item,
-    pipe_run, pull_var_clause, throw_errdata, xdim_key_col,
+    pull_var_clause, throw_errdata, xdim_key_col,
 };
 use crate::unnest_pg::{pg_call, pg_call_ret};
 
@@ -532,28 +532,31 @@ pub(crate) unsafe fn un_pairs_emit(
     elems: *const CSiftVec,
     m: u32,
 ) {
-    pg_call(|| {
-        // SAFETY: `p` is a valid `SiftUnPairs`.
-        unsafe {
-            let up = &mut *p.cast::<SiftUnPairs>();
-            sift_rs_un_pairs_gather(
-                up.ncols,
-                up.nel,
-                up.eused,
-                (*up.pipe).r#type,
-                up.out.as_ptr(),
-                up.out_valid.as_ptr(),
-                up.out_data.as_ptr(),
-                fact,
-                elems,
-                up.pidx.as_ptr(),
-                up.eidx.as_ptr(),
-                &mut up.bs,
-                m,
-            );
-            pipe_run(up.pipe, up.out.as_ptr(), &mut up.bs)
-        }
-    });
+    // SAFETY: `p` is a valid `SiftUnPairs`; calling `sift_agg_pipe_run` directly keeps
+    // worker-thread pure pipelines free of `PG_TRY`/`PG_exception_stack` touches.
+    unsafe {
+        let up = &mut *p.cast::<SiftUnPairs>();
+        sift_rs_un_pairs_gather(
+            up.ncols,
+            up.nel,
+            up.eused,
+            (*up.pipe).r#type,
+            up.out.as_ptr(),
+            up.out_valid.as_ptr(),
+            up.out_data.as_ptr(),
+            fact,
+            elems,
+            up.pidx.as_ptr(),
+            up.eidx.as_ptr(),
+            &mut up.bs,
+            m,
+        );
+        crate::agg_core_b_ffi::pipe_exec::sift_agg_pipe_run(
+            up.pipe.cast(),
+            up.out.as_ptr().cast(),
+            (&raw mut up.bs).cast(),
+        );
+    }
 }
 
 #[inline]

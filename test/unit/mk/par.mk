@@ -9,7 +9,7 @@ WINDOW_LIB   = agg/win/datebin.c
 TESTS += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
  agg/par/derive agg/par/tseries agg/par/star agg/par/unnest agg/par/win
 BENCHES += core/par/arena_bench agg/par/radix_bench
-AUTOSTUB += agg/pct agg/jsonb_order agg/par/star agg/par/unnest agg/par/win
+AUTOSTUB += core/par/pool core/par/ring agg/inset agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/radix_bench agg/par/distinct agg/par/tseries agg/par/star agg/par/unnest agg/par/win core/par/group
 XFLAGS_agg/jsonb_order = -Wno-unused-function
 
 LIB_core/par/arena =

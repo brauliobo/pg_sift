@@ -14,7 +14,7 @@ use super::pg_syms::{
     get_element_type, get_op_opfamily_strategy, max_parallel_workers,
     max_parallel_workers_per_gather, on_proc_exit, pgWalUsage, pthread_atfork, pthread_sigmask,
     relation_close, sift_catalog, sift_dsm_try, sift_f2_pace_fg_leave, sift_format_version,
-    sift_maint_aux_workers, sift_page_init_data, sift_parallel_scan, sigfillset,
+    sift_maint_aux_workers, sift_page_init_data, sift_parallel_scan, sigdelset, sigfillset,
 };
 use super::{
     Q_FC_ARG, Q_FC_ARGTYPE, Q_FC_COLL, Q_FC_ISNULL, Q_FC_RESULTINFO, Q_PAGE_INIT, Q_PAR_ARENA_INIT,
@@ -304,6 +304,15 @@ pub(crate) unsafe fn dispatch_q_part2_sql(
                 let mut full = [0u8; 128];
                 if sigfillset(full.as_mut_ptr().cast()) != 0 {
                     return 0;
+                }
+                // Hardware fault signals must stay unblocked in worker threads.
+                let fault_sigs: [c_int; 7] = if cfg!(target_os = "macos") {
+                    [4, 5, 6, 8, 10, 11, 12]
+                } else {
+                    [4, 5, 6, 7, 8, 11, 31]
+                };
+                for sig in fault_sigs {
+                    let _ = sigdelset(full.as_mut_ptr().cast(), sig);
                 }
                 u64::from(pthread_sigmask(SIG_BLOCK, full.as_ptr().cast(), p0.cast_mut()) == 0)
             }

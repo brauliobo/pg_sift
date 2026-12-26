@@ -490,7 +490,7 @@ GetMemoryChunkContext(void *p)
 {
 	const Chunk *c = (Chunk *) p - 1;
 
-	return c->cx != NULL ? (MemoryContext) c->cx : CurrentMemoryContext;
+	return c->cx != NULL ? (MemoryContext) c->cx : TopMemoryContext;
 }
 
 __attribute__((weak)) Size
