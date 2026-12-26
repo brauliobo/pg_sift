@@ -29,7 +29,7 @@ c_unsafe fn sift_colz_decompress(
     dst: *mut c_void,
     rawlen: usize,
 ) -> bool;
-c_unsafe fn sift_colz_decompress_prefix(
+rs_unsafe fn sift_colz_decompress_prefix(
     alg: c_int,
     src: *const c_void,
     clen: usize,

@@ -567,12 +567,12 @@ rs_unsafe fn sift_r3_gpw_vers_maybe_compact_try(
 ) -> SiftStatus;
 c_unsafe fn sift_cfilt_compile(cp: *mut c_void, def: *const c_void, p: *const c_void) -> bool;
 c_unsafe fn sift_dict_pred_prepare(p: *const c_void, n: u32, off: *const u32, b: *const c_char) -> *mut c_void;
-c_unsafe fn sift_exc_reader_open(
+rs_unsafe fn sift_exc_reader_open(
     v: *const crate::f2::storage::abi::granule::CGranuleView,
     c: c_int,
     er: *mut crate::f2::storage::abi::granule::CExcReader,
 );
-c_unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void;
+rs_unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void;
 c_unsafe fn sift_granule_exc_payload(
     v: *const crate::f2::storage::abi::granule::CGranuleView,
     c: c_int,
@@ -596,13 +596,13 @@ c_unsafe fn sift_lazy_granule_open_desc(
     gd: *const crate::f2::storage::abi::base::CGranuleDesc,
     lg: *mut c_void,
 );
-c_unsafe fn sift_part_read_gdesc(
+rs_unsafe fn sift_part_read_gdesc(
     r: *mut c_void,
     p: *const c_void,
     g: u32,
 ) -> crate::f2::storage::abi::base::CGranuleDesc;
 c_unsafe fn sift_put_cc_ints(s: *mut c_void, v: *const i64, n: c_int, opt: *const c_void) -> c_int;
-c_unsafe fn sift_cc_blob_ints(p: *const c_char, av: u32, nv: u32, k0: c_int, k1: c_int, o: *mut i64);
+rs_unsafe fn sift_cc_blob_ints(p: *const c_char, av: u32, nv: u32, k0: c_int, k1: c_int, o: *mut i64);
 c_unsafe fn sift_cfstr_memo_strs_in(
     m: *const c_void,
     v: *const c_void,
@@ -612,7 +612,7 @@ c_unsafe fn sift_cfstr_memo_strs_in(
     o: *mut c_void,
 ) -> bool;
 c_unsafe fn sift_chunk_open(v: *const c_void, idx: c_int, c: *mut c_void);
-c_unsafe fn sift_chunk_strs_own(
+rs_unsafe fn sift_chunk_strs_own(
     c: *const c_void,
     k0: c_int,
     k1: c_int,
@@ -627,7 +627,7 @@ c_unsafe fn sift_granule_encode_buf(
     o: *mut c_void,
     inp: *const c_void,
 ) -> crate::f2::storage::abi::base::CGranuleDesc;
-c_unsafe fn sift_granule_exc_payload_in(
+rs_unsafe fn sift_granule_exc_payload_in(
     v: *const c_void,
     c: c_int,
     i: c_int,
@@ -662,7 +662,7 @@ c_unsafe fn sift_granule_point_str_codes(
 ) -> bool;
 c_unsafe fn sift_granule_point_strs(v: *const c_void, c: c_int, r: *const u16, nr: u16, o: *mut c_void);
 c_unsafe fn sift_granule_str_codes(v: *const c_void, c: c_int, co: *mut u32, nl: *mut bool, d: *mut c_void) -> bool;
-c_unsafe fn sift_granule_str_codes_cap(
+rs_unsafe fn sift_granule_str_codes_cap(
     v: *const c_void,
     c: c_int,
     co: *mut u32,
@@ -679,9 +679,9 @@ c_unsafe fn sift_part_add_tstride_section(
     tstride_off: *mut u32,
     tstride: *const c_void,
 );
-c_unsafe fn sift_part_codec_dicts(r: *mut c_void, p: *const c_void) -> *const c_void;
+rs_unsafe fn sift_part_codec_dicts(r: *mut c_void, p: *const c_void) -> *const c_void;
 c_unsafe fn sift_part_dict_load(r: *mut c_void, p: *const c_void, c: c_int, k: c_int) -> *const c_void;
-c_unsafe fn sift_part_dicts(r: *mut c_void, p: *const c_void) -> *const c_void;
+rs_unsafe fn sift_part_dicts(r: *mut c_void, p: *const c_void) -> *const c_void;
 c_unsafe fn sift_part_granule_dir(r: *mut c_void, p: *const c_void) -> *mut c_void;
 c_unsafe fn sift_part_read_granule(r: *mut c_void, p: *const c_void, g: u32, d: *mut c_void) -> *mut c_char;
 c_unsafe fn sift_part_read_granule_cols(
@@ -721,7 +721,7 @@ c_unsafe fn sift_part_write_rows(
 c_unsafe fn sift_promo_literal(zf: u32, s: *const c_char, l: u32, v: *mut i64) -> bool;
 c_unsafe fn sift_range_zone_build(o: *mut c_void, g: u32, nr: c_int, c: *const c_void, nc: c_int, t: *const u32);
 c_unsafe fn sift_range_zone_read(rel: *mut c_void, p: *const c_void, n: *mut c_int) -> *const c_void;
-c_unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int;
+rs_unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int;
 c_unsafe fn sift_vec_cursor_key_present(cur: *mut c_void, ro: u16, nr: u16, om: *mut u64) -> c_int;
 c_unsafe fn sift_vec_cursor_open_key_present(v: *const c_void, c: c_int, cur: *mut c_void);
 }

@@ -4,22 +4,22 @@ fn host() -> &'static TableHost {
 }
 sift_pg_base::host_table! {
 TableHost;
-c_unsafe fn sift_rs_col_sketch_validate(
+rs_unsafe fn sift_rs_col_sketch_validate(
     n: u32,
     kll_flags: *const bool,
     k_vals: *const u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_tbl_vm_clear_ranges(
+rs_unsafe fn sift_tbl_vm_clear_ranges(
     rel: *mut c_void,
     ranges: *mut sift_table_f2::vm::state::VmClearRange,
     n: c_int,
 );
-c_unsafe fn sift_tbl_vm_note_orphans(rel: *mut c_void);
+rs_unsafe fn sift_tbl_vm_note_orphans(rel: *mut c_void);
 c_unsafe fn sift_tbl_check_publication(rel: *mut c_void) -> bool;
-c_unsafe fn sift_tbl_decoded(rel: *mut c_void) -> bool;
-c_unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_void);
-c_unsafe fn sift_col_delta_walk_reverse(
+rs_unsafe fn sift_tbl_decoded(rel: *mut c_void) -> bool;
+rs_unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_void);
+rs_unsafe fn sift_col_delta_walk_reverse(
     anchor: *const CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
     visit: *mut c_void,
@@ -35,13 +35,13 @@ c_unsafe fn sift_col_delta_fold_gens(
     g: *mut u64,
     ng: c_int,
 ) -> c_int;
-c_unsafe fn sift_col_delta_gc(
+rs_unsafe fn sift_col_delta_gc(
     r: *mut c_void,
     p: u64,
     k: *const u8,
     fx: sift_pg_core::sys::common::CFullTransactionId,
 ) -> CSiftColDeltaGc;
-c_unsafe fn sift_col_delta_load_chain(
+rs_unsafe fn sift_col_delta_load_chain(
     r: *mut c_void,
     e: *const c_void,
     smv: u64,
@@ -56,22 +56,22 @@ c_unsafe fn sift_col_delta_point(
     o: *const c_void,
     c: *mut c_void,
 );
-c_unsafe fn sift_col_delta_scan_attach(ds: *mut SiftColDeltaScanRs, e: *const c_void, gb: *mut c_void);
-c_unsafe fn sift_col_delta_scan_begin(
+rs_unsafe fn sift_col_delta_scan_attach(ds: *mut SiftColDeltaScanRs, e: *const c_void, gb: *mut c_void);
+rs_unsafe fn sift_col_delta_scan_begin(
     r: *mut c_void,
     v: *mut c_void,
     cx: *mut c_void,
     pl: bool,
 ) -> *mut SiftColDeltaScanRs;
-c_unsafe fn sift_col_delta_scan_granule(
+rs_unsafe fn sift_col_delta_scan_granule(
     ds: *mut SiftColDeltaScanRs,
     e: *const c_void,
     p: *const c_void,
     g: u32,
 ) -> *const c_void;
 c_unsafe fn sift_col_delta_stage_event(r: *mut c_void, st: *mut c_void, ev: c_int, sub: u32, par: u32);
-c_unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnum_bloom: u64);
-c_unsafe fn sift_col_delta_scan_set_tail(
+rs_unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnum_bloom: u64);
+rs_unsafe fn sift_col_delta_scan_set_tail(
     ds: *mut SiftColDeltaScanRs,
     e: *const c_void,
     tv: *const c_void,
@@ -113,7 +113,7 @@ rs_unsafe fn sift_rs_f2_gcache_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 rs_unsafe fn sift_rs_f2_gcache_has(rel: *mut c_void, store: *mut c_void, pin: *mut c_void, g: u32) -> bool;
-c_unsafe fn sift_col_delta_load_chain_view(
+rs_unsafe fn sift_col_delta_load_chain_view(
     rel: *mut c_void,
     e: *const crate::f2::storage::abi::structs::CSiftPartitionEntry,
     tv_p: *const crate::f2::manifest::common::CSiftPartTailView,
@@ -124,7 +124,7 @@ c_unsafe fn sift_col_delta_load_chain_view(
     wo: *mut *const c_char,
     ro: *mut bool,
 ) -> bool;
-c_unsafe fn sift_col_delta_view_tail(
+rs_unsafe fn sift_col_delta_view_tail(
     v_p: *const crate::f2::storage::root::cache::CSiftPlanSnapshot,
     e_p: *const crate::f2::storage::abi::structs::CSiftPartitionEntry,
 ) -> *const crate::f2::manifest::common::CSiftPartTailView;
@@ -134,7 +134,7 @@ c_unsafe fn sift_col_delta_ops_make(
     c: *mut c_void,
     v: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
 );
-c_unsafe fn sift_col_delta_patch_widened(
+rs_unsafe fn sift_col_delta_patch_widened(
     gb_p: *const crate::f2::storage::store::types_scan::CSiftF2GranuleBuf,
     attnum: i16,
     scale: u8,
@@ -158,7 +158,7 @@ rs_unsafe fn row_pack_check_rs(
     part: *const c_void,
     nrows: u64,
 ) -> core::result::Result<(),SiftError>;
-c_unsafe fn sift_row_pack_cell(r: *const SiftRowPackRowC, col: c_int, cell: *mut SiftF2CellC) -> SiftRowPackCellC;
+rs_unsafe fn sift_row_pack_cell(r: *const SiftRowPackRowC, col: c_int, cell: *mut SiftF2CellC) -> SiftRowPackCellC;
 rs_unsafe fn sift_rs_row_pack_row(
     b: *const SiftRowPackBlkC,
     row: u32,
