@@ -5,12 +5,12 @@
 use crate::host::sift_maint_busy;
 use crate::host::sift_rel_label;
 use crate::host::{sift_vacuum_rewrite_budget, sift_vacuum_rewrite_cap};
-use crate::pg_leaf::dispatch::pg_off;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::{
     GetCurrentSubTransactionId, GetOuterUserId, IsInParallelMode, bms_free, bms_is_member,
 };
+use sift_pg_base::sys::{self, pg_layout};
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -27,9 +27,7 @@ use crate::f2::leaf::{
     tbl_call,
 };
 use crate::host::sift_mem_budget_bytes;
-use crate::host::{
-    IsolationUsesXactSnapshot, emit_pg_msg, ptr_at, sift_key_from_tid, tupdesc_attr,
-};
+use crate::host::{IsolationUsesXactSnapshot, emit_pg_msg, ptr_at, sift_key_from_tid};
 use crate::host::{key_order_check_rs, key_order_notice_rs};
 use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
 use crate::types::{OP_F1_PG_BUF, OP_F1_PG_TUP, OP_F1_PG_XACT, rd_at, wr_at};
@@ -131,19 +129,19 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
     unsafe {
         Some(match op {
             1 => {
-                let rd_rel: *const u8 = rd_at(p0, 56);
-                rd_rel.add(4) as usize as u64
+                let rd_rel: *const u8 = rd_at(p0, pg_layout().relation_class);
+                rd_rel.add(pg_layout().class_name) as usize as u64
             }
             2 => {
-                let rd_rel: *const c_void = rd_at(p0, 56);
-                u64::from(rd_at::<u32>(rd_rel, 68))
+                let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
+                u64::from(rd_at::<u32>(rd_rel, pg_layout().class_namespace))
             }
-            3 => u64::from(rd_at::<u32>(p0, 72)),
+            3 => u64::from(rd_at::<u32>(p0, pg_layout().relation_id)),
             4 | 5 => {
                 if p0.is_null() {
                     0
                 } else {
-                    u64::from(rd_at::<u32>(p0, 0))
+                    u64::from(rd_at::<u32>(p0, pg_layout().heap_len))
                 }
             }
             12 => {
@@ -162,39 +160,39 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                 let x = p1 as usize as u64;
                 let fl = (i0 as u64) >> 60;
                 if (fl & 1) != 0 {
-                    wr_at::<u32>(tmfd, 8, (x & 0xFFFF_FFFF) as u32);
-                    wr_at::<u32>(tmfd, 12, (x >> 32) as u32);
+                    wr_at::<u32>(tmfd, pg_layout().failure_xmax, (x & 0xFFFF_FFFF) as u32);
+                    wr_at::<u32>(tmfd, pg_layout().failure_cmax, (x >> 32) as u32);
                 }
                 if (fl & 2) != 0 {
                     let ip = CItemPointerData::new(((i0 as u64) >> 16) as u32, (i0 as u64) as u16);
-                    wr_at(tmfd, 0, ip);
+                    wr_at(tmfd, pg_layout().failure_ctid, ip);
                 }
                 0
             }
-            17 => rd_at::<usize>(p0, 0) as u64,
-            18 => rd_at::<usize>(p0, 8) as u64,
+            17 => rd_at::<usize>(p0, pg_layout().scan_rel) as u64,
+            18 => rd_at::<usize>(p0, pg_layout().scan_snapshot) as u64,
             27 => i64::from(sift_vacuum_parallel_workers) as u64,
             28 => {
                 sift_vacuum_parallel_workers = i0 as c_int;
                 0
             }
             29 => {
-                wr_at::<*const c_void>(p0.cast_mut(), 16, p1);
+                wr_at::<*const c_void>(p0.cast_mut(), pg_layout().alter_cmds, p1);
                 0
             }
             30 => {
                 if p0.is_null() {
                     0
                 } else {
-                    u64::from(rd_at::<c_int>(p0, 4) as u32)
+                    u64::from(rd_at::<c_int>(p0, pg_layout().list_length) as u32)
                 }
             }
             31 => {
-                let elems: *const u64 = rd_at(p0, 16);
+                let elems: *const u64 = rd_at(p0, pg_layout().list_elements);
                 (*elems.add(i0 as usize)) & 0xFFFF_FFFF
             }
             32 => {
-                let elems: *const u64 = rd_at(p0, 16);
+                let elems: *const u64 = rd_at(p0, pg_layout().list_elements);
                 *elems.add(i0 as usize)
             }
             200 => {
@@ -214,12 +212,13 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
             201 => {
                 let sn = p0.cast_mut();
                 if i0 == 0 {
-                    u64::from(rd_at::<u32>(sn, 0)) | (u64::from(rd_at::<u32>(sn, 48)) << 32)
+                    u64::from(rd_at::<u32>(sn, pg_layout().snap_type))
+                        | (u64::from(rd_at::<u32>(sn, pg_layout().snap_cid)) << 32)
                 } else {
                     let pv = p1 as usize as u64;
-                    wr_at::<u32>(sn, 4, (pv & 0xFFFF_FFFF) as u32);
-                    wr_at::<u32>(sn, 8, (pv >> 32) as u32);
-                    wr_at::<u32>(sn, 52, ((i0 as u64) >> 4) as u32);
+                    wr_at::<u32>(sn, pg_layout().snap_xmin, (pv & 0xFFFF_FFFF) as u32);
+                    wr_at::<u32>(sn, pg_layout().snap_xmax, (pv >> 32) as u32);
+                    wr_at::<u32>(sn, pg_layout().snap_token, ((i0 as u64) >> 4) as u32);
                     0
                 }
             }
@@ -276,22 +275,18 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
             }
             209 => {
                 if i0 == 7 {
-                    rd_at::<usize>(p0, 0) as u64
+                    rd_at::<usize>(p0, pg_layout().scan_rel) as u64
                 } else {
-                    rd_at::<usize>(p0, 80) as u64
+                    rd_at::<usize>(p0, pg_layout().f1_scan_rs) as u64
                 }
             }
-            210 => sift_key_from_tid(p0.cast::<u8>().add(4).cast()),
+            210 => sift_key_from_tid(p0.cast::<u8>().add(pg_layout().heap_self).cast()),
             211 => u64::from(TransactionXmin),
             213 => match i0 {
                 3 => {
-                    let rd_rel: *const c_void = rd_at(p0, 56);
-                    let local = rd_at::<u8>(
-                        rd_rel,
-                        crate::pg_leaf::dispatch::pg_off::get(
-                            crate::pg_leaf::dispatch::pg_off::CLASS_RELPERSISTENCE,
-                        ),
-                    ) == RELPERSISTENCE_TEMP;
+                    let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
+                    let local = rd_at::<u8>(rd_rel, pg_layout().class_relpersistence)
+                        == RELPERSISTENCE_TEMP;
                     let ok = IsUnderPostmaster
                         && !IsInParallelMode()
                         && ActiveSnapshotSet()
@@ -316,8 +311,8 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     u64::from(sift_async_maintenance && IsUnderPostmaster && !RecoveryInProgress())
                 }
                 9 => {
-                    let rd_rel: *const c_void = rd_at(p0, 56);
-                    u64::from(rd_at::<u32>(rd_rel, 84) == BTREE_AM_OID)
+                    let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
+                    u64::from(rd_at::<u32>(rd_rel, pg_layout().class_am) == BTREE_AM_OID)
                 }
                 _ => u64::from(GetOldestMultiXactId()),
             },
@@ -361,64 +356,72 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
             OP_AST => match a.i[0] {
                 0 => {
                     let n = a.p[0];
-                    let objects: *mut c_void = rd_at(n, 8);
-                    let rtype: c_int = rd_at(n, 16);
-                    let behav: c_int = rd_at(n, 20);
-                    let conc: bool = rd_at(n, 25);
+                    let objects: *mut c_void = rd_at(n, pg_layout().drop_objects);
+                    let rtype: c_int = rd_at(n, pg_layout().drop_type);
+                    let behav: c_int = rd_at(n, pg_layout().drop_behavior);
+                    let conc: bool = rd_at(n, pg_layout().drop_concurrent);
                     let len = if objects.is_null() {
                         0
                     } else {
-                        rd_at::<c_int>(objects, 4)
+                        rd_at::<c_int>(objects, pg_layout().list_length)
                     };
                     a.u[1] = u64::from(conc);
                     a.p[0] = objects;
-                    a.u[0] = u64::from(rtype == 20 && (!conc || (behav == 0 && len == 1)));
+                    a.u[0] = u64::from(
+                        rtype == pg_layout().object_index
+                            && (!conc || (behav == pg_layout().drop_restrict && len == 1)),
+                    );
                     Some(Ok(()))
                 }
                 1 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], 16) as u64;
+                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().alter_cmds) as u64;
                     Some(Ok(()))
                 }
                 2 => {
                     let n = a.p[0];
-                    let st: c_int = rd_at(n, 4);
-                    let nm: *const c_char = rd_at(n, 8);
-                    let def: *mut c_void = rd_at(n, 32);
+                    let st: c_int = rd_at(n, pg_layout().cmd_type);
+                    let nm: *const c_char = rd_at(n, pg_layout().cmd_name);
+                    let def: *mut c_void = rd_at(n, pg_layout().cmd_def);
                     let eff = if !nm.is_null() {
                         nm
                     } else {
                         default_table_access_method
                     };
-                    a.u[1] = u64::from(st == 32 && cstr_str(eff) == "sift_table");
+                    a.u[1] = u64::from(
+                        st == pg_layout().at_setaccessmethod && cstr_str(eff) == "sift_table",
+                    );
                     a.p[0] = def;
                     a.p[1] = nm.cast_mut().cast();
-                    a.p[2] = if st == 59 {
-                        rd_at(def, 8)
+                    a.p[2] = if st == pg_layout().at_attachpartition {
+                        rd_at(def, pg_layout().partition_name)
                     } else {
                         ptr::null_mut()
                     };
-                    a.u[0] = match st {
-                        0 => 1,
-                        13 => 2,
-                        24 => 3,
-                        4 => 4,
-                        22 => 5,
-                        34 => 6,
-                        35 => 7,
-                        32 => 8,
-                        59 => 9,
-                        _ => 0,
-                    };
+                    let layout = pg_layout();
+                    a.u[0] = [
+                        layout.at_addcolumn,
+                        layout.at_dropcolumn,
+                        layout.at_altercolumntype,
+                        layout.at_dropnotnull,
+                        layout.at_dropconstraint,
+                        layout.at_setreloptions,
+                        layout.at_resetreloptions,
+                        layout.at_setaccessmethod,
+                        layout.at_attachpartition,
+                    ]
+                    .iter()
+                    .position(|&kind| kind == st)
+                    .map_or(0, |i| i as u64 + 1);
                     Some(Ok(()))
                 }
                 4 => {
                     let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, 16);
-                    let am: *const c_char = rd_at(n, 24);
+                    let rel: *mut c_void = rd_at(n, pg_layout().index_relation);
+                    let am: *const c_char = rd_at(n, pg_layout().index_method);
                     let brin = !am.is_null() && cstr_str(am) == "brin";
                     a.p[0] = rel;
-                    a.p[1] = rd_at(rel, 24);
-                    a.u[2] = u64::from(rd_at::<bool>(rel, 32));
+                    a.p[1] = rd_at(rel, pg_layout().range_name);
+                    a.u[2] = u64::from(rd_at::<bool>(rel, pg_layout().range_inh));
                     a.u[1] = if brin {
                         match syscat(29, &[rel], &[], 0, 0) {
                             Ok(v) => v,
@@ -432,10 +435,10 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                 }
                 5 => {
                     let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, 8);
-                    let cmds: *mut c_void = rd_at(n, 16);
+                    let rel: *mut c_void = rd_at(n, pg_layout().alter_relation);
+                    let cmds: *mut c_void = rd_at(n, pg_layout().alter_cmds);
                     let is_tbl =
-                        rd_at::<c_int>(n, 24) as usize == pg_off::get(pg_off::OBJECT_TABLE);
+                        rd_at::<c_int>(n, pg_layout().alter_type) == pg_layout().object_table;
                     let lock = if is_tbl {
                         match tbl_call(OP_AST, &[n], &[], &[17]) {
                             Ok(r) => r.u[0] as i64,
@@ -444,9 +447,9 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     } else {
                         8
                     };
-                    a.u[1] = u64::from(rd_at::<bool>(rel, 32));
+                    a.u[1] = u64::from(rd_at::<bool>(rel, pg_layout().range_inh));
                     a.p[0] = rel;
-                    a.p[1] = rd_at(rel, 24);
+                    a.p[1] = rd_at(rel, pg_layout().range_name);
                     a.p[2] = cmds;
                     a.i[0] = lock;
                     a.u[0] = u64::from(is_tbl);
@@ -454,68 +457,79 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                 }
                 6 => {
                     let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, 8);
-                    a.u[1] = u64::from(!rel.is_null() && rd_at::<bool>(rel, 32));
+                    let rel: *mut c_void = rd_at(n, pg_layout().schema_relation);
+                    a.u[1] = u64::from(!rel.is_null() && rd_at::<bool>(rel, pg_layout().range_inh));
                     a.p[0] = rel;
-                    a.u[0] = u64::from(rd_at::<c_int>(n, 4) == 1);
+                    a.u[0] = u64::from(
+                        rd_at::<c_int>(n, pg_layout().schema_type) == pg_layout().object_table,
+                    );
                     Some(Ok(()))
                 }
                 7 => {
                     let n = a.p[0];
-                    a.p[0] = rd_at(n, 24);
-                    a.u[1] = u64::from(rd_at::<c_int>(n, 4) != 0);
+                    a.p[0] = rd_at(n, pg_layout().reindex_params);
+                    a.u[1] = u64::from(
+                        rd_at::<c_int>(n, pg_layout().reindex_kind)
+                            != pg_layout().reindex_object_index,
+                    );
                     a.u[0] = 0;
                     Some(Ok(()))
                 }
                 8 => {
                     let n = a.p[0];
-                    let conc: bool = rd_at(n, 25);
+                    let conc: bool = rd_at(n, pg_layout().drop_concurrent);
                     a.u[1] = u64::from(!conc);
-                    a.u[0] = u64::from(conc && rd_at::<c_int>(n, 16) == 20);
+                    a.u[0] = u64::from(
+                        conc && rd_at::<c_int>(n, pg_layout().drop_type)
+                            == pg_layout().object_index,
+                    );
                     Some(Ok(()))
                 }
                 9 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], 8) as u64;
+                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().vacuum_options) as u64;
                     Some(Ok(()))
                 }
                 10 => {
-                    a.u[0] = u64::from(rd_at::<c_int>(a.p[0], 4) == 0);
+                    a.u[0] = u64::from(
+                        rd_at::<c_int>(a.p[0], pg_layout().discard_target)
+                            == pg_layout().discard_all,
+                    );
                     Some(Ok(()))
                 }
                 12 => {
-                    let pb: *mut c_void = rd_at(a.p[0], 32);
+                    let pb: *mut c_void = rd_at(a.p[0], pg_layout().create_bound);
                     a.u[0] = if pb.is_null() {
                         0
                     } else {
-                        rd_at::<usize>(a.p[0], 8) as u64
+                        rd_at::<usize>(a.p[0], pg_layout().create_relation) as u64
                     };
                     Some(Ok(()))
                 }
                 15 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], 16) as u64;
+                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().def_name) as u64;
                     Some(Ok(()))
                 }
                 18 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], 8) as u64;
+                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().alter_relation) as u64;
                     Some(Ok(()))
                 }
                 19 => {
                     let n = a.p[0];
-                    if rd_at::<c_int>(n, 4) != 20 {
+                    if rd_at::<c_int>(n, pg_layout().rename_type) != pg_layout().object_index {
                         a.u[0] = 0;
                         return Some(Ok(()));
                     }
-                    let rel: *mut c_void = rd_at(n, 16);
+                    let rel: *mut c_void = rd_at(n, pg_layout().rename_relation);
                     Some(syscat(29, &[rel], &[], 0, 0).map(|v| {
                         a.u[0] = v;
                     }))
                 }
                 20 => {
                     let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, 16);
-                    let am: *mut c_void = rd_at(n, 24);
-                    let conc = rd_at::<bool>(n, 112);
-                    let inh = rd_at::<bool>(rel, 32);
+                    let rel: *mut c_void = rd_at(n, pg_layout().index_relation);
+                    let am: *mut c_void = rd_at(n, pg_layout().index_method);
+                    let conc = rd_at::<bool>(n, pg_layout().index_stmt_concurrent);
+                    let inh = rd_at::<bool>(rel, pg_layout().range_inh);
                     Some(syscat(11, &[am], &[], 0, 0).map(|oid| {
                         a.u[1] = oid;
                         a.u[0] = (if conc { 4 } else { 0 }) | (if inh { 8 } else { 0 });
@@ -525,8 +539,8 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
             },
             OP_SLOT_TUP => match a.i[0] {
                 2 => {
-                    let att_p = tupdesc_attr(a.p[0], a.i[1] as usize);
-                    let attlen: i16 = rd_at(att_p.cast(), 72);
+                    let att_p = sys::pg_tupdesc_full_attr(a.p[0].cast(), a.i[1] as usize);
+                    let attlen: i16 = sys::pg_att_len(att_p);
                     let p = a.u[0] as usize as *const u8;
                     a.u[0] = u64::from(attlen == -1 && !p.is_null() && *p == 0x01);
                     Some(Ok(()))
@@ -554,7 +568,11 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
             OP_CHECK_REQ => match a.i[0] {
                 5 => {
                     let opt = cstr_str(a.p[1].cast());
-                    let rname = cstr_str(rd_at::<*const u8>(a.p[0], 56).add(4).cast());
+                    let rname = cstr_str(
+                        rd_at::<*const u8>(a.p[0], pg_layout().relation_class)
+                            .add(pg_layout().class_name)
+                            .cast(),
+                    );
                     Some(emit_pg_msg(
                         PG_NOTICE as i64,
                         &format!(
@@ -614,8 +632,8 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
             },
             OP_OPT_ATT_INFO if a.i[0] <= 1 => {
                 let rel = a.p[0];
-                let d: *const c_void = rd_at(rel, 64);
-                let relid = u64::from(rd_at::<u32>(rel, 72));
+                let d: *const c_void = rd_at(rel, pg_layout().relation_desc);
+                let relid = u64::from(rd_at::<u32>(rel, pg_layout().relation_id));
                 let mode = a.i[0];
                 let att = if mode == 0 {
                     match syscat(16, &[a.p[1]], &[relid], 0, 0) {
@@ -626,29 +644,14 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     a.i[1] as i16
                 };
                 if att > 0 {
-                    let fa = tupdesc_attr(d, (att - 1) as usize);
-                    let dropped = rd_at::<bool>(
-                        fa.cast(),
-                        crate::pg_leaf::dispatch::pg_off::get(
-                            crate::pg_leaf::dispatch::pg_off::ATT_ISDROPPED,
-                        ),
-                    );
-                    let gen_ch = rd_at::<u8>(
-                        fa.cast(),
-                        crate::pg_leaf::dispatch::pg_off::get(
-                            crate::pg_leaf::dispatch::pg_off::ATT_GENERATED,
-                        ),
-                    );
+                    let fa = sys::pg_tupdesc_full_attr(d.cast(), (att - 1) as usize);
+                    let dropped = sys::pg_att_isdropped(fa);
+                    let gen_ch = rd_at::<u8>(fa.cast(), pg_layout().att_generated);
                     let virt = gen_ch == b'v';
-                    let byval = rd_at::<bool>(
-                        fa.cast(),
-                        crate::pg_leaf::dispatch::pg_off::get(
-                            crate::pg_leaf::dispatch::pg_off::ATT_BYVAL,
-                        ),
-                    );
-                    let typid = rd_at::<u32>(fa.cast(), 68);
+                    let byval = sys::pg_att_byval(fa);
+                    let typid = sys::pg_att_type(fa);
                     a.i[0] = i64::from(att);
-                    a.p[0] = fa.cast();
+                    a.p[0] = fa.cast_mut().cast();
                     a.u[1] = u64::from(!dropped && !virt);
                     a.u[2] = u64::from(if mode == 0 { virt } else { byval });
                     a.u[0] = u64::from(typid);
@@ -677,25 +680,35 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
             },
             OP_ROW_MISC if a.i[0] == 2 => {
                 let rel = a.p[0];
-                a.u[0] = u64::from(rd_at::<u32>(rel, 0));
-                a.u[1] = u64::from(rd_at::<u32>(rel, 4));
-                a.u[2] = u64::from(rd_at::<u32>(rel, 8));
+                a.u[0] = u64::from(rd_at::<u32>(rel, pg_layout().relation_spc));
+                a.u[1] = u64::from(rd_at::<u32>(rel, pg_layout().relation_db));
+                a.u[2] = u64::from(rd_at::<u32>(rel, pg_layout().relation_number));
                 Some(Ok(()))
             }
             OP_ROW_INDEX_DEL => match a.i[0] {
                 1 => {
-                    let deltids: *const u8 = rd_at(a.p[0], 24);
-                    let tid =
-                        rd_at::<CItemPointerData>(deltids.add((a.i[1] as usize) * 8).cast(), 0);
+                    let deltids: *const u8 = rd_at(a.p[0], pg_layout().del_tids);
+                    let tid = rd_at::<CItemPointerData>(
+                        deltids
+                            .add((a.i[1] as usize) * pg_layout().size_tm_indexdelete)
+                            .cast(),
+                        pg_layout().del_tid,
+                    );
                     a.u[0] = ((u64::from(tid.block())) << 16) | u64::from(tid.ip_posid);
                     Some(Ok(()))
                 }
                 2 => {
                     let ds = a.p[0];
-                    let deltids: *const u8 = rd_at(ds, 24);
-                    let id = rd_at::<u16>(deltids.add((a.i[1] as usize) * 8).cast(), 6) as usize;
-                    let status: *mut u8 = rd_at(ds, 32);
-                    let kd_p = status.add(id * 6 + 2);
+                    let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
+                    let id = rd_at::<u16>(
+                        deltids
+                            .add((a.i[1] as usize) * pg_layout().size_tm_indexdelete)
+                            .cast(),
+                        pg_layout().del_id,
+                    ) as usize;
+                    let status: *mut u8 = rd_at(ds, pg_layout().del_status);
+                    let kd_p =
+                        status.add(id * pg_layout().size_tm_indexstatus + pg_layout().status_known);
                     let kd = (*kd_p != 0) || (a.u[0] != 0);
                     *kd_p = u8::from(kd);
                     let xmax = a.u[1] as u32;
@@ -705,7 +718,7 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     Some(Ok(()))
                 }
                 3 => {
-                    wr_at::<c_int>(a.p[0], 20, a.i[1] as c_int);
+                    wr_at::<c_int>(a.p[0], pg_layout().del_count, a.i[1] as c_int);
                     a.u[0] = 0;
                     Some(Ok(()))
                 }
@@ -719,10 +732,10 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                 }
                 6 => {
                     let pg = a.p[0];
-                    let pd_upper: u16 = rd_at(pg, 14);
+                    let pd_upper: u16 = rd_at(pg, pg_layout().page_upper);
                     let is_new = pd_upper == 0;
                     if !is_new {
-                        let pd_lower: u16 = rd_at(pg, 12);
+                        let pd_lower: u16 = rd_at(pg, pg_layout().page_lower);
                         a.u[1] = u64::from(rd_at::<u16>(pg, BLCKSZ - 16));
                         a.u[2] = rd_at::<u64>(pg, BLCKSZ - 8);
                         a.u[3] = u64::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
@@ -732,12 +745,16 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     Some(Ok(()))
                 }
                 7 => {
-                    wr_at::<u16>(a.p[0], 12, (SIFT_PAGE_DATA_OFFSET as u16) + (a.u[0] as u16));
+                    wr_at::<u16>(
+                        a.p[0],
+                        pg_layout().page_lower,
+                        (SIFT_PAGE_DATA_OFFSET as u16) + (a.u[0] as u16),
+                    );
                     a.u[0] = 0;
                     Some(Ok(()))
                 }
                 16 => {
-                    let pd_lower: u16 = rd_at(a.p[0], 12);
+                    let pd_lower: u16 = rd_at(a.p[0], pg_layout().page_lower);
                     let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
                     a.u[0] = u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used));
                     Some(Ok(()))
@@ -798,15 +815,10 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
             OP_F1_PG_TUP => match a.i[0] {
                 13 => {
                     let d = a.p[0];
-                    let natts = rd_at::<c_int>(d, 0);
-                    let att = tupdesc_attr(d, (a.i[1] - 1) as usize);
-                    let dropped = rd_at::<bool>(
-                        att.cast(),
-                        crate::pg_leaf::dispatch::pg_off::get(
-                            crate::pg_leaf::dispatch::pg_off::ATT_ISDROPPED,
-                        ),
-                    );
-                    let typid = rd_at::<u32>(att.cast(), 68);
+                    let natts = sys::pg_tupdesc_natts(d.cast());
+                    let att = sys::pg_tupdesc_full_attr(d.cast(), (a.i[1] - 1) as usize);
+                    let dropped = sys::pg_att_isdropped(att);
+                    let typid = sys::pg_att_type(att);
                     let base = if dropped || typid == 0 {
                         0
                     } else {
@@ -817,25 +829,20 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     };
                     a.u[1] = u64::from(dropped);
                     a.u[2] = u64::from(typid);
-                    a.u[3] = i64::from(rd_at::<i16>(att.cast(), 72)) as u64;
-                    a.u[4] = u64::from(rd_at::<bool>(
-                        att.cast(),
-                        crate::pg_leaf::dispatch::pg_off::get(
-                            crate::pg_leaf::dispatch::pg_off::ATT_BYVAL,
-                        ),
-                    ));
-                    a.p[0] = att.add(4).cast();
-                    a.p[1] = att.cast();
+                    a.u[3] = i64::from(sys::pg_att_len(att)) as u64;
+                    a.u[4] = u64::from(sys::pg_att_byval(att));
+                    a.p[0] = att.byte_add(pg_layout().att_name).cast_mut().cast();
+                    a.p[1] = att.cast_mut().cast();
                     a.u[5] = base;
                     a.u[0] = u64::from(natts as u32);
                     Some(Ok(()))
                 }
                 19 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], 64) as u64;
+                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().relation_desc) as u64;
                     Some(Ok(()))
                 }
                 20 => {
-                    a.u[0] = u64::from(rd_at::<c_int>(a.p[0], 0) as u32);
+                    a.u[0] = u64::from(sys::pg_tupdesc_natts(a.p[0].cast()) as u32);
                     Some(Ok(()))
                 }
                 21 => {
@@ -862,27 +869,29 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     let st = ev.p[0];
                     a.p[0] = st;
                     a.u[1] = u64::from(cstr_str(ev.p[1].cast()) == "ddl_command_end");
-                    let ntag: c_int = rd_at(st, 0);
-                    if ntag == 146 {
-                        a.p[1] = rd_at(st, 8);
-                        a.p[2] = rd_at(st, 16);
+                    let ntag: c_int = rd_at(st, pg_layout().node_tag);
+                    if ntag == pg_layout().t_altertablestmt {
+                        a.p[1] = rd_at(st, pg_layout().alter_relation);
+                        a.p[2] = rd_at(st, pg_layout().alter_cmds);
                         a.u[0] = 1;
-                    } else if ntag == 215 && rd_at::<c_int>(st, 4) == 6 {
-                        a.p[1] = rd_at(st, 16);
+                    } else if ntag == pg_layout().t_renamestmt
+                        && rd_at::<c_int>(st, pg_layout().rename_type) == pg_layout().object_column
+                    {
+                        a.p[1] = rd_at(st, pg_layout().rename_relation);
                         a.u[0] = 2;
-                    } else if ntag == 181 {
-                        a.p[1] = rd_at(st, 16);
-                        let fnm: *const c_void = rd_at(st, 24);
+                    } else if ntag == pg_layout().t_createtrigstmt {
+                        a.p[1] = rd_at(st, pg_layout().trigger_relation);
+                        let fnm: *const c_void = rd_at(st, pg_layout().trigger_func);
                         let len = if fnm.is_null() {
                             0
                         } else {
-                            rd_at::<c_int>(fnm, 4)
+                            rd_at::<c_int>(fnm, pg_layout().list_length)
                         };
                         let mut rep = false;
                         if len > 0 {
-                            let elems: *const *const c_void = rd_at(fnm, 16);
+                            let elems: *const *const c_void = rd_at(fnm, pg_layout().list_elements);
                             let last = *elems.add((len - 1) as usize);
-                            let sval: *const c_char = rd_at(last, 8);
+                            let sval: *const c_char = rd_at(last, pg_layout().string_value);
                             rep = !sval.is_null() && cstr_str(sval) == "repack_trigger";
                         }
                         a.u[0] = if rep { 3 } else { 0 };
@@ -892,14 +901,19 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     Some(Ok(()))
                 }
                 30 => {
-                    let st: c_int = rd_at(a.p[0], 4);
-                    a.u[0] = if st == 0 || st == 24 {
+                    let st: c_int = rd_at(a.p[0], pg_layout().cmd_type);
+                    a.u[0] = if st == pg_layout().at_addcolumn
+                        || st == pg_layout().at_altercolumntype
+                    {
                         1
-                    } else if st == 59 || st == 60 || st == 61 {
-                        let def: *const c_void = rd_at(a.p[0], 32);
-                        a.p[0] = rd_at(def, 8);
+                    } else if st == pg_layout().at_attachpartition
+                        || st == pg_layout().at_detachpartition
+                        || st == pg_layout().at_detachpartitionfinalize
+                    {
+                        let def: *const c_void = rd_at(a.p[0], pg_layout().cmd_def);
+                        a.p[0] = rd_at(def, pg_layout().partition_name);
                         2
-                    } else if st == 49 || st == 50 {
+                    } else if st == pg_layout().at_addinherit || st == pg_layout().at_dropinherit {
                         3
                     } else {
                         0
@@ -921,9 +935,9 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                         a.u[0] = 0;
                         return Some(Ok(()));
                     }
-                    a.u[1] = u64::from(rd_at::<u32>(r, 72));
-                    a.u[2] = u64::from(rd_at::<u32>(r, 8));
-                    let has_c = !rd_at::<*mut c_void>(r, 456).is_null();
+                    a.u[1] = u64::from(rd_at::<u32>(r, pg_layout().relation_id));
+                    a.u[2] = u64::from(rd_at::<u32>(r, pg_layout().relation_number));
+                    let has_c = !rd_at::<*mut c_void>(r, pg_layout().relation_cache).is_null();
                     a.u[3] = u64::from(has_c);
                     if !has_c {
                         let hdr = match pg_alloc_in(CacheMemoryContext.cast(), 8, false) {
@@ -931,7 +945,7 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                             Err(e) => return Some(Err(e)),
                         };
                         wr_at(hdr, 0, f1_ops);
-                        wr_at(r, 456, hdr);
+                        wr_at(r, pg_layout().relation_cache, hdr);
                     }
                     a.u[0] = 1;
                     Some(Ok(()))
@@ -941,7 +955,7 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     Some(Ok(()))
                 }
                 37 => {
-                    let ctid = rd_at::<CItemPointerData>(a.p[0], 0);
+                    let ctid = rd_at::<CItemPointerData>(a.p[0], pg_layout().failure_ctid);
                     if ctid.block() == MOVED_PARTITIONS_BLK && ctid.ip_posid == MOVED_PARTITIONS_OFF
                     {
                         a.i[0] = 1;
@@ -949,7 +963,7 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                         a.i[0] = 2;
                     } else {
                         wr_at(a.p[1], 0, ctid);
-                        wr_at::<bool>(a.p[0], 16, true);
+                        wr_at::<bool>(a.p[0], pg_layout().failure_traversed, true);
                         a.i[0] = 0;
                     }
                     a.u[0] = 0;

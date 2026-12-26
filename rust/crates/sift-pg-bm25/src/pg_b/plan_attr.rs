@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_bm25::planner_math::{
     PushdownSpan, attr_commute_op, attr_op_from_btree_strat, btree_descent_cost,
@@ -30,9 +31,7 @@ use super::{Bm25PgCall, pg_op};
 use crate::guard::opt_slice;
 use crate::host_ops::r3_host_pfree;
 
-use sift_pg_base::abi::consts::{
-    JOIN_SEMI, PARAM_EXEC, PARAM_EXTERN, RELKIND_RELATION, RELOPT_BASEREL, RTE_RELATION,
-};
+use sift_pg_base::abi::consts::RELKIND_RELATION;
 use sift_pg_base::abi::engine::plan::IS_NULL;
 const PG_BLCKSZ: u32 = sift_abi::pg::BLCKSZ as u32;
 const NOT_EXPR: i64 = 2;
@@ -112,7 +111,9 @@ fn attr_param_node(n: *mut c_void, coltype: u32, array: bool) -> Result<*mut c_v
     if pi.i[1] != NT_PARAM {
         return Ok(ptr::null_mut());
     }
-    if pi.i[2] != i64::from(PARAM_EXTERN) && pi.i[2] != i64::from(PARAM_EXEC) {
+    if pi.i[2] != i64::from(pg_layout().param_extern)
+        && pi.i[2] != i64::from(pg_layout().param_exec)
+    {
         return Ok(ptr::null_mut());
     }
     let ptype = pi.u[0] as u32;
@@ -368,8 +369,8 @@ fn add_semi(
         c.u[0] = u64::from(kvarno);
     })?;
     if dim_info.p[1].is_null()
-        || dim_info.i[2] != RELOPT_BASEREL as i64
-        || dim_info.i[3] != i64::from(RTE_RELATION)
+        || dim_info.i[2] != i64::from(pg_layout().relopt_baserel)
+        || dim_info.i[3] != i64::from(pg_layout().rte_relation)
         || dim_info.b[0]
         || dim_info.i[4] != i64::from(RELKIND_RELATION)
         || dim_info.p[2].is_null()
@@ -531,7 +532,7 @@ pub(crate) fn scan_semi_tests(
             c.i[1] = 4;
             c.p[0] = list_nth(ri.p[2], i).unwrap_or(ptr::null_mut());
         })?;
-        if sj.i[2] != JOIN_SEMI as i64
+        if sj.i[2] != i64::from(pg_layout().join_semi)
             || !bms_is_singleton(sj.p[3])?
             || !bms_is_member(relid as i32, sj.p[1])?
         {

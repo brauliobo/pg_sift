@@ -33,9 +33,11 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         4 if io.a == 1 && io.b > 0 => {
             let x = unsafe { &*io.p1.cast::<CSiftTblF2ExtraPrefix>() };
             let m = (io.b as c_int) + 7;
-            io.b1 = unsafe { bms_is_member_raw(x.hot_blocking_attrs, m) };
-            io.b2 = unsafe { bms_is_member_raw(x.summarized_attrs, m) };
-            io.u0 = u64::from(unsafe { bms_is_member_raw(x.protected_attrs, m) });
+            io.b1 = unsafe { sift_pg_base::pg::externs::bms_is_member(m, x.hot_blocking_attrs) };
+            io.b2 = unsafe { sift_pg_base::pg::externs::bms_is_member(m, x.summarized_attrs) };
+            io.u0 = u64::from(unsafe {
+                sift_pg_base::pg::externs::bms_is_member(m, x.protected_attrs)
+            });
             Ok(())
         }
         4 if io.a == 2 => {

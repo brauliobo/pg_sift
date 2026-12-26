@@ -88,3 +88,19 @@ pub unsafe fn pg_path_set_costs(path: *mut Path, startup: f64, total: f64) {
         path.byte_add(layout.path_total).cast::<f64>().write(total);
     }
 }
+
+/// # Safety
+/// The descriptor must be live and index must name one of its attributes.
+#[inline]
+pub unsafe fn pg_tupdesc_full_attr(
+    desc: *const TupleDescData,
+    index: usize,
+) -> *const FormData_pg_attribute {
+    let layout = pg_layout();
+    // SAFETY: The full attributes follow any compact array in the live descriptor.
+    unsafe {
+        let compact = pg_tupdesc_natts(desc) as usize * layout.compact_attr_stride;
+        desc.byte_add(layout.attrs_offset + compact + index * layout.size_formdata_pg_attribute)
+            .cast()
+    }
+}

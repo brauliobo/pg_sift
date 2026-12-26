@@ -6,6 +6,8 @@
 //! - [`cpu`]: the SIMD dispatch registry the kernel tables rebind from.
 //! - [`c_host`]: the `sift_host_*` adapter implementing `sift_host::Host`.
 
+pub use sift_pg_sys as sys;
+
 pub mod abi;
 pub mod c_host;
 pub mod cpu;

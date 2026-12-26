@@ -31,9 +31,9 @@ pub const EXCLUSIVE_LOCK: c_int = 7;
 pub const ACCESS_EXCLUSIVE_LOCK: c_int = 8;
 
 // ---- sift buffer lock modes (`SIFT_BUF_LOCK_*`, not PostgreSQL's BufferLockMode: `sift_pg_lock_buffer` translates) ----
-pub const BUFFER_LOCK_UNLOCK: c_int = 0;
-pub const BUFFER_LOCK_SHARE: c_int = 1;
-pub const BUFFER_LOCK_EXCLUSIVE: c_int = 2;
+pub const BUFFER_LOCK_UNLOCK: c_int = sift_abi::SIFT_BUF_LOCK_NONE as c_int;
+pub const BUFFER_LOCK_SHARE: c_int = sift_abi::SIFT_BUF_LOCK_SHARE as c_int;
+pub const BUFFER_LOCK_EXCLUSIVE: c_int = sift_abi::SIFT_BUF_LOCK_EXCLUSIVE as c_int;
 
 // ---- PostgreSQL locktag types (`storage/lock.h`) ----
 pub const LOCKTAG_RELATION_EXTEND: u8 = 1;

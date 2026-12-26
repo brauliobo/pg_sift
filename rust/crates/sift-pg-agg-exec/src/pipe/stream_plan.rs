@@ -10,6 +10,7 @@ use crate::host::sift_agg_rel_owned;
 use crate::host::sift_agg_rel_sorted_by;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_agg_vexpr::ast_host::{EK_FUNC, EK_VAR, PgAstHost};
@@ -45,9 +46,6 @@ pub const STR_OP_TRY_SRC_TLIST: u32 = 55;
 pub const STR_OP_TRY_SRC_COST: u32 = 56;
 pub const STR_OP_TRY_SRC_ADD_PATH: u32 = 57;
 pub const STR_OP_PLAN_PATH: u32 = 58;
-
-use sift_pg_base::abi::consts::RTE_RELATION;
-use sift_pg_base::abi::consts::UPPERREL_GROUP_AGG;
 
 /// Rust-managed planning context passed through `sift_rs_stream_upper_paths` / `build_spec`.
 #[derive(Debug)]
@@ -123,7 +121,7 @@ unsafe fn stream_query_eligible(
     stage: c_int,
     rel: *mut c_void,
 ) -> Result<(bool, u64), SiftError> {
-    if stage != UPPERREL_GROUP_AGG {
+    if stage != pg_layout().upperrel_group_agg {
         return Ok((false, 0));
     }
     let mut a = SiftCoreBArgs {
@@ -508,7 +506,8 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
             let relid = snap.relid;
             let rte = LateralKeysHost::planner_rt_fetch(&mut ast, root as usize as u64, relid)?;
             let rte_info = ast.rte_info(root as usize as u64, rte)?;
-            if rte_info.kind == RTE_RELATION && sift_agg_rel_owned(rte_info.relid, true) {
+            if rte_info.kind == pg_layout().rte_relation && sift_agg_rel_owned(rte_info.relid, true)
+            {
                 let mut chk = SiftCoreBArgs {
                     p0: input_rel,
                     u0: 5,

@@ -4,6 +4,7 @@
 use crate::bm25_host::sift_agg_rel_paths;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -37,11 +38,6 @@ use crate::pg_b::plan_ast::{
 use crate::pg_b::{Bm25PgCall, sift_bm25_pg_op};
 
 use sift_bm25::SIFT_FIELD_SEP;
-use sift_pg_base::abi::consts::PVC_RECURSE_PLACEHOLDERS;
-use sift_pg_base::abi::consts::{
-    JOIN_UNIQUE_INNER, JOIN_UNIQUE_OUTER, RELOPT_BASEREL, RTE_FUNCTION, RTE_RELATION, RTE_SUBQUERY,
-};
-use sift_pg_base::abi::engine::plan::JOIN_INNER;
 const F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT: u32 = 384;
 
 unsafe extern "C" {
@@ -119,7 +115,7 @@ fn exec_opclause_sel(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         let cst = makeConst(val_type, -1, coll, c_int::from(tl), val_datum, false, bv);
         let cl = make_opclause(opno, BOOLOID, false, var, cst, 0, coll);
         set_opfuncid(cl);
-        clause_selectivity(rt, cl, rel_relid, JOIN_INNER as c_int, ptr::null_mut())
+        clause_selectivity(rt, cl, rel_relid, pg_layout().join_inner, ptr::null_mut())
     })?;
     Ok(())
 }
@@ -266,7 +262,7 @@ fn exec_build_scan_tlist(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         let l1 = list_concat_copy(reltarget_exprs, p1);
         let l2 = list_concat(l1, list_copy(p2));
         let l3 = list_concat(l2, list_copy(p3));
-        pull_var_clause(l3, PVC_RECURSE_PLACEHOLDERS)
+        pull_var_clause(l3, pg_layout().pvc_recurse_placeholders)
     })?;
     let nvars = list_len(vars)?;
     let mut exprs = ptr::null_mut();
@@ -317,11 +313,14 @@ fn exec_join_agg_paths(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         if b1 && sift_agg_rels_have_index(rt, jr_relids) {
             if b0 {
                 sift_agg_join_paths(rt, jr, ore, ire, jt, ex);
-                if ire_kind == RELOPT_BASEREL as i64 && !ire_lat.is_null() && ore_lat.is_null() {
+                if ire_kind == i64::from(pg_layout().relopt_baserel)
+                    && !ire_lat.is_null()
+                    && ore_lat.is_null()
+                {
                     sift_agg_asof_paths(rt, jr, ore, ire, jt, ex);
                 }
             }
-            if jt == JOIN_UNIQUE_INNER as c_int || jt == JOIN_UNIQUE_OUTER as c_int {
+            if jt == pg_layout().join_unique_inner || jt == pg_layout().join_unique_outer {
                 sift_agg_semi_paths(rt, jr, ore, ire, jt as u32, ex);
             }
         } else if bms_overlap(jr_relids, op_rels)
@@ -345,11 +344,13 @@ fn exec_rel_agg_paths(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         let rtekind = inf.i[1];
         let rel_relids = inf.p[4];
         let lateral = inf.u[2] != 0;
-        if rtekind == i64::from(RTE_RELATION) && sift_agg_rels_have_index(rt, rel_relids) {
+        if rtekind == i64::from(pg_layout().rte_relation)
+            && sift_agg_rels_have_index(rt, rel_relids)
+        {
             sift_agg_rel_paths(rt, rel, rti, rte);
-        } else if rtekind == i64::from(RTE_SUBQUERY) {
+        } else if rtekind == i64::from(pg_layout().rte_subquery) {
             sift_agg_subquery_ordered(rt, rel, rti);
-        } else if rtekind == RTE_FUNCTION as i64 && lateral {
+        } else if rtekind == i64::from(pg_layout().rte_function) && lateral {
             sift_agg_unnest_apply_rel(rt, rel, rte);
         }
         *c = inf;

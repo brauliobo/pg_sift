@@ -1,6 +1,7 @@
 //! Split implementation submodule for `gen_eval`.
 
 use crate::generic::eval::*;
+use sift_pg_base::sys::pg_layout;
 
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
@@ -95,7 +96,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     r.out[0] = 0;
                     return Ok(());
                 }
-                let vl = s1_bms(12, stripped, 0, PVC_RECURSE_PLACEHOLDERS)?;
+                let vl = s1_bms(
+                    12,
+                    stripped,
+                    0,
+                    i64::from(pg_layout().pvc_recurse_placeholders),
+                )?;
                 for vi in 0..(pg_op(1, vl, 0, 0)? as i64) {
                     let v = pg_op(2, vl, 0, vi)?;
                     let vp = pg_op(10, v, 0, 0)?;
@@ -250,7 +256,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                                 12,
                                 pg_op(18, pg_op(2, rargs, 0, ti)?, 0, 0)?,
                                 0,
-                                PVC_RECURSE_PLACEHOLDERS,
+                                i64::from(pg_layout().pvc_recurse_placeholders),
                             )?;
                             for vi in 0..(pg_op(1, vl, 0, 0)? as i64) {
                                 let v = pg_op(2, vl, 0, vi)?;

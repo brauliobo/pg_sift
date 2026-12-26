@@ -2,12 +2,13 @@
 //! executor, and sort symbols (eliminating C wrapper boilerplate from `agg_plan_leaf_{ast,exec}.c`).
 
 use core::ffi::{c_char, c_int, c_void};
+use sift_pg_base::sys::pg_layout;
 
 use sift_host::SiftError;
 
 use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, agg_xvec, anon_rec};
 use crate::host::{pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_exec_6, s1_exec_q, s1_tree_mut};
-use crate::shared::plan_consts::{PVC_RECURSE_PLACEHOLDERS, TAG_VAR};
+use crate::shared::plan_consts::TAG_VAR;
 use crate::shared::plan_s1_host::{S1Io, s1_pg_call};
 use sift_pg_core::sys::crt::host_cb::pg_op;
 
@@ -152,7 +153,12 @@ pub fn gen_agg_new(gen_u64: u64, aref: u64, j: usize) -> Result<u64, SiftError> 
     let mut atts: Vec<c_int> = Vec::new();
     for i in 0..nargs {
         let te_expr = pg_op(18, pg_op(2, rargs, 0, i)?, 0, 0)?;
-        let vl = s1_bms(12, te_expr, 0, PVC_RECURSE_PLACEHOLDERS)?;
+        let vl = s1_bms(
+            12,
+            te_expr,
+            0,
+            i64::from(pg_layout().pvc_recurse_placeholders),
+        )?;
         for vi in 0..(pg_op(1, vl, 0, 0)? as i64) {
             let att = ((pg_op(10, pg_op(2, vl, 0, vi)?, 0, 0)? >> 16) & 0xffff) as i16 as c_int;
             if !atts.contains(&att) {
@@ -191,7 +197,7 @@ pub fn gen_agg_new(gen_u64: u64, aref: u64, j: usize) -> Result<u64, SiftError> 
     for i in 0..nargs {
         let te_expr = pg_op(18, pg_op(2, rargs, 0, i)?, 0, 0)?;
         let pe = pg_op(5, te_expr, 0, 0)?;
-        let vars = s1_bms(12, pe, 0, PVC_RECURSE_PLACEHOLDERS)?;
+        let vars = s1_bms(12, pe, 0, i64::from(pg_layout().pvc_recurse_placeholders))?;
         let nvars = pg_op(1, vars, 0, 0)? as usize;
         // SAFETY: `i < ga.nargs`.
         let arg = unsafe { &mut *ga.arg.add(i as usize) };

@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_bm25::planner_rules::{
     planner_late_quals_k, planner_match_groups, post_returning_score_idx,
@@ -30,11 +31,7 @@ use super::plan_path::{
 };
 use super::{Bm25PgCall, pg_op};
 
-use sift_pg_base::abi::consts::{
-    CMD_DELETE, CMD_MERGE, CMD_UPDATE, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL,
-    RTE_RELATION, UPPERREL_GROUP_AGG,
-};
-use sift_pg_base::abi::engine::plan::{CMD_SELECT, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL};
+use sift_pg_base::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION};
 const UPPERREL_ORDERED: i64 = 6;
 
 fn split_quals(
@@ -274,14 +271,15 @@ fn set_rel_pathlist(
     let (rtekind, relkind, reloptkind, cmd) = (pre.i[1], pre.i[2], pre.i[3], pre.i[4]);
     let (inh, dummy, has_ret, has_rowmarks) = (pre.b[0], pre.b[1], pre.b[2], pre.b[3]);
     let cat = catalog_oids()?;
-    if rtekind != i64::from(RTE_RELATION)
+    if rtekind != i64::from(pg_layout().rte_relation)
         || pre.u[0] != 0
-        || (reloptkind != RELOPT_BASEREL as i64 && reloptkind != RELOPT_OTHER_MEMBER_REL as i64)
+        || (reloptkind != i64::from(pg_layout().relopt_baserel)
+            && reloptkind != i64::from(pg_layout().relopt_other_member_rel))
         || cat.am == 0
     {
         return Ok(());
     }
-    if has_ret && cmd == i64::from(CMD_MERGE) {
+    if has_ret && cmd == i64::from(pg_layout().cmd_merge) {
         let scores = score_exprs(root, rel)?;
         let found = score_walker_collect(pre.p[3], rti, scores)?;
         if !found.is_null() {
@@ -320,9 +318,9 @@ fn set_rel_pathlist(
         None
     };
     if !only_best
-        && (cmd == i64::from(CMD_UPDATE)
-            || cmd == i64::from(CMD_DELETE)
-            || cmd == i64::from(CMD_MERGE)
+        && (cmd == i64::from(pg_layout().cmd_update)
+            || cmd == i64::from(pg_layout().cmd_delete)
+            || cmd == i64::from(pg_layout().cmd_merge)
             || has_rowmarks)
     {
         return Ok(());
@@ -372,7 +370,7 @@ fn set_rel_pathlist(
             };
             let mut k = k0;
             let parallel = (mode == SIFT_MODE_UNORDERED || (ranked && k > 0 && single_rel))
-                && cmd == CMD_SELECT as i64
+                && cmd == i64::from(pg_layout().cmd_select)
                 && !has_rowmarks;
             if mode == SIFT_MODE_RANKED {
                 k = joined_limit(root, rel, k, 1.0, cand.semi_rels)?;
@@ -554,7 +552,7 @@ pub(crate) fn count_upper_paths(
 ) -> Result<(), SiftError> {
     let g = planner_globals()?;
     let cat = catalog_oids()?;
-    if stage != i64::from(UPPERREL_GROUP_AGG) || !g.enable_scan || cat.am == 0 {
+    if stage != i64::from(pg_layout().upperrel_group_agg) || !g.enable_scan || cat.am == 0 {
         return Ok(());
     }
     let chk = pg_op(25, 8, |c| {
@@ -626,14 +624,14 @@ fn upper_paths_post(
     input_rel: *mut c_void,
     output_rel: *mut c_void,
 ) -> Result<(), SiftError> {
-    if stage == i64::from(UPPERREL_GROUP_AGG) {
+    if stage == i64::from(pg_layout().upperrel_group_agg) {
         let info = pg_op(25, 9, |c| {
             c.p[0] = root;
             c.p[1] = input_rel;
         })?;
-        if info.i[1] == RELOPT_JOINREL as i64 {
+        if info.i[1] == i64::from(pg_layout().relopt_joinrel) {
             carry_join_scores(root, input_rel, info.p[2])?;
-        } else if info.i[1] == RELOPT_BASEREL as i64 && info.b[0] {
+        } else if info.i[1] == i64::from(pg_layout().relopt_baserel) && info.b[0] {
             carry_parent_scores(root, input_rel)?;
         }
     }

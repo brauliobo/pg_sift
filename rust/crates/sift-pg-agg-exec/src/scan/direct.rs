@@ -5,6 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::sys::pg_layout;
 
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::{
@@ -681,7 +682,7 @@ pub fn try_cb_prune_extra(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), S
                     a.p1 = if is_and {
                         (*other.cast::<CBoolExpr>()).args
                     } else {
-                        c_try(|| list_make1_impl(1, other))?
+                        c_try(|| list_make1_impl(pg_layout().t_list, other))?
                     };
                 }
             }

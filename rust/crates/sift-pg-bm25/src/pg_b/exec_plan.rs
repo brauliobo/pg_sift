@@ -6,6 +6,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_host::SiftError;
 
@@ -31,9 +32,6 @@ use crate::pg_b::plan_ast::{
     list_nth, node_inspect,
 };
 use crate::pg_misc_api::sift_estimate_cached_src;
-
-use sift_pg_base::abi::consts::BMS_SINGLETON;
-use sift_pg_base::abi::engine::plan::JOIN_INNER;
 
 pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), SiftError>> {
     let sub = c.i[0];
@@ -62,7 +60,7 @@ pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), Sift
                 1 => c.b[0] = bms_is_subset(c.p[0], c.p[1]),
                 2 => c.b[0] = bms_overlap(c.p[0], c.p[1]),
                 3 => c.p[0] = bms_add_member(c.p[0], c.i[2] as c_int),
-                4 => c.i[2] = i64::from(bms_membership(c.p[0]) == BMS_SINGLETON as c_int),
+                4 => c.i[2] = i64::from(bms_membership(c.p[0]) == pg_layout().bms_singleton),
                 5 => c.i[2] = i64::from(bms_singleton_member(c.p[0])),
                 6 => c.i[3] = i64::from(bms_next_member(c.p[0], c.i[2] as c_int)),
                 7 => c.b[0] = c.p[0].is_null() || bms_membership(c.p[0]) == 0,
@@ -140,7 +138,7 @@ pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), Sift
                     c.p[0],
                     c.p[1],
                     c.u[0] as c_int,
-                    JOIN_INNER as c_int,
+                    pg_layout().join_inner,
                     ptr::null_mut(),
                 );
             } else {

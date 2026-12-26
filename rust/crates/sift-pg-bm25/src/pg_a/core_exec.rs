@@ -4,6 +4,7 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -46,7 +47,7 @@ use crate::consts::PROGRESS_DOCS;
 use crate::consts::{PHASE_MERGE, PHASE_WRITE};
 use sift_pg_base::abi::consts::{
     PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL,
-    RLS_ENABLED, SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR,
+    SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR,
 };
 const XLTW_INSERT_INDEX: c_int = 5;
 
@@ -546,7 +547,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
     let mut detail_opt: Option<std::ffi::CString> = None;
     crate::try_status!(unsafe {
         guarded_status(err, || {
-            let show = check_enable_rls(hinfo.relid, 0, true) != RLS_ENABLED
+            let show = check_enable_rls(hinfo.relid, 0, true) != pg_layout().rls_enabled
                 && pg_class_aclcheck(hinfo.relid, GetUserId(), ACL_SELECT) == 0;
             if !show {
                 return;

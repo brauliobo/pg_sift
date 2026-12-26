@@ -5,6 +5,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -51,7 +52,6 @@ use sift_pg_base::abi::engine::CSiftVis;
 
 use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
 use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1};
-use sift_pg_base::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 const SIFT_XI_SUB: c_int = 2;
 
@@ -649,7 +649,7 @@ pub(crate) unsafe fn fb_plan_build_rs(
                     list_concat_copy(rel_exprs, list_concat_copy(sec, pln)),
                     list_copy(cuts),
                 ),
-                PVC_RECURSE_PLACEHOLDERS,
+                pg_layout().pvc_recurse_placeholders,
             );
             let nv = list_len(vars).unwrap_or(0);
             let mut ex = ptr::null_mut();

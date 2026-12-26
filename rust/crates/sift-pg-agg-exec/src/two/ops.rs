@@ -12,6 +12,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::sys::pg_layout;
 
 use crate::abi::externs::{sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_refuse};
 use crate::abi::pg_leaves::c_try;
@@ -33,14 +34,9 @@ use crate::shared::externs::{
     makeTargetEntry, set_pathtarget_cost_width,
 };
 use crate::shared::pg_host::CTgvIo;
-use crate::shared::plan_consts::OUTER_VAR;
 use crate::two::abi::CTwoPlan;
 use crate::two::compile::AGG_REFUSE_TWO_ARMS;
 use crate::vexpr::host::sift_agg_col_order_ok;
-use sift_pg_base::abi::consts::{
-    PVC_INCLUDE_AGGREGATES, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
-    PVC_RECURSE_WINDOWFUNCS,
-};
 
 unsafe extern "C" {
     pub fn ExecStoreAllNullTuple(slot: *mut c_void) -> *mut c_void;
@@ -256,16 +252,23 @@ unsafe fn run_two_plan_direct(op: u32, s: i64, io: &mut CTgvIo) -> Result<(), Si
                 io.p[1] = c_try(|| {
                     pull_var_clause(
                         io.p[0],
-                        PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
+                        pg_layout().pvc_recurse_aggregates
+                            | pg_layout().pvc_recurse_windowfuncs
+                            | pg_layout().pvc_recurse_placeholders,
                     )
                 })?;
             }
             (3, 8) => {
-                io.b[0] = !c_try(|| pull_var_clause(io.p[0], PVC_RECURSE_PLACEHOLDERS))?.is_null();
+                io.b[0] =
+                    !c_try(|| pull_var_clause(io.p[0], pg_layout().pvc_recurse_placeholders))?
+                        .is_null();
             }
             (3, 11) => {
                 io.p[1] = c_try(|| {
-                    pull_var_clause(io.p[0], PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS)
+                    pull_var_clause(
+                        io.p[0],
+                        pg_layout().pvc_include_aggregates | pg_layout().pvc_recurse_placeholders,
+                    )
                 })?;
             }
             (3, 14) => {
@@ -283,15 +286,18 @@ unsafe fn run_two_plan_direct(op: u32, s: i64, io: &mut CTgvIo) -> Result<(), Si
                     let vars = c_try(|| {
                         pull_var_clause(
                             e,
-                            PVC_RECURSE_AGGREGATES
-                                | PVC_RECURSE_WINDOWFUNCS
-                                | PVC_RECURSE_PLACEHOLDERS,
+                            pg_layout().pvc_recurse_aggregates
+                                | pg_layout().pvc_recurse_windowfuncs
+                                | pg_layout().pvc_recurse_placeholders,
                         )
                     })?;
                     ok = !vars.is_null();
                     for i in 0..list_len(vars) {
                         let f = node_fields(0, list_nth_ptr(vars, i))?;
-                        if f[0] != u64::from(OUTER_VAR) || f[2] != 0 || (f[1] as i64) < 1 {
+                        if f[0] != u64::from(pg_layout().outer_var as u32)
+                            || f[2] != 0
+                            || (f[1] as i64) < 1
+                        {
                             ok = false;
                         }
                     }
@@ -725,7 +731,9 @@ unsafe fn run_two_plan_direct(op: u32, s: i64, io: &mut CTgvIo) -> Result<(), Si
                 let labels = c_try(|| crate::two::labels::sift_two_labels(io.p[0].cast()))?;
                 let sort_l = if io.b[0] { t.sort } else { ptr::null_mut() };
                 let mi = c_try(|| makeInteger(io.i[1] as c_int))?;
-                let mut rest = c_try(|| list_make5_impl(1, labels, sort_l, io.p[4], mi, io.p[5]))?;
+                let mut rest = c_try(|| {
+                    list_make5_impl(pg_layout().t_list, labels, sort_l, io.p[4], mi, io.p[5])
+                })?;
                 rest = c_try(|| lappend(rest, io.u[0] as usize as *mut c_void))?;
                 rest = c_try(|| lappend(rest, io.u[1] as usize as *mut c_void))?;
                 let su = f64::from_bits(io.u[2]);
@@ -737,8 +745,16 @@ unsafe fn run_two_plan_direct(op: u32, s: i64, io: &mut CTgvIo) -> Result<(), Si
                     ptr::null_mut()
                 };
                 let packed = c_try(|| sift_agg_spec_pack(t.spec))?;
-                let priv_l =
-                    c_try(|| list_make5_impl(1, packed, t.scan_tlist, io.p[2], t.inputs, rest))?;
+                let priv_l = c_try(|| {
+                    list_make5_impl(
+                        pg_layout().t_list,
+                        packed,
+                        t.scan_tlist,
+                        io.p[2],
+                        t.inputs,
+                        rest,
+                    )
+                })?;
                 let cp = c_try(|| {
                     crate::host::sift_agg_make_path(
                         io.p[1],

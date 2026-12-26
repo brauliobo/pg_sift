@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_host::SiftError;
 
@@ -21,7 +22,6 @@ use crate::pg_b::pg_syms::{
 };
 use crate::pg_b::plan_ast::{list_len, list_nth};
 use sift_abi::pg::INT8OID;
-use sift_pg_base::abi::consts::{CMD_DELETE, CMD_MERGE, CMD_UPDATE, UPPERREL_GROUP_AGG};
 use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
 
 const SIFT_ADAPTIVE_SMALL: c_int = 1;
@@ -97,7 +97,7 @@ unsafe fn run_upper_arms_rs(
             sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex);
             sift_agg_live_upper_paths(r, st, in_rel, out_rel, ex);
         }
-        if st == UPPERREL_GROUP_AGG {
+        if st == pg_layout().upperrel_group_agg {
             sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
         }
     }
@@ -262,9 +262,9 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         let q = pg_try(|| unsafe { c_d(25, 24, |x| x.p[0] = parse) })?;
         let cmd = q.i[1];
         if enable_scan
-            && (cmd == i64::from(CMD_UPDATE)
-                || cmd == i64::from(CMD_DELETE)
-                || cmd == i64::from(CMD_MERGE)
+            && (cmd == i64::from(pg_layout().cmd_update)
+                || cmd == i64::from(pg_layout().cmd_delete)
+                || cmd == i64::from(pg_layout().cmd_merge)
                 || q.b[0])
         {
             let nrte = list_len(q.p[1])?;
@@ -295,14 +295,15 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                     });
                 })?;
             }
-            if cmd == i64::from(CMD_MERGE) {
+            if cmd == i64::from(pg_layout().cmd_merge) {
                 append_score_target_entries(parse, q.p[3], q.p[4], false)?;
             }
         }
         let add_ret = |qp: *mut c_void| -> Result<(), SiftError> {
             let qi = pg_try(|| unsafe { c_d(25, 24, |x| x.p[0] = qp) })?;
             if qi.p[5].is_null()
-                || (qi.i[1] != i64::from(CMD_UPDATE) && qi.i[1] != i64::from(CMD_DELETE))
+                || (qi.i[1] != i64::from(pg_layout().cmd_update)
+                    && qi.i[1] != i64::from(pg_layout().cmd_delete))
             {
                 return Ok(());
             }
@@ -374,7 +375,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
             if sift_query_touches_sift(r) {
                 run_upper_arms_rs(r, st, in_rel, out_rel, ex);
             } else {
-                if st == UPPERREL_GROUP_AGG && is_base_rel {
+                if st == pg_layout().upperrel_group_agg && is_base_rel {
                     sift_agg_refuse(
                         c"single".as_ptr().cast_mut().cast(),
                         AGG_REFUSE_NO_SOURCE,
@@ -383,7 +384,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                         -1.0,
                     );
                 }
-                if st == UPPERREL_GROUP_AGG {
+                if st == pg_layout().upperrel_group_agg {
                     sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
                 }
             }

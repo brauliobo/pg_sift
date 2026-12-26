@@ -4,6 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::sys::pg_layout;
 
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::core_args::SiftCoreBArgs;
@@ -23,7 +24,6 @@ use crate::shared::plan_consts::SIFT_AGG_PGX_RELID;
 use crate::shared::plan_node_misc::CSiftAggExec;
 use crate::shared::sys_crt_expr_eval::CSiftAggPgExpr;
 use crate::vexpr::expr_str::{CSiftVxOut, sift_vx_out_init};
-use sift_pg_base::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
 
 #[repr(C)]
@@ -116,7 +116,7 @@ pub fn try_cb_pipe(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
         })()),
         10 => Some((|| unsafe {
             let x = &*a.p0.cast::<CSiftAggExt>();
-            let vars = c_try(|| pull_var_clause(a.p1, PVC_RECURSE_PLACEHOLDERS))?;
+            let vars = c_try(|| pull_var_clause(a.p1, pg_layout().pvc_recurse_placeholders))?;
             let nvars = list_len(vars);
             let mut n = 0i32;
             for j in 0..nvars {

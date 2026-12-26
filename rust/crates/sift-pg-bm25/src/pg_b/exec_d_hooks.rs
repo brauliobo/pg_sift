@@ -6,6 +6,7 @@ use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 use std::cell::RefCell;
 
 use sift_abi::SiftErrBuf;
@@ -45,7 +46,7 @@ use crate::pg_b::pg_syms::{
 use crate::pg_b::plan_ast::{list_len, list_nth};
 use crate::pg_b::{Bm25PgCall, sift_bm25_pg_op};
 
-use sift_pg_base::abi::consts::{BMS_SINGLETON, RELOPT_BASEREL, SIFT_WRITE_SHARED};
+use sift_pg_base::abi::consts::SIFT_WRITE_SHARED;
 
 #[inline]
 pub(super) unsafe fn c_list_len(list: *mut c_void) -> usize {
@@ -126,7 +127,7 @@ fn ensure_join_sources(rt: *mut c_void) -> Result<JoinSourcesCache, SiftError> {
                 x.i[1] = i as i64;
             });
             let r = ri.p[1];
-            if r.is_null() || ri.i[2] != RELOPT_BASEREL as i64 {
+            if r.is_null() || ri.i[2] != i64::from(pg_layout().relopt_baserel) {
                 continue;
             }
             let plist = ri.p[2];
@@ -525,7 +526,7 @@ pub(crate) fn try_d_hooks_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), S
                 })
             })?;
             if !info.b[0]
-                || pg_try(|| unsafe { bms_membership(info.p[6]) })? != BMS_SINGLETON as c_int
+                || pg_try(|| unsafe { bms_membership(info.p[6]) })? != pg_layout().bms_singleton
             {
                 c.b[0] = false;
                 return Ok(());

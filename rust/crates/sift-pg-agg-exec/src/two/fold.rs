@@ -36,6 +36,7 @@ use sift_abi::agg::{
 use sift_abi::float::f8_cmp;
 use sift_abi::pg::FLOAT4OID;
 use sift_abi::pg::INT2OID;
+use sift_pg_base::sys::pg_layout;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -50,7 +51,6 @@ const STWO_BOP_GE: i32 = 5;
 const STWO_BOP_GT: i32 = 6;
 
 const STWO_AGG_FACT_COUNT: i32 = 1;
-const OUTER_VAR: i32 = -2;
 
 const SIZEOF_TWO_PLAN_AGG: usize = 64;
 
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_attno(
     // SAFETY: Caller supplies valid inputs array and index.
     unsafe {
         let inp = &*inputs.add(input as usize);
-        if (inp.has_var && (inp.varno == OUTER_VAR || !inp.otherwise_node.is_null()))
+        if (inp.has_var && (inp.varno == pg_layout().outer_var || !inp.otherwise_node.is_null()))
             || (key && (inp.ntests != 0 || !inp.has_var))
         {
             return -1;
@@ -270,7 +270,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_spine(
     // SAFETY: Caller supplies valid inputs array and index.
     unsafe {
         let inp = &*inputs.add(input as usize);
-        inp.has_var && inp.varno == OUTER_VAR && inp.ntests == 0
+        inp.has_var && inp.varno == pg_layout().outer_var && inp.ntests == 0
     }
 }
 
@@ -497,7 +497,7 @@ unsafe fn eval_spine_slot(
             if st != SiftStatus::Ok {
                 return st;
             }
-        } else if inp.has_var && inp.varno == OUTER_VAR {
+        } else if inp.has_var && inp.varno == pg_layout().outer_var {
             let st = sift_r3_tf_slot_getattr(spine, inp.varattno, d_out, &mut isnull, err);
             if st != SiftStatus::Ok {
                 return st;
@@ -628,7 +628,7 @@ pub unsafe fn sift_rs_two_fold_values(
             let mut isnull = !nonnull;
             if isnull
                 && inp.has_var
-                && inp.varno != OUTER_VAR
+                && inp.varno != pg_layout().outer_var
                 && !values.is_null()
                 && direct_keeps(inp, values, nulls)
             {

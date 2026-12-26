@@ -76,10 +76,10 @@ use sift_pg_base::c_host::{
 };
 use sift_pg_base::guard::host_try;
 
-use sift_pg_base::abi::consts::BUFFER_LOCK_EXCLUSIVE;
 use sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
+use sift_pg_base::sys::pg_layout;
 const SIFT_PAGE_SPECIAL: u16 = (BLCKSZ - 16) as u16;
 const SIFT_PT_FSM_META: u16 = 39;
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
@@ -102,7 +102,6 @@ use crate::host::sift_mf_pg_page_expect_snap_try;
 
 unsafe extern "C" {
     static sift_tbl_v2_ops: c_void;
-    fn sift_f2_pg_off() -> *const usize;
     fn sift_f2_slot_ops() -> *const c_void;
     fn sift_f2_pg_epq_arm_xact();
     static mut sift_pacer_fg_ops: u32;
@@ -115,49 +114,38 @@ unsafe extern "C" {
 }
 
 pub mod pg_off {
-    use super::sift_f2_pg_off;
+    use sift_pg_base::sys::{SiftPgLayout, pg_layout};
 
-    pub const SCAN_SHELL_SIZE: usize = 0;
-    pub const SCAN_RS_FLAGS: usize = 1;
-    pub const SCAN_RS_PARALLEL: usize = 2;
-    pub const F2_SCAN_OPS: usize = 3;
-    pub const F2_SCAN_RS: usize = 4;
-    pub const SLOT_MCXT: usize = 5;
-    pub const SLOT_TID: usize = 6;
-    pub const SLOT_TABLE_OID: usize = 7;
-    pub const SLOT_F2_RS: usize = 8;
-    pub const ATT_TYPMOD: usize = 9;
-    pub const ATT_BYVAL: usize = 10;
-    pub const ATT_ALIGN: usize = 11;
-    pub const ATT_IDENTITY: usize = 12;
-    pub const ATT_GENERATED: usize = 13;
-    pub const ATT_ISDROPPED: usize = 14;
-    pub const ATT_COLLATION: usize = 15;
-    pub const CLASS_HASTRIGGERS: usize = 16;
-    pub const CLASS_REPLIDENT: usize = 17;
-    pub const SNAP_SIZE: usize = 18;
-    pub const SNAP_XACT_COMPL: usize = 19;
-    pub const CLASS_RELKIND: usize = 20;
-    pub const CLASS_RELPERSISTENCE: usize = 21;
-    pub const ISCAN_ITUP: usize = 22;
-    pub const ISCAN_ITUPDESC: usize = 23;
-    pub const ISCAN_HITUP: usize = 24;
-    pub const ISCAN_HITUPDESC: usize = 25;
-    pub const ISCAN_HEAPTID: usize = 26;
-    pub const ISCAN_RECHECK: usize = 27;
-    pub const SC_AMOID: usize = 28;
-    pub const SC_NAMESPACEOID: usize = 29;
-    pub const SC_PROCOID: usize = 30;
-    pub const SC_OPEROID: usize = 31;
-    pub const SC_RELOID: usize = 32;
-    pub const SC_INDEXRELID: usize = 33;
-    pub const DESC_CONSTR: usize = 34;
-    pub const OBJECT_TABLE: usize = 35;
+    macro_rules! fields {
+        ($($name:ident => $field:ident),+ $(,)?) => {
+            $(pub const $name: usize = core::mem::offset_of!(SiftPgLayout, $field);)+
 
-    #[inline]
-    pub fn get(idx: usize) -> usize {
-        // SAFETY: `sift_f2_pg_off` returns a static `size_t` array.
-        unsafe { *sift_f2_pg_off().add(idx) }
+            pub fn get(field: usize) -> usize {
+                let layout = pg_layout();
+                match field {
+                    $($name => layout.$field,)+
+                    _ => unreachable!(),
+                }
+            }
+        };
+    }
+
+    fields! {
+        ATT_BYVAL => att_byval,
+        ATT_TYPMOD => att_typmod,
+        CLASS_RELKIND => class_relkind,
+        ISCAN_HEAPTID => iscan_heaptid,
+        ISCAN_HITUP => iscan_hitup,
+        ISCAN_HITUPDESC => iscan_hitupdesc,
+        ISCAN_ITUP => iscan_itup,
+        ISCAN_ITUPDESC => iscan_itupdesc,
+        ISCAN_RECHECK => iscan_recheck,
+        SC_AMOID => amoid,
+        SC_INDEXRELID => indexrelid,
+        SC_NAMESPACEOID => namespaceoid,
+        SC_OPEROID => operoid,
+        SC_PROCOID => procoid,
+        SC_RELOID => reloid,
     }
 }
 
@@ -181,9 +169,9 @@ fn log_debug1(msg: &str) {
 
 #[inline]
 unsafe fn page_layout_ok(pg: *const u8) -> bool {
-    let lower = unsafe { *pg.add(12).cast::<u16>() };
-    let upper = unsafe { *pg.add(14).cast::<u16>() };
-    let special = unsafe { *pg.add(16).cast::<u16>() };
+    let lower = unsafe { *pg.add(pg_layout().page_lower).cast::<u16>() };
+    let upper = unsafe { *pg.add(pg_layout().page_upper).cast::<u16>() };
+    let special = unsafe { *pg.add(pg_layout().page_special).cast::<u16>() };
     let ptype = unsafe { *pg.add(usize::from(SIFT_PAGE_SPECIAL)).cast::<u16>() };
     special == SIFT_PAGE_SPECIAL
         && lower >= SIFT_PAGE_DATA_OFFSET as u16
@@ -207,8 +195,9 @@ unsafe fn page_opaque(pg: *const u8) -> (u16, u16, u32, u64) {
 
 #[inline]
 unsafe fn page_lsn(pg: *const u8) -> u64 {
-    let hi = unsafe { *pg.cast::<u32>() };
-    let lo = unsafe { *pg.add(4).cast::<u32>() };
+    let lsn = unsafe { pg.add(pg_layout().page_lsn).cast::<u32>() };
+    let hi = unsafe { *lsn };
+    let lo = unsafe { *lsn.add(1) };
     (u64::from(hi) << 32) | u64::from(lo)
 }
 
@@ -219,7 +208,13 @@ where
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
     host_try(|eb| unsafe {
-        sift_f2_pg_col_meta_lock_try(rel, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page, eb)
+        sift_f2_pg_col_meta_lock_try(
+            rel,
+            i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE),
+            &mut buf,
+            &mut page,
+            eb,
+        )
     })?;
     let mut cur = unsafe {
         ptr::read(
@@ -329,20 +324,6 @@ unsafe extern "C" fn dml_vb_chunk_cb(arg: *mut c_void, want: u64, got: *mut u64)
 }
 
 #[inline]
-unsafe fn bms_is_member_raw(p: *const c_void, x: c_int) -> bool {
-    if p.is_null() || x < 0 {
-        return false;
-    }
-    let wn = (x >> 6) as usize;
-    let nw = unsafe { *p.cast::<u8>().add(4).cast::<c_int>() };
-    if wn >= nw.max(0) as usize {
-        return false;
-    }
-    let w = unsafe { *p.cast::<u8>().add(8).cast::<u64>().add(wn) };
-    (w & (1u64 << (x & 63))) != 0
-}
-
-#[inline]
 unsafe fn varlena_size_any(p: *const u8) -> u32 {
     let b0 = unsafe { *p };
     if (b0 & 1) != 0 {
@@ -412,7 +393,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         15 => {
             let xcnt = io.a as usize;
             let mut eb = SiftErrBuf::zeroed();
-            let snap_sz = pg_off::get(pg_off::SNAP_SIZE);
+            let snap_sz = pg_layout().size_snapshotdata;
             let raw = unsafe {
                 sift_host_alloc(
                     ptr::null_mut(),
@@ -429,16 +410,16 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             let p = raw.cast::<u8>();
             let xip = unsafe { p.add(snap_sz).cast::<u32>() };
             unsafe {
-                *p.cast::<u32>() = 0; // SNAPSHOT_MVCC
-                *p.add(4).cast::<u32>() = io.b;
-                *p.add(8).cast::<u32>() = sift_r3_host_read_next_fxid() as u32;
-                *p.add(16).cast::<*mut u32>() = xip;
+                *p.add(pg_layout().snap_type).cast::<c_int>() = pg_layout().snapshot_mvcc;
+                *p.add(pg_layout().snap_xmin).cast::<u32>() = io.b;
+                *p.add(pg_layout().snap_xmax).cast::<u32>() = sift_r3_host_read_next_fxid() as u32;
+                *p.add(pg_layout().snap_xip).cast::<*mut u32>() = xip;
                 if xcnt > 0 {
                     ptr::copy_nonoverlapping(io.cp0.cast::<u32>(), xip, xcnt);
                 }
-                *p.add(24).cast::<u32>() = io.a;
-                *p.add(46).cast::<bool>() = true;
-                *p.add(48).cast::<u32>() = io.c;
+                *p.add(pg_layout().snap_xcnt).cast::<u32>() = io.a;
+                *p.add(pg_layout().snap_copied).cast::<bool>() = true;
+                *p.add(pg_layout().snap_cid).cast::<u32>() = io.c;
             }
             io.p2 = raw;
             host_try(|eb2| unsafe { sift_f2_pg_c_op_try(15, io, eb2) })
@@ -657,11 +638,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 #[inline]
 unsafe fn slot_unpack_tid(slot: *mut c_void, pk: u64) {
     let blk = (pk >> 16) as u32;
-    let dst = unsafe {
-        slot.cast::<u8>()
-            .add(pg_off::get(pg_off::SLOT_TID))
-            .cast::<u16>()
-    };
+    let dst = unsafe { slot.cast::<u8>().add(pg_layout().slot_tid).cast::<u16>() };
     unsafe {
         *dst = (blk >> 16) as u16;
         *dst.add(1) = blk as u16;
@@ -715,9 +692,14 @@ pub unsafe fn snap_info_raw(
     let p = s.cast::<u8>();
     unsafe {
         if !ty.is_null() {
-            *ty = *p.cast::<c_int>();
+            *ty = *p.add(pg_layout().snap_type).cast::<c_int>();
         }
-        for (dst, off) in [(xmin, 4usize), (xmax, 8), (cid, 48), (tok, 52)] {
+        for (dst, off) in [
+            (xmin, pg_layout().snap_xmin),
+            (xmax, pg_layout().snap_xmax),
+            (cid, pg_layout().snap_cid),
+            (tok, pg_layout().snap_token),
+        ] {
             if !dst.is_null() {
                 *dst = *p.add(off).cast::<u32>();
             }
@@ -729,61 +711,16 @@ pub unsafe fn snap_info_raw(
 pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32) {
     let p = s.cast::<u8>();
     unsafe {
-        *p.add(4).cast::<u32>() = xmin;
-        *p.add(8).cast::<u32>() = xmax;
-        *p.add(52).cast::<u32>() = tok;
+        *p.add(pg_layout().snap_xmin).cast::<u32>() = xmin;
+        *p.add(pg_layout().snap_xmax).cast::<u32>() = xmax;
+        *p.add(pg_layout().snap_token).cast::<u32>() = tok;
     }
 }
 
 #[inline]
 pub unsafe fn slot_pack_tid(slot: *const c_void) -> u64 {
-    let src = unsafe {
-        slot.cast::<u8>()
-            .add(pg_off::get(pg_off::SLOT_TID))
-            .cast::<u16>()
-    };
+    let src = unsafe { slot.cast::<u8>().add(pg_layout().slot_tid).cast::<u16>() };
     let (hi, lo, pos) = unsafe { (*src, *src.add(1), *src.add(2)) };
     let blk = (u32::from(hi) << 16) | u32::from(lo);
     (u64::from(blk) << 16) | u64::from(pos)
-}
-
-#[inline]
-unsafe fn bms_is_empty_raw(p: *const c_void) -> bool {
-    if p.is_null() {
-        return true;
-    }
-    let nw = unsafe { *p.cast::<u8>().add(4).cast::<c_int>() };
-    let words = unsafe { p.cast::<u8>().add(8).cast::<u64>() };
-    for i in 0..nw.max(0) as usize {
-        if unsafe { *words.add(i) } != 0 {
-            return false;
-        }
-    }
-    true
-}
-
-#[inline]
-unsafe fn bms_next_member_raw(p: *const c_void, prev: c_int) -> c_int {
-    if p.is_null() {
-        return -2;
-    }
-    let nw = unsafe { *p.cast::<u8>().add(4).cast::<c_int>() };
-    let words = unsafe { p.cast::<u8>().add(8).cast::<u64>() };
-    let next = if prev < -1 { 0 } else { prev + 1 };
-    let mut wn = (next >> 6) as usize;
-    let bn = (next & 63) as u32;
-    if wn >= nw.max(0) as usize {
-        return -2;
-    }
-    let mut w = unsafe { *words.add(wn) } & (!0u64 << bn);
-    loop {
-        if w != 0 {
-            return ((wn as c_int) << 6) + (w.trailing_zeros() as c_int);
-        }
-        wn += 1;
-        if wn >= nw.max(0) as usize {
-            return -2;
-        }
-        w = unsafe { *words.add(wn) };
-    }
 }

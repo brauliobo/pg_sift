@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_bm25::planner_cost::{
     ScanPathCostIn, bounds_tie, compute_count_path_costs, compute_keyed_path_costs,
@@ -22,7 +23,6 @@ use super::plan_attr::{FilterEst, filter_estimate};
 use super::plan_match::{KeyedOrder, is_partition, rel_secured, scan_limit};
 use super::{Bm25PgCall, pg_op};
 
-use sift_pg_base::abi::consts::RELOPT_BASEREL;
 const PG_BLCKSZ_F64: f64 = sift_abi::pg::BLCKSZ as f64;
 const UNKNOWN_QUERY_SEL: f64 = 0.1;
 const SIFT_PAR_HIT_SIZE: f64 = 24.0;
@@ -409,7 +409,7 @@ fn scan_workers(
     })?;
     if !g.parallel_scan
         || !ri.b[0]
-        || ri.i[2] != RELOPT_BASEREL as i64
+        || ri.i[2] != i64::from(pg_layout().relopt_baserel)
         || g.max_parallel_workers_per_gather <= 0
     {
         return Ok(0);

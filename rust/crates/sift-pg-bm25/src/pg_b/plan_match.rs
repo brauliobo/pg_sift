@@ -5,6 +5,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::sys::pg_layout;
 
 use sift_bm25::planner_rules::{tie_hybrid_k, tie_limit_rows, tie_ranked_scan_ok};
 use sift_host::SiftError;
@@ -22,8 +23,6 @@ use super::plan_ast::{
 use super::{Bm25PgCall, pg_op};
 use crate::guard::opt_slice;
 
-use sift_pg_base::abi::consts::PARAM_EXTERN;
-use sift_pg_base::abi::engine::plan::{LIMIT_OPTION_COUNT, RELOPT_OTHER_MEMBER_REL};
 const SELF_ITEM_POINTER_ATTR: i64 = -1;
 const SIFT_HYBP_DIR: usize = 0;
 const SIFT_HYBP_K: usize = 4;
@@ -405,7 +404,7 @@ pub(crate) fn is_partition(rel: *mut c_void) -> Result<bool, SiftError> {
         c.p[0] = rel;
     })?
     .i[2]
-        == RELOPT_OTHER_MEMBER_REL as i64)
+        == i64::from(pg_layout().relopt_other_member_rel))
 }
 
 fn pathkey_members(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
@@ -604,7 +603,7 @@ pub(crate) fn param_limits(root: *mut c_void) -> Result<*mut c_void, SiftError> 
         return Ok(ptr::null_mut());
     }
     let lc = node_inspect(q.p[1])?;
-    if lc.i[1] != NT_PARAM || lc.i[2] != i64::from(PARAM_EXTERN) {
+    if lc.i[1] != NT_PARAM || lc.i[2] != i64::from(pg_layout().param_extern) {
         return Ok(ptr::null_mut());
     }
     let mut out = list_append(ptr::null_mut(), q.p[1])?;
@@ -612,7 +611,9 @@ pub(crate) fn param_limits(root: *mut c_void) -> Result<*mut c_void, SiftError> 
         return Ok(out);
     }
     let lo = node_inspect(q.p[2])?;
-    if lo.i[1] == NT_CONST || (lo.i[1] == NT_PARAM && lo.i[2] == i64::from(PARAM_EXTERN)) {
+    if lo.i[1] == NT_CONST
+        || (lo.i[1] == NT_PARAM && lo.i[2] == i64::from(pg_layout().param_extern))
+    {
         out = list_append(out, q.p[2])?;
         return Ok(out);
     }
@@ -807,7 +808,7 @@ fn floor_scans(stmt: *mut c_void, merge: *mut c_void, rows: i64) -> Result<(), S
 
 pub(crate) fn tie_node(stmt: *mut c_void, plan: *mut c_void) -> Result<(), SiftError> {
     let pi = node_inspect(plan)?;
-    if pi.i[1] != NT_LIMIT || pi.i[2] != LIMIT_OPTION_COUNT as i64 {
+    if pi.i[1] != NT_LIMIT || pi.i[2] != i64::from(pg_layout().limit_option_count) {
         return Ok(());
     }
     let cnt = node_inspect(pi.p[3])?;

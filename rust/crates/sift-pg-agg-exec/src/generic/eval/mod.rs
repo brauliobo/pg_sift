@@ -21,7 +21,7 @@ use crate::generic::agg::{
 use crate::generic::exports::{gen_agg_new, gen_attr_step, gen_can_spill_impl, gen_mem_bytes_impl};
 
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
-pub use crate::shared::plan_consts::{PVC_RECURSE_PLACEHOLDERS, TAG_VAR};
+pub use crate::shared::plan_consts::TAG_VAR;
 use crate::shared::plan_consts::{TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_WINDOWFUNC};
 const AGGGEN_NOVAL: i64 = 4;
 const AGGGEN_DONE: i64 = 8;

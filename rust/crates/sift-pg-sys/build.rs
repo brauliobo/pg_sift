@@ -20,6 +20,7 @@ fn main() -> io::Result<()> {
                 ));
                 (format!("size_{ty}"), "usize")
             }
+            ("PG_OFFSET", [field, _, _]) => (field.to_string(), "usize"),
             ("PG_FIELD", [field, ty, _, _, result]) => {
                 api.push_str(&format!("getter!(pg_{field}, {field}, {ty}, {result});\n"));
                 (field.to_string(), "usize")

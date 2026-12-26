@@ -6,6 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::sys::pg_layout;
 
 use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::core_args::SiftCoreBArgs;
@@ -64,7 +65,6 @@ unsafe fn commit_arm_fold(st: *mut c_void, afold: *mut c_void) -> Result<(), Sif
 const CB_ERR_FOVF: u64 = 1;
 const CB_ERR_FUNF: u64 = 2;
 const CB_ERR_FDIV0: u64 = 3;
-const T_LIST: c_int = 1;
 
 #[repr(C)]
 struct CSiftRecMergeHead {
@@ -532,7 +532,7 @@ pub fn try_cb_two(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError
 pub fn try_cb_prune(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
     match op {
         6 => Some((|| unsafe {
-            let quad = c_try(|| list_make4_impl(T_LIST, a.p1, a.p2, a.p3, a.p4))?;
+            let quad = c_try(|| list_make4_impl(pg_layout().t_list, a.p1, a.p2, a.p3, a.p4))?;
             a.p0 = c_try(|| lappend(a.p0, quad))?;
             Ok(())
         })()),
@@ -541,7 +541,7 @@ pub fn try_cb_prune(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErr
             Ok(())
         })()),
         18 => Some((|| unsafe {
-            a.p0 = c_try(|| list_make4_impl(T_LIST, a.p0, a.p1, a.p2, a.p3))?;
+            a.p0 = c_try(|| list_make4_impl(pg_layout().t_list, a.p0, a.p1, a.p2, a.p3))?;
             Ok(())
         })()),
         _ => None,

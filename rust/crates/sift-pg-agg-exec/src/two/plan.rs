@@ -7,6 +7,7 @@ use crate::abi::pg_sys::cpu_tuple_cost;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::sys::pg_layout;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -29,7 +30,6 @@ use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntr
 
 pub use crate::two::compile::two_phvs;
 
-use sift_pg_base::abi::consts::UPPERREL_GROUP_AGG;
 const SIFT_AGG_ARM_TWO_LEVEL: u32 = 3;
 use sift_pg_base::abi::consts::AGG_REFUSE_NONE;
 const AGG_REFUSE_GROUP_MEMORY: u32 = 25;
@@ -361,7 +361,9 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
     output_rel: *mut c_void,
     extra: *mut c_void,
 ) {
-    if stage != UPPERREL_GROUP_AGG || !sift_enable_agg.load(core::sync::atomic::Ordering::Relaxed) {
+    if stage != pg_layout().upperrel_group_agg
+        || !sift_enable_agg.load(core::sync::atomic::Ordering::Relaxed)
+    {
         return;
     }
     // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.

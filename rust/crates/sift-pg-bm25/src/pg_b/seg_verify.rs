@@ -696,7 +696,7 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
             let r = pg_op(2, 0, |c| {
                 c.p[0] = index;
                 c.u[0] = u64::from(e.header_blk);
-                c.i[1] = 2; // BUFFER_LOCK_EXCLUSIVE
+                c.i[1] = i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE);
             })?;
             let buf = r.i[2];
             if r.b[0]
