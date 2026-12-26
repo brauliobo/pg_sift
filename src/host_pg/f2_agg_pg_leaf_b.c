@@ -397,10 +397,15 @@ leaf_b_part_preagg(uint32 op, F2AggLeafArgs *a)
 				a->s[0] == 5 ? (void) (a->p[0] = (void *) sift_derived_cursor_find(sift_derived_cursor_open((Relation) a->p[0], (const SiftColMetaPageData *) a->p[1], (SiftDerivedLedger *) a->p[2]), (const SiftDerivedLedger *) a->p[2], a->u[0], a->w[1], a->b[0])) :
 				a->s[0] == 6 ? (void) (a->b[0] = sift_horizon_read_guard((Relation) a->p[0])) :
 				sift_horizon_read_unguard((Relation) a->p[0], a->b[0]);
+		else if (w == 3 && a->s[0] == 2)
+		{
+			const SiftPreaggSoaSample sm = sift_preagg_sample_soa_cube((Relation) a->p[0], (const SiftPreaggPart *) a->p[1], a->s[1], a->f[0]);
+
+			*a = (F2AggLeafArgs) {.w = {sm.blocks, sm.lead_keys}, .f = {sm.cells}};
+		}
 		else if (w == 3)
 			a->s[0] == 0 ? (void) (a->p[0] = (void *) sift_preagg_summary_open((Relation) a->p[0], (const SiftPart *) a->p[1])) :
 				a->s[0] == 1 ? (void) (*(SiftPreaggCubeStats *) a->p[1] = sift_preagg_part_cube_stats((const SiftPreaggPart *) a->p[0], a->s[1])) :
-				a->s[0] == 2 ? (void) (*a = (F2AggLeafArgs) {.w = {sift_preagg_sample_soa_cube((Relation) a->p[0], (const SiftPreaggPart *) a->p[1], a->s[1], a->f[0]).blocks, sift_preagg_sample_soa_cube((Relation) a->p[0], (const SiftPreaggPart *) a->p[1], a->s[1], a->f[0]).lead_keys}, .f = {sift_preagg_sample_soa_cube((Relation) a->p[0], (const SiftPreaggPart *) a->p[1], a->s[1], a->f[0]).cells}}) :
 				a->s[0] == 3 ? (void) (a->b[0] = sift_preagg_family_meta_read((Relation) a->p[0], (const SiftPart *) a->p[1], (SiftPreaggFamilyMeta *) a->p[2])) :
 				a->s[0] == 4 ? sift_preagg_family_meta_scale((SiftPreaggFamilyMeta *) a->p[0], a->f[0]) :
 				a->s[0] == 5 ? sift_preagg_family_meta_accum((SiftPreaggFamilyMeta *) a->p[0], (const SiftPreaggFamilyMeta *) a->p[1]) :

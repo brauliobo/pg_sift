@@ -86,7 +86,7 @@ const PG_DATEOID: u32 = 1082;
 const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;
 
-pub(super) const SEC_PREAGG: u16 = 259;
+pub(super) const SEC_PREAGG: u16 = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
 const SIFT_BUDGET_WORK_MEM: c_int = 0;
 pub(super) const SIFT_SMETA_OPEN_LAZY_TOPK: u32 = 1;
 pub(super) const SIFT_PREAGG_PAGE_READ_WORK: f64 = 750.0;

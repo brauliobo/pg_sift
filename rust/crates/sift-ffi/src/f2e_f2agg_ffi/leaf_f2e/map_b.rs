@@ -39,7 +39,7 @@ const SIFT_DICT_KIND_STR: u32 = 0;
 const SPO_EQ: u32 = 0;
 const SPK_STR: u32 = 2;
 const SAGG_SRC_ELEM: u32 = 2;
-const FIRST_LOW_INVALID_HEAP_ATTNUM: i32 = -8;
+const FIRST_LOW_INVALID_HEAP_ATTNUM: i32 = -7;
 const SIFT_BUDGET_WORK_MEM: i32 = 0;
 
 pub(crate) unsafe fn sift_pg_map_pgexpr_vars(
