@@ -28,6 +28,7 @@ tmp_check_iso/
 core
 core.[0-9]*
 !/src/core/
+!/rust/**/core/
 !/test/**/core/
 !/scripts/focus/core/
 vgcore.*
