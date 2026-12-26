@@ -3,7 +3,7 @@
 pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_room;
 pub(crate) use crate::table::common::sift_col_delta_part_map_unref;
 pub(super) use crate::table::common::sift_f2_inval_hits;
-pub(super) use crate::table::common::sift_pg_xid_precedes;
+pub(super) use crate::table::common::{sift_pg_xid_follows, sift_pg_xid_precedes};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -339,10 +339,6 @@ pub(super) use crate::table::pg_leaf::cd_maint::{
     mc_tail_info_try as sift_r3_mc_tail_info_try, mc_xid_in_snap as sift_r3_mc_xid_in_snap,
     mc_xid_settled_status as sift_r3_mc_xid_settled_status,
 };
-
-unsafe extern "C" {
-    pub(super) fn sift_pg_xid_follows(a: u32, b: u32) -> bool;
-}
 
 #[inline]
 pub(super) fn xid_precedes(a: u32, b: u32) -> bool {

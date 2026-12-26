@@ -51,7 +51,6 @@ unsafe extern "C" {
     pub(crate) fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
     pub(crate) fn heap_freetuple(htup: *mut c_void);
     pub(crate) fn list_free(list: *mut c_void);
-    pub(crate) fn TransactionIdFollows(a: u32, b: u32) -> bool;
     pub(crate) fn sift_tbl_is_table(rel: *mut c_void) -> bool;
 }
 

@@ -224,15 +224,23 @@ pub(super) unsafe fn parts_match(
         _pad: 0,
     };
     unsafe { sift_f2s_meta_map(m, &mut gm) };
-    let named: u32 = (0..=gm.mask as usize)
-        .filter(|&i| unsafe { *gm.gen_arr.add(i) } != 0)
-        .count() as u32;
+    let named: u32 = if gm.gen_arr.is_null() {
+        0
+    } else {
+        (0..=gm.mask as usize)
+            .filter(|&i| unsafe { *gm.gen_arr.add(i) } != 0)
+            .count() as u32
+    };
     let mut found = 0u32;
     for k in 0..plan.npartitions.max(0) as usize {
-        let tail = unsafe { &*plan.tails.add(k) };
-        if settled && (tail.l0_head != INVALID_BLOCK_NUMBER || tail.pd_head != INVALID_BLOCK_NUMBER)
-        {
-            return false;
+        if settled {
+            if plan.tails.is_null() {
+                return false;
+            }
+            let tail = unsafe { &*plan.tails.add(k) };
+            if tail.l0_head != INVALID_BLOCK_NUMBER || tail.pd_head != INVALID_BLOCK_NUMBER {
+                return false;
+            }
         }
         let pl = unsafe { &*plan.partlists.add(k) };
         for j in 0..pl.nparts.max(0) as usize {

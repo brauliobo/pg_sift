@@ -876,7 +876,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
 pub(super) unsafe fn maint_verify_rs(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let mut errctx = [0u64; 8];
+            let mut errctx = [0u64; 25];
             let mut oc = F2rCall::new();
             oc.i[0] = 0;
             oc.i[1] = 4;

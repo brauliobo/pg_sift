@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 
 use sift_codec::{P10_F4, P10_F8};
@@ -102,7 +102,7 @@ pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
     let detected = unsafe { sift_cpu.detected };
     #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
     {
-        if level >= SIFT_SIMD_NEON && detected >= SIFT_SIMD_NEON {
+        if level >= SIFT_SIMD_NEON as i32 && detected >= SIFT_SIMD_NEON as i32 {
             return &raw const sift_cc_kernels_neon;
         }
     }
@@ -116,7 +116,7 @@ pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
             return &raw const sift_cc_kernels_avx2;
         }
     }
-    let _ = (level, detected, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512);
+    let _ = (level, detected);
     let _ = (
         &raw const sift_cc_kernels_avx2,
         &raw const sift_cc_kernels_avx512,

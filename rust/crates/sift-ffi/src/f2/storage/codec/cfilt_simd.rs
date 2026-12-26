@@ -4,7 +4,7 @@
 use crate::core_runtime::cpu_api::sift_cpu_register;
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_AVX512, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::{SIFT_CPU_NEON, SIFT_SIMD_NEON};
@@ -288,14 +288,7 @@ pub extern "C" fn sift_cf_simd_for(level: i32) -> *const SiftCfSimdOps {
             return &raw const CF_SIMD_NEON;
         }
     }
-    let _ = (
-        eff,
-        flags,
-        SIFT_SIMD_AVX2,
-        SIFT_SIMD_AVX512,
-        SIFT_CPU_AVX2,
-        SIFT_CPU_AVX512,
-    );
+    let _ = (eff, flags);
     &raw const CF_SIMD_SCALAR
 }
 

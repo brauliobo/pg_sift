@@ -38,7 +38,6 @@ use crate::f2d_storage_ffi::vac_run_ffi::{
     sift_rs_vac_run_compact_part, sift_rs_vac_run_step_body,
 };
 use crate::r3_col_ffi::compress::sift_colz_cctx_release;
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end;
 use crate::r3_core_ffi::memtrack::{sift_mem_release_os, sift_mem_trim_os};
 use crate::r3_core_ffi::part_lock::sift_part_lock_release;
@@ -416,7 +415,6 @@ pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: *const CSiftColMeta, lock
         let vr = &mut *v;
         (*vr.stats).num_pages = sift_f2d_rel_nblocks(vr.rel);
         (*vr.stats).num_index_tuples = ((*meta).total_rows - (*meta).total_dead) as f64;
-        sift_errctx_pop(vr.errctx.cast());
         sift_f2_say_vacuum(
             vr.tr,
             (*vr.info).message_level,

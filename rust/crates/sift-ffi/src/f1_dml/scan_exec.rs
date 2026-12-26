@@ -213,8 +213,16 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut c_void) -> usi
             let nwbuf = rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize;
             let total = par_segs_at(dir_len) + nwbuf * size_of::<CSiftTblScanSeg>();
             let mut img = vec![0u8; total];
-            wr_at::<c_int>(img.as_mut_ptr().cast(), scan_off::par(scan_off::PAR_NSEGS), nwbuf as c_int);
-            wr_at::<usize>(img.as_mut_ptr().cast(), scan_off::par(scan_off::PAR_DIR_LEN), dir_len);
+            wr_at::<c_int>(
+                img.as_mut_ptr().cast(),
+                scan_off::par(scan_off::PAR_NSEGS),
+                nwbuf as c_int,
+            );
+            wr_at::<usize>(
+                img.as_mut_ptr().cast(),
+                scan_off::par(scan_off::PAR_DIR_LEN),
+                dir_len,
+            );
             ptr::copy_nonoverlapping(
                 dir.cast::<u8>(),
                 img.as_mut_ptr().add(scan_off::par(scan_off::PAR_DATA)),
@@ -233,7 +241,11 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut c_void) -> usi
                 scan_off::par(scan_off::PAR_NWBUF),
                 u64::from(pages),
             );
-            wr_at::<u64>(img.as_mut_ptr().cast(), scan_off::par(scan_off::PAR_NUNITS), nunits);
+            wr_at::<u64>(
+                img.as_mut_ptr().cast(),
+                scan_off::par(scan_off::PAR_NUNITS),
+                nunits,
+            );
             let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
             PAR_IMAGES.with(|q| q.borrow_mut().push((relid, img)));
             Ok(total)
@@ -316,7 +328,8 @@ fn scan_open_state_rs(rel: *mut c_void, s: *mut c_void) -> Result<(), SiftError>
         unsafe { sift_tomb_sync(rel, tomb_ptr.cast()) };
         let st_dir: *mut c_void = unsafe { rd_at(st, rel_off::DIR) };
         let dir = f1_stor_a(1, &[st_dir], &[], 0)?.u[0] as usize as *mut c_void;
-        let map = unsafe { &mut *ptr_at(s, scan_off::scan(scan_off::SCAN_MAP)).cast::<CSiftTblSeg>() };
+        let map =
+            unsafe { &mut *ptr_at(s, scan_off::scan(scan_off::SCAN_MAP)).cast::<CSiftTblSeg>() };
         let np = snap_segs_rs(rel, st, seg, map)?;
         unsafe {
             wr_at(s, scan_off::scan(scan_off::SCAN_DIR), dir);
@@ -327,7 +340,11 @@ fn scan_open_state_rs(rel: *mut c_void, s: *mut c_void) -> Result<(), SiftError>
         (nw, np, 0, 0)
     };
     unsafe {
-        ptr::write_bytes(ptr_at(s, scan_off::scan(scan_off::SCAN_CURSOR)).cast::<u8>(), 0, 48);
+        ptr::write_bytes(
+            ptr_at(s, scan_off::scan(scan_off::SCAN_CURSOR)).cast::<u8>(),
+            0,
+            48,
+        );
         wr_at::<*mut c_void>(s, scan_off::scan(scan_off::SCAN_CUR), ptr::null_mut());
     }
     let rs: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_RS)) };
@@ -395,7 +412,11 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             ptr::write_bytes(s.cast::<u8>(), 0, scan_off::scan_size());
             let desc = f1_tup(19, &[rel], &[], 0, 0)?.u[0] as usize as *mut c_void;
             wr_at(s, scan_off::BASE_RS_RD, rel);
-            wr_at(s, scan_off::scan(scan_off::SCAN_OPS), &raw const sift_tbl_f1_ops);
+            wr_at(
+                s,
+                scan_off::scan(scan_off::SCAN_OPS),
+                &raw const sift_tbl_f1_ops,
+            );
             wr_at(s, scan_off::scan(scan_off::SCAN_DESC), desc);
             wr_at(s, scan_off::BASE_RS_SNAPSHOT, snapshot);
             wr_at(s, scan_off::BASE_RS_NKEYS, nkeys);
@@ -543,7 +564,7 @@ pub(crate) fn scan_next_stored_rs(
 ) -> Result<bool, SiftError> {
     let rel: *mut c_void = unsafe { rd_at(scan, scan_off::BASE_RS_RD) };
     let rs: *mut c_void = unsafe { rd_at(scan, scan_off::scan(scan_off::SCAN_RS)) };
-    let mut errctx = [0u8; 200];
+    let mut errctx = [0u64; 25];
     let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
     unsafe { sift_errctx_push(errctx.as_mut_ptr().cast(), relid) };
     let mut found = false;
@@ -700,7 +721,7 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
         let rel = f.rel;
         let st = f.st;
         tbl_pg_val(rel, || {
-            let mut errctx = [0u8; 200];
+            let mut errctx = [0u64; 25];
             let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
             sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
             let res: Result<bool, SiftError> = (|| {

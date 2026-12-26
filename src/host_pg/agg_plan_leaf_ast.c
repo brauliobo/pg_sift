@@ -220,8 +220,12 @@ s1_qual_leaf_op(S1Io *io)
 				IndexRuntimeKeyInfo *rt = NULL, *drt;
 				int			nstd = 0, nrt = 0;
 				ExecIndexBuildScanKeys(S1_P(PlanState *, a0), S1_P(Relation, a1), S1_P(List *, a2), false, &sk, &nstd, &rt, &nrt, NULL, NULL);
-				dst = memcpy(palloc(Max(nstd + (int) a3, 1) * sizeof(ScanKeyData)), sk, nstd * sizeof(ScanKeyData));
-				drt = memcpy(palloc(Max(nrt + (int) a4, 1) * sizeof(IndexRuntimeKeyInfo)), rt, nrt * sizeof(IndexRuntimeKeyInfo));
+				dst = palloc(Max(nstd + (int) a3, 1) * sizeof(ScanKeyData));
+				if (nstd > 0)
+					memcpy(dst, sk, nstd * sizeof(ScanKeyData));
+				drt = palloc(Max(nrt + (int) a4, 1) * sizeof(IndexRuntimeKeyInfo));
+				if (nrt > 0)
+					memcpy(drt, rt, nrt * sizeof(IndexRuntimeKeyInfo));
 				io->out[1] = S1_U(drt);
 				io->out[2] = (uint64) (uint32) nstd | ((uint64) (uint32) nrt << 32);
 				io->out[3] = S1_U(sk);

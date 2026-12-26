@@ -173,7 +173,7 @@ pub(crate) unsafe fn sift_f2b_hook_mcxt_alloc_of(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_allocset_create(
-    name: *const i8,
+    name: *const c_char,
     cx: *mut *mut HostMemCtx,
     cur: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,

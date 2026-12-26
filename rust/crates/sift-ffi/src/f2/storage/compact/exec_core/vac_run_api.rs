@@ -851,7 +851,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
             let cut_raw = sift_f2_rel_cut(f.cast());
             let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
-            let mut errctx = [0u64; 16];
+            let mut errctx = [0u64; 25];
             let mut tr = [0u64; 32];
             struct RunFinallyGuard {
                 rel: *mut c_void,
@@ -862,11 +862,15 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 budget_owner: bool,
                 prev_ring: *mut c_void,
                 cx: *mut HostMemCtx,
+                errctx: *mut c_void,
             }
             impl Drop for RunFinallyGuard {
                 fn drop(&mut self) {
                     // SAFETY: mirrors `PG_FINALLY` in `sift_f2_vacuum_run_step`.
                     unsafe {
+                        if !self.errctx.is_null() {
+                            sift_errctx_pop(self.errctx.cast());
+                        }
                         if *self.vac_read {
                             sift_horizon_vacuum_read_end(self.rel);
                         }
@@ -897,6 +901,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 budget_owner,
                 prev_ring,
                 cx,
+                errctx: ptr::null_mut(),
             };
             let mut hctx = RunHostCtx::base(rel, &(*f).spec, horizon, cut);
             hctx.cx = cx;
@@ -919,9 +924,10 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                     hold = sift_maint_rel_vacuum_begin(sift_f2v_rel_id(rel), capture_cutoff);
                 }
                 sift_f2_trace_begin(tr_ptr, rel, SIFT_JOB_VACUUM, verbose);
-                sift_errctx_push(ec_ptr.cast(), sift_f2v_rel_id(rel));
                 hold
             })?;
+            sift_errctx_push(ec_ptr.cast(), sift_f2v_rel_id(rel));
+            fin.errctx = ec_ptr;
             fin.vac_hold = vh;
             hctx.vac_hold = vh;
             let mut run_step = SIFT_MSTEP_DONE;

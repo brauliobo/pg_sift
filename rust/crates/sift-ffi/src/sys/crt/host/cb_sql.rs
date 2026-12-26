@@ -8,11 +8,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
-    ExecStartHook, ExplainPerNodeHook, ExplainPerPlanHook, ObjectAccessHook,
-    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
-    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
-    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_db_has_extension, sift_derived_wants_restart,
-    sift_r3_before_hooks, sift_r3_plan_bypass, sift_r3_sift_hooks, standard_ExecutorFinish,
+    ExecStartHook, ObjectAccessHook, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
+    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT,
+    XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_db_has_extension,
+    sift_derived_wants_restart, sift_r3_before_hooks, sift_r3_sift_hooks, standard_ExecutorFinish,
     standard_ExecutorStart,
 };
 use super::{
@@ -23,8 +22,6 @@ use super::{
 
 std::thread_local! {
     pub(crate) static PREV_GUARD_START: Cell<Option<ExecStartHook>> = const { Cell::new(None) };
-    pub(crate) static PREV_PER_PLAN: Cell<Option<ExplainPerPlanHook>> = const { Cell::new(None) };
-    pub(crate) static PREV_PER_NODE: Cell<Option<ExplainPerNodeHook>> = const { Cell::new(None) };
     pub(crate) static PREV_OA_HOOK: Cell<Option<ObjectAccessHook>> = const { Cell::new(None) };
 }
 
@@ -525,19 +522,9 @@ pub(crate) unsafe extern "C" fn r3_guard_exec_start(qd: *mut c_void, ef: c_int) 
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_per_plan(
-    qd: *mut c_void,
-    into: *mut c_void,
-    es: *mut c_void,
-    qstr: *const c_char,
-    params: *mut c_void,
-    qenv: *mut c_void,
-) {
-    // SAFETY: chains previous `explain_per_plan_hook` and prints Sift refusals if wanted.
+pub(crate) unsafe extern "C" fn r3_per_plan(es: *mut c_void) {
+    // SAFETY: called by `r3_per_plan_hook` in C after chaining prior hook.
     unsafe {
-        if let Some(f) = PREV_PER_PLAN.with(Cell::get) {
-            f(qd, into, es, qstr, params, qenv);
-        }
         if sift_crt_leaf_query(92, es, ptr::null(), 2) != 0 {
             crate::sys::crt::pg_rs_call(ptr::null_mut(), |eb| {
                 misc_host::sift_crt_explain_print_refusals(es, eb)
@@ -546,42 +533,14 @@ pub(crate) unsafe extern "C" fn r3_per_plan(
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_per_node(
-    ps: *mut c_void,
-    anc: *mut c_void,
-    rel: *const c_char,
-    pname: *const c_char,
-    es: *mut c_void,
-) {
-    // SAFETY: chains previous `explain_per_node_hook` and prints sift index state if wanted.
+pub(crate) unsafe extern "C" fn r3_per_node(ps: *mut c_void, es: *mut c_void) {
+    // SAFETY: called by `r3_per_node_hook` in C after chaining prior hook.
     unsafe {
-        if let Some(f) = PREV_PER_NODE.with(Cell::get) {
-            f(ps, anc, rel, pname, es);
-        }
         if sift_crt_leaf_query(92, es, ptr::null(), 2) != 0 {
             let idx = sift_crt_leaf_query(92, ps, ptr::null(), 4) as u32;
             if idx != 0 {
                 misc_host::sift_explain_index(es, idx);
             }
-        }
-    }
-}
-
-pub(crate) unsafe extern "C" fn r3_entry_rel_info(
-    root: *mut c_void,
-    relid: u32,
-    inh: bool,
-    rel: *mut c_void,
-) {
-    // SAFETY: dispatches to sift or prior `get_relation_info_hook` based on plan bypass flag.
-    unsafe {
-        let fp = if !sift_r3_plan_bypass && sift_db_has_extension() {
-            sift_r3_sift_hooks.rel_info
-        } else {
-            sift_r3_before_hooks.rel_info
-        };
-        if let Some(f) = fp {
-            f(root, relid, inh, rel);
         }
     }
 }

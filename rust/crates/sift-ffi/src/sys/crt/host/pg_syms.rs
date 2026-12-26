@@ -31,17 +31,16 @@ pub(crate) use crate::pg::externs::{
     ConditionVariableCancelSleep, ConditionVariableInit, ConditionVariablePrepareToSleep,
     ConditionalLockPage, CurrentMemoryContext, CurrentResourceOwner, DefineCustomBoolVariable,
     DefineCustomIntVariable, DefineCustomStringVariable, FreeErrorData, GetCurrentCommandId,
-    GetCurrentStatementStartTimestamp, GetCurrentSubTransactionId, GetExplainExtensionId,
-    GetOuterUserId, GetSessionUserId, GetTopFullTransactionIdIfAny, GetUserId, IndexGetRelation,
+    GetCurrentStatementStartTimestamp, GetCurrentSubTransactionId, GetOuterUserId,
+    GetSessionUserId, GetTopFullTransactionIdIfAny, GetUserId, IndexGetRelation,
     InterruptHoldoffCount, InterruptPending, IsInParallelMode, IsTransactionState,
-    IsUnderPostmaster, LWLockConditionalAcquire, LWLockInitialize, LWLockNewTrancheId,
-    LWLockRegisterTranche, LockBuffer, LockHeldByMe, LockRelease, LogAccessExclusiveLock,
-    MaxConnections, MemoryContextAllocExtended, MemoryContextDelete, MemoryContextMemAllocated,
-    MemoryContextRegisterResetCallback, MemoryContextReset, MemoryContextSetParent, MessageContext,
-    MyBackendType, MyBgworkerEntry, MyDatabaseId, MyProcNumber, MyProcPid, MyStartTimestamp,
-    ParallelWorkerNumber, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending,
-    RegisterExtensionExplainOption, RegisterSubXactCallback, RegisterXactCallback, RelationClose,
-    ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SetConfigOption,
+    IsUnderPostmaster, LWLockConditionalAcquire, LWLockInitialize, LockHeldByMe, LockRelease,
+    LogAccessExclusiveLock, MaxConnections, MemoryContextAllocExtended, MemoryContextDelete,
+    MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
+    MemoryContextSetParent, MessageContext, MyBackendType, MyBgworkerEntry, MyDatabaseId,
+    MyProcNumber, MyProcPid, MyStartTimestamp, ParallelWorkerNumber, ProcDiePending,
+    QueryCancelHoldoffCount, QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback,
+    RelationClose, ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SetConfigOption,
     SharedInvalidMessageCounter, TerminateBackgroundWorker, TopMemoryContext,
     TopTransactionContext, TransactionIdDidAbort, TransactionIdDidCommit,
     TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, UnlockPage,
@@ -56,8 +55,9 @@ pub(crate) use crate::pg::externs::{
     max_parallel_workers_per_gather, max_worker_processes, on_proc_exit,
     parallel_leader_participation, pfree, pg_global_prng_state, pg_prng_uint64_range, pg_usleep,
     pgBufferUsage, pgWalUsage, pgstat_get_wait_event, pgstat_report_activity, pthread_atfork,
-    pthread_sigmask, read_stream_end, relation_close, sift_library_build, sigfillset,
-    smgrGetPendingDeletes, standard_ExecutorFinish, standard_ExecutorStart, table_close, work_mem,
+    pthread_sigmask, read_stream_end, relation_close, sift_library_build, sift_pg_lock_buffer,
+    sift_pg_tranche_new, sift_pg_tranche_register, sigfillset, smgrGetPendingDeletes,
+    standard_ExecutorFinish, standard_ExecutorStart, table_close, work_mem,
 };
 pub(crate) use sift_abi::ffi::CSiftExtent;
 pub(crate) use sift_abi::pg::INVALID_BUFFER;
@@ -66,24 +66,13 @@ pub(crate) use crate::abi::consts::SIFT_MAINT_MAX_WORKERS;
 
 pub(crate) type ExecStartHook = unsafe extern "C" fn(*mut c_void, c_int);
 pub(crate) type ExecFinishHook = unsafe extern "C" fn(*mut c_void);
-pub(crate) type RelInfoHook = unsafe extern "C" fn(*mut c_void, u32, bool, *mut c_void);
-pub(crate) type ExplainPerPlanHook = unsafe extern "C" fn(
-    *mut c_void,
-    *mut c_void,
-    *mut c_void,
-    *const c_char,
-    *mut c_void,
-    *mut c_void,
-);
-pub(crate) type ExplainPerNodeHook =
-    unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char, *const c_char, *mut c_void);
 pub(crate) type ObjectAccessHook = unsafe extern "C" fn(c_int, u32, u32, c_int, *mut c_void);
 
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CR3Hooks {
     pub planner: *mut c_void,
-    pub rel_info: Option<RelInfoHook>,
+    pub rel_info: *mut c_void,
     pub rel_paths: *mut c_void,
     pub join_paths: *mut c_void,
     pub upper_paths: *mut c_void,
@@ -336,7 +325,6 @@ pub(crate) type SiftDsmInitFn = crate::sys::csys::shm_dsmreg::SiftDsmInitFn;
 unsafe extern "C" {
     // ---- Direct PG hook globals (not in crate::pg::externs) ----
     pub(crate) static mut planner_hook: *mut c_void;
-    pub(crate) static mut get_relation_info_hook: Option<RelInfoHook>;
     pub(crate) static mut set_rel_pathlist_hook: *mut c_void;
     pub(crate) static mut set_join_pathlist_hook: *mut c_void;
     pub(crate) static mut create_upper_paths_hook: *mut c_void;
@@ -345,8 +333,13 @@ unsafe extern "C" {
     pub(crate) static mut ExecutorFinish_hook: Option<ExecFinishHook>;
     pub(crate) static mut ProcessUtility_hook: *mut c_void;
     pub(crate) static mut object_access_hook: Option<ObjectAccessHook>;
-    pub(crate) static mut explain_per_plan_hook: Option<ExplainPerPlanHook>;
-    pub(crate) static mut explain_per_node_hook: Option<ExplainPerNodeHook>;
+
+    // ---- PG-version-guarded C leaves for Explain (PG 18+) and rel_info/simple_rel (PG 19) ----
+    pub(crate) fn sift_r3_pg_explain_init(
+        per_plan: unsafe extern "C" fn(*mut c_void),
+        per_node: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
+    pub(crate) fn sift_r3_pg_rel_info_hook_sync(end: bool);
 
     // ---- Globals owned in `core_rt_pg.c` / `core_rt_pg_ext.c` ----
     pub(crate) static mut sift_backend_cache_kb: c_int;
@@ -358,7 +351,6 @@ unsafe extern "C" {
     pub(crate) static mut sift_r3_before_hooks: CR3Hooks;
     pub(crate) static mut sift_r3_sift_hooks: CR3Hooks;
     pub(crate) static mut sift_r3_plan_bypass: bool;
-    pub(crate) static mut sift_r3_explain_ext_id: c_int;
     pub(crate) static mut sift_shared_cache_kb: c_int;
     pub(crate) static mut sift_max_server_memory_usage: c_int;
     #[cfg(feature = "testing")]

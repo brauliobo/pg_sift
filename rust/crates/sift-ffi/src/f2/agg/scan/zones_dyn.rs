@@ -132,7 +132,7 @@ unsafe fn f2as_dyn_host_att(
     let td = host_rf.p[1];
     let (_, ar0) = unsafe { f2_attr_info(td, 0, err) };
     let natts = ar0.i32s[5];
-    if host_rf.i32s[1] as i8 == RELKIND_INDEX {
+    if host_rf.i32s[1] as core::ffi::c_char == RELKIND_INDEX {
         let indkeys = host_rf.p[5].cast::<i16>();
         for i in 0..natts.max(0) as usize {
             if i32::from(unsafe { *indkeys.add(i) }) == vr.i32s[2] {
@@ -343,7 +343,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
     if unsafe { f2_op_err(2, &mut hrf, err) } != SiftStatus::Ok {
         return ptr::null();
     }
-    let rk = hrf.i32s[1] as i8;
+    let rk = hrf.i32s[1] as core::ffi::c_char;
     if rk != RELKIND_RELATION && rk != RELKIND_INDEX {
         return ptr::null();
     }

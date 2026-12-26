@@ -70,7 +70,7 @@ pub struct SiftDependEdgeC {
     pub rel: u32,
     pub rel_subid: i32,
     pub subid: i32,
-    pub deptype: i8,
+    pub deptype: c_char,
 }
 
 #[repr(C)]

@@ -8,7 +8,7 @@ use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 
 use crate::f2_store::codec::kern::CSiftCpu;
@@ -108,8 +108,6 @@ pub extern "C" fn sift_shred_kernels_for(level: i32) -> *const SiftShredKernels 
     }
     let _ = (
         level,
-        SIFT_SIMD_AVX2,
-        SIFT_SIMD_AVX512,
         &raw const sift_shred_kernels_avx2,
         &raw const sift_shred_kernels_avx512,
         &raw const sift_shred_kernels_neon,

@@ -10,8 +10,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
     CErrorDataHead, CSiftCheck, CSiftOwnerSql, DefineCustomBoolVariable, FreeErrorData,
-    INT8ARRAYOID, LWLockInitialize, LWLockNewTrancheId, LWLockRegisterTranche, MemoryContextDelete,
-    SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog,
+    INT8ARRAYOID, LWLockInitialize, MemoryContextDelete, SIFT_CHECK_WHOLE, SPI_OK_SELECT,
+    sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use super::{
     ERRCODE_NULL_NOT_ALLOWED, OP_CAT_PRIME, OP_CHECK_DISPATCH_REL, OP_CHECK_ONE_EXEC,
@@ -48,7 +48,7 @@ std::thread_local! {
 unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let base = (((ptr as usize) + 127) & !127) as *mut u8;
-        let tranche = LWLockNewTrancheId();
+        let tranche = sift_pg_tranche_new(c"sift_part_lock".as_ptr());
         for i in 0..SIFT_PART_LOCK_STRIPES {
             super::leaf_q_ext::dispatch_q_part2(
                 super::Q_SHM_COMB_QINIT,
@@ -200,7 +200,7 @@ pub(crate) unsafe fn dispatch_op_rt(
                 let aligned = (((raw as usize) + 127) & !127) as *mut c_void;
                 if is_stripes {
                     PART_STRIPES_SHM.with(|c| c.set(aligned));
-                    LWLockRegisterTranche(c_int::from(*aligned.cast::<u16>()), name);
+                    sift_pg_tranche_register(c_int::from(*aligned.cast::<u16>()), name);
                 } else {
                     PART_APPENDS_SHM.with(|c| c.set(aligned));
                 }

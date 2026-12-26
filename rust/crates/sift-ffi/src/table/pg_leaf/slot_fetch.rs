@@ -13,7 +13,7 @@ pub(crate) use fetch::*;
 pub(crate) use ops::*;
 
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
@@ -106,7 +106,7 @@ struct CSiftF2Cell {
     _pad: [u8; 6],
     i: i64,
     f: f64,
-    s_p: *const i8,
+    s_p: *const c_char,
     s_len: u32,
     _pad2: [u8; 4],
 }

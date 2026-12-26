@@ -1,7 +1,7 @@
 //! Additional Rust interception for BM25 planner ops (`op 21..=25`), eliminating
 //! ~350 C LOC from `src/host_pg/bm25_pg_d.c`.
 
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::SiftErrBuf;
@@ -382,7 +382,7 @@ fn exec_build_text_array(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         unsafe { *ts.add(i) = ni.u[1] as usize };
     }
     c.p[1] = pg_try(|| unsafe {
-        let arr = construct_array(ts, n as c_int, TEXTOID, -1, false, b'i' as i8);
+        let arr = construct_array(ts, n as c_int, TEXTOID, -1, false, b'i' as c_char);
         makeConst(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false)
     })?;
     Ok(())

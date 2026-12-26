@@ -145,7 +145,7 @@ pub(crate) fn tbl_verify_run_rs(ck: *mut c_void, rel: *mut c_void) -> Result<i64
     };
     let ts = f1_xact(17, &[], &[], 0)?.u[0] as usize as *mut c_void;
     let sn = f1_xact(18, &[ts], &[], 0)?.u[0] as usize as *mut c_void;
-    let mut errctx = [0u8; 200];
+    let mut errctx = [0u64; 25];
     let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
     unsafe { sift_errctx_push_diagnostic(errctx.as_mut_ptr().cast(), relid) };
     let res: Result<(), SiftError> = (|| {

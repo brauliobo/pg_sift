@@ -763,6 +763,7 @@ unsafe extern "C" {
     pub(crate) fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
     pub(crate) fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;
     pub(crate) fn sift_pg_xid_precedes(a: u32, b: u32) -> bool;
+    pub(crate) fn sift_pg_xid_follows(a: u32, b: u32) -> bool;
     pub(crate) fn sift_r3_module_version() -> *const c_char;
     pub(crate) fn sift_tbl_f2_pg_log(elevel: c_int, msg: *const c_char);
 }

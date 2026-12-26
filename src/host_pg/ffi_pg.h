@@ -67,6 +67,12 @@ extern bool sift_pg_xid_precedes(TransactionId a, TransactionId b);
 extern bool sift_pg_xid_follows(TransactionId a, TransactionId b);
 extern bool sift_pg_xid_precedes_or_equals(TransactionId a, TransactionId b);
 extern bool sift_pg_mxid_precedes(MultiXactId a, MultiXactId b);
+extern void sift_pg_lock_buffer(Buffer buffer, int mode);
+extern int sift_pg_tranche_new(const char *name);
+extern void sift_pg_tranche_register(int tranche, const char *name);
+extern void sift_r3_pg_explain_init(void (*per_plan)(void *),
+									void (*per_node)(void *, void *));
+extern void sift_r3_pg_rel_info_hook_sync(bool end);
 
 /* Class B: PG-resource-bearing Rust handle owned by a PG 17+ ResourceOwnerDesc (prio 150). */
 typedef struct SiftRsResSlot

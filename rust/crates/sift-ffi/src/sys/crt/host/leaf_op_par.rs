@@ -8,26 +8,24 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::cb_sql::{
-    PREV_GUARD_START, PREV_OA_HOOK, PREV_PER_NODE, PREV_PER_PLAN, index_retire_begin,
-    r3_cache_assign_cb, r3_cache_reclaim_cb, r3_cache_xact_cb, r3_entry_finish, r3_entry_rel_info,
-    r3_entry_start, r3_forget_del_files, r3_forget_sub_files, r3_guard_exec_start,
-    r3_index_retire_xact, r3_object_access, r3_per_node, r3_per_plan, r3_subxact_entry,
-    r3_xact_entry,
+    PREV_GUARD_START, PREV_OA_HOOK, index_retire_begin, r3_cache_assign_cb, r3_cache_reclaim_cb,
+    r3_cache_xact_cb, r3_entry_finish, r3_entry_start, r3_forget_del_files, r3_forget_sub_files,
+    r3_guard_exec_start, r3_index_retire_xact, r3_object_access, r3_per_node, r3_per_plan,
+    r3_subxact_entry, r3_xact_entry,
 };
 use super::pg_syms::{
     ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParLeader, CSiftParWorker,
     DefineCustomBoolVariable, DefineCustomIntVariable, DefineCustomStringVariable,
     ExecutorFinish_hook, ExecutorRun_hook, ExecutorStart_hook, GUC_DISALLOW_IN_AUTO_FILE,
     GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE,
-    GUC_UNIT_KB, GUC_UNIT_MS, GetExplainExtensionId, IsTransactionState, MAX_KILOBYTES,
-    PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, PGC_USERSET, ProcessUtility_hook, ROW_EXCLUSIVE_LOCK,
-    RegisterExtensionExplainOption, RegisterSubXactCallback, RegisterXactCallback, SHARE_LOCK,
-    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_MAINT_MAX_WORKERS, SetConfigOption, create_upper_paths_hook,
-    explain_per_node_hook, explain_per_plan_hook, get_relation_info_hook, object_access_hook,
-    on_proc_exit, planner_hook, set_join_pathlist_hook, set_rel_pathlist_hook,
-    sift_backend_cache_kb, sift_col_track_init, sift_library_build, sift_log_min_duration,
-    sift_maint_assign_max_workers, sift_maint_aux_workers, sift_max_maint_workers_val,
-    sift_max_server_memory_usage, sift_r3_before_hooks, sift_r3_explain_ext_id,
+    GUC_UNIT_KB, GUC_UNIT_MS, IsTransactionState, MAX_KILOBYTES, PGC_S_OVERRIDE, PGC_SIGHUP,
+    PGC_SUSET, PGC_USERSET, ProcessUtility_hook, ROW_EXCLUSIVE_LOCK, RegisterSubXactCallback,
+    RegisterXactCallback, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_MAINT_MAX_WORKERS,
+    SetConfigOption, create_upper_paths_hook, object_access_hook, on_proc_exit, planner_hook,
+    set_join_pathlist_hook, set_rel_pathlist_hook, sift_backend_cache_kb, sift_col_track_init,
+    sift_library_build, sift_log_min_duration, sift_maint_assign_max_workers,
+    sift_maint_aux_workers, sift_max_maint_workers_val, sift_max_server_memory_usage,
+    sift_r3_before_hooks, sift_r3_pg_explain_init, sift_r3_pg_rel_info_hook_sync,
     sift_r3_session_build_val, sift_r3_sift_hooks, sift_shared_cache_kb, table_close,
 };
 use super::{
@@ -563,17 +561,8 @@ unsafe fn init_subsys(which: i64) -> SiftStatus {
                 );
             }
             1 => {
-                // `sift_explain_init` (PG 18+)
-                sift_r3_explain_ext_id = GetExplainExtensionId(c"pg_sift".as_ptr());
-                let opt =
-                    sift_crt_leaf_query(134, ptr::null(), ptr::null(), 11) as usize as *mut c_void;
-                if !opt.is_null() {
-                    RegisterExtensionExplainOption(c"sift".as_ptr(), opt);
-                }
-                PREV_PER_PLAN.with(|c| c.set(explain_per_plan_hook));
-                explain_per_plan_hook = Some(r3_per_plan);
-                PREV_PER_NODE.with(|c| c.set(explain_per_node_hook));
-                explain_per_node_hook = Some(r3_per_node);
+                // `sift_explain_init` (PG 18+, no-op on PG 17 via C leaf)
+                sift_r3_pg_explain_init(r3_per_plan, r3_per_node);
             }
             2 => {
                 // `sift_build_guard_init`
@@ -680,7 +669,7 @@ unsafe fn init_subsys(which: i64) -> SiftStatus {
             6 => {
                 // `sift_dispatch_begin`
                 sift_r3_before_hooks.planner = planner_hook;
-                sift_r3_before_hooks.rel_info = get_relation_info_hook;
+                sift_r3_pg_rel_info_hook_sync(false);
                 sift_r3_before_hooks.rel_paths = set_rel_pathlist_hook;
                 sift_r3_before_hooks.join_paths = set_join_pathlist_hook;
                 sift_r3_before_hooks.upper_paths = create_upper_paths_hook;
@@ -751,7 +740,7 @@ unsafe fn init_subsys(which: i64) -> SiftStatus {
                 ] {
                     take_ptr(slot, before, saved, q);
                 }
-                swap_hook!(get_relation_info_hook, rel_info, r3_entry_rel_info);
+                sift_r3_pg_rel_info_hook_sync(true);
                 swap_hook!(ExecutorStart_hook, start, r3_entry_start);
                 swap_hook!(ExecutorFinish_hook, finish, r3_entry_finish);
                 crate::sys::crt::dispatch::sift_syscache_register(57, Some(r3_plain_rel_inval), 0);

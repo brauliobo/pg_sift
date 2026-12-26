@@ -71,7 +71,7 @@ unsafe fn r3_pg_eval_estimate_with_errctx(
 ) {
     let mut info = crate::bm25::pg_a::host_a::Bm25aIndexInfo::default();
     unsafe { crate::bm25::pg_a::host_a::bm25a_index_info(index, &mut info) };
-    let mut ctx = [0usize; 8];
+    let mut ctx = [0u64; 25];
     unsafe {
         crate::r3_core_ffi::errctx_extlock::sift_errctx_push(ctx.as_mut_ptr().cast(), info.relid);
         crate::bm25::eval_api::sift_eval_estimate_src(index, srcs, nqueries, est);

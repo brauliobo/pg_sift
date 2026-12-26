@@ -95,7 +95,7 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
             if f2_op_err(2, &mut rfr, eb) != SiftStatus::Ok {
                 return crate::f2::agg::compat::f2_source::err_status(eb);
             }
-            if rfr.i32s[1] as i8 == RELKIND_INDEX {
+            if rfr.i32s[1] as core::ffi::c_char == RELKIND_INDEX {
                 let mut hor = SiftF2AsPgReq::sub(0).i(1, 0).i(2, 2).u(0, rfr.u32s[1]);
                 if f2_op_err(2, &mut hor, eb) != SiftStatus::Ok {
                     return crate::f2::agg::compat::f2_source::err_status(eb);

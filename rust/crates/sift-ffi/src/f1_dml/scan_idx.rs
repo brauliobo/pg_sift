@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
     unsafe {
         tbl_pg_val(rel, || {
             let st = tbl_rel_impl(rel)?;
-            let mut errctx = [0u8; 200];
+            let mut errctx = [0u64; 25];
             let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
             sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
             let res: Result<bool, SiftError> = (|| {
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
             loop {
                 let no_vis = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 4) != 0;
                 let bulk_rows = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 5) as u32;
-                let mut errctx = [0u8; 200];
+                let mut errctx = [0u64; 25];
                 sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
                 let mut found = false;
                 let em = host_try(|eb| {

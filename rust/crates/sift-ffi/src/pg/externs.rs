@@ -43,7 +43,7 @@ unsafe extern "C" {
     pub fn ResourceOwnerDelete(owner: *mut c_void);
     pub fn BufFileClose(file: *mut c_void);
     pub fn BufferGetBlockNumber(buf: i32) -> u32;
-    pub fn LockBuffer(buffer: c_int, mode: c_int);
+    pub fn sift_pg_lock_buffer(buffer: c_int, mode: c_int);
     pub fn ReleaseBuffer(buffer: c_int);
     pub fn UnlockReleaseBuffer(buffer: c_int);
     pub fn read_stream_end(stream: *mut c_void);
@@ -54,8 +54,8 @@ unsafe extern "C" {
     pub fn RelationClose(rel: *mut c_void);
 
     pub fn LWLockInitialize(lock: *mut c_void, tranche_id: c_int);
-    pub fn LWLockNewTrancheId() -> c_int;
-    pub fn LWLockRegisterTranche(tranche_id: c_int, tranche_name: *const c_char);
+    pub fn sift_pg_tranche_new(name: *const c_char) -> c_int;
+    pub fn sift_pg_tranche_register(tranche: c_int, name: *const c_char);
     pub fn LWLockConditionalAcquire(lock: *mut c_void, mode: c_int) -> bool;
     pub fn LockRelease(tag: *const c_void, lockmode: c_int, session_lock: bool) -> bool;
     pub fn LockHeldByMe(tag: *const c_void, lockmode: c_int, session_lock: bool) -> bool;
@@ -167,8 +167,6 @@ unsafe extern "C" {
     pub fn RegisterSubXactCallback(callback: PgSubXactCb, arg: *mut c_void);
     pub fn on_proc_exit(function: PgExitCb, arg: usize);
     pub fn before_shmem_exit(function: PgExitCb, arg: usize);
-    pub fn GetExplainExtensionId(extension_name: *const c_char) -> c_int;
-    pub fn RegisterExtensionExplainOption(option_name: *const c_char, handler: *mut c_void);
     pub fn standard_ExecutorStart(qd: *mut c_void, eflags: c_int);
     pub fn standard_ExecutorFinish(qd: *mut c_void);
 

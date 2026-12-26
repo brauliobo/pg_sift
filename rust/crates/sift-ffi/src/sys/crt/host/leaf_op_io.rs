@@ -10,8 +10,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::cb_sql::r3_sr_stream_cb;
 use super::pg_syms::{
     BUFFER_LOCK_UNLOCK, CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER,
-    LockBuffer, ReleaseBuffer, UnlockReleaseBuffer, read_stream_end, sift_maint_ring,
-    sift_page_init_data, sift_page_set_used,
+    ReleaseBuffer, UnlockReleaseBuffer, read_stream_end, sift_maint_ring, sift_page_init_data,
+    sift_page_set_used, sift_pg_lock_buffer,
 };
 use super::{
     OP_SR_COPY_STREAM, OP_SR_INIT_ENV, OP_SR_LOCK_CHECK, OP_SR_MULTI_WAVE, OP_SR_READ_BUF,
@@ -569,7 +569,7 @@ pub(crate) unsafe fn dispatch_op_io(
                 sr.locked = true;
                 let used = la.u[1] as usize;
                 if in_off.saturating_add(len) > used {
-                    LockBuffer(sr.buf, BUFFER_LOCK_UNLOCK);
+                    sift_pg_lock_buffer(sr.buf, BUFFER_LOCK_UNLOCK);
                     sr.locked = false;
                     return set_pg_err(
                         err,

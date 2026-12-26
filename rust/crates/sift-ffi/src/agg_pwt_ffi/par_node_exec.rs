@@ -1,7 +1,7 @@
 //! Parallel coordinator node (`SiftAggParNode`) lifecycle, estimation, initialization,
 //! row scanning, shutdown, and EXPLAIN stats (replaces Part 1 of `src/host_pg/agg_exec_par_node.c`).
 
-use core::ffi::{CStr, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_agg_par_node_reinitialize(
                     && sift_agg_star_reusable((*pn).star);
                 let lkb = if reuse {
                     let st = (*pn).star;
-                    let lk = h.cast::<i8>().add((*h).lookup_off);
+                    let lk = h.cast::<c_char>().add((*h).lookup_off);
                     c_try(|| sift_agg_star_map(st, lk))?;
                     lookup_keys(pn)?;
                     (*h).lookup_bytes
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chun
             (*pn).hdr = h;
             if !(*pn).star.is_null() && !(*h).alone {
                 let st = (*pn).star;
-                let lk = h.cast::<i8>().add((*h).lookup_off);
+                let lk = h.cast::<c_char>().add((*h).lookup_off);
                 c_try(|| sift_agg_star_map(st, lk))?;
                 lookup_keys(pn)?;
             }

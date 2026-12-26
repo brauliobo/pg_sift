@@ -3,7 +3,7 @@
 //!
 //! Replaces ~400 C LOC formerly in `src/host_pg/bm25_pg_b_plan_{a,b}.c`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -277,7 +277,7 @@ fn exec_estimate_src(c: &mut Bm25PgCall) -> Result<(), SiftError> {
                 let mut el: *mut usize = ptr::null_mut();
                 let mut nl: *mut bool = ptr::null_mut();
                 let mut n: c_int = 0;
-                deconstruct_array(arr, 25, -1, false, b'i' as i8, &mut el, &mut nl, &mut n);
+                deconstruct_array(arr, 25, -1, false, b'i' as c_char, &mut el, &mut nl, &mut n);
                 let texts =
                     palloc0((n.max(1) as usize) * size_of::<*mut c_void>()).cast::<*mut c_void>();
                 let mut nt: c_int = 0;

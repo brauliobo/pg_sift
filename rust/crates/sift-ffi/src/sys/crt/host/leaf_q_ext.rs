@@ -13,9 +13,9 @@ use sift_abi::ffi::CRelFileLocator;
 
 use super::cb_sql::{r3_comb_lead_exit_cb, r3_lease_fill_exit_cb, r3_shm_budget_xact_cb};
 use super::pg_syms::{
-    LWLockConditionalAcquire, LWLockInitialize, LWLockNewTrancheId, LWLockRegisterTranche,
-    MemoryContextDelete, MyProcNumber, before_shmem_exit, dsa_detach, dsa_get_total_size,
-    hash_bytes, pg_usleep, shm_layouts, sift_dsm_try, sift_tranche_shared,
+    LWLockConditionalAcquire, LWLockInitialize, MemoryContextDelete, MyProcNumber,
+    before_shmem_exit, dsa_detach, dsa_get_total_size, hash_bytes, pg_usleep, shm_layouts,
+    sift_dsm_try, sift_pg_tranche_new, sift_pg_tranche_register, sift_tranche_shared,
 };
 use super::{
     Q_SHM_BUDGET_REG_XACT, Q_SHM_COMB_BACKOFF, Q_SHM_COMB_GATHER, Q_SHM_COMB_QINIT,
@@ -184,7 +184,7 @@ unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
         let base = type_align(l.cache_line, ptr).cast::<u8>();
         let bytes = l.lease_tbl_sz + nslots.saturating_sub(SIFT_LEASE_SLOTS) * l.lease_slot_sz;
         ptr::write_bytes(base, 0, bytes);
-        let tranche = LWLockNewTrancheId();
+        let tranche = sift_pg_tranche_new(c"sift_shm_lease".as_ptr());
         *base.cast::<c_int>() = tranche;
         *base.add(4).cast::<u32>() = nslots as u32;
         // `claim_lock` sits at offset 8
@@ -263,7 +263,7 @@ unsafe extern "C" fn dyn_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let c = type_align(128, ptr).cast::<CTidDynCtrl>();
         ptr::write_bytes(c, 0, 1);
-        (*c).tranche = LWLockNewTrancheId();
+        (*c).tranche = sift_pg_tranche_new(c"sift_shm_tid_dyn".as_ptr());
         LWLockInitialize((&raw mut (*c).dsa.lock).cast(), (*c).tranche);
         for s in 0..SIFT_TID_DYN_SHARDS {
             LWLockInitialize((&raw mut (*c).shard[s].grow_lock).cast(), (*c).tranche);
@@ -294,7 +294,7 @@ fn dyn_ctrl_get() -> *mut CTidDynCtrl {
             let c = type_align(128, raw).cast::<CTidDynCtrl>();
             DYN_CTRL.with(|cell| cell.set(c));
             // SAFETY: registers tranche name for `CTidDynCtrl`.
-            unsafe { LWLockRegisterTranche((*c).tranche, c"sift_shm_tid_dyn".as_ptr()) };
+            unsafe { sift_pg_tranche_register((*c).tranche, c"sift_shm_tid_dyn".as_ptr()) };
         }
     }
     DYN_CTRL.with(Cell::get)
@@ -667,7 +667,7 @@ pub(crate) unsafe fn dispatch_q_part2(
                         let base = type_align(l.cache_line, raw);
                         LEASE_TBL.with(|c| c.set(base));
                         let tranche = *base.cast::<c_int>();
-                        LWLockRegisterTranche(tranche, c"sift_shm_lease".as_ptr());
+                        sift_pg_tranche_register(tranche, c"sift_shm_lease".as_ptr());
                     }
                 }
                 LEASE_TBL.with(Cell::get) as usize as u64

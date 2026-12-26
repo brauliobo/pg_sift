@@ -888,7 +888,7 @@ f2r_exec(int32 op, F2rCall *c)
 				return (c->p[3] = index_open((Oid) c->u[0], NoLock), c->p[4] = &sift_f2_rel(c->p[3])->spec, c->p[5] = ((TriggerData *) c->p[0])->tg_newtuple ? &((TriggerData *) c->p[0])->tg_newtuple->t_self : NULL, su4(c->u, c->u[0], sift_f2_tid(c->p[2]), ((TriggerData *) c->p[0])->tg_newtuple ? sift_f2_tid(&((TriggerData *) c->p[0])->tg_newtuple->t_self) : 0, HeapTupleHeaderGetCmax(((TriggerData *) c->p[0])->tg_trigtuple->t_data)), 0);
 			if (c->i[0] == 16)
 				return (c->b[3] = sift_cdi_stage_update(c->b[0], &(SiftF2DiffEnv) {.heap = ((TriggerData *) c->p[0])->tg_relation, .index = c->p[1], .f = sift_f2_rel(c->p[1]), .range = c->p[3], .direct = c->b[1], .info = c->p[5], .estate = c->p[6], .slot = c->p[7], .pred = (ExprState *) (uintptr_t) c->i[1], .cx = c->p[4]}, c->p[2], ((TriggerData *) c->p[0])->tg_trigtuple, ((TriggerData *) c->p[0])->tg_newtuple, c->u[0], c->b[2]), 0);
-			return c->i[0] == 4 ? (c->p[0] ? (ExecDropSingleTupleTableSlot(c->p[0]), 0) : 0, c->p[1] ? (FreeExecutorState(c->p[1]), 0) : 0) : c->i[0] == 5 ? (MemoryContextSwitchTo(c->p[0]), MemoryContextDelete(c->p[1]), 0) : c->i[0] == 6 ? (c->b[0] ? (c->p[0] = index_open((Oid) c->u[0], RowExclusiveLock), 0) : (index_close(rel, NoLock), c->b[1] ? (F2R_MUTE(c->p[1]), 0) : 0)) : c->i[0] == 8 ? (((SiftColTrackEntry *) c->p[0])->state = c->p[1], ((SiftColTrackEntry *) c->p[0])->release = c->p[2], 0) : c->i[0] == 11 ? (relation_close(rel, c->b[0] ? NoLock : RowExclusiveLock), 0) : c->i[0] == 12 ? (c->b[0] ? (c->p[2] = sift_mem_allocset_create(c->p[0], "sift_col track diff")) : NULL, index_close(c->p[1], NoLock), 0) : c->i[0] == 15 ? (c->b[0] ? (sift_cdi_flush_remapped_delete(rel, c->p[2], c->u[0]), c->u[1] = GetCurrentTransactionId(), c->u[2] = GetCurrentSubTransactionId(), 0) : (sift_errctx_pop(c->p[1]), index_close(rel, NoLock), 0)) : c->i[0] == 17 ? (c->p[0] ? (ExecClearTuple(c->p[0]), 0) : 0, MemoryContextReset(c->p[1]), 0) : 0;
+			return c->i[0] == 4 ? (c->p[0] ? (ExecDropSingleTupleTableSlot(c->p[0]), 0) : 0, c->p[1] ? (FreeExecutorState(c->p[1]), 0) : 0) : c->i[0] == 5 ? (MemoryContextSwitchTo(c->p[0]), MemoryContextDelete(c->p[1]), 0) : c->i[0] == 6 ? (c->b[0] ? (c->p[0] = index_open((Oid) c->u[0], RowExclusiveLock), 0) : (index_close(rel, NoLock), c->b[1] ? (F2R_MUTE(c->p[1]), 0) : 0)) : c->i[0] == 8 ? (((SiftColTrackEntry *) c->p[0])->state = c->p[1], ((SiftColTrackEntry *) c->p[0])->release = c->p[2], 0) : c->i[0] == 11 ? (relation_close(rel, c->b[0] ? NoLock : RowExclusiveLock), 0) : c->i[0] == 12 ? (c->b[0] ? (c->p[2] = sift_mem_allocset_create(c->p[0], "sift_col track diff")) : NULL, index_close(c->p[1], NoLock), 0) : c->i[0] == 15 ? (c->b[0] ? (sift_cdi_flush_remapped_delete(rel, c->p[2], c->u[0]), c->u[1] = GetCurrentTransactionId(), c->u[2] = GetCurrentSubTransactionId(), 0) : (index_close(rel, NoLock), 0)) : c->i[0] == 17 ? (c->p[0] ? (ExecClearTuple(c->p[0]), 0) : 0, MemoryContextReset(c->p[1]), 0) : 0;
 		case 104:
 			{
 				Relation	idx = c->p[1];
@@ -963,5 +963,7 @@ f2r_host_call(int32 op, F2rCall *c, SiftErrBuf *err)
 	SIFT_HOST_CATCH();
 	if (op == 103 && c->i[0] == 14 && st == SIFT_STATUS_OK)
 		sift_errctx_push(c->p[1], (Oid) c->u[0]);
+	else if (op == 103 && c->i[0] == 15 && !c->b[0] && c->p[1] != NULL)
+		sift_errctx_pop(c->p[1]);
 	return st;
 }

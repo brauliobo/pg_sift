@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_pg_part_dict_code(
     rel: *mut c_void,
     part: *mut c_void,
     key_leaf: i32,
-    key: *const i8,
+    key: *const c_char,
     code_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -12,6 +12,7 @@
 #include "storage/bufmgr.h"
 #include "storage/buffile.h"
 #include "storage/bufpage.h"
+#include "storage/lwlock.h"
 #include "utils/memutils.h"
 
 SiftStatus
@@ -125,4 +126,24 @@ bool
 sift_pg_mxid_precedes(MultiXactId a, MultiXactId b)
 {
 	return MultiXactIdPrecedes(a, b);
+}
+
+void
+sift_pg_lock_buffer(Buffer buffer, int mode)
+{
+	LockBuffer(buffer,
+			   mode == 0 ? BUFFER_LOCK_UNLOCK :
+			   mode == 1 ? BUFFER_LOCK_SHARE : BUFFER_LOCK_EXCLUSIVE);
+}
+
+int
+sift_pg_tranche_new(const char *name)
+{
+	return sift_tranche_new(name);
+}
+
+void
+sift_pg_tranche_register(int tranche, const char *name)
+{
+	sift_tranche_register(tranche, name);
 }

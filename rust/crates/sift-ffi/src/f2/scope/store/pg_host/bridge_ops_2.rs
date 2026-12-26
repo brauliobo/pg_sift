@@ -76,7 +76,7 @@ pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
 pub(crate) unsafe fn sift_pg_over_cx_ensure(
     p: *mut c_void,
     slot: *mut *mut c_void,
-    name: *const i8,
+    name: *const c_char,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

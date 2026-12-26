@@ -110,8 +110,7 @@ R3_G0(R3Hooks sift_r3_before_hooks);
 R3_G0(R3Hooks sift_r3_sift_hooks);
 R3_G0(bool sift_r3_plan_bypass);
 #if PG_VERSION_NUM >= 180000
-R3_G0(int sift_r3_explain_ext_id);
-static const char sift_r3_explain_opt_on;
+extern int	sift_r3_explain_ext_id;
 #endif
 static SiftRing major_memo_ring;
 static SiftCatMemo opclass_memo_ring = SIFT_CATMEMO_SYSCACHES(CLAOID, TYPEOID, CASTSOURCETARGET);
@@ -226,17 +225,6 @@ r3_session_build_check(char **nv pg_attribute_unused(), void **ex pg_attribute_u
 {
 	return (src == PGC_S_DEFAULT || src == PGC_S_OVERRIDE) ? true : (GUC_check_errdetail("pg_sift sets it to the build the session loaded."), false);
 }
-#if PG_VERSION_NUM >= 180000
-static void
-r3_opt_sift(ExplainState *es, DefElem *opt, ParseState *ps pg_attribute_unused())
-{
-	if (defGetBoolean(opt))
-	{
-		SetExplainExtensionState(es, sift_r3_explain_ext_id, (void *) &sift_r3_explain_opt_on);
-		agg_explain_begin();
-	}
-}
-#endif
 #ifdef SIFT_TESTING
 #define R3_CENSUS_WRAP(fn, sig, prev, std, ca, qexpr) static void fn sig { PG_TRY(); { sift_crt_cb(7, NULL, NULL, 0, 0); if (prev) prev ca; else std ca; } PG_CATCH(); { sift_crt_cb(7, NULL, NULL, 1, 0); PG_RE_THROW(); } PG_END_TRY(); sift_crt_cb(7, (void *) (qexpr), NULL, 2, 0); }
 R3_CENSUS_WRAP(r3_census_run, (SIFT_RUN_PARAMS), sift_r3_census_prev_run, standard_ExecutorRun, (SIFT_RUN_ARGS), qd->sourceText)
@@ -315,6 +303,35 @@ r3_test_planner(SIFT_PLANNER_PARAMS)
 R3_GLOB_HOOK(r3_entry_rel_paths, rel_paths, (PlannerInfo *r, RelOptInfo *rel, Index rti, RangeTblEntry *rte), (r, rel, rti, rte))
 R3_GLOB_HOOK(r3_entry_join_paths, join_paths, (PlannerInfo *r, RelOptInfo *j, RelOptInfo *o, RelOptInfo *i, JoinType jt, JoinPathExtraData *e), (r, j, o, i, jt, e))
 R3_GLOB_HOOK(r3_entry_upper_paths, upper_paths, (PlannerInfo *r, UpperRelationKind s, RelOptInfo *i, RelOptInfo *o, void *e), (r, s, i, o, e))
+#if PG_VERSION_NUM < 190000
+static void r3_entry_rel_info(PlannerInfo *root, Oid relid, bool inh, RelOptInfo *rel)
+{
+	get_relation_info_hook_type fp = (!sift_r3_plan_bypass && sift_db_has_extension()) ? sift_r3_sift_hooks.rel_info : sift_r3_before_hooks.rel_info;
+	if (fp)
+		fp(root, relid, inh, rel);
+}
+#else
+static void r3_entry_simple_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
+{
+	build_simple_rel_hook_type fp = (!sift_r3_plan_bypass && sift_db_has_extension()) ? sift_r3_sift_hooks.simple_rel : sift_r3_before_hooks.simple_rel;
+	if (fp)
+		fp(root, rel, rte);
+}
+#endif
+void sift_r3_pg_rel_info_hook_sync(bool end)
+{
+#if PG_VERSION_NUM < 190000
+	if (!end)
+		sift_r3_before_hooks.rel_info = get_relation_info_hook;
+	else if ((sift_r3_sift_hooks.rel_info = get_relation_info_hook) != sift_r3_before_hooks.rel_info)
+		get_relation_info_hook = r3_entry_rel_info;
+#else
+	if (!end)
+		sift_r3_before_hooks.simple_rel = build_simple_rel_hook;
+	else if ((sift_r3_sift_hooks.simple_rel = build_simple_rel_hook) != sift_r3_before_hooks.simple_rel)
+		build_simple_rel_hook = r3_entry_simple_rel;
+#endif
+}
 static void
 r3_entry_run(SIFT_RUN_PARAMS)
 {
@@ -953,11 +970,7 @@ sift_crt_leaf_query(uint32 op, const void *p0, const void *p1, int64 i0)
 				static const void *const ptrs[] = {
 					NULL, NULL, &sift_r3_before_hooks, &sift_r3_sift_hooks, r3_cache_check, r3_session_build_check,
 					r3_entry_planner, r3_entry_rel_paths, r3_entry_join_paths, r3_entry_upper_paths, r3_entry_run,
-#if PG_VERSION_NUM >= 180000
-					r3_opt_sift,
-#else
 					NULL,
-#endif
 #ifdef SIFT_TESTING
 					r3_test_planner, r3_census_run, r3_census_util
 #endif

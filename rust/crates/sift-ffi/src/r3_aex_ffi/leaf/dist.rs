@@ -1,7 +1,7 @@
 //! Direct Rust implementations for `agg_exec_host_dist.c`, `SiftDistinct` /
 //! `SiftFusedSpill` handles, and `agg_exec_host_first.c` tiered/fused distinct.
 
-use core::ffi::c_void;
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_r3_dist_group_state(
         let mut nulls = 0u64;
         ptr::copy_nonoverlapping(prefix, (&raw mut nulls).cast::<u8>(), size_of::<u64>());
         if !(*g).gkeys.is_null() {
-            let mut keys = prefix.add(2 * size_of::<u64>()).cast::<i8>();
+            let mut keys = prefix.add(2 * size_of::<u64>()).cast::<c_char>();
             let mut slot: *mut c_void = ptr::null_mut();
             let st = sift_rs_group_keys_take(
                 g.cast(),

@@ -22,6 +22,7 @@
 #include "utils/jsonfuncs.h"
 #include "agg/agg.h"
 #include "agg/hybrid/hybrid.h"
+#include "agg/refuse.h"
 #include "agg/topn/tourn.h"
 #include "bm25/doc.h"
 #include "bm25/facet/recheck.h"
@@ -30,6 +31,7 @@
 #include "col/f2/scope/int.h"
 #include "core/catname.h"
 #include "core/derived.h"
+#include "core/explain.h"
 #include "core/f1/store/int.h"
 #include "core/f2/vm_xlog.h"
 #include "core/inspect.h"
@@ -131,6 +133,66 @@ R3_L(uint64 sift_shm_host_dsa_alloc_zero_nooom(void *a, size_t b), return dsa_al
 R3_L(void sift_shm_host_dsa_free(void *a, uint64 dp), dsa_free((dsa_area *) a, (dsa_pointer) dp))
 R3_L(void sift_shm_host_backoff_no_cfi(uint32 *s), sift_spin_backoff_no_cfi(s))
 R3_L(int32 sift_fc_host_my_pid(void), return MyProcPid)
+#if PG_VERSION_NUM >= 180000
+extern int	sift_r3_explain_ext_id;
+int			sift_r3_explain_ext_id;
+static const char sift_r3_explain_opt_on;
+static explain_per_plan_hook_type r3_prev_per_plan;
+static explain_per_node_hook_type r3_prev_per_node;
+static void (*r3_rs_per_plan)(void *es);
+static void (*r3_rs_per_node)(void *ps, void *es);
+
+static void
+r3_opt_sift(ExplainState *es, DefElem *opt, ParseState *ps pg_attribute_unused())
+{
+	if (defGetBoolean(opt))
+	{
+		SetExplainExtensionState(es, sift_r3_explain_ext_id, (void *) &sift_r3_explain_opt_on);
+		agg_explain_begin();
+	}
+}
+
+static void
+r3_per_plan_hook(PlannedStmt *ps, IntoClause *into, ExplainState *es,
+				 const char *qstr, ParamListInfo params, QueryEnvironment *qenv)
+{
+	if (r3_prev_per_plan)
+		r3_prev_per_plan(ps, into, es, qstr, params, qenv);
+	if (r3_rs_per_plan)
+		r3_rs_per_plan(es);
+}
+
+static void
+r3_per_node_hook(PlanState *ps, List *anc, const char *rel, const char *pname, ExplainState *es)
+{
+	if (r3_prev_per_node)
+		r3_prev_per_node(ps, anc, rel, pname, es);
+	if (r3_rs_per_node)
+		r3_rs_per_node(ps, es);
+}
+#endif
+
+void
+sift_r3_pg_explain_init(void (*per_plan)(void *), void (*per_node)(void *, void *))
+{
+#if PG_VERSION_NUM >= 180000
+	sift_r3_explain_ext_id = GetExplainExtensionId("pg_sift");
+#if PG_VERSION_NUM >= 190000
+	RegisterExtensionExplainOption("sift", r3_opt_sift, GUCCheckBooleanExplainOption);
+#else
+	RegisterExtensionExplainOption("sift", r3_opt_sift);
+#endif
+	r3_rs_per_plan = per_plan;
+	r3_rs_per_node = per_node;
+	r3_prev_per_plan = explain_per_plan_hook;
+	explain_per_plan_hook = r3_per_plan_hook;
+	r3_prev_per_node = explain_per_node_hook;
+	explain_per_node_hook = r3_per_node_hook;
+#else
+	(void) per_plan;
+	(void) per_node;
+#endif
+}
 /* ---- Exit/GUC callbacks ---- */
 #ifdef SIFT_TESTING
 static bool

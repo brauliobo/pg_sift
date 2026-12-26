@@ -443,7 +443,7 @@ f2e_dml_maint_exec(int32 op, F2rCall *c)
 				SiftErrCtx *ctx = palloc0(sizeof(*ctx));
 				SiftF2Trace *tr = palloc0(sizeof(*tr));
 				bool		custom = info->report_progress && sift_concurrent_validation_start(info->heaprel, irel);
-				return ((!info->report_progress && !AmAutoVacuumWorkerProcess()) ? ((void) sift_maint_rel_vacuum_begin(RelationGetRelid(irel), true), 0) : 0, sift_f2_pace_begin(), sift_f2_trace_begin(tr, irel, SIFT_JOB_VACUUM, false), sift_errctx_push(ctx, RelationGetRelid(irel)), sift_horizon_vacuum_read_begin(irel), sift_f2_trace_phase(tr, "bulkdelete"), sp4(c->p + 2, irel, info->heaprel, NULL, ctx), c->p[6] = tr, sb4(c->b, info->report_progress, custom, sift_col_track_on(irel), false), c->u[0] = info->report_progress ? sift_col_ric_origin(irel) : InvalidOid, 0);
+				return ((!info->report_progress && !AmAutoVacuumWorkerProcess()) ? ((void) sift_maint_rel_vacuum_begin(RelationGetRelid(irel), true), 0) : 0, sift_f2_pace_begin(), sift_f2_trace_begin(tr, irel, SIFT_JOB_VACUUM, false), sift_horizon_vacuum_read_begin(irel), sift_f2_trace_phase(tr, "bulkdelete"), sp4(c->p + 2, irel, info->heaprel, NULL, ctx), c->p[6] = tr, sb4(c->b, info->report_progress, custom, sift_col_track_on(irel), false), c->u[0] = info->report_progress ? sift_col_ric_origin(irel) : InvalidOid, 0);
 			}
 			if (c->i[0] == 1)
 			{
@@ -467,7 +467,7 @@ f2e_dml_maint_exec(int32 op, F2rCall *c)
 			}
 			if (c->i[0] == 4)
 			{
-				((c->b[3] && c->b[0]) ? (sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel))), (void) sift_f2_request_tail_if_due(rel), 0) : 0, sift_errctx_pop(c->p[2]), sift_f2_trace_end(c->p[3]), pfree(c->p[2]), pfree(c->p[3]), (c->b[3] && c->b[1]) ? (sift_concurrent_validation_arm(c->p[1]), 0) : 0);
+				((c->b[3] && c->b[0]) ? (sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel))), (void) sift_f2_request_tail_if_due(rel), 0) : 0, sift_f2_trace_end(c->p[3]), pfree(c->p[3]), (c->b[3] && c->b[1]) ? (sift_concurrent_validation_arm(c->p[1]), 0) : 0);
 				if (c->b[3] && !c->b[2])
 					SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_BULK_SETTLED);
 				return 0;
@@ -552,7 +552,7 @@ f2e_dml_maint_exec(int32 op, F2rCall *c)
 					ereport(NOTICE, (errmsg("sift_col index \"%s\": %s", RelationGetRelationName(rel), sift_f2_check_keys(rel))));
 					return (sift_f2_journal_check(rel), c->b[0] ? (sift_f2_check_heap(rel), 0) : 0);
 				}
-				return c->i[0] == 1 ? (c->u[0] = (uint64) f2e_emit_fields(fcinfo, c->p[1], c->p[2], (int) c->i[1]), 0) : c->i[0] == 3 ? (c->p[1] ? (sift_errctx_pop(c->p[1]), 0) : 0, (c->b[0] ? index_close : relation_close)(rel, AccessShareLock), 0) : c->i[0] == 4 ? (c->i[1] = sift_col_rel(rel)->schema->ncols, c->p[1] = unconstify(char *, sift_simd_level_name(sift_cpu.active)), 0) : c->i[0] == 5 ? (c->p[0] = unconstify(char *, sift_shrink_block_name((SiftShrinkBlock) c->i[1])), 0) : c->i[0] == 6 ? (c->p[0] = unconstify(char *, sift_job_name((SiftJob) c->i[1]) ? sift_job_name((SiftJob) c->i[1]) : ""), 0) : c->i[0] == 7 ? (fcinfo->isnull = true, 0) : c->i[0] == 8 ? (c->u[0] = (uint64) PointerGetDatum(cstring_to_text(c->p[0])), 0) : c->i[0] == 9 ? (sift_check_maintain(RelationGetRelid(rel)), 0) : c->i[0] == 10 ? (c->u[0] = (uint64) sift_f2_col_clustering(fcinfo), 0) : c->i[0] == 12 ? (c->p[1] = fcinfo->resultinfo, 0) : c->i[0] == 15 ? (SIFT_COL_OPEN_GATE(), sift_f2_track_state(rel, &c->b[1], &c->b[2]), c->b[0] = sift_col_track_on(rel), 0) : 0;
+				return c->i[0] == 1 ? (c->u[0] = (uint64) f2e_emit_fields(fcinfo, c->p[1], c->p[2], (int) c->i[1]), 0) : c->i[0] == 3 ? ((c->b[0] ? index_close : relation_close)(rel, AccessShareLock), 0) : c->i[0] == 4 ? (c->i[1] = sift_col_rel(rel)->schema->ncols, c->p[1] = unconstify(char *, sift_simd_level_name(sift_cpu.active)), 0) : c->i[0] == 5 ? (c->p[0] = unconstify(char *, sift_shrink_block_name((SiftShrinkBlock) c->i[1])), 0) : c->i[0] == 6 ? (c->p[0] = unconstify(char *, sift_job_name((SiftJob) c->i[1]) ? sift_job_name((SiftJob) c->i[1]) : ""), 0) : c->i[0] == 7 ? (fcinfo->isnull = true, 0) : c->i[0] == 8 ? (c->u[0] = (uint64) PointerGetDatum(cstring_to_text(c->p[0])), 0) : c->i[0] == 9 ? (sift_check_maintain(RelationGetRelid(rel)), 0) : c->i[0] == 10 ? (c->u[0] = (uint64) sift_f2_col_clustering(fcinfo), 0) : c->i[0] == 12 ? (c->p[1] = fcinfo->resultinfo, 0) : c->i[0] == 15 ? (SIFT_COL_OPEN_GATE(), sift_f2_track_state(rel, &c->b[1], &c->b[2]), c->b[0] = sift_col_track_on(rel), 0) : 0;
 			}
 		case 50: return (mt_chk_run(c), 0);
 		case 54: return c->i[0] == 0 ? (sift_uncommitted_guard_init(c->p[2] = palloc(sizeof(SiftUncommittedGuard)), rel), sift_phase_visit(sift_resource_id(col_pack_publish, swap_to_slots_visits, count)), c->b[1] = c->b[0] ? ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock) : false, 0) : c->i[0] == 1 ? (c->b[1] = sift_part_lock_acquire(rel, c->u[0], c->b[0] ? SIFT_PART_CHANGE : SIFT_PART_COMPACT, ExclusiveLock, !c->b[0]), 0) : c->i[0] == 2 ? (sift_phase_visit(sift_resource_id(col_pack_publish, write_bins_visits, count)), sift_uncommitted_guard_track_blocks(c->p[2], &(BlockNumber) {(BlockNumber) c->u[0]}, 1), 0) : c->i[0] == 3 ? (sift_part_lock_release(rel, c->u[0], c->b[0] ? SIFT_PART_CHANGE : SIFT_PART_COMPACT, ExclusiveLock), 0) : c->i[0] == 4 ? (UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock), 0) : c->i[0] == 5 ? ((c->b[0] ? sift_uncommitted_guard_disarm : sift_uncommitted_guard_abort_quiet)(c->p[0]), pfree(c->p[0]), 0) : c->i[0] == 6 ? (sift_derived_request_for_base(rel), SIFT_COMPACT_NOTE_PACK(c->u[0], c->u[1]), 0) : 0;
@@ -872,7 +872,16 @@ f2e_host_call(int32 op, F2rCall *c, SiftErrBuf *err)
 		(void) (op < 80 ? f2e_dml_maint_exec : f2e_scan_storage_exec)(op, c);
 	}
 	SIFT_HOST_CATCH();
-	if (op == 49 && c->i[0] == 0 && c->i[1] == 4 && st == SIFT_STATUS_OK)
+	if (op == 26 && c->i[0] == 0 && st == SIFT_STATUS_OK)
+		sift_errctx_push(c->p[5], RelationGetRelid((Relation) c->p[2]));
+	else if (op == 26 && c->i[0] == 4 && c->p[2] != NULL)
+	{
+		sift_errctx_pop(c->p[2]);
+		pfree(c->p[2]);
+	}
+	else if (op == 49 && c->i[0] == 0 && c->i[1] == 4 && st == SIFT_STATUS_OK)
 		sift_errctx_push_diagnostic(c->p[2], RelationGetRelid((Relation) c->p[1]));
+	else if (op == 49 && c->i[0] == 3 && c->p[1] != NULL)
+		sift_errctx_pop(c->p[1]);
 	return st;
 }

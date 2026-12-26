@@ -19,7 +19,7 @@ mod io_run;
 pub(crate) use io::*;
 pub(crate) use io_run::*;
 
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
@@ -419,7 +419,7 @@ fn vc_chain_old(
     Ok(lo)
 }
 
-unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const i8) {
+unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const c_char) {
     let p = pg.cast::<u8>();
     let pd_special = unsafe { *p.add(16).cast::<u16>() } as usize;
     let pt = unsafe { *p.add(pd_special + 12) } as u16;

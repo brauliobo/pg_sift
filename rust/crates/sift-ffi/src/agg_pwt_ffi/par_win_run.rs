@@ -1,7 +1,7 @@
 //! Parallel window thread-pool driver (`SiftParWinSpill`, `SiftAggParWinRun`)
 //! (replaces Part 2 of `src/host_pg/agg_exec_par_threads.c`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_par_win_spill_put(
         pwt_pg_entry(|| {
             let mut state = [0u8; SIFT_AGG_MAX_COLS];
             let mut cell = [0i64; SIFT_AGG_MAX_COLS];
-            let mut cp = [ptr::null::<i8>(); SIFT_AGG_MAX_COLS];
+            let mut cp = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
             for k in 0..((*s).win.n_ord as usize) {
                 let c = *(*s).ord_col.add(k) as usize;
                 state[c] = sift_rs_par_win_cell_of(

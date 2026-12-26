@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
             let slot: *mut c_void = u64_p(csf[1]);
             let estate: *mut c_void = u64_p(csf[2]);
             if !st.ran {
-                let mut ectx = [0u64; 8];
+                let mut ectx = [0u64; 25];
                 sift_errctx_push(ectx.as_mut_ptr().cast(), (*st.spec).indexoid);
                 let run_res = topn_run(st, estate);
                 sift_errctx_pop(ectx.as_mut_ptr().cast());

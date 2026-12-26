@@ -208,7 +208,7 @@ unsafe fn stage_for_target(
 ) -> Result<(), sift_host::SiftError> {
     use crate::r3_f2_gp_ffi::l0_ffi::stage_part::sift_r3_stage_take_update;
     use crate::r3_f2_gp_ffi::l0_ffi::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
-    let mut errctx = [0u64; 8];
+    let mut errctx = [0u64; 25];
     let mut oc = F2rCall::new();
     oc.i[0] = 14;
     oc.u[0] = u64::from(t.index);

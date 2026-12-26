@@ -667,8 +667,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
     if err_failed(err) {
         return err_status(err);
     }
-    let mut s_buf = vec![0u64; AGG_SCAN_SIZE / 8];
-    let s = s_buf.as_mut_ptr().cast::<c_void>();
+    // SAFETY: `CAggScan` is `#[repr(C, align(64))]` POD and zero-initializable.
+    let mut s_buf =
+        Box::new(unsafe { core::mem::zeroed::<crate::f2::agg::scan::fill::CAggScan>() });
+    let s = ptr::from_mut(s_buf.as_mut()).cast::<c_void>();
     unsafe {
         wr_off(s, OFF_AS_SPEC, spec);
         wr_off(s, OFF_AS_GROUP, g);

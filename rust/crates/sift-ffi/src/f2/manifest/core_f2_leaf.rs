@@ -116,10 +116,11 @@ unsafe extern "C" {
 
 pub use crate::pg::externs::{
     BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp,
-    GetTopFullTransactionIdIfAny, IsInParallelMode, IsTransactionState, LockBuffer,
-    RecoveryInProgress, ReleaseBuffer, UnlockPage, UnlockReleaseBuffer, index_close, pfree,
+    GetTopFullTransactionIdIfAny, IsInParallelMode, IsTransactionState, RecoveryInProgress,
+    ReleaseBuffer, UnlockPage, UnlockReleaseBuffer, index_close, pfree,
     pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
-    pgstat_progress_update_param, read_stream_end, relation_close, sift_rs_owned_drop,
+    pgstat_progress_update_param, read_stream_end, relation_close,
+    sift_pg_lock_buffer as LockBuffer, sift_rs_owned_drop,
 };
 
 #[inline]

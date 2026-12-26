@@ -30,12 +30,13 @@ use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback, si
 use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
 use crate::table::common::{
     R3_ERR_EVENT_TRIGGER_PROTOCOL, R3_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err,
+    sift_pg_xid_follows, sift_pg_xid_precedes,
 };
 use crate::table::f2::leaf::{
     OP_AST, OP_CHECK_REQ, OP_CSTR_TO_TEXT_DATUM, OP_DERIVED, OP_OPT_ATT_INFO, OP_OPT_PARSE,
     OP_OPT_SRF, OP_ROW_INDEX_DEL, OP_ROW_MISC, OP_SLOT_TUP, SiftTblLeafArgs, TransactionIdDidAbort,
-    TransactionIdDidCommit, TransactionIdFollows, TransactionIdIsCurrentTransactionId,
-    TransactionIdIsInProgress, syscat, tbl_call,
+    TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, syscat,
+    tbl_call,
 };
 
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
@@ -92,7 +93,6 @@ unsafe extern "C" {
     fn CheckForSerializableConflictOut(rel: *mut c_void, xid: u32, snap: *mut c_void);
     fn SetCurrentStatementStartTimestamp();
     fn GetCurrentTimestamp() -> i64;
-    fn TransactionIdPrecedes(a: u32, b: u32) -> bool;
     fn GlobalVisCheckRemovableXid(rel: *mut c_void, xid: u32) -> bool;
     static CacheMemoryContext: *mut c_void;
     static sift_tbl_f1_ops: c_void;
@@ -207,8 +207,8 @@ pub(crate) fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> 
                     6 => u64::from(TransactionIdIsCurrentTransactionId(arg)),
                     7 => u64::from(GlobalVisCheckRemovableXid(p0.cast_mut(), arg)),
                     8 => u64::from(TransactionIdDidCommit(arg)),
-                    9 => u64::from(TransactionIdPrecedes(p0 as usize as u32, arg)),
-                    10 => u64::from(TransactionIdFollows(p0 as usize as u32, arg)),
+                    9 => u64::from(sift_pg_xid_precedes(p0 as usize as u32, arg)),
+                    10 => u64::from(sift_pg_xid_follows(p0 as usize as u32, arg)),
                     _ => return None,
                 }
             }
@@ -681,7 +681,7 @@ pub(crate) fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), Sif
                     let xmax = a.u[1] as u32;
                     let cur = a.u[2] as u32;
                     a.u[1] = u64::from(kd);
-                    a.u[0] = u64::from(cur == 0 || TransactionIdFollows(xmax, cur));
+                    a.u[0] = u64::from(cur == 0 || sift_pg_xid_follows(xmax, cur));
                     Some(Ok(()))
                 }
                 3 => {

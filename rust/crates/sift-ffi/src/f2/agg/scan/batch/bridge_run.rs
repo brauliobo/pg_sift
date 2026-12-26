@@ -922,7 +922,7 @@ pub(super) unsafe extern "C" fn bridge_next_cb(
     // SAFETY: `base` is `CF2Src*`; pushes error context and `SiftFfiFrame`.
     unsafe {
         let s = base.cast::<CF2Src>();
-        let mut ctx = [0u8; 200];
+        let mut ctx = [0u64; 25];
         let mut meta = CF2ScanRelMeta::default();
         pg_rs_call(ptr::null_mut(), |eb| {
             let _ = sift_pg_scan_rel_meta((*(*s).c).index, false, &mut meta, eb);

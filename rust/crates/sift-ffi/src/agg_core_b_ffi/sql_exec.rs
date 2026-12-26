@@ -336,8 +336,8 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
         };
         cb_sql_stream(SQL_OP_SRF_INIT, &mut init)?;
         let n = sift_rs_stats_misses_count().max(0);
-        let mut slug = [0i8; 256];
-        let mut advice = vec![0i8; 4096];
+        let mut slug: [c_char; 256] = [0; 256];
+        let mut advice: Vec<c_char> = vec![0; 4096];
         for i in 0..n {
             let Some(m) = fetch_miss_row(i, &mut slug, Some(&mut advice)) else {
                 continue;
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
         let n =
             unsafe { sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as c_int) }
                 .max(0) as usize;
-        let mut slug = [0i8; 256];
+        let mut slug: [c_char; 256] = [0; 256];
         for &idx in order.iter().take(n) {
             let Some(m) = fetch_miss_row(idx, &mut slug, None) else {
                 continue;

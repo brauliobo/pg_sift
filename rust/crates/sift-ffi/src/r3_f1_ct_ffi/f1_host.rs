@@ -118,6 +118,8 @@ impl Default for CSiftXlog {
     }
 }
 
+pub(crate) use crate::pg::externs::sift_pg_lock_buffer as LockBuffer;
+
 unsafe extern "C" {
     pub(crate) fn sift_f1_pg_query(op: u32, a: *mut SiftF1PgArgs);
     pub(crate) fn sift_f1_pg_op(op: u32, a: *mut SiftF1PgArgs, err: *mut SiftErrBuf) -> SiftStatus;
@@ -126,7 +128,6 @@ unsafe extern "C" {
     pub(crate) fn UnlockReleaseBuffer(buffer: i32);
     pub(crate) fn ReleaseBuffer(buffer: i32);
     pub(crate) fn MarkBufferDirty(buffer: i32);
-    pub(crate) fn LockBuffer(buffer: i32, mode: c_int);
     pub(crate) fn UnlockPage(relation: *mut c_void, blkno: u32, lockmode: c_int);
     pub(crate) fn UnlockRelation(relation: *mut c_void, lockmode: c_int);
     pub(crate) fn UnlockRelationOid(relid: u32, lockmode: c_int);

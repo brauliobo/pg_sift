@@ -12,15 +12,15 @@ use sift_abi::ffi::CRelFileLocator;
 use super::cb_sql::{r3_prog_exit_cb, r3_prog_subxact_cb, r3_prog_xact_cb};
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, BUFFER_LOCK_UNLOCK, BufFileClose, CurrentResourceOwner, GetOuterUserId,
-    GetSessionUserId, GetUserId, LockBuffer, MaxConnections, MemoryContextAllocExtended,
-    MemoryContextDelete, MemoryContextRegisterResetCallback, MemoryContextReset,
-    MemoryContextSetParent, MyDatabaseId, MyProcPid, ReleaseBuffer, ResourceOwnerDelete,
-    ResourceOwnerRelease, TopMemoryContext, UnlockPage, bms_next_member, effective_io_concurrency,
-    hash_destroy, io_combine_limit, pgBufferUsage, pgstat_get_wait_event, read_stream_end,
-    relation_close, sift_backend_cache_kb, sift_catalog, sift_col_is_index, sift_dir_free,
-    sift_directory_inspect_ops, sift_dsm_code_id, sift_dsm_try, sift_f1_table_inspect_ops,
-    sift_f2_inspect_ops, sift_f2_pace_pages, sift_format_version, sift_format_write_ceiling,
-    sift_new_format_journal, sift_page_init_data, sift_page_set_used, sift_tbl_is_table, work_mem,
+    GetSessionUserId, GetUserId, MaxConnections, MemoryContextAllocExtended, MemoryContextDelete,
+    MemoryContextRegisterResetCallback, MemoryContextReset, MemoryContextSetParent, MyDatabaseId,
+    MyProcPid, ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, TopMemoryContext,
+    UnlockPage, bms_next_member, effective_io_concurrency, hash_destroy, io_combine_limit,
+    pgBufferUsage, pgstat_get_wait_event, read_stream_end, relation_close, sift_backend_cache_kb,
+    sift_catalog, sift_col_is_index, sift_dir_free, sift_directory_inspect_ops, sift_dsm_code_id,
+    sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages,
+    sift_format_version, sift_format_write_ceiling, sift_new_format_journal, sift_page_init_data,
+    sift_page_set_used, sift_pg_lock_buffer, sift_tbl_is_table, work_mem,
 };
 use super::{
     Q_API_AM_IS_DER, Q_BMS_NEXT, Q_BOUNDS_DIGEST, Q_BOUNDS_VER, Q_BUFFILE_CLOSE_QUIET,
@@ -666,7 +666,7 @@ pub(crate) unsafe fn dispatch_q_part1(
                 (wm / 8192).clamp(16, 4096) as u64
             }
             Q_SR_UNLOCK_BUF => {
-                LockBuffer(i0 as c_int, BUFFER_LOCK_UNLOCK);
+                sift_pg_lock_buffer(i0 as c_int, BUFFER_LOCK_UNLOCK);
                 0
             }
             Q_SR_RELEASE_BUF => {
