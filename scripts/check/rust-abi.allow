@@ -2,4 +2,4 @@
 # Format: KIND<TAB>FILE<TAB>SYMBOL<TAB>REASON
 # Never add real C<->Rust ABI mismatches here; fix them in Rust instead.
 const	rust/crates/sift-ffi/src/r3_f2_gp_ffi/granule_enc_str_ffi/mod.rs	SIFT_DICT_MAX	Local granule string-dict cardinality limit (65536), unrelated to BM25 FST byte cap in src/bm25/dict/dict.h
-const	rust/crates/sift-ffi/src/f2a_cube_ffi/evict/mod.rs	ST_GRANULES	Local stats_core array slot index (0), unrelated to inspect bitmask in src/core/sql/inspect_ops.h
+const	rust/crates/sift-ffi/src/f2/cube/evict/mod.rs	ST_GRANULES	Local stats_core array slot index (0), unrelated to inspect bitmask in src/core/sql/inspect_ops.h

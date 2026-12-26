@@ -35,27 +35,33 @@ pub mod codec_policy;
 pub mod core_runtime;
 pub mod f1_tbl_dml_ffi;
 #[cfg(feature = "host-pg")]
+pub(crate) mod f2;
+#[cfg(feature = "host-pg")]
 pub mod f2_source;
 pub mod f2_store;
 #[cfg(feature = "host-pg")]
-pub use f2_store::compat::derived_compact as f2_derived_compact_ffi;
+pub(crate) use f2::cube as f2a_cube_ffi;
 #[cfg(feature = "host-pg")]
-pub mod f2_fsm_manifest_ffi;
+pub use f2::manifest::legacy_fsm as f2_fsm_manifest_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use f2::manifest::legacy_r3 as r3_f2_fm_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use f2::preagg as f2c_preagg_derived_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use f2::scope::legacy_b as f2b_scope_ffi;
+#[cfg(feature = "host-pg")]
+pub use f2::scope::legacy_f as f2f_scope_unnest_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use f2::scope::legacy_r3 as r3_f2su_ffi;
+#[cfg(feature = "host-pg")]
+pub use f2_store::compat::derived_compact as f2_derived_compact_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2_store::compat::part_l0 as f2_part_l0_ffi;
 pub use f2_store::compat::storage as f2_storage;
 #[cfg(feature = "host-pg")]
-pub mod f2a_cube_ffi;
-#[cfg(feature = "host-pg")]
-pub mod f2b_scope_ffi;
-#[cfg(feature = "host-pg")]
-pub mod f2c_preagg_derived_ffi;
-#[cfg(feature = "host-pg")]
 pub mod f2d_storage_ffi;
 #[cfg(feature = "host-pg")]
 pub mod f2e_f2agg_ffi;
-#[cfg(feature = "host-pg")]
-pub mod f2f_scope_unnest_ffi;
 pub use bm25 as flip1_bm25;
 pub mod flip2_f1;
 pub use f2_store::compat::flip3 as flip3_f2_storage;
@@ -100,15 +106,11 @@ pub mod r3_f1_ct_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_f1_ws_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_f2_fm_ffi;
-#[cfg(feature = "host-pg")]
 pub mod r3_f2_gp_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2_source as r3_f2as_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2_store::compat::pc as r3_f2_pc_ffi;
-#[cfg(feature = "host-pg")]
-pub mod r3_f2su_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_tbl2_ffi;
 pub mod shred;

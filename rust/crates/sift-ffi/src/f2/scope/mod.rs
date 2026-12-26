@@ -1,0 +1,205 @@
+//! Live C-ABI FFI for Format 2 scope storage, execution, and unnest (`f2::scope`).
+
+pub mod common;
+pub mod exec;
+pub mod store;
+pub mod unnest;
+
+/// Transitional alias module preserving `crate::f2b_scope_ffi::*` paths.
+#[allow(unused_imports)]
+pub mod legacy_b {
+    pub use super::store::absorb as absorb_ffi;
+    pub use super::store::absorb_delta_rt;
+    pub use super::store::absorb_rt;
+    pub use super::store::added_rows;
+    pub use super::store::added_rt;
+    pub use super::store::am_rt;
+    pub use super::store::bridge_rt;
+    pub use super::store::bridge_skip;
+    pub use super::store::build_cur_bridge as build_cur_bridge_ffi;
+    pub use super::store::build_fused_rt;
+    pub use super::store::build_par_rt;
+    pub use super::store::build_rt;
+    pub use super::store::caches as scope_caches;
+    pub use super::store::cfg_api as scope_cfg_api;
+    pub use super::store::cfg_hooks as cfg_hooks_ffi;
+    pub use super::store::cfg_maps as cfg_maps_ffi;
+    pub use super::store::cfg_rt;
+    pub use super::store::cfg_structs;
+    pub use super::store::chunk_cow;
+    pub use super::store::chunk_cow_plan;
+    pub use super::store::chunk_em;
+    pub use super::store::chunk_opt_pack;
+    pub use super::store::chunk_pack;
+    pub use super::store::chunk_pack_main;
+    pub use super::store::chunk_pack_tail;
+    pub use super::store::chunk_part;
+    pub use super::store::chunk_part_pack;
+    pub use super::store::chunk_part_plan;
+    pub use super::store::chunk_planes_io;
+    pub use super::store::chunk_tree_opt;
+    pub use super::store::chunk_tree_read;
+    pub use super::store::chunk_tree_types;
+    pub use super::store::ckpt_diff_rt;
+    pub use super::store::common::*;
+    pub use super::store::cow_api as scope_cow_api;
+    pub use super::store::cow_ext_rt;
+    pub use super::store::cow_packed_rt;
+    pub use super::store::cow_root as cow_root_ffi;
+    pub use super::store::cow_root_rt;
+    pub use super::store::cow_rt;
+    pub use super::store::ctree_flip as ctree_flip_ffi;
+    pub use super::store::ctree_open_rt;
+    pub use super::store::cur_rt;
+    pub use super::store::cur_twohop as cur_twohop_ffi;
+    pub use super::store::delta_api;
+    pub use super::store::delta_journal;
+    pub use super::store::delta_range;
+    pub use super::store::delta_rt;
+    pub use super::store::delta_serve;
+    pub use super::store::dim_infer as dim_infer_ffi;
+    pub use super::store::dims_decode_rt;
+    pub use super::store::dims_ent_slot as dims_ent_slot_ffi;
+    pub use super::store::dims_lin_rt;
+    pub use super::store::dims_p1 as dims_p1_ffi;
+    pub use super::store::dims_rt;
+    pub use super::store::dims_slot_ent as dims_slot_ent_ffi;
+    pub use super::store::dj_rt;
+    pub use super::store::dv_rt;
+    pub use super::store::ent_batch as ent_batch_ffi;
+    pub use super::store::ent_cb_rt;
+    pub use super::store::ent_rt;
+    pub use super::store::flip_rt;
+    pub use super::store::fuse_refresh as fuse_refresh_ffi;
+    pub use super::store::fuse_rt;
+    pub use super::store::handoff_exec_rt;
+    pub use super::store::handoff_rt;
+    pub use super::store::hooks_exec as hooks_exec_ffi;
+    pub use super::store::hooks_exec2 as hooks_exec2_ffi;
+    pub use super::store::hot_cache as hot_cache_ffi;
+    pub use super::store::hot_cache_mvcc;
+    pub use super::store::impact_members;
+    pub use super::store::impact_rt;
+    pub use super::store::impact_slice as impact_slice_ffi;
+    pub use super::store::io_api as scope_io_api;
+    pub use super::store::lineage_api as scope_lineage_api;
+    pub use super::store::lineage_handoff as lineage_handoff_ffi;
+    pub use super::store::lineage_remap as lineage_remap_ffi;
+    pub use super::store::lineage_rewrite as lineage_rewrite_ffi;
+    pub use super::store::lineage_rt;
+    pub use super::store::list_cube as list_cube_ffi;
+    pub use super::store::list_cube_rt;
+    pub use super::store::list_decode_rt;
+    pub use super::store::list_lineage as list_lineage_ffi;
+    pub use super::store::list_meas_exec as list_meas_exec_ffi;
+    pub use super::store::list_meas_rt;
+    pub use super::store::map_cells;
+    pub use super::store::map_rows as map_rows_ffi;
+    pub use super::store::maps_rt;
+    pub use super::store::mem_repl_rt;
+    pub use super::store::mem_replace;
+    pub use super::store::members_scan_rt;
+    pub use super::store::misc_utils;
+    pub use super::store::mm_count_rt;
+    pub use super::store::mm_rt;
+    pub use super::store::named_parts as named_parts_ffi;
+    pub use super::store::open as scope_open_ffi;
+    pub use super::store::open_rt;
+    pub use super::store::ops_api as scope_ops_api;
+    pub use super::store::over_core;
+    pub use super::store::over_delta_rt;
+    pub use super::store::over_dv;
+    pub use super::store::over_exec as over_exec_ffi;
+    pub use super::store::over_probe_cache;
+    pub use super::store::over_rowset as over_rowset_ffi;
+    pub use super::store::over_rt;
+    pub use super::store::pack_open;
+    pub use super::store::pack_par;
+    pub use super::store::pack_par_opt;
+    pub use super::store::pack_par_small;
+    pub use super::store::pair_pages_rt;
+    pub use super::store::pairs_probe as pairs_probe_ffi;
+    pub use super::store::pairs_rt;
+    pub use super::store::pg_host;
+    pub use super::store::pg_leaf;
+    pub use super::store::pg_spill_rt;
+    pub use super::store::plan_synopsis;
+    pub use super::store::prebuilt_lineage as prebuilt_lineage_ffi;
+    pub use super::store::query_rt;
+    pub use super::store::refresh_budget;
+    pub use super::store::refresh_exec as refresh_exec_ffi;
+    pub use super::store::refresh_main_rt;
+    pub use super::store::refresh_parts as refresh_parts_ffi;
+    pub use super::store::refresh_rt;
+    pub use super::store::route_members;
+    pub use super::store::route_reader as route_reader_ffi;
+    pub use super::store::route_rt;
+    pub use super::store::scan_rt;
+    pub use super::store::scan_storage as scan_storage_ffi;
+    pub use super::store::scope_open_rt;
+    pub use super::store::sibling_preagg as sibling_preagg_ffi;
+    pub use super::store::sibling_preagg_rt;
+    pub use super::store::slot_meta_rt;
+    pub use super::store::slot_rt;
+    pub use super::store::spill_handoff;
+    pub use super::store::spool;
+    pub use super::store::state as scope_state_ffi;
+    pub use super::store::state_extra as scope_state_extra_ffi;
+    #[cfg(feature = "testing")]
+    pub use super::store::stats_test as stats_test_ffi;
+    pub use super::store::storage_api as scope_storage_api;
+    pub use super::store::storage_rt;
+    pub use super::store::store_structs;
+    pub use super::store::structs as scope_structs;
+    pub use super::store::syn_rt;
+    pub use super::store::tail_rt;
+    #[cfg(feature = "testing")]
+    pub use super::store::test_rt;
+    pub use super::store::twohop_rt;
+    pub use super::store::v3_rt;
+    pub use super::store::w5a_structs;
+    pub use super::store::w6_externs;
+    pub use super::store::w6_structs;
+}
+
+/// Transitional alias module preserving `crate::f2f_scope_unnest_ffi::*` paths.
+#[allow(unused_imports)]
+pub mod legacy_f {
+    pub use super::exec::core as scope_core;
+    pub use super::exec::cte_left as cte_left_ffi;
+    pub use super::exec::ext as scope_ext;
+    pub use super::exec::plan as scope_plan_ffi;
+    pub use super::exec::spec_pack as scope_spec_pack_ffi;
+    pub use super::exec::two_scope;
+    pub use super::unnest::core as unnest_core;
+    pub use super::unnest::two_stream_core as unnest_two_stream;
+}
+
+/// Transitional alias module preserving `crate::r3_f2su_ffi::*` paths.
+#[allow(unused_imports)]
+pub mod legacy_r3 {
+    pub use super::common::*;
+    pub use super::exec::lookup_dist as scope_lookup_dist;
+    pub use super::exec::lookup_exec as scope_lookup_exec;
+    pub use super::exec::lookup_prep as scope_lookup_prep;
+    pub use super::exec::map_dim as scope_map_dim;
+    pub use super::exec::map_each as scope_map_each;
+    pub use super::exec::merge as scope_merge;
+    pub use super::exec::read as scope_read;
+    pub use super::exec::run as scope_run;
+    pub use super::exec::run_ext as scope_run_ext;
+    pub use super::unnest::arms as unnest_arms;
+    pub use super::unnest::dict_map as unnest_dict_map;
+    pub use super::unnest::emit as unnest_emit;
+    pub use super::unnest::par as unnest_par;
+    pub use super::unnest::par_gen as unnest_par_gen;
+    pub use super::unnest::run as unnest_run;
+    pub use super::unnest::two_outer as unnest_two_outer;
+    pub use super::unnest::two_par as unnest_two_par;
+    pub use super::unnest::two_par_fold as unnest_two_par_fold;
+    pub use super::unnest::two_par_stage as unnest_two_par_stage;
+    pub use super::unnest::two_plan as unnest_two_plan;
+    pub use super::unnest::two_stream as unnest_two_stream;
+    pub use super::unnest::two_stream_cb as unnest_two_stream_cb;
+    pub use super::unnest::where_eval as unnest_where;
+}

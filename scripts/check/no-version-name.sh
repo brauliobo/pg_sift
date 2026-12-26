@@ -16,7 +16,7 @@ hits() {
 		$candidate =~ s/\b(?:v4\.\.v6|v6|v1\/v2|SLNG`?\s+v1|sct2_v4_v5_v6\w*|(?:raw|opts)_v6|keys_v1)\b/ /g if $path =~ m{^rust/crates/sift-f2-scope-store/};
 		$candidate =~ s/\b(?:(?:updated_)?dst_v1(?:_io)?|v1_flag)\b/ /g if $path =~ m{^(?:rust/crates/sift-col-am/src/osa\.rs|rust/crates/sift-ffi/src/r3_core_ffi/osa_order_ffi\.rs|src/agg/osa/ship\.c)$};
 		$candidate =~ s/\bv1\/v2\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-compact/src/xform_wire\.rs|rust/crates/sift-f2-part/src/lookup_deps_writer\.rs)$};
-		$candidate =~ s/\bV1\/V2\/V3\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-derived/src/host_io/dir_ops\.rs|rust/crates/sift-ffi/src/f2c_preagg_derived_ffi/derived_io_ffi\.rs)$};
+		$candidate =~ s/\bV1\/V2\/V3\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-derived/src/host_io/dir_ops\.rs|rust/crates/sift-ffi/src/f2/preagg/derived_io\.rs)$};
 		$candidate =~ s/\b(?:copy_v1_slot|sift_rs_deps_writer_copy_v1)\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-part/src/lookup_deps_writer\.rs|rust/crates/sift-ffi/src/f2_store/lookup/deps_writer\.rs|src/col/f2/lookup/deps_write\.c)$};
 		$candidate =~ s/\bv1_sz\b/ /g if $path eq "rust/crates/sift-f2-preagg/src/corr_apply.rs";
 		$candidate =~ s/\bv1_out\b/ /g if $path eq "rust/crates/sift-ffi/src/r3_f2as_ffi/agg_two_fill_ffi.rs";
