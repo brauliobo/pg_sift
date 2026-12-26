@@ -118,6 +118,8 @@ jobs:
       proof_base: ${{ steps.scope.outputs.proof_base }}
       proof_survivors: ${{ steps.scope.outputs.proof_survivors }}
       proof_f1: ${{ steps.scope.outputs.proof_f1 }}
+      rust: ${{ steps.rust.outputs.rust }}
+      rust_arm: ${{ steps.rust.outputs.rust_arm }}
     steps:
       # a pull request is checked out as the merge of its head into the base: its first parent is the base the diff is taken from, so two commits are all it needs. A push compares with the
       # last green run of the branch, which can be any ancestor (trees and commits only: nothing in `changes` reads historical blobs)
@@ -193,6 +195,18 @@ jobs:
           PROOF_F1: ${{ steps.scope.outputs.proof_f1 }}
         run: scripts/ci/matrix.sh
 
+      # the flavors of libsift_rs.a the jobs below link: each is built once (ci-rust.yml)
+      - id: rust
+        env:
+          BUILDS: ${{ steps.matrix.outputs.pg17_builds }}${{ steps.matrix.outputs.pg18_builds }}${{ steps.matrix.outputs.pg19_builds }}
+          ARM_BUILDS: ${{ steps.matrix.outputs.pg_arm_builds }}
+          CASSERT: ${{ steps.matrix.outputs.cassert }}
+          SANITIZERS: ${{ steps.scope.outputs.sanitizers == 'true' && inputs.only == '' }}
+          HARDENED: ${{ steps.scope.outputs.hardened == 'true' && github.event_name != 'pull_request' && inputs.only == '' }}
+          SQLITE: ${{ steps.scope.outputs.sqlite }}
+          REPLICATION: ${{ steps.scope.outputs.replication }}
+        run: scripts/ci/build.sh --rust-matrix | tee -a "$GITHUB_OUTPUT"
+
   # the syntax of every script, the portable core, the unit test builds, the bench self-tests (initdb), the map of areas against the tests, the workflows
   lint:
     if: ${{ github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci-full' }}
@@ -202,6 +216,11 @@ jobs:
       CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v6
+
+      # the SQLite build of `portable` links the archive the `rust` job of an earlier run saved
+      - uses: ./.github/actions/rust-lib
+        with:
+          cache: embed
 
       # the python3 of macOS is 3.9: the scripts and generators lint runs must work on it
       - uses: actions/setup-python@v6
@@ -237,10 +256,28 @@ jobs:
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
 
+  rust:
+    name: Rust
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.rust != '[]' }}
+    uses: ./.github/workflows/ci-rust.yml
+    with:
+      arm: false
+      flavors: ${{ needs.changes.outputs.rust }}
+
+  rust-arm:
+    name: Rust arm64
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.rust_arm != '[]' }}
+    uses: ./.github/workflows/ci-rust.yml
+    with:
+      arm: true
+      flavors: ${{ needs.changes.outputs.rust_arm }}
+
   # Primary target first: build and test PostgreSQL 18 x86_64 (Format 2 shards first, then Format 1) before secondary builds and platforms claim runner slots.
   pg18-build:
     name: Build pg18-x86_64
-    needs: changes
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg18_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -293,7 +330,7 @@ jobs:
   # Secondary PostgreSQL majors and architectures wait for pg18-build (not its success, so they still run when pg18-build is skipped or fails) so pg18-build and pg18 Format 2 shards get runner slots first; pg18-upgrade and pg19 reuse pg17/pg18 testing when present.
   pg17-build:
     name: Build pg17-x86_64
-    needs: [changes, pg18-build]
+    needs: [changes, rust, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg17_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -329,7 +366,7 @@ jobs:
 
   pg19-build:
     name: Build pg19-x86_64
-    needs: [changes, pg18-build]
+    needs: [changes, rust, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg19_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -353,7 +390,7 @@ jobs:
 
   pg-arm-build:
     name: Build pg18-arm64
-    needs: [changes, pg18-build]
+    needs: [changes, rust-arm, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_arm_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -376,7 +413,7 @@ jobs:
 
   cassert-build:
     name: Build PostgreSQL 18 assertions flavor
-    needs: [changes, pg18-build]
+    needs: [changes, rust, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.cassert != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -403,6 +440,9 @@ jobs:
           tar -C "$HOME/.cache/sift/pg" -cf - "${prefix##*/}" | zstd -T4 -3 -q -o "$RUNNER_TEMP/bin/pg-assert-18.tar.zst"
           echo "path=${prefix##*/}" >> "$GITHUB_OUTPUT"
           echo "$prefix/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: testing
       - uses: ./.github/actions/cache-save
         if: ${{ steps.pg-assert.outputs.cache-hit != 'true' }}
         with:
@@ -524,7 +564,7 @@ jobs:
   # It has a job of its own so that no test shard waits for its build, and starts after `pg18-build`
   hardened:
     name: Hardened build (PostgreSQL 18)
-    needs: [changes, pg18-build]
+    needs: [changes, rust, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.hardened == 'true' && github.event_name != 'pull_request' && inputs.only == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -565,6 +605,10 @@ jobs:
           restore-keys: |
             ccache-hardened-pg18-${{ runner.arch }}-
 
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: hardened
+
       - name: Stage the hardened flavor
         env:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
@@ -590,7 +634,7 @@ jobs:
   # the sanitizer jobs (ci-san.yml): the unit tests under ASan+UBSan and ThreadSanitizer, and on a push or a dispatch the ASan+UBSan leak set, fuzz harnesses and differential fuzzers
   sanitizers:
     name: Sanitizers
-    needs: [changes, pg18-build]
+    needs: [changes, rust, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
     uses: ./.github/workflows/ci-san.yml
     with:
@@ -601,7 +645,7 @@ jobs:
   # one container per node (primary, standby, subscriber): separate filesystems and installs of the extension
   replication:
     name: Replication in containers (PostgreSQL ${{ matrix.pg }})
-    needs: [changes, pg18-build]
+    needs: [changes, rust, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.replication == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -619,7 +663,19 @@ jobs:
           key: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/run/replication.sh') }}
           restore-keys: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-
 
-      - run: CCACHE_DIR="$HOME/.cache/ccache" PG_IMAGE=postgres:${{ matrix.pg }} scripts/run/replication.sh --container
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: release
+
+      # the image replication.sh builds pg_sift in: its make links the archive SIFT_RS_LIB names and compiles no Rust
+      - name: PostgreSQL image with the Rust library
+        run: |
+          mkdir "$RUNNER_TEMP/rust-image"
+          cp "$SIFT_RUST_CACHE_DIR"/*.a "$RUNNER_TEMP/rust-image/libsift_rs.a"
+          printf 'FROM postgres:${{ matrix.pg }}\nCOPY libsift_rs.a /opt/sift/libsift_rs.a\nENV SIFT_RS_LIB=/opt/sift/libsift_rs.a\n' >"$RUNNER_TEMP/rust-image/Dockerfile"
+          docker build -q -t sift-rs-postgres:${{ matrix.pg }} "$RUNNER_TEMP/rust-image"
+
+      - run: CCACHE_DIR="$HOME/.cache/ccache" PG_IMAGE=sift-rs-postgres:${{ matrix.pg }} scripts/run/replication.sh --container
       - uses: ./.github/actions/cache-save
         if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
         with:
@@ -629,7 +685,7 @@ jobs:
   # the SQLite extension (sqlite/): independent of PostgreSQL, built against the system SQLite development package
   sqlite:
     name: SQLite extension
-    needs: [changes, pg18-build]
+    needs: [changes, rust, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sqlite == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -643,6 +699,10 @@ jobs:
         run: |
           scripts/build/apt-install.sh --update build-essential libsqlite3-dev sqlite3 python3 ccache
           sqlite3 --version
+
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: embed|scalar
 
       - name: Cache the compiler
         id: ccache
@@ -687,6 +747,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - uses: ./.github/actions/rust-lib
+        with:
+          cache: embed
+
       - run: scripts/check/portable.sh
 
       - id: day
@@ -725,11 +789,27 @@ jobs:
           key: ccache-musl-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/musl.sh') }}
           restore-keys: ccache-musl-pg18-${{ runner.arch }}-
 
+      # the archive of the Alpine toolchain: its key is the image the build runs in and the Rust sources
+      - name: Key of the Rust library
+        id: rust-key
+        run: |
+          docker pull -q postgres:18-alpine
+          echo "prefix=sift-rs-musl-$RUNNER_ARCH-" >>"$GITHUB_OUTPUT"
+          echo "key=sift-rs-musl-$RUNNER_ARCH-$(docker image inspect -f '{{.Id}}' postgres:18-alpine | cut -c8-19)-${{ hashFiles('rust/**', 'scripts/build/rust.sh', 'scripts/build/rust.mk') }}" >>"$GITHUB_OUTPUT"
+
+      - name: Cache the Rust library
+        id: rust
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/sift-rust
+          key: ${{ steps.rust-key.outputs.key }}
+
       - name: Build, check for IFUNC and smoke test on musl
         run: |
           cache="$HOME/.cache/ccache"
-          mkdir -p "$cache"
+          mkdir -p "$cache" "$HOME/.cache/sift-rust"
           docker run --rm -v "$PWD:/src:ro" -v "$cache:/ccache" -e CCACHE_DIR=/ccache \
+            -v "$HOME/.cache/sift-rust:/sift-rust" -e SIFT_RUST_CACHE_DIR=/sift-rust -e CARGO_INCREMENTAL=0 \
             -e CCACHE_COMPRESS=1 -e CCACHE_COMPRESSLEVEL=6 -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=500M \
             -e "CACHE_OWNER=$(id -u):$(id -g)" \
             postgres:18-alpine sh /src/scripts/build/musl.sh
@@ -738,181 +818,26 @@ jobs:
         with:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
           prefix: ccache-musl-pg18-${{ runner.arch }}-
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/sift-rust
+          key: ${{ steps.rust-key.outputs.key }}
+          prefix: ${{ steps.rust-key.outputs.prefix }}
 
-  # Homebrew on macOS arm64, the one place that is not Linux: the test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that
-  # need GNU tools or /proc stay on Linux) while `make check` under the stock /bin/bash 3.2 must stop with a message instead of exiting 0, and then the formula of this checkout builds and passes
-  # its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet). Running tests first and cleaning PG 17's staged files before `brew install` avoids polluting the formula
-  # build and lets both share one runner and warm ccache (a 2-job matrix queues a second macos-15 runner that GitHub cancels). It runs where scripts/ci/areas.tsv says (gh:macos: the build, the
-  # harness and Formula/ are `.`, so a core or harness change and a dispatch), never on a pull request that touches only sources or docs. Hosted macOS minutes are free for a public repository
-  # (10x the Linux rate for a private one), hence the time limit.
+  # macOS arm64 (ci-macos.yml): the one place that is not Linux, where scripts/ci/areas.tsv says (gh:macos)
   macos:
-    name: macOS arm64 (Homebrew)
+    name: macOS
     needs: [changes, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.macos == 'true' }}
-    runs-on: macos-15
-    timeout-minutes: 45
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
-      HOMEBREW_NO_ANALYTICS: 1
-      HOMEBREW_MAKE_JOBS: 4
-      CCACHE_NOHASHDIR: 1
-      CCACHE_COMPRESS: 1
-      CCACHE_COMPRESSLEVEL: 6
-      CCACHE_COMPILERCHECK: content
-      CCACHE_SLOPPINESS: time_macros,include_file_mtime,pch_defines,file_macro
-      CCACHE_MAXSIZE: 600M
-    steps:
-      # needs the whole history and the tags to build older releases (v3.2.x)
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Install bash 5 and PostgreSQL
-        run: |
-          brew install bash postgresql@17 postgresql@18 lz4 zstd coreutils gnu-tar ccache
-          mkdir -p "$RUNNER_TEMP/gnu-timeout"
-          ln -s "$(brew --prefix coreutils)/bin/gtimeout" "$RUNNER_TEMP/gnu-timeout/timeout"
-
-      # The two server majors have separate compiler entries in the same cache.
-      - name: Directory of the compiler cache
-        run: echo "CCACHE_DIR=$(brew --cache)/ccache-sift" >> "$GITHUB_ENV"
-
-      - name: Cache the compiler
-        id: ccache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ccache-macos-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'Formula/pg_sift.rb', 'scripts/ci/build.sh', '.github/workflows/ci.yml') }}
-          restore-keys: |
-            ccache-macos-${{ runner.arch }}-
-
-      - name: Cache the older releases
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cache/sift/old-lib/*/*/root
-            ~/.cache/sift/old-lib/pg-upgrade
-          key: old-lib-macos-${{ runner.arch }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh') }}
-          restore-keys: old-lib-macos-${{ runner.arch }}-
-
-      # the report this job answers: no brew bash on PATH, so `env bash` is /bin/bash 3.2
-      - name: make check under the stock bash 3.2 fails with a message
-        run: |
-          /bin/bash --version | head -1
-          if out=$(env PATH=/usr/bin:/bin:/usr/sbin:/sbin PG_CONFIG="$(brew --prefix postgresql@18)/bin/pg_config" make check 2>&1); then
-            echo "$out"; echo "make check exited 0 under bash 3.2"; exit 1
-          fi
-          echo "$out"
-          grep -q 'needs bash 4+' <<<"$out"
-
-      # the BSD tools and the clang of macOS: the portability reports of `make check` were these (paste, stat, wc, seq, the module suffix). The checks that give the same answer on every system run in the
-      # `lint` job of Linux (scripts/lint.sh --macos is the subset that does not)
-      - name: lint (--macos)
-        run: |
-          PATH="$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"; export PATH
-          scripts/lint.sh --macos
-
-      - name: make check (regression tests, the tests that tripped on macOS) under brew bash 5
-        env:
-          SIFT_CI_TMP: /tmp/sc18
-          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
-          SIFT_CI_NO_HARNESS: 1
-        run: |
-          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"
-          export PATH
-          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg18"
-          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg18" testing
-          SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
-
-      # PostgreSQL 17 installs the staged testing library into the runner's server directories; remove those files afterwards so `brew install` links cleanly.
-      - name: make check (the same tests) on PostgreSQL 17
-        env:
-          SIFT_CI_TMP: /tmp/sc17
-          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate))$'
-          SIFT_CI_NO_HARNESS: 1
-        run: |
-          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
-          export PATH
-          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg17"
-          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg17" testing
-          SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
-            SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
-          (cd "$RUNNER_TEMP/bin-pg17/root-testing" && find . -path ./.checks -prune -o \( -type f -o -type l \) ! -path ./.flavor -print) | while IFS= read -r f; do rm -f "/${f#./}"; done
-
-      # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula,
-      # `brew style` and `brew audit --strict --online` run only when the diff changes Formula/pg_sift.rb; the HEAD formula is installed
-      # and tested from this checkout on every push with SIFT_FAST_DEBUG=1 and a realpath CCACHE_BASEDIR so ccache hits across runs.
-      - name: Formula (brew style, brew audit, brew install, brew test)
-        env:
-          FORMULA_CHANGED: ${{ needs.changes.outputs.formula_file_changed }}
-        run: |
-          git branch -f macos-ci HEAD
-          brew tap-new --no-git local/ci
-          # Homebrew refuses to load a formula from a tap it was not told to trust (brew audit and brew install fail with "untrusted tap")
-          brew trust local/ci
-          tap_formula="$(brew --repository local/ci)/Formula/pg_sift.rb"
-          mkdir -p "$(dirname "$tap_formula")"
-          cp Formula/pg_sift.rb "$tap_formula"
-          if [ "$FORMULA_CHANGED" = true ]; then
-            brew style local/ci/pg_sift
-            brew audit --strict --online local/ci/pg_sift
-          fi
-          python3 - "$tap_formula" "$(brew --prefix ccache)/bin/ccache" <<'PYTHON'
-          import json
-          import os
-          import sys
-          from pathlib import Path
-
-          formula = Path(sys.argv[1])
-          text = formula.read_text()
-          # Superenv filters the caller's PATH and CCACHE_* settings.
-          settings = {k: v for k, v in os.environ.items() if k.startswith("CCACHE_")}
-          settings.setdefault("CCACHE_COMPILERCHECK", "content")
-          lines = [f"    ENV[{json.dumps(k)}] = {json.dumps(v)}" for k, v in sorted(settings.items())]
-          # Resolve /tmp -> /private/tmp so CCACHE_BASEDIR matches Makefile's $(abspath .).
-          lines.append('    ENV["CCACHE_BASEDIR"] = buildpath.realpath.to_s')
-          text = text.replace("  def install\n", "  def install\n" + "\n".join(lines) + "\n", 1)
-          text = text.replace('      system "make", *args',
-                              f'      args << "SIFT_FAST_DEBUG=1"\n      args << "CC={sys.argv[2]} #{{ENV.fetch(\"CC\")}}"\n      system "make", "-j#{{ENV.make_jobs}}", *args', 1)
-          formula.write_text(text)
-          PYTHON
-          if [ "$FORMULA_CHANGED" = true ]; then
-            nice brew install local/ci/pg_sift
-            brew test local/ci/pg_sift
-            brew uninstall local/ci/pg_sift
-          fi
-          sed -i '' "s|^  head .*|  head \"file://$PWD\", using: :git, branch: \"macos-ci\"|" "$tap_formula"
-          nice brew install --HEAD local/ci/pg_sift
-          brew test local/ci/pg_sift
-
-      - name: Compiler cache statistics
-        if: ${{ !cancelled() }}
-        run: |
-          ccache -c >/dev/null || true
-          ccache -s
-      - uses: ./.github/actions/cache-save
-        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
-          prefix: ccache-macos-${{ runner.arch }}-
-
-      - name: Keep the logs of a failed run
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: pg_sift-test-logs-macos
-          path: |
-            /tmp/sc1*/logs
-            /tmp/sc1*/lane*/**/postgres.log
-            /tmp/sc1*/lane*/regress/*/regression.diffs
-          if-no-files-found: ignore
+    uses: ./.github/workflows/ci-macos.yml
+    with:
+      formula_file_changed: ${{ needs.changes.outputs.formula_file_changed }}
 
   # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries
   # that the compat shards restore. A pull request's token cannot delete caches
   caches:
-    needs: [lint, pg18-build, pg-includes, pg17-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
+    needs: [lint, rust, rust-arm, pg18-build, pg-includes, pg17-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -927,7 +852,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, pg18-build, pg18, pg-includes, static-analysis, pg17-build, pg17, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
+    needs: [changes, lint, rust, rust-arm, pg18-build, pg18, pg-includes, static-analysis, pg17-build, pg17, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2

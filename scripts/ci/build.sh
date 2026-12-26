@@ -5,6 +5,8 @@
 #
 #   scripts/ci/build.sh OUT FLAVOR...        FLAVOR: testing (the test library), release, hardened, asan (the test library with ASan+UBSan), sb8 (the 8-page flavour of scripts/run/scaling-gate.sh)
 #   scripts/ci/build.sh --check NAME         the result of a check the testing build ran (isa-baseline, tools-build), from the staged root SIFT_ROOT: the plan's jobs of that name
+#   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the SQLite and tools host) or scalar (embed without vector code)
+#   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...] and rust_arm=[...]
 #   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
 #
 # The flavors are built one after the other, each with SIFT_MAKE_JOBS workers (default four), in one copy of the tree at OUT/src (SIFT_SRC_DIR: a path that does not change from one run
@@ -37,6 +39,48 @@ fast_build_env() { # SRC: exports what makes a build quicker: a compiler cache k
 		export CCACHE_NOHASHDIR=1 CCACHE_BASEDIR=$1 CCACHE_COMPRESS=1 CCACHE_COMPRESSLEVEL=${CCACHE_COMPRESSLEVEL:-1} CCACHE_COMPILERCHECK=${CCACHE_COMPILERCHECK:-content} CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-500M}
 	fi
 	[[ -n ${SIFT_LTO:-} ]] || ! command -v ld.lld >/dev/null || export PG_LDFLAGS="${PG_LDFLAGS:-} -fuse-ld=lld"
+}
+
+rust_flavor() { # FLAVOR
+	local vars
+	case $1 in
+		embed) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed" ;;
+		scalar) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed SIMD=none" ;;
+		*) vars=$(flavor_env "$1") || return ;;
+	esac
+	# the includes of the root Makefile that decide the flags of the archive, without PostgreSQL
+	# shellcheck disable=SC2086  # the words of vars are assignments
+	env $vars make -C "$REPO" -f - <<-'EOF'
+		CC ?= cc
+		.DEFAULT_GOAL := rust-lib
+		.PHONY: rust-lib FORCE
+		rust-lib:
+		include src/areas.mk
+		SIFT_RUST_HOST_FEATURE ?= host-pg
+		include scripts/build/rust.mk
+		rust-lib: $(SIFT_RS_LIB)
+		FORCE:
+	EOF
+}
+
+# rust_matrix: BUILDS and ARM_BUILDS are the build legs of the run (x86, arm64); CASSERT, SANITIZERS, HARDENED, SQLITE and REPLICATION the jobs beside them
+rust_matrix() {
+	local x86=() arm=()
+	[[ ${BUILDS//'[]'/} == '' && ${CASSERT:-[]} == '[]' && ${SANITIZERS:-} != true ]] || x86+=(testing)
+	[[ ${BUILDS:-} != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=(release)
+	[[ ${BUILDS:-} != *'"sb8"'* ]] || x86+=(sb8)
+	[[ ${HARDENED:-} != true ]] || x86+=(hardened)
+	[[ ${BUILDS//'[]'/} == '' && ${SQLITE:-} != true ]] || x86+=(embed)
+	[[ ${SQLITE:-} != true ]] || x86+=(scalar)
+	[[ ${ARM_BUILDS:-[]} == '[]' ]] || arm+=(testing)
+	[[ ${ARM_BUILDS:-} != *'"release"'* ]] || arm+=(release)
+	printf 'rust=%s\nrust_arm=%s\n' "$(json ${x86[@]+"${x86[@]}"})" "$(json ${arm[@]+"${arm[@]}"})"
+}
+
+json() { # WORD...: a JSON array of the words
+	local q=() w IFS=,
+	for w; do q+=("\"$w\""); done
+	echo "[${q[*]-}]"
 }
 
 bundle_pgtools() { # OUT: bundle pg_config, pgxs.mk and pgxs/src/test (pg_regress, pg_isolation_regress, isolationtester, perl TAP modules) so thin test shards skip postgresql-server-dev
@@ -89,11 +133,20 @@ build_flavor() { # OUT FLAVOR
 		rm -rf "$out/tmp-$f"
 		return 1
 	fi
+	grep '^rust-build:' "$out/build-$f.log" || true
 	echo "ci-build: $f staged in $out/root-$name ($(du -sk "$out/root-$name" | cut -f1) kB, $((SECONDS - t0)) s)"
 }
 
 if [[ ${1:-} == --stage ]]; then
 	stage_flavor "$2" "$3"
+	exit 0
+fi
+if [[ ${1:-} == --rust ]]; then
+	rust_flavor "${2:?flavor}"
+	exit 0
+fi
+if [[ ${1:-} == --rust-matrix ]]; then
+	rust_matrix
 	exit 0
 fi
 if [[ ${1:-} == --check ]]; then
@@ -106,6 +159,10 @@ if [[ ${1:-} == --selftest ]]; then
 	flavor_env nonsense 2>/dev/null && { echo "selftest: an unknown flavor was accepted"; exit 1; }
 	{ echo "cc -c a.c"; echo "test/fuzz/fz.c:102:5: error: call to undeclared function 'sift_count'"; seq 1 200 | sed 's/^/noise /'; } >"$d/log"
 	[[ $(build_failure selftest "$d/log" | grep -c "call to undeclared function") == 1 ]] || { echo "selftest: the failure report lacks the compiler error that precedes 200 lines of noise"; exit 1; }
+	[[ $(BUILDS='[][]' CASSERT='[]' SANITIZERS=false HARDENED=false SQLITE=false REPLICATION=false ARM_BUILDS='[]' rust_matrix) == $'rust=[]\nrust_arm=[]' ]] ||
+		{ echo "selftest: a run that links no Rust library builds one"; exit 1; }
+	[[ $(BUILDS='[{"name":"testing"},{"name":"release"},{"name":"sb8"}]' HARDENED=true SQLITE=true ARM_BUILDS='[{"name":"testing"}]' rust_matrix) == \
+		$'rust=["testing","release","sb8","hardened","embed","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
 	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
 	if command -v ccache >/dev/null; then
 		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_COMPILERCHECK CCACHE_MAXSIZE; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR $CCACHE_COMPRESS $CCACHE_COMPRESSLEVEL $CCACHE_COMPILERCHECK $CCACHE_MAXSIZE") == '/src/tree 1 1 1 content 500M' ]] ||

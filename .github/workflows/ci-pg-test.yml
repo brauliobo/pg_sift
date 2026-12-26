@@ -104,6 +104,11 @@ jobs:
         id: needs
         run: scripts/ci.sh --needs >> "$GITHUB_OUTPUT"
 
+      - uses: ./.github/actions/rust-lib
+        if: ${{ steps.needs.outputs.toolchain == 'yes' }}
+        with:
+          artifacts: testing|embed
+
       # The compatibility tests build released libraries from their tags
       - name: History and tags
         if: ${{ steps.needs.outputs.history == 'yes' }}

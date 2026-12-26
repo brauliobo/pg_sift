@@ -25,8 +25,9 @@ ifeq ($(SIMD),none)
 endif
 
 # Keep CARGO_TARGET_DIR per SIFT_OUT so build flavors never clobber each other.
+# SIFT_RS_PREBUILT: a libsift_rs.a of this flavor built elsewhere, linked as it is: cargo does not run.
 SIFT_CARGO_TARGET := $(if $(SIFT_OUT),$(SIFT_OUT)/cargo,$(SIFT_RUST_DIR)/target)
-SIFT_RS_LIB := $(SIFT_CARGO_TARGET)/$(SIFT_CARGO_PROFILE)/libsift_rs.a
+SIFT_RS_LIB := $(or $(SIFT_RS_PREBUILT),$(SIFT_CARGO_TARGET)/$(SIFT_CARGO_PROFILE)/libsift_rs.a)
 SIFT_RS_FLAGS_STAMP := $(SIFT_CARGO_TARGET)/.rs-flags-$(SIFT_CARGO_PROFILE)
 
 # Lazy (=) so `make build-inputs` does not invoke $(CC) via SIFT_TARGET.
@@ -34,11 +35,12 @@ SIFT_RUSTFLAGS = --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))=. -C relocatio
 
 # Link-time flags on Linux keep libsift_rs.a and libgcc_eh.a hidden and avoid DT_NEEDED: libgcc_s.so.
 ifeq ($(shell uname -s),Linux)
-  SIFT_RS_LINK_FLAGS := -static-libgcc -Wl,--exclude-libs,libsift_rs.a -Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libgcc_eh.a
+  SIFT_RS_LINK_FLAGS := -static-libgcc -Wl,--exclude-libs,$(notdir $(SIFT_RS_LIB)) -Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libgcc_eh.a
 else
   SIFT_RS_LINK_FLAGS :=
 endif
 
+ifeq ($(SIFT_RS_PREBUILT),)
 SIFT_RS_SRCS := $(SIFT_RUST_DIR)/Cargo.toml $(SIFT_RUST_DIR)/Cargo.lock \
                 $(SIFT_RUST_DIR)/.cargo/config.toml \
                 $(wildcard $(SIFT_RUST_DIR)/crates/*/Cargo.toml \
@@ -64,3 +66,4 @@ $(SIFT_RS_LIB): $(SIFT_RS_SRCS) $(SIFT_RS_FLAGS_STAMP)
 		--profile $(SIFT_CARGO_PROFILE) \
 		--no-default-features \
 		--features "$(strip $(SIFT_CARGO_FEATURES))"
+endif

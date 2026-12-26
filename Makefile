@@ -99,6 +99,8 @@ endif
 # SIFT_HARDEN=pkg|init|1: opt-in compiler hardening (scripts/build/harden.mk, docs/SAFETY.md)
 include $(dir $(SIFT_MK))scripts/build/harden.mk
 SIFT_RUST_HOST_FEATURE := host-pg
+# SIFT_RS_LIB=FILE in the environment links that archive instead of running cargo; only this host reads it: the harnesses build other feature sets.
+SIFT_RS_PREBUILT := $(SIFT_RS_LIB)
 include $(dir $(SIFT_MK))scripts/build/rust.mk
 
 # make check only runs scripts/ci.sh, which builds and installs on its own; PGXS would

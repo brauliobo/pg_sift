@@ -73,6 +73,10 @@ jobs:
           key: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-${{ hashFiles('src/**', 'test/unit/**', 'test/common/**') }}
           restore-keys: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-
 
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: testing
+
       # vm.mmap_rnd_bits: the runner's address randomization is too wide for TSan's shadow memory
       - name: Unit tests under ${{ matrix.label }}
         run: |
@@ -138,6 +142,10 @@ jobs:
           key: ccache-asan-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh') }}
           restore-keys: |
             ccache-asan-pg18-${{ runner.arch }}-
+
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: testing
 
       - name: Stage the ASan+UBSan flavor
         env:
@@ -247,6 +255,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           zstd -dc "$RUNNER_TEMP/bin-archive/sift-bin.tar.zst" | tar -C "$RUNNER_TEMP/bin" -xf -
           echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-asan" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: testing
 
       - name: Leak set, fuzz harnesses and differential fuzzers on the sanitizer build
         run: scripts/ci.sh quick

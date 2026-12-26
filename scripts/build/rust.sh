@@ -2,7 +2,8 @@
 # The cargo build of libsift_rs.a (scripts/build/rust.mk), shared across worktrees: rust.sh ROOT LIB cargo ARGS...
 #   An entry is keyed by the content of ROOT/rust (every Rust input is under it), the toolchain, the flags and the cargo arguments, none of them naming ROOT: a tree
 #   any worktree already built is copied, not compiled. SIFT_RUST_CACHE=0 always runs cargo. SIFT_RUST_CACHE_DIR (~/.cache/sift-rust) holds at most
-#   SIFT_RUST_CACHE_MB (8192) MiB, the least recently used entries go first.
+#   SIFT_RUST_CACHE_MB (8192) MiB, the least recently used entries go first. SIFT_RUST_TOOLCHAIN=ID names the toolchain in the key instead of the versions of
+#   rustc and cargo: CI links one archive (a C ABI static library) into jobs whose own toolchain differs from the one that built it.
 #   In a git checkout with SIFT_OUT, the build directory records its owner and the stale build output beside it is pruned (scripts/build/tmpfs-reap.py --stale).
 #   rust.sh --selftest
 set -euo pipefail
@@ -10,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 key() {
 	{
-		(cd "$root/rust" && "${RUSTC:-rustc}" -vV && "$1" -V)
+		if [[ -n ${SIFT_RUST_TOOLCHAIN:-} ]]; then echo "$SIFT_RUST_TOOLCHAIN"; else (cd "$root/rust" && "${RUSTC:-rustc}" -vV && "$1" -V); fi
 		printf '%s\n' "$@"
 		env | grep -E '^(RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_INCREMENTAL|CARGO_PROFILE_|CARGO_BUILD_(RUSTFLAGS|TARGET)|RUSTC)' | LC_ALL=C sort || :
 		(cd "$root/rust" && find . -path ./target -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 "$here/sha256.sh")
@@ -67,15 +68,20 @@ build() {
 selftest() {
 	local t; t=$(mktemp -d); trap "rm -rf '$t'" EXIT
 	export SIFT_RUST_CACHE_DIR=$t/cache
-	unset SIFT_OUT SIFT_RUST_CACHE
+	unset SIFT_OUT SIFT_RUST_CACHE SIFT_RUST_TOOLCHAIN
 	printf '#!/bin/sh\n[ "$1" = -V ] && exec echo fake 1\necho run >>"%s/runs"\ncat "$2/rust/a.rs" >"$2/lib.a"\n' "$t" >"$t/cargo"
 	chmod +x "$t/cargo"
 	local wt
 	for wt in one two; do mkdir -p "$t/$wt/rust" && echo v1 >"$t/$wt/rust/a.rs"; "$0" "$t/$wt" "$t/$wt/lib.a" "$t/cargo" build "$t/$wt" >/dev/null; done
 	[[ $(wc -l <"$t/runs") -eq 1 && $(<"$t/two/lib.a") == v1 ]] || { echo "rust-build: an equal tree of another path was not served from the cache" >&2; return 1; }
+	export SIFT_RUST_TOOLCHAIN=pinned
+	"$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
+	cp "$t/cargo" "$t/cargo.first" && printf '#!/bin/sh\nexit 1\n' >"$t/cargo"
+	"$0" "$t/two" "$t/two/lib.a" "$t/cargo" build "$t/two" >/dev/null || { echo "rust-build: a pinned toolchain did not share the entry" >&2; return 1; }
+	mv "$t/cargo.first" "$t/cargo" && unset SIFT_RUST_TOOLCHAIN
 	echo v2 >"$t/two/rust/a.rs"
 	"$0" "$t/two" "$t/two/lib.a" "$t/cargo" build "$t/two" >/dev/null
-	[[ $(wc -l <"$t/runs") -eq 2 && $(<"$t/two/lib.a") == v2 ]] || { echo "rust-build: a changed source was served from the cache" >&2; return 1; }
+	[[ $(wc -l <"$t/runs") -eq 3 && $(<"$t/two/lib.a") == v2 ]] || { echo "rust-build: a changed source was served from the cache" >&2; return 1; }
 	echo v3 >"$t/one/rust/a.rs"
 	SIFT_RUST_CACHE_MB=0 "$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
 	[[ -z $(find "$t/cache" -name '*.a') ]] || { echo "rust-build: the cache was not trimmed to its size" >&2; return 1; }

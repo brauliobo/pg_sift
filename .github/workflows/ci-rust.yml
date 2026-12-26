@@ -1,0 +1,56 @@
+name: ci-rust
+
+# libsift_rs.a depends on no PostgreSQL: each flavor is built once for each architecture here (scripts/ci/build.sh --rust), and every job that links it downloads it (.github/actions/rust-lib).
+# A run that changes nothing under rust/ takes the archive of an earlier one from the cache.
+on:
+  workflow_call:
+    inputs:
+      arm:
+        type: boolean
+        required: true
+      flavors:
+        description: 'Flavors of scripts/ci/build.sh --rust, a JSON array'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  lib:
+    name: ${{ matrix.flavor }}
+    runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: ${{ fromJSON(inputs.flavors) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - id: rust
+        uses: ./.github/actions/rust-lib
+        with:
+          cache: ${{ matrix.flavor }}
+
+      - name: Build libsift_rs.a
+        run: scripts/ci/build.sh --rust ${{ matrix.flavor }}
+
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/sift-rust
+          key: ${{ steps.rust.outputs.key }}
+          prefix: ${{ steps.rust.outputs.prefix }}
+
+      - name: Compress the archive
+        run: zstd -T0 -3 -q "$SIFT_RUST_CACHE_DIR"/*.a
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sift-rs-${{ runner.arch }}-${{ matrix.flavor }}
+          path: ${{ env.SIFT_RUST_CACHE_DIR }}/*.a.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

@@ -1,0 +1,57 @@
+name: Rust library
+description: Links a libsift_rs.a built elsewhere instead of compiling it, through the archive cache of scripts/build/rust.sh. Archives of this run come from the `rust` jobs (ci-rust.yml), the one of an earlier run from the Actions cache.
+inputs:
+  artifacts:
+    description: Flavors of `scripts/ci/build.sh --rust` to download from this run, separated by |
+    required: false
+    default: ''
+  cache:
+    description: One flavor to restore from the cache of earlier runs
+    required: false
+    default: ''
+outputs:
+  key:
+    description: Key of the restored flavor
+    value: ${{ steps.key.outputs.key }}
+  prefix:
+    description: Prefix of the keys of the restored flavor
+    value: ${{ steps.key.outputs.prefix }}
+  cache-hit:
+    description: true when the cache held the flavor of these sources
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: printf '%s\n' CARGO_INCREMENTAL=0 SIFT_RUST_TOOLCHAIN=ci "SIFT_RUST_CACHE_DIR=$HOME/.cache/sift-rust" >>"$GITHUB_ENV"
+
+    - if: ${{ inputs.artifacts != '' }}
+      uses: actions/download-artifact@v7
+      with:
+        pattern: sift-rs-${{ runner.arch }}-@(${{ inputs.artifacts }})
+        path: ${{ env.SIFT_RUST_CACHE_DIR }}
+        merge-multiple: true
+
+    - if: ${{ inputs.artifacts != '' }}
+      shell: bash
+      run: |
+        shopt -s nullglob
+        for a in "$SIFT_RUST_CACHE_DIR"/*.a.zst; do zstd -dqf --rm "$a"; done
+
+    - id: key
+      if: ${{ inputs.cache != '' }}
+      shell: bash
+      env:
+        FLAVOR: ${{ inputs.cache }}
+        SOURCES: ${{ hashFiles('rust/**', 'src/areas.mk', 'scripts/build/rust.sh', 'scripts/build/rust.mk', 'scripts/ci/build.sh') }}
+      run: |
+        prefix="sift-rs-$FLAVOR-$RUNNER_OS-$RUNNER_ARCH-"
+        echo "prefix=$prefix" >>"$GITHUB_OUTPUT"
+        echo "key=$prefix$(rustc -vV | scripts/build/sha256.sh | cut -c1-12)-$SOURCES" >>"$GITHUB_OUTPUT"
+
+    - id: restore
+      if: ${{ inputs.cache != '' }}
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/.cache/sift-rust
+        key: ${{ steps.key.outputs.key }}

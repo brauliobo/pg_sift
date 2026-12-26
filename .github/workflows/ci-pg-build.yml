@@ -98,6 +98,11 @@ jobs:
             apt_archives_done
           fi
 
+      - uses: ./.github/actions/rust-lib
+        if: ${{ steps.postgres.outputs.available == 'true' }}
+        with:
+          artifacts: ${{ matrix.name == 'release' && 'release' || matrix.name == 'sb8' && 'sb8' || matrix.name == 'testing' && 'testing|embed' || 'testing' }}
+
       # a build whose lz4 or zstd header is missing stops with the error that names the switch (SIFT_NO_LZ4=1, SIFT_NO_ZSTD=1) and does not drop the codec
       - name: Codec probe
         if: ${{ steps.postgres.outputs.available == 'true' && inputs.pg == 18 && matrix.name == 'testing' }}

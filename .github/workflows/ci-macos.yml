@@ -1,0 +1,196 @@
+name: ci-macos
+
+# Homebrew on macOS arm64, the one place that is not Linux: the test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that
+# need GNU tools or /proc stay on Linux) while `make check` under the stock /bin/bash 3.2 must stop with a message instead of exiting 0, and then the formula of this checkout builds and passes
+# its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet). Running tests first and cleaning PG 17's staged files before `brew install` avoids polluting the formula
+# build and lets both share one runner and warm ccache (a 2-job matrix queues a second macos-15 runner that GitHub cancels). It runs where scripts/ci/areas.tsv says (gh:macos: the build, the
+# harness and Formula/ are `.`, so a core or harness change and a dispatch), never on a pull request that touches only sources or docs. Hosted macOS minutes are free for a public repository
+# (10x the Linux rate for a private one), hence the time limit.
+on:
+  workflow_call:
+    inputs:
+      formula_file_changed:
+        description: 'true when the diff changes Formula/pg_sift.rb'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  SIFT_PUBLIC_TREE: ${{ github.event.repository.private == false }}
+
+jobs:
+  macos:
+    name: macOS arm64 (Homebrew)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_MAKE_JOBS: 4
+      CCACHE_NOHASHDIR: 1
+      CCACHE_COMPRESS: 1
+      CCACHE_COMPRESSLEVEL: 6
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: time_macros,include_file_mtime,pch_defines,file_macro
+      CCACHE_MAXSIZE: 600M
+    steps:
+      # needs the whole history and the tags to build older releases (v3.2.x)
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install bash 5 and PostgreSQL
+        run: |
+          brew install bash postgresql@17 postgresql@18 lz4 zstd coreutils gnu-tar ccache
+          mkdir -p "$RUNNER_TEMP/gnu-timeout"
+          ln -s "$(brew --prefix coreutils)/bin/gtimeout" "$RUNNER_TEMP/gnu-timeout/timeout"
+
+      # The two server majors have separate compiler entries in the same cache.
+      - name: Directory of the compiler cache
+        run: echo "CCACHE_DIR=$(brew --cache)/ccache-sift" >> "$GITHUB_ENV"
+
+      - name: Cache the compiler
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-macos-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'Formula/pg_sift.rb', 'scripts/ci/build.sh', '.github/workflows/ci-macos.yml') }}
+          restore-keys: |
+            ccache-macos-${{ runner.arch }}-
+
+      - id: rust
+        uses: ./.github/actions/rust-lib
+        with:
+          cache: testing
+
+      - name: Cache the older releases
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cache/sift/old-lib/*/*/root
+            ~/.cache/sift/old-lib/pg-upgrade
+          key: old-lib-macos-${{ runner.arch }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh') }}
+          restore-keys: old-lib-macos-${{ runner.arch }}-
+
+      # the report this job answers: no brew bash on PATH, so `env bash` is /bin/bash 3.2
+      - name: make check under the stock bash 3.2 fails with a message
+        run: |
+          /bin/bash --version | head -1
+          if out=$(env PATH=/usr/bin:/bin:/usr/sbin:/sbin PG_CONFIG="$(brew --prefix postgresql@18)/bin/pg_config" make check 2>&1); then
+            echo "$out"; echo "make check exited 0 under bash 3.2"; exit 1
+          fi
+          echo "$out"
+          grep -q 'needs bash 4+' <<<"$out"
+
+      # the BSD tools and the clang of macOS: the portability reports of `make check` were these (paste, stat, wc, seq, the module suffix). The checks that give the same answer on every system run in the
+      # `lint` job of Linux (scripts/lint.sh --macos is the subset that does not)
+      - name: lint (--macos)
+        run: |
+          PATH="$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"; export PATH
+          scripts/lint.sh --macos
+
+      - name: make check (regression tests, the tests that tripped on macOS) under brew bash 5
+        env:
+          SIFT_CI_TMP: /tmp/sc18
+          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
+          SIFT_CI_NO_HARNESS: 1
+        run: |
+          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"
+          export PATH
+          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg18"
+          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg18" testing
+          SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
+
+      # PostgreSQL 17 installs the staged testing library into the runner's server directories; remove those files afterwards so `brew install` links cleanly.
+      - name: make check (the same tests) on PostgreSQL 17
+        env:
+          SIFT_CI_TMP: /tmp/sc17
+          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate))$'
+          SIFT_CI_NO_HARNESS: 1
+        run: |
+          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
+          export PATH
+          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg17"
+          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg17" testing
+          SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
+            SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
+          (cd "$RUNNER_TEMP/bin-pg17/root-testing" && find . -path ./.checks -prune -o \( -type f -o -type l \) ! -path ./.flavor -print) | while IFS= read -r f; do rm -f "/${f#./}"; done
+
+      # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula,
+      # `brew style` and `brew audit --strict --online` run only when the diff changes Formula/pg_sift.rb; the HEAD formula is installed
+      # and tested from this checkout on every push with SIFT_FAST_DEBUG=1 and a realpath CCACHE_BASEDIR so ccache hits across runs.
+      - name: Formula (brew style, brew audit, brew install, brew test)
+        env:
+          FORMULA_CHANGED: ${{ inputs.formula_file_changed }}
+        run: |
+          git branch -f macos-ci HEAD
+          brew tap-new --no-git local/ci
+          # Homebrew refuses to load a formula from a tap it was not told to trust (brew audit and brew install fail with "untrusted tap")
+          brew trust local/ci
+          tap_formula="$(brew --repository local/ci)/Formula/pg_sift.rb"
+          mkdir -p "$(dirname "$tap_formula")"
+          cp Formula/pg_sift.rb "$tap_formula"
+          if [ "$FORMULA_CHANGED" = true ]; then
+            brew style local/ci/pg_sift
+            brew audit --strict --online local/ci/pg_sift
+          fi
+          python3 - "$tap_formula" "$(brew --prefix ccache)/bin/ccache" <<'PYTHON'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          formula = Path(sys.argv[1])
+          text = formula.read_text()
+          # Superenv filters the caller's PATH and CCACHE_* settings.
+          settings = {k: v for k, v in os.environ.items() if k.startswith("CCACHE_")}
+          settings.setdefault("CCACHE_COMPILERCHECK", "content")
+          lines = [f"    ENV[{json.dumps(k)}] = {json.dumps(v)}" for k, v in sorted(settings.items())]
+          # Resolve /tmp -> /private/tmp so CCACHE_BASEDIR matches Makefile's $(abspath .).
+          lines.append('    ENV["CCACHE_BASEDIR"] = buildpath.realpath.to_s')
+          text = text.replace("  def install\n", "  def install\n" + "\n".join(lines) + "\n", 1)
+          text = text.replace('      system "make", *args',
+                              f'      args << "SIFT_FAST_DEBUG=1"\n      args << "CC={sys.argv[2]} #{{ENV.fetch(\"CC\")}}"\n      system "make", "-j#{{ENV.make_jobs}}", *args', 1)
+          formula.write_text(text)
+          PYTHON
+          if [ "$FORMULA_CHANGED" = true ]; then
+            nice brew install local/ci/pg_sift
+            brew test local/ci/pg_sift
+            brew uninstall local/ci/pg_sift
+          fi
+          sed -i '' "s|^  head .*|  head \"file://$PWD\", using: :git, branch: \"macos-ci\"|" "$tap_formula"
+          nice brew install --HEAD local/ci/pg_sift
+          brew test local/ci/pg_sift
+
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: |
+          ccache -c >/dev/null || true
+          ccache -s
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          prefix: ccache-macos-${{ runner.arch }}-
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/sift-rust
+          key: ${{ steps.rust.outputs.key }}
+          prefix: ${{ steps.rust.outputs.prefix }}
+
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pg_sift-test-logs-macos
+          path: |
+            /tmp/sc1*/logs
+            /tmp/sc1*/lane*/**/postgres.log
+            /tmp/sc1*/lane*/regress/*/regression.diffs
+          if-no-files-found: ignore
