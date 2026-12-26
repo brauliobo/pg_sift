@@ -1,5 +1,5 @@
 //! Rust-owned pack batch commit, page/granule census, and maint SQL helpers
-//! (replaces `op 54`, `op 69`, and heavy C orchestration in `f2_root_pg_ext.c`).
+//! (replaces `op 54`, `op 69`, and heavy C orchestration in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

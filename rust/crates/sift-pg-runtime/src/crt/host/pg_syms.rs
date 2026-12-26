@@ -324,7 +324,7 @@ unsafe extern "C" {
     );
     pub(crate) fn sift_r3_pg_rel_info_hook_sync(end: bool);
 
-    // ---- Globals owned in `core_rt_pg.c` / `core_rt_pg_ext.c` ----
+    // ---- Globals owned in `core_rt_pg.c` / `core_rt_pg_sql.c` ----
     pub(crate) static mut sift_backend_cache_kb: c_int;
     pub(crate) static mut sift_new_format_journal: bool;
     pub(crate) static mut sift_log_min_duration: c_int;

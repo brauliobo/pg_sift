@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 global-order walk host, `sift_cpg_gord_op`,
-//! Top-N source, and `f1_order_ops` callbacks (`src/host_pg/f1_leaf_a2.c` op 2/3).
+//! Top-N source, and `f1_order_ops` callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

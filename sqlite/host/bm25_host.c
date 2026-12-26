@@ -4,5 +4,5 @@
  */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-value"
-#include "host_pg/bm25_pg_b.c"
+#include "host_pg/bm25_pg_runtime.c"
 #pragma GCC diagnostic pop

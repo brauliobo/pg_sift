@@ -1,5 +1,5 @@
 //! Ordered/address path generation, rel-info planner hooks, and public C planner
-//! entrypoints for Format 1 AM scan (`src/host_pg/f1_leaf_a1.c` op 1 + `f1_leaf_a3.c`).
+//! entrypoints for Format 1 AM scan (`src/host_pg/f1_pg_index_scan.c` op 1 + `f1_pg_root_hooks.c`).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -37,7 +37,7 @@ use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 
 unsafe fn column_not_null(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let mut r = SiftF1APgReq::sub(i32::from(attno)).u(0, relid).b(3, true);
-    // SAFETY: probes PG `ATTNUM` syscache via `f1_leaf_a3.c` op 3.
+    // SAFETY: probes PG `ATTNUM` syscache via `f1_pg_root_hooks.c` op 3.
     unsafe { call3(3, &mut r)? };
     Ok(r.b[1] && r.b[2])
 }

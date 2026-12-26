@@ -353,7 +353,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_f2_epoch_stats(
     }
 }
 
-// ---- Tier filecache & quota DSM helpers (moved from `core_rt_pg_ext.c`) ----
+// ---- Tier filecache & quota DSM helpers (moved from `core_rt_pg_sql.c`) ----
 
 #[repr(C)]
 struct CFcShardHost {

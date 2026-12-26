@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded scan begin, index-tuple emission, and public C AM-scan
-//! entrypoints for Format 1 (`src/host_pg/f1_leaf_a1.c` op 0 + `f1_leaf_a3.c`).
+//! entrypoints for Format 1 (`src/host_pg/f1_pg_index_scan.c` op 0 + `f1_pg_root_hooks.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -532,7 +532,7 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
 #[inline]
 unsafe fn bms_member(bms: *mut c_void, x: i32) -> bool {
     let mut r = SiftF1APgReq::sub(3).i(1, 1).i(2, 5).p(0, bms).i(3, x);
-    // SAFETY: calls `bms_is_member` via `f1_leaf_a1.c`.
+    // SAFETY: calls `bms_is_member` via `f1_pg_index_scan.c`.
     unsafe { call1_infallible(1, &mut r) };
     r.b[0]
 }

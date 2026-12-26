@@ -1,4 +1,4 @@
-//! Rust handlers for slimmed `agg_plan_pg_e.c` ops `400..=406`
+//! Rust handlers for slimmed `agg_plan_pg_executor.c` ops `400..=406`
 //! (`recfn`, `unnest_exec`, `pg_exec`, `scope_exec`, `join_exec`).
 
 use crate::hooks::sift_agg_group_update_cells;

@@ -1,6 +1,6 @@
 //! Shared POD call frame and `SIFT_HOST_TRY` dispatcher bridges for the three
 //! thin Format 2 host C leaf files (`f2_journal_tail_pg.c`, `f2_root_pg.c`,
-//! `f2_root_pg_ext.c`).
+//! `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 TID/key/text filtering and `f1_jsonb_ops`
-//! vtable callbacks (`src/host_pg/f1_leaf_a2.c` op 2/3).
+//! vtable callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
 use crate::engine::cube_abi::with_f1_rel;
 use core::ffi::{c_char, c_int, c_void};
@@ -162,7 +162,7 @@ unsafe fn src_filter_key_impl(
         let mut given = vec![0u64; nw + 8];
         unsafe { ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw) };
         let k0 = unsafe { list_nth_ptr(l.path, 0) };
-        // `linitial(l->path)` is PG `String *`; get text datum via `f1_leaf_a3.c`? No, `String` is `{ NodeTag (4), pad (4), char *sval (8) }`:
+        // `linitial(l->path)` is PG `String *`; get text datum via `f1_pg_root_hooks.c`? No, `String` is `{ NodeTag (4), pad (4), char *sval (8) }`:
         let sval = unsafe { *(k0.cast::<*const c_char>().add(1)) };
         let slen = unsafe { core::ffi::CStr::from_ptr(sval).to_bytes().len() as u32 };
         let mut rk = SiftF1APgReq::sub(2)

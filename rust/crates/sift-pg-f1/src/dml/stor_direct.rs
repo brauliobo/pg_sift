@@ -1,6 +1,6 @@
 //! Direct Rust dispatch for Format 1 storage/column/reader/segment `sift_rs_*`
 //! functions already living inside `sift-ffi`, eliminating ~190 lines of C bounce
-//! wrappers in `src/host_pg/table_f1_pg_ext.c`.
+//! wrappers in `src/host_pg/table_f1_pg_slots.c`.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

@@ -19,9 +19,9 @@ ROOT = os.getcwd()
 CONST = {'INT_MAX': 2147483647, 'INT_MIN': -2147483648, 'MAX_KILOBYTES': 2147483647, 'true': 1, 'false': 0}
 KIND_AM = {'maint_relopt_kind': ('sift', 'sift_col', 'sift_proj', 'sift_preagg', 'sift_scope'), 'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'derived_relopt_kind': ('sift_proj', 'sift_preagg', 'sift_scope'), 'proj_relopt_kind': 'sift_proj', 'preagg_relopt_kind': 'sift_preagg', 'scope_relopt_kind': 'sift_scope', 'stub_relopt_kind': None}
 FILE_KIND_AM = {
-    ('host_pg/f2_pdl_pg_a.c', 'kind'): 'sift_preagg',
-    ('host_pg/f2_pdl_pg_a.c', 'k'): ('sift_proj', 'sift_preagg', 'sift_scope'),
-    ('host_pg/f2_scope_pg_a.c', 'kind'): 'sift_scope',
+    ('host_pg/f2_pdl_pg_access.c', 'kind'): 'sift_preagg',
+    ('host_pg/f2_pdl_pg_access.c', 'k'): ('sift_proj', 'sift_preagg', 'sift_scope'),
+    ('host_pg/f2_scope_pg_access.c', 'kind'): 'sift_scope',
     ('host_pg/f2_storage_leaf_pg.c', 'kind'): 'sift_proj',
     ('core_entry_pg_ops_ext.rs', 'k'): 'sift',
     ('entry_pg_ops_ext.rs', 'k'): 'sift',
@@ -274,7 +274,7 @@ def collect(srcs):
     col_rs = texts.get(col_rs_path, '')
     if col_rs:
         col_enum_map = {}
-        meta_path = next((p for p in ('host_pg/col_misc_pg_a.c', 'host_pg/col_am_meta.c', 'col/am/meta_pg.c') if p in texts), 'col/am/meta_pg.c')
+        meta_path = next((p for p in ('host_pg/col_misc_pg_access.c', 'host_pg/col_am_meta.c', 'col/am/meta_pg.c') if p in texts), 'col/am/meta_pg.c')
         meta_c = texts.get(meta_path, '')
         for m in re.finditer(r'case\s+(\d+)\s*:\s*add_enum_reloption\(([^;]+)\);', meta_c):
             ea = split_args(m.group(2))
@@ -356,11 +356,11 @@ def collect(srcs):
     for p, text in texts.items():
         for m in re.finditer(r'relopt_parse_elt\s+\w*tab\[\]\s*=\s*\{(.*?)\};', text, re.S):
             am = {
-                'col/am/meta_pg.c': 'sift_col', 'host_pg/col_am_meta.c': 'sift_col', 'host_pg/col_misc_pg_a.c': 'sift_col',
+                'col/am/meta_pg.c': 'sift_col', 'host_pg/col_am_meta.c': 'sift_col', 'host_pg/col_misc_pg_access.c': 'sift_col',
                 'core/handler.c': 'sift', 'host_pg/core_entry_pg.c': 'sift',
                 'col/f2/proj/am.c': 'sift_proj', 'host_pg/f2_storage_leaf_pg.c': 'sift_proj',
-                'col/f2/preagg/am.c': 'sift_preagg', 'host_pg/f2_pdl_pg_a.c': 'sift_preagg',
-                'col/f2/scope/am.c': 'sift_scope', 'host_pg/f2_scope_pg_a.c': 'sift_scope',
+                'col/f2/preagg/am.c': 'sift_preagg', 'host_pg/f2_pdl_pg_access.c': 'sift_preagg',
+                'col/f2/scope/am.c': 'sift_scope', 'host_pg/f2_scope_pg_access.c': 'sift_scope',
             }.get(p)
             for e in re.findall(r'\{\s*"\w+"[^{}]*\}', m.group(1)):
                 if e.count('offsetof(') > 1:

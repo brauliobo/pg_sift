@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded PG leaf adapters and public C AM-scan entrypoints for
-//! Format 1 (`src/host_pg/f1_leaf_a1.c` op 0 + `f1_leaf_a3.c`).
+//! Format 1 (`src/host_pg/f1_pg_index_scan.c` op 0 + `f1_pg_root_hooks.c`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -67,7 +67,7 @@ pub(super) unsafe fn scan_fields(
     bool,
 ) {
     let mut r = SiftF1APgReq::sub(1).i(1, 1).p(0, scan.cast_mut());
-    // SAFETY: reads `IndexScanDesc` fields via `f1_leaf_a1.c`.
+    // SAFETY: reads `IndexScanDesc` fields via `f1_pg_index_scan.c`.
     unsafe { call1_infallible(0, &mut r) };
     (
         r.p[1].cast(),
@@ -92,7 +92,7 @@ pub(super) unsafe fn tdesc_attr(
         .p(0, desc.cast_mut())
         .i(2, att_idx)
         .u64v(0, align_off as u64);
-    // SAFETY: reads `TupleDescAttr(desc, att_idx)` via `f1_leaf_a1.c`.
+    // SAFETY: reads `TupleDescAttr(desc, att_idx)` via `f1_pg_index_scan.c`.
     unsafe { call1_infallible(0, &mut r) };
     (r.u32s[0], r.i32s[3], r.b[0], r.u64s[1] as usize)
 }
@@ -183,7 +183,7 @@ pub(super) unsafe fn col_rel_scan_info(
     SiftError,
 > {
     let mut r = SiftF1APgReq::sub(4).p(0, index);
-    // SAFETY: calls `sift_col_rel` under `SIFT_HOST_TRY` in `f1_leaf_a3.c`.
+    // SAFETY: calls `sift_col_rel` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
     unsafe { call3(5, &mut r)? };
     Ok((
         r.p[1].cast(),
@@ -420,7 +420,7 @@ pub(crate) unsafe fn r3_d_ord_heap_key_pg_try(
 
 pub(crate) unsafe fn r3_d_ord_work_mem_kb() -> usize {
     let mut r = SiftF1APgReq::sub(0).i(1, 5);
-    // SAFETY: reads `work_mem` GUC via `f1_leaf_a1.c`.
+    // SAFETY: reads `work_mem` GUC via `f1_pg_index_scan.c`.
     unsafe { call1_infallible(0, &mut r) };
     r.u64s[0] as usize
 }

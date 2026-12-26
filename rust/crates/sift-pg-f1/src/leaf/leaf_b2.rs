@@ -54,7 +54,7 @@ pub(crate) unsafe fn b2_q(op: u32, c: &mut CpgCall) -> u64 {
     unsafe { sift_f1b2_q(op, c) }
 }
 
-/// Central void C->Rust callback dispatcher for `f1_leaf_b2.c`.
+/// Central void C->Rust callback dispatcher for `f1_pg_maint.c`.
 ///
 /// # Safety
 /// Invoked from C callbacks with valid handles for each `id`.
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
     }
 }
 
-/// Central u64-returning C->Rust callback dispatcher for `f1_leaf_b2.c`.
+/// Central u64-returning C->Rust callback dispatcher for `f1_pg_maint.c`.
 ///
 /// # Safety
 /// Invoked from C callbacks with valid handles for each `id`.

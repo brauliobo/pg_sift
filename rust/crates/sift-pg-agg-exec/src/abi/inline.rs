@@ -130,7 +130,7 @@ pub unsafe fn sift_tupdesc_finalize(td: *mut c_void) {
 
 #[inline]
 pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
-    // SAFETY: calls `f2_agg_pg_leaf_a.c`'s `sift_f2e_pg_collate_is_c` under `c_try`.
+    // SAFETY: calls `f2_agg_pg_primitives.c`'s `sift_f2e_pg_collate_is_c` under `c_try`.
     unsafe {
         pwt_pg_entry(|| {
             crate::abi::pg_leaves::c_try(|| {
@@ -142,7 +142,7 @@ pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
 
 #[inline]
 pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
-    // SAFETY: calls `f2_agg_pg_leaf_a.c`'s `sift_f2e_pg_collation_deterministic` under `host_try`.
+    // SAFETY: calls `f2_agg_pg_primitives.c`'s `sift_f2e_pg_collation_deterministic` under `host_try`.
     unsafe {
         pwt_pg_entry(|| {
             let mut ok = false;

@@ -1,5 +1,5 @@
 //! Rust-owned parallel scan streaming, plan building, and morsel orchestration
-//! (replaces `par_*`, `MorselCx`, and `op 90..98` in `f2_root_pg_ext.c`).
+//! (replaces `par_*`, `MorselCx`, and `op 90..98` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};

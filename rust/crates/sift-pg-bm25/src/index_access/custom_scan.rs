@@ -601,7 +601,7 @@ unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
     out
 }
 
-/* ---- C-ABI entrypoints called by CustomExecMethods in bm25_pg_a.c ---- */
+/* ---- C-ABI entrypoints called by CustomExecMethods in bm25_pg_query.c ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(

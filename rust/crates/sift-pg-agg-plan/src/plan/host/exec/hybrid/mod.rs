@@ -1,4 +1,4 @@
-//! Rust handlers for slimmed `agg_plan_pg_e.c` op `408 sub 4` (`ApHybShell` exec leaves).
+//! Rust handlers for slimmed `agg_plan_pg_executor.c` op `408 sub 4` (`ApHybShell` exec leaves).
 
 pub use crate::hooks::key_value;
 #[cfg(feature = "host-pg")]

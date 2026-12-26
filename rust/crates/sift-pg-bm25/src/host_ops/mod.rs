@@ -1,4 +1,4 @@
-//! Portable Rust wrappers over `sift_bm25_host_op` (`src/host_pg/bm25_pg_b.c`),
+//! Portable Rust wrappers over `sift_bm25_host_op` (`src/host_pg/bm25_pg_runtime.c`),
 //! replacing the former 240+ individual C leaf functions across `bm25_host*.c`.
 
 pub mod eval_ops;
@@ -17,7 +17,7 @@ use sift_bm25::SIFT_MAX_TERM_BYTES;
 use crate::SiftTermInfo;
 use crate::host::set_err;
 
-/// C-ABI call frame matching `Bm25HostCall` in `src/host_pg/bm25_pg_b.c`.
+/// C-ABI call frame matching `Bm25HostCall` in `src/host_pg/bm25_pg_runtime.c`.
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct Bm25HostCall {

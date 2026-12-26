@@ -1,6 +1,6 @@
 //! Extended fast-path Rust handlers for shared slot/tuple/SRF/validation/index-build/
 //! tuplesort/truncate ops, eliminating duplicate and boilerplate C switch cases from
-//! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_ext.c`.
+//! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_slots.c`.
 
 use crate::host::MemoryContextGetParent;
 use core::ffi::{c_char, c_int, c_void};

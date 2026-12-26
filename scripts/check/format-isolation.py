@@ -29,9 +29,9 @@ DISPATCH = {
     "col/am/am.c", "col/am/rel.c", "col/am/sql_dispatch.c", "col/am/track.c",
     "col/am/conn_route.c", "col/am/options.c", "col/am/options_read.c", "col/am/options_test.c",
     "col/am/pg_bridge.c", "col/am/meta_pg.c", "col/am/meta_pg_ext.c", "col/am/router_pg.c", "col/am/router_pg_ext.c", "col/am/tbc_host.c",
-    "host_pg/col_misc_pg_a.c", "host_pg/table_am_pg.c", "host_pg/table_util_pg.c",
+    "host_pg/col_misc_pg_access.c", "host_pg/table_am_pg.c", "host_pg/table_util_pg.c",
     "core/meta_peek.c", "core/handler.c", "core/handler_test.c", "core/limits.c",
-    "host_pg/core_rt_pg.c", "host_pg/core_rt_pg_ext.c",
+    "host_pg/core_rt_pg.c", "host_pg/core_rt_pg_sql.c",
 }
 BANNED_ZONES = {
     "f2": ("f1", "dir_substrate"),

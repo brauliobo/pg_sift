@@ -1,5 +1,5 @@
 //! Spill pricing, key sampling, open-unit spillover, and scope reporting for
-//! Format 1 index build (`src/host_pg/f1_leaf_a1.c` op 2).
+//! Format 1 index build (`src/host_pg/f1_pg_index_scan.c` op 2).
 
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;

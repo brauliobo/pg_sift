@@ -639,7 +639,7 @@ fn matchsel_impl(fcinfo: *mut c_void) -> Result<f64, SiftError> {
     Ok(sel.clamp(0.0, 1.0))
 }
 
-/* ---- C-ABI entrypoints called by bm25_pg_a.c trampolines ---- */
+/* ---- C-ABI entrypoints called by bm25_pg_query.c trampolines ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_parse_query(

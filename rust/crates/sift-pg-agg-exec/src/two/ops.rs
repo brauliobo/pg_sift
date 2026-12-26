@@ -1,5 +1,5 @@
 //! Direct Rust-to-Rust and `c_try`-guarded PG-exported implementations of
-//! `sift_tgv_two_op` plan & light exec sub-ops, reducing `src/host_pg/agg_exec_pg_e.c`.
+//! `sift_tgv_two_op` plan & light exec sub-ops, reducing `src/host_pg/agg_exec_pg_two_level.c`.
 
 use crate::abi::entry::{
     sift_two_fold_cell, sift_two_fold_finish, sift_two_hash_new, sift_two_hash_next,

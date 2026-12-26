@@ -1,4 +1,4 @@
-//! `sift_cpg_gord_op` dispatcher and rows-fold / head-sink helpers (`f1_leaf_a2.c` op 2/3).
+//! `sift_cpg_gord_op` dispatcher and rows-fold / head-sink helpers (`f1_pg_parallel_build.c` op 2/3).
 
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -471,7 +471,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_gord_op(
                         if !ok {
                             break;
                         }
-                        // Read `keys[i].sk_strategy` via `f1_leaf_a1.c`? No, `ScanKeyData` has `sk_strategy` at fixed offset 8 (int, i16, u16)!
+                        // Read `keys[i].sk_strategy` via `f1_pg_index_scan.c`? No, `ScanKeyData` has `sk_strategy` at fixed offset 8 (int, i16, u16)!
                         // Wait: `sk_flags: int32 (0..4), sk_attno: i16 (4..6), sk_strategy: u16 (6..8)`!
                         let strat =
                             unsafe { *(keys.cast::<u8>().add(i as usize * 72 + 6).cast::<u16>()) }

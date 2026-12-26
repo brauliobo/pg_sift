@@ -1,5 +1,5 @@
 //! Rust-owned slab-range check and point-locate retry/range loop
-//! (replaces `op 114` and `op 115` in `f2_root_pg_ext.c`).
+//! (replaces `op 114` and `op 115` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;

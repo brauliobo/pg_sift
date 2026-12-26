@@ -2,7 +2,7 @@
 //!
 //! Owns the DSM-backed SHM tables (`tid_table`, `epochs_tbl`, `lease_tbl`,
 //! `dyn_ctrl`, `admit_ledger`, `par_lease`) and routes SQL/Store/Qual/Par/FC
-//! queries to direct PG symbols or `sift_crt_leaf_query` (`core_rt_pg_ext.c`).
+//! queries to direct PG symbols or `sift_crt_leaf_query` (`core_rt_pg_sql.c`).
 
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};

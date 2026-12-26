@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 LATERAL unnest state, column mapping,
-//! trampolines, and `sift_cpg_un_op` dispatch (`src/host_pg/f1_leaf_a2.c` op 2/3).
+//! trampolines, and `sift_cpg_un_op` dispatch (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;

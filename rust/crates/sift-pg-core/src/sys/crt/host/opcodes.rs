@@ -3,7 +3,7 @@
 // =========================================================================
 // Flat Throwing PG Leaf Opcodes (`sift_crt_leaf_op`)
 // Part 1 (`core_rt_pg.c`): 1..199
-// Part 2 (`core_rt_pg_ext.c`): 200..399
+// Part 2 (`core_rt_pg_sql.c`): 200..399
 // =========================================================================
 
 // ---- Band 1..29: Core alloc / MemoryContext / Cache / Progress / Explain ----
@@ -163,7 +163,7 @@ pub const OP_OPS_FORGET_DEL: u32 = 160;
 pub const OP_OPS_OBJ_ACCESS: u32 = 161;
 pub const OP_INIT_SUBSYS: u32 = 162;
 
-// ---- Part 2 (`core_rt_pg_ext.c`, >= 200) ----
+// ---- Part 2 (`core_rt_pg_sql.c`, >= 200) ----
 pub const OP_EXT_BASE: u32 = 200;
 
 // SQL Misc (200..229)
@@ -265,7 +265,7 @@ pub const OP_HYB_SINK_CALL: u32 = 336;
 // =========================================================================
 // Flat Non-Throwing PG Leaf Queries (`sift_crt_leaf_query`)
 // Part 1 (`core_rt_pg.c`): 1..199
-// Part 2 (`core_rt_pg_ext.c`): 200..399
+// Part 2 (`core_rt_pg_sql.c`): 200..399
 // =========================================================================
 
 // ---- Band 1..39: MemoryContext, Cache, Progress, Bounds, Explain ----
@@ -461,7 +461,7 @@ pub const Q_REL_KIND_AND_NAME: u32 = 188;
 pub const Q_HEAP_OF_REL: u32 = 189;
 pub const Q_TEST_PLAN_WORK_STR: u32 = 190;
 
-// ---- Part 2 (`core_rt_pg_ext.c`, >= 200) ----
+// ---- Part 2 (`core_rt_pg_sql.c`, >= 200) ----
 pub const Q_EXT_BASE: u32 = 200;
 
 // SHM & Budget (200..255)

@@ -141,7 +141,7 @@ unsafe fn rollup_remember_done(
     SiftStatus::Ok
 }
 
-/// Central void C->Rust callback trampoline for `f1_leaf_b3.c`.
+/// Central void C->Rust callback trampoline for `f1_pg_reader.c`.
 ///
 /// # Safety
 /// Invoked from C callbacks with valid handles for each `id`.
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
     }
 }
 
-/// Central u64-returning C->Rust callback trampoline for `f1_leaf_b3.c`.
+/// Central u64-returning C->Rust callback trampoline for `f1_pg_reader.c`.
 ///
 /// # Safety
 /// Invoked from C callbacks with valid handles for each `id`.

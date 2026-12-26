@@ -1,6 +1,6 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 index choices derivation ops, same-layout
 //! advisory, `sift_col_index_choices`, `sift_help`, and build peak memory tracking
-//! (`src/host_pg/f1_leaf_a2.c` op 0 + `f1_leaf_a3.c`).
+//! (`src/host_pg/f1_pg_parallel_build.c` op 0 + `f1_pg_root_hooks.c`).
 
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -58,7 +58,7 @@ unsafe fn ch_str_op(
         .p(0, p0)
         .p(2, p2)
         .u(0, u0);
-    // SAFETY: invokes `f1_leaf_a2.c` op 0, k=1, m=0 string helper.
+    // SAFETY: invokes `f1_pg_parallel_build.c` op 0, k=1, m=0 string helper.
     unsafe { f1a2_try(0, &mut r)? };
     Ok(r.p[1].cast())
 }
@@ -112,7 +112,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_leaf_name(
     def: *const SiftColDef,
 ) -> *const c_char {
     let mut r = SiftF1APgReq::sub(6).p(0, idx).p(2, def.cast_mut().cast());
-    // SAFETY: calls `sift_col_leaf_name` via `f1_leaf_a3.c` op 2, k=6.
+    // SAFETY: calls `sift_col_leaf_name` via `f1_pg_root_hooks.c` op 2, k=6.
     unsafe { call3_infallible(2, &mut r) };
     r.p[1].cast()
 }
@@ -151,7 +151,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_help_row(
         .p(0, rsi)
         .p(1, cells.cast_mut().cast())
         .i(2, n);
-    // SAFETY: calls `tuplestore_putvalues` via `f1_leaf_a2.c` op 0, k=1, m=3.
+    // SAFETY: calls `tuplestore_putvalues` via `f1_pg_parallel_build.c` op 0, k=1, m=3.
     let _ = unsafe { f1a2_try(0, &mut r) };
 }
 
@@ -630,10 +630,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_op(
                     row.doc,
                 ];
                 let mut rrsi = SiftF1APgReq::sub(0).p(0, fc).b(5, false);
-                // Read resultinfo via `f1_leaf_a2.c` op 1, k=1? Wait: `sift_cpg_ch_op(18)` already initialized SRF,
-                // let's read `fcinfo->resultinfo` by calling `f1_leaf_a3.c` op 11 with a tiny flag OR store rsi in `op 18`?
-                // Wait: in `choices_driver.rs`, `op 19` passes `fcinfo` in `c.p[0]`, so `f1_leaf_a2.c` op 0, k=1, m=3 expects `ReturnSetInfo *`!
-                // Let's fetch `fcinfo->resultinfo` cleanly! Check `f1_leaf_a2.c`: `op == 0, k == 1, m == 2` reads `fcinfo`, let's read `resultinfo` in `m == 2`!
+                // Read resultinfo via `f1_pg_parallel_build.c` op 1, k=1? Wait: `sift_cpg_ch_op(18)` already initialized SRF,
+                // let's read `fcinfo->resultinfo` by calling `f1_pg_root_hooks.c` op 11 with a tiny flag OR store rsi in `op 18`?
+                // Wait: in `choices_driver.rs`, `op 19` passes `fcinfo` in `c.p[0]`, so `f1_pg_parallel_build.c` op 0, k=1, m=3 expects `ReturnSetInfo *`!
+                // Let's fetch `fcinfo->resultinfo` cleanly! Check `f1_pg_parallel_build.c`: `op == 0, k == 1, m == 2` reads `fcinfo`, let's read `resultinfo` in `m == 2`!
                 let _ = &mut rrsi;
                 let mut rf = SiftF1APgReq::sub(1).i(1, 2).p(0, fc).b(1, true);
                 unsafe { f1a2_try(0, &mut rf)? };

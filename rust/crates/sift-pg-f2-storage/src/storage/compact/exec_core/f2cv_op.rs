@@ -1,5 +1,5 @@
 //! Flat `sift_f2cv_pg_op` C-leaf wrappers for Compact, Xform, and Vacuum,
-//! collapsing ~58 individual C functions in `f2_store_tier_pg_b.c` into one
+//! collapsing ~58 individual C functions in `f2_tier_pg_compact.c` into one
 //! flat `SIFT_HOST_TRY`-guarded dispatcher.
 
 #[cfg(feature = "testing")]
@@ -20,7 +20,7 @@ thread_local! {
     pub(crate) static CLAIM_ROUTE_VISITS: Cell<u64> = const { Cell::new(u64::MAX) };
 }
 
-/// Unified parameter block for `sift_f2cv_pg_op` (`f2_store_tier_pg_b.c`).
+/// Unified parameter block for `sift_f2cv_pg_op` (`f2_tier_pg_compact.c`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CF2CvOp {

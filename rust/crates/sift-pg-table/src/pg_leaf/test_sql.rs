@@ -1,5 +1,5 @@
 //! Rust implementations for `SIFT_TESTING` Format-2 table SQL test functions.
-//! Keeps `table_f2_pg_ext.c` down to thin 3-line `PG_FUNCTION_INFO_V1` shims.
+//! Keeps `table_f2_pg_vacuum.c` down to thin 3-line `PG_FUNCTION_INFO_V1` shims.
 
 use crate::host::sift_f2_step_budget;
 use crate::host::sift_f2_store_par_stream;

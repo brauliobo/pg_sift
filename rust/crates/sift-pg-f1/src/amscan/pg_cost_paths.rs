@@ -1,5 +1,5 @@
 //! Planner cost extraction, ordered/address path generation, and rel-info hooks
-//! for Format 1 AM scan (`src/host_pg/f1_leaf_a1.c` op 1 + `f1_leaf_a3.c`).
+//! for Format 1 AM scan (`src/host_pg/f1_pg_index_scan.c` op 1 + `f1_pg_root_hooks.c`).
 
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -99,7 +99,7 @@ pub(super) unsafe fn cost_env() -> CostEnv {
 pub(super) unsafe fn is_scope_journal_rel(rel: *mut c_void) -> Result<bool, SiftError> {
     let rk = unsafe { opt_str(rel, 0) };
     let mut rc = SiftF1APgReq::sub(1).i(1, 0).i(2, 6).p(0, rel);
-    // SAFETY: reads `sift_col_options_connect(rel)` via `f1_leaf_a2.c`.
+    // SAFETY: reads `sift_col_options_connect(rel)` via `f1_pg_parallel_build.c`.
     unsafe { f1a2_try(0, &mut rc)? };
     let conn = rc.p[1].cast::<c_char>();
     // SAFETY: `rk` and `conn` are valid NUL-terminated strings or null.

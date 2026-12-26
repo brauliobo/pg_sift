@@ -363,7 +363,7 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
         // SAFETY: reads directory snapshot for `cv.index`.
         unsafe { dir_read_snap(cv.index, 0, false, false)? };
     // Store `snap` back into `sh->snap`? Wait: `sift_f1_verify_run` expects `step_store` to set `*snap_p`!
-    // Let's write `sh->snap` via a tiny field or note: in `f1_leaf_a3.c`, `sh->snap` is passed to `sift_f1_verify_run`!
+    // Let's write `sh->snap` via a tiny field or note: in `f1_pg_root_hooks.c`, `sh->snap` is passed to `sift_f1_verify_run`!
     // SAFETY: `sh` has `snap` at `VfyShell.snap`; let's set it via `op 19 k 7` or write `r_set`!
     let mut r_set = SiftF1APgReq::sub(7).p(0, sh).p(1, snap);
     // SAFETY: updates `sh->snap`.

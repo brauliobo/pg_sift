@@ -1,5 +1,5 @@
 //! Rust implementations of `extract_spec_info`, `op 20 sub 2`, `op 21 sub 10`,
-//! and `jpath_shm` (op 10), removing ~185 C LOC from `src/host_pg/f2_store_tier_pg_a.c`.
+//! and `jpath_shm` (op 10), removing ~185 C LOC from `src/host_pg/f2_store_pg_delta_scan.c`.
 
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};

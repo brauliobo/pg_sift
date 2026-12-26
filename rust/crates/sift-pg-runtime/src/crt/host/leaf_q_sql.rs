@@ -1,6 +1,6 @@
 //! Part 2 non-throwing leaf query dispatcher (SQL / Store / Qual / Par / FC, Q 260..399).
 
-//! queries to direct PG symbols or `sift_crt_leaf_query` (`core_rt_pg_ext.c`).
+//! queries to direct PG symbols or `sift_crt_leaf_query` (`core_rt_pg_sql.c`).
 
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};

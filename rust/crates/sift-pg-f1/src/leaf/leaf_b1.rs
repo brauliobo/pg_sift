@@ -121,7 +121,7 @@ pub(crate) unsafe fn seg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> Si
     out
 }
 
-/// Central void C->Rust callback trampoline for `f1_leaf_b1.c`.
+/// Central void C->Rust callback trampoline for `f1_pg_segments.c`.
 ///
 /// # Safety
 /// Invoked from C callbacks with valid handles for each `id`.
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
     }
 }
 
-/// Central u64-returning C->Rust callback trampoline for `f1_leaf_b1.c`.
+/// Central u64-returning C->Rust callback trampoline for `f1_pg_segments.c`.
 ///
 /// # Safety
 /// Invoked from C callbacks with valid handles for each `id`.

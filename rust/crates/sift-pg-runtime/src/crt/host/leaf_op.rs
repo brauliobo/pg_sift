@@ -1,7 +1,7 @@
 //! Part 1 throwing leaf op dispatcher (`OP_*` 1..199).
 //!
 //! Translates symbolic `OP_*` opcodes to the compacted `sift_crt_leaf_op`
-//! primitives in `core_rt_pg.c` / `core_rt_pg_ext.c`, implementing multi-step
+//! primitives in `core_rt_pg.c` / `core_rt_pg_sql.c`, implementing multi-step
 //! runtime, IO, writer, stream-reader, parbuild, and init orchestration in Rust.
 
 use core::ffi::{c_int, c_void};

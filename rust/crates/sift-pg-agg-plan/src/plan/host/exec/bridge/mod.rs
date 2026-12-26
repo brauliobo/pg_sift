@@ -1,4 +1,4 @@
-//! Rust handlers for slimmed `agg_plan_pg_e.c` op `409` (`ap_e_pb_exec`).
+//! Rust handlers for slimmed `agg_plan_pg_executor.c` op `409` (`ap_e_pb_exec`).
 
 #[cfg(feature = "host-pg")]
 pub mod tail;

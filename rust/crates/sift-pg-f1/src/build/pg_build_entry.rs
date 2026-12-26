@@ -1,4 +1,4 @@
-//! `sift_cpg_bld_op` driver entrypoint (`src/host_pg/f1_leaf_a1.c` op 2).
+//! `sift_cpg_bld_op` driver entrypoint (`src/host_pg/f1_pg_index_scan.c` op 2).
 
 use core::ffi::c_int;
 use core::ptr;

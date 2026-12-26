@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
     }
 }
 
-/// Callback invoked from `sift_manifest_any_partition` (`f2_scope_pg_a.c`).
+/// Callback invoked from `sift_manifest_any_partition` (`f2_scope_pg_access.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     base: *mut c_void,

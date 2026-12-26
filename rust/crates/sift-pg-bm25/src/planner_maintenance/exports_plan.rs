@@ -48,7 +48,7 @@ pub struct CSiftMemTrackerHead {
     pub root_cx: *mut c_void,
 }
 
-/// C-ABI mirror of `Bm25VerifyWrap` prefix in `src/host_pg/bm25_pg_b.c`.
+/// C-ABI mirror of `Bm25VerifyWrap` prefix in `src/host_pg/bm25_pg_runtime.c`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CBm25VerifyWrap {

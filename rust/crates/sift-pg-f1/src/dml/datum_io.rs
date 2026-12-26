@@ -1,6 +1,6 @@
 //! Pure Rust Format 1 datum <-> column value conversion (`image_of_rs`,
 //! `image_datum_rs`, `value_out_rs`, `row_in_rs`, `att_store_rs`), replacing
-//! the 135-line C helpers formerly in `table_f1_pg_ext.c`.
+//! the 135-line C helpers formerly in `table_f1_pg_slots.c`.
 
 use crate::abi::consts::UUID_LEN;
 use core::ffi::{c_int, c_void};

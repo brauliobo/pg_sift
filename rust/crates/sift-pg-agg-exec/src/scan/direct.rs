@@ -1,5 +1,5 @@
 //! Direct Rust implementations of `sift_cb_scan_op` sub-ops using `CSiftAggStateTail`,
-//! moving non-leaf scan/star/group/par/col-scan orchestration out of `agg_exec_pg_e.c`.
+//! moving non-leaf scan/star/group/par/col-scan orchestration out of `agg_exec_pg_two_level.c`.
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

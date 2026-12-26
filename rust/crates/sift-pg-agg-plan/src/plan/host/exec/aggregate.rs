@@ -1,4 +1,4 @@
-//! Rust handlers for slimmed `agg_plan_pg_e.c` op `407` (`ap_e_s1_gen`).
+//! Rust handlers for slimmed `agg_plan_pg_executor.c` op `407` (`ap_e_s1_gen`).
 #![cfg(feature = "host-pg")]
 
 use core::ffi::{c_int, c_void};

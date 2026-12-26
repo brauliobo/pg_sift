@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 source document/JSON/text/TID helpers and
-//! `f1_jsonb_ops` vtable callbacks (`src/host_pg/f1_leaf_a2.c` op 2/3).
+//! `f1_jsonb_ops` vtable callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -191,8 +191,8 @@ pub(super) unsafe fn src_fetch_doc_impl(
     let mut rec = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).p(0, s.fslot);
     // Get per-tuple expr context from existing doc_estate? Wait: `doc_estate` already exists,
     // use `CreateStandaloneExprContext` or read `GetPerTupleExprContext(s->doc_estate)`!
-    // Even simpler: in `f1_leaf_a2.c` op 2, k=0, m=2, `i32[2] == 5` returns `es->es_query_cxt`, `es->es_snapshot`,
-    // and we can also return `GetPerTupleExprContext(es)` in `r->p[3]` (1 line in `f1_leaf_a2.c`)!
+    // Even simpler: in `f1_pg_parallel_build.c` op 2, k=0, m=2, `i32[2] == 5` returns `es->es_query_cxt`, `es->es_snapshot`,
+    // and we can also return `GetPerTupleExprContext(es)` in `r->p[3]` (1 line in `f1_pg_parallel_build.c`)!
     let _ = &mut rec;
     let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, s.doc_estate);
     unsafe { f1a2_try(2, &mut res_es)? };

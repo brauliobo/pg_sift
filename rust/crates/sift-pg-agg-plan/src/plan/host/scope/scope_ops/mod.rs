@@ -1,4 +1,4 @@
-//! Extended Rust handlers for slimmed `agg_plan_pg_d.c` ops (`301, 303, 304, 305, 306`).
+//! Extended Rust handlers for slimmed `agg_plan_pg_bridge.c` ops (`301, 303, 304, 305, 306`).
 
 pub use crate::hooks::sift_scope_legs_find;
 #[cfg(feature = "host-pg")]

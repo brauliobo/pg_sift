@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded btree-ordered build pricing, candidate discovery,
-//! btree-ordered scan, and parallel btree build (`f1_leaf_a1.c` op 3 + `f1_leaf_a2.c` op 0).
+//! btree-ordered scan, and parallel btree build (`f1_pg_index_scan.c` op 3 + `f1_pg_parallel_build.c` op 0).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -264,11 +264,11 @@ pub(crate) unsafe fn colb_btree_best(
                         let coll0 = unsafe { *btm.indcollation };
                         let mut rdesc = SiftF1APgReq::sub(1).p(0, bt);
                         unsafe { call3(4, &mut rdesc)? };
-                        // Fetch attbyval/attlen for attribute 0 via `f1_leaf_a1.c`? Let's get via `pg_type` or `TupleDescAttr`:
-                        // Wait: `f1_leaf_a3.c` op 1 gives `indcollation`, let's check `attbyval`/`attlen` via `sift_col_rel` or add 2 fields to `f1_leaf_a3.c` op 4!
-                        // Wait: `f1_leaf_a3.c` op 4 currently returns `atttypid`, `attcollation`, `attnotnull`, `det`, `attname`.
-                        // Let's check `r3_d_ord_tuples` (`f1_leaf_a1.c` op 0, k=2, m=1) — it takes `TupleDesc`, while `op 3` takes `Relation`!
-                        // Even better: in `f1_leaf_a3.c` op 4, `r->i32[3] = a->attlen; r->b[3] = a->attbyval;` (2 lines, still < 1000 LOC!).
+                        // Fetch attbyval/attlen for attribute 0 via `f1_pg_index_scan.c`? Let's get via `pg_type` or `TupleDescAttr`:
+                        // Wait: `f1_pg_root_hooks.c` op 1 gives `indcollation`, let's check `attbyval`/`attlen` via `sift_col_rel` or add 2 fields to `f1_pg_root_hooks.c` op 4!
+                        // Wait: `f1_pg_root_hooks.c` op 4 currently returns `atttypid`, `attcollation`, `attnotnull`, `det`, `attname`.
+                        // Let's check `r3_d_ord_tuples` (`f1_pg_index_scan.c` op 0, k=2, m=1) — it takes `TupleDesc`, while `op 3` takes `Relation`!
+                        // Even better: in `f1_pg_root_hooks.c` op 4, `r->i32[3] = a->attlen; r->b[3] = a->attbyval;` (2 lines, still < 1000 LOC!).
                         let (attlen, attbyval) = (rdesc.i32s[3], rdesc.b[3]);
                         let step = (tuples / 256).max(1);
                         let mut next_sample = 0u64;

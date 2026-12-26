@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_f2v_plan_cache_dir(rel: *mut c_void) -> CSiftManifestR
 /// Rust implementation of `sift.drop_parts_before()` SQL entrypoint.
 ///
 /// # Safety
-/// Called from the thin `PG_FUNCTION_INFO_V1` trampoline in `f2_store_tier_pg_b.c`.
+/// Called from the thin `PG_FUNCTION_INFO_V1` trampoline in `f2_tier_pg_compact.c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_drop_parts_before(
     relid: u32,

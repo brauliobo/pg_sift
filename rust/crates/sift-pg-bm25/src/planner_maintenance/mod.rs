@@ -82,7 +82,7 @@ pub(crate) fn pg_result_row(
     .u[0])
 }
 
-/// C-ABI call frame matching `Bm25PgCall` in `src/host_pg/bm25_pg_b_ext.c`.
+/// C-ABI call frame matching `Bm25PgCall` in `src/host_pg/bm25_pg_maint.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct Bm25PgCall {

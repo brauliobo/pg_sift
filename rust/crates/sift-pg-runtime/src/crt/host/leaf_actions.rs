@@ -1,7 +1,7 @@
 //! Part 2 throwing leaf op dispatcher (`OP_*` 200..399).
 //!
 //! Translates symbolic `OP_*` opcodes to the compacted `sift_crt_leaf_op`
-//! primitives in `core_rt_pg_ext.c`, implementing JSONB builder, argext
+//! primitives in `core_rt_pg_sql.c`, implementing JSONB builder, argext
 //! state/wire serialization, tokenize, filter build, SHM test helpers, and
 //! SQL status/API/inspect orchestration in Rust.
 

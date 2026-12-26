@@ -1,4 +1,4 @@
-//! Rust-side dispatcher for slimmed `agg_plan_pg_d.c` ops (`300..=306`).
+//! Rust-side dispatcher for slimmed `agg_plan_pg_bridge.c` ops (`300..=306`).
 
 pub use crate::plan::host::exec::{p2u, u2p};
 #[cfg(feature = "host-pg")]

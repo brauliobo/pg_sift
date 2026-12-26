@@ -1,5 +1,5 @@
 //! Rust-owned slab-view read/build/locate/flush orchestration
-//! (replaces `slab_copy_rows`, `slab_row_seen`, `op 81, 82, 85, 86, 88` in `f2_root_pg_ext.c`).
+//! (replaces `slab_copy_rows`, `slab_row_seen`, `op 81, 82, 85, 86, 88` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

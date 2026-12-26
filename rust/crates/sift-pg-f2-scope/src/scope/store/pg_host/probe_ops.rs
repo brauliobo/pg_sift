@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
     bloom
 }
 
-/// Callback invoked from `sift_manifest_walk_partitions` (`f2_scope_pg_a.c`).
+/// Callback invoked from `sift_manifest_walk_partitions` (`f2_scope_pg_access.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     rel: *mut c_void,

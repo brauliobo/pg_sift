@@ -1,4 +1,4 @@
-//! Typed Rust wrappers around `sift_f1a3_op` (`src/host_pg/f1_leaf_a3.c`) and the
+//! Typed Rust wrappers around `sift_f1a3_op` (`src/host_pg/f1_pg_root_hooks.c`) and the
 //! C->Rust callback routers (`sift_rs_f1a3_cb` / `sift_rs_f1a3_cb_try`) for Cluster 3.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -432,7 +432,7 @@ pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError>
     Ok(r.p[2].cast())
 }
 
-/// Infallible C->Rust callback router for `f1_leaf_a3.c`.
+/// Infallible C->Rust callback router for `f1_pg_root_hooks.c`.
 ///
 /// # Safety
 /// Arguments must match the contract of `id`.
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
     }
 }
 
-/// Fallible C->Rust callback router for `f1_leaf_a3.c`.
+/// Fallible C->Rust callback router for `f1_pg_root_hooks.c`.
 ///
 /// # Safety
 /// Arguments and `out`/`err` must be valid per `id`.

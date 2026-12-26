@@ -1,4 +1,4 @@
-//! SQL funcs leaf wrappers over `bm25a_leaf_funcs` in `src/host_pg/bm25_pg_a.c`.
+//! SQL funcs leaf wrappers over `bm25a_leaf_funcs` in `src/host_pg/bm25_pg_query.c`.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

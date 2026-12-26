@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 cube/ktab/dict-count reader ops, AST extraction,
-//! public C preagg entrypoints, and `f1_preagg_ops` callbacks (`f1_leaf_a2.c` op 2/3).
+//! public C preagg entrypoints, and `f1_preagg_ops` callbacks (`f1_pg_parallel_build.c` op 2/3).
 
 use core::ffi::{c_int, c_void};
 

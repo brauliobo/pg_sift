@@ -1,5 +1,5 @@
 //! Replaced-index rebuild (`colb_old_open`/`close`/`build`) and `sift_cpg_bt_op`
-//! dispatcher (`src/host_pg/f1_leaf_a1.c` op 3).
+//! dispatcher (`src/host_pg/f1_pg_index_scan.c` op 3).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -208,7 +208,7 @@ unsafe fn colb_old_open(
                     *const SiftColSchema,
                     *mut c_void,
                 ) -> bool = {
-                    // Use direct C leaf wrapper via `f1_leaf_a3.c`? No, pass a tiny Rust extern "C" fn!
+                    // Use direct C leaf wrapper via `f1_pg_root_hooks.c`? No, pass a tiny Rust extern "C" fn!
                     rs_old_same_leaves
                 };
                 let _ = env;

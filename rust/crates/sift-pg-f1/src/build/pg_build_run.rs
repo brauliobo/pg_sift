@@ -1,5 +1,5 @@
 //! `ColBuild` lifecycle, batch/page flushing, heap/SB scanning, serial build,
-//! and `sift_cpg_bld_op` driver (`src/host_pg/f1_leaf_a1.c` op 2).
+//! and `sift_cpg_bld_op` driver (`src/host_pg/f1_pg_index_scan.c` op 2).
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

@@ -173,7 +173,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     st
 }
 
-/// Callback invoked from `sift_conn_probe_keys` (`f2_scope_pg_b.c`).
+/// Callback invoked from `sift_conn_probe_keys` (`f2_scope_pg_reads.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     let j = unsafe { &mut *arg.cast::<JournalCtx>() };

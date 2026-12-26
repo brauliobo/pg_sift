@@ -1,5 +1,5 @@
 //! Rust-owned bulk-delete, validation heap-probe orchestration, and CIC validation
-//! (replaces `wr_probe_index_parts`, `wr_offer_part`, and `op 26` in `f2_root_pg_ext.c`).
+//! (replaces `wr_probe_index_parts`, `wr_offer_part`, and `op 26` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

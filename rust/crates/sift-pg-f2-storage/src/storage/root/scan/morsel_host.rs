@@ -1,5 +1,5 @@
 //! Rust-owned parallel scan morsel state and execution
-//! (replaces `MorselCx`, `par_morsel_*`, and `op 96..98` in `f2_root_pg_ext.c`).
+//! (replaces `MorselCx`, `par_morsel_*`, and `op 96..98` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;

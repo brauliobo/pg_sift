@@ -19,38 +19,38 @@ PREAGG_BUILD = $(PDL_BRIDGE) host_pg/f2_storage_leaf_pg.c $(PREAGG_SKETCH)
 LIB_col/f2/preagg_join = $(PDL_BRIDGE) host_pg/f2_storage_leaf_pg.c
 XFLAGS_col/f2/preagg_join = -DSIFT_TESTING
 LIB_col/f2/preagg_buckets = $(PDL_BRIDGE)
-LIB_core/xid_cache = host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
+LIB_core/xid_cache = host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c
 LIB_col/f2/prefetch_plan =
-LIB_col/f2/vis_snapshots = host_pg/f2_del_uniq_pg.c host_pg/f2_storage_leaf_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
+LIB_col/f2/vis_snapshots = host_pg/f2_del_uniq_pg.c host_pg/f2_storage_leaf_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c
 $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_cache += -Wno-format-truncation
 XFLAGS_col/f2/tier_coalesce += -Wno-format-truncation
 XFLAGS_col/f2/tier_policy += -Wno-format-truncation
 SCOPE_CUBE_BASE = $(F2_CUBE_READ)
 
-LIB_col/f2/build/stream_row_elems = host_pg/f1_leaf_b1.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/col_misc_gran_pg.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
+LIB_col/f2/build/stream_row_elems = host_pg/f1_pg_segments.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/col_misc_gran_pg.c host_pg/f2_root_pg_dml_maint.c host_pg/primitives.c
 
-LIB_col/f2/build/stage_claims = host_pg/f1_leaf_b1.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_root_pg.c $(PDL_BRIDGE) host_pg/f2_del_uniq_pg.c host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
+LIB_col/f2/build/stage_claims = host_pg/f1_pg_segments.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_root_pg.c $(PDL_BRIDGE) host_pg/f2_del_uniq_pg.c host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/f2_root_pg_dml_maint.c host_pg/primitives.c
 
 LIB_col/f2/preagg/wire_compat = $(PREAGG_BUILD)
 LIB_col/f2/preagg/v2_soa_fact = $(PREAGG_BUILD)
-LIB_col/f2/build_summary = host_pg/f1_leaf_b1.c host_pg/f2_build_l0_pg.c host_pg/col_misc_gran_pg.c host_pg/primitives.c
+LIB_col/f2/build_summary = host_pg/f1_pg_segments.c host_pg/f2_build_l0_pg.c host_pg/col_misc_gran_pg.c host_pg/primitives.c
 
 
 TESTS += col/f2/sip_cost
 AUTOSTUB += col/f2/sip_cost
-LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/inset/host.c agg/inset/util_host.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_b.c host_pg/agg_plan_pg_c.c host_pg/agg_plan_pg_d.c host_pg/agg_plan_pg_e.c host_pg/plan_maint_pg.c
+LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/inset/host.c agg/inset/util_host.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c host_pg/plan_maint_pg.c
 FX_col/f2/sip_cost = $(SIMD_FX) $(B)/agg/sip_host.o
 
 
 TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
-LIB_agg/cost/card_int_range = host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_b.c host_pg/agg_plan_pg_c.c host_pg/agg_plan_pg_d.c host_pg/agg_plan_pg_e.c
+LIB_agg/cost/card_int_range = host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c
 
-LIB_col/f2/tier_cache = col/f2/tier/cache.c col/f2/tier/cache_io.c host_pg/f2_store_tier_pg_b.c col/f2/tier/filecache.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c $(CACHEBUDGET_LIB)
+LIB_col/f2/tier_cache = col/f2/tier/cache.c col/f2/tier/cache_io.c host_pg/f2_tier_pg_compact.c col/f2/tier/filecache.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c $(CACHEBUDGET_LIB)
 LIB_col/f2/tier_coalesce = $(LIB_col/f2/tier_cache)
-LIB_col/f2/tier_curl = host_pg/f2_store_tier_pg_b.c host_pg/f2_pg_prims.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
-LIB_col/f2/tier_policy = $(CACHEBUDGET_LIB) host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
+LIB_col/f2/tier_curl = host_pg/f2_tier_pg_compact.c host_pg/f2_pg_prims.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c
+LIB_col/f2/tier_policy = $(CACHEBUDGET_LIB) host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c
 $(B)/lib/host_pg/shm_dsmreg_pg.o: CFLAGS += -I$(B)/gen
 $(B)/lib/host_pg/shm_dsmreg_pg.o: $(B)/gen/core/code_id.h
 
@@ -60,7 +60,7 @@ XFLAGS_col/f2/check_aux = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
 LIB_col/f2/check_aux = $(PREAGG_SKETCH) $(PDL_BRIDGE) host_pg/f2_storage_leaf_pg.c
 
 LIB_table/f2/col_delta_cap = host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c
-LIB_table/f2/lock/mx_lowered = host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/table_f2_pg.c
+LIB_table/f2/lock/mx_lowered = host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/table_f2_pg.c
 
 TESTS += col/f2/preagg/dist_values
 AUTOSTUB += col/f2/preagg/dist_values
@@ -79,14 +79,14 @@ FX_col/f2/wide_visit = $(GRANULE_FX)
 TESTS += col/f2/preagg/merge
 AUTOSTUB += col/f2/preagg/merge
 XFLAGS_col/f2/preagg/merge = -DSIFT_TESTING
-LIB_col/f2/preagg/merge = $(PREAGG_BUILD) host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
+LIB_col/f2/preagg/merge = $(PREAGG_BUILD) host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c
 
 TESTS += col/f2/preagg/path
 AUTOSTUB += col/f2/preagg/path
 LIB_col/f2/preagg/path = $(PDL_BRIDGE)
 
-LIB_col/f2/scope/cow = host_pg/f2_scope_pg_a.c
-LIB_col/f2/f24_exact_validation = $(SCOPE_CUBE_BASE) host_pg/f2_root_pg.c host_pg/f2_scope_pg_a.c host_pg/f2_scope_pg_b.c
+LIB_col/f2/scope/cow = host_pg/f2_scope_pg_access.c
+LIB_col/f2/f24_exact_validation = $(SCOPE_CUBE_BASE) host_pg/f2_root_pg.c host_pg/f2_scope_pg_access.c host_pg/f2_scope_pg_reads.c
 LIB_col/f2/f24_d_compact_encodings = $(SCOPE_CUBE_BASE) host_pg/f2_root_pg.c
 
 LIB_col/f2/preagg/family_meta_compat = host_pg/f2_storage_leaf_pg.c $(PDL_BRIDGE)

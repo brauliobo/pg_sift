@@ -1,6 +1,6 @@
 //! Fast-path Rust handling for non-throwing queries (`fast_q`) and pure/already-Rust
 //! host ops (`fast_op`), eliminating hundreds of lines of C switch boilerplate in
-//! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_ext.c`.
+//! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_slots.c`.
 
 use crate::host::sift_maint_busy;
 use crate::host::sift_rel_label;

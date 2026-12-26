@@ -405,10 +405,10 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                     clauses,
                     relid: spec.rti,
                 };
-                // Read `estate->es_query_cxt` & `estate->es_snapshot` via `f1_leaf_a3.c`?
+                // Read `estate->es_query_cxt` & `estate->es_snapshot` via `f1_pg_root_hooks.c`?
                 // Wait: in PG `EState`, `es_snapshot` is at offset 16 and `es_query_cxt` at offset 40,
                 // OR we use `sift_cpg_active_snap` / `cur_mcxt`? Wait: better to read exact `estate->es_query_cxt`
-                // and `estate->es_snapshot` via a 2-line op in `f1_leaf_a2.c` (we have 45 lines free in `f1_leaf_a2.c`!).
+                // and `estate->es_snapshot` via a 2-line op in `f1_pg_parallel_build.c` (we have 45 lines free in `f1_pg_parallel_build.c`!).
                 let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, estate);
                 f1a2_try(2, &mut res_es)?;
                 let qcx: *mut HostMemCtx = res_es.p[1].cast();

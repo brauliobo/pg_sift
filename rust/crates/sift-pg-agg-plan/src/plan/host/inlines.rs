@@ -1,6 +1,6 @@
 //! Rust implementations of header-only C `static inline` helpers and thin
 //! wrappers around PG-version-portable `op 110` (`ap_b_compat_op`) in
-//! `agg_plan_pg_b.c`.
+//! `agg_plan_pg_catalog.c`.
 #![cfg(feature = "host-pg")]
 #![allow(dead_code)]
 

@@ -1,4 +1,4 @@
-//! Rust handlers for slimmed `agg_plan_pg_d.c` ops `300..=303`
+//! Rust handlers for slimmed `agg_plan_pg_bridge.c` ops `300..=303`
 //! (`ap_d_unnest_plan`, `ap_d_pl_cte_pred`, `ap_d_pl_cte_cols`, `ap_d_pl_cte_host`).
 #![cfg(feature = "host-pg")]
 

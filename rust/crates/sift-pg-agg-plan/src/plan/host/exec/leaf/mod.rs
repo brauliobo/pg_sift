@@ -1,4 +1,4 @@
-//! Rust handlers for slimmed `agg_plan_pg_e.c` ops `407` (`ap_e_s1_gen`) and
+//! Rust handlers for slimmed `agg_plan_pg_executor.c` ops `407` (`ap_e_s1_gen`) and
 //! `408 sub 0..=3` (`BufFile`, `TupleDesc/Exec`, `PlanState/Relation`, `SiftStarLazy/FirstRow/Pipe`).
 
 #[cfg(feature = "host-pg")]

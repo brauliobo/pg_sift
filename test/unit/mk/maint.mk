@@ -3,7 +3,7 @@ MAINT_TESTS = core/maint/preempt_pacer core/maint/l1_safety core/maint/backoff_l
 
 TESTS += $(MAINT_TESTS)
 AUTOSTUB += $(MAINT_TESTS)
-$(foreach t,$(MAINT_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function)$(eval LIB_$(t) = host_pg/plan_maint_pg_ext.c))
+$(foreach t,$(MAINT_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function)$(eval LIB_$(t) = host_pg/plan_maint_pg_workers.c))
 
 TESTS += core/maint/pacer
 AUTOSTUB += core/maint/pacer

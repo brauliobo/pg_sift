@@ -61,7 +61,7 @@ if git grep --untracked -nE "^[[:space:]]*#[[:space:]]*define[[:space:]]+($names
 	bad=1
 fi
 if git grep --untracked -nE 'sift_test_phase_gate[[:space:]]*[-+]|[-+][[:space:]]*sift_test_phase_gate' -- 'src/*.c' 'src/*.h' |
-	grep -vE '^src/host_pg/(bm25_test|bm25_pg_b_ext|bm25_pg_d)\.c:[0-9]+:.*sift_test_hold\(sift_test_phase_gate \+ phase\);' |
+	grep -vE '^src/host_pg/bm25_pg_maint\.c:[0-9]+:.*sift_test_hold\(sift_test_phase_gate \+ phase\);' |
 	sed -E 's/^([^:]+:[0-9]+):.*/\1: wait with sift_test_phase_wait() on a registry name, not on an offset of sift.test_phase_gate/' | grep .; then
 	bad=1
 fi

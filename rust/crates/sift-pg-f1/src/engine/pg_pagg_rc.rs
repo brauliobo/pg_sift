@@ -1,6 +1,6 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 unit pre-aggregate SQL entrypoints
 //! (`sift_col_pagg_spec`, `sift_col_unit_aggs_sql`, `sift_col_unit_hists_sql`)
-//! and range-count sink (`sift_r3_eng_range_count_begin`) (`f1_leaf_a2.c` op 2/3).
+//! and range-count sink (`sift_r3_eng_range_count_begin`) (`f1_pg_parallel_build.c` op 2/3).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -474,8 +474,8 @@ unsafe fn rc_bind(
         return Ok(false);
     }
     if c.range.is_str {
-        // Read `OpExpr.inputcollid` — check via `f1_leaf_a1.c`? Note `op == 1, k == 1, m == 0` doesn't return `inputcollid`;
-        // let's read `inputcollid` from `f1_leaf_a1.c` `op == 1, k == 1, m == 0` (`r->u32[1]`)!
+        // Read `OpExpr.inputcollid` — check via `f1_pg_index_scan.c`? Note `op == 1, k == 1, m == 0` doesn't return `inputcollid`;
+        // let's read `inputcollid` from `f1_pg_index_scan.c` `op == 1, k == 1, m == 0` (`r->u32[1]`)!
         let collid = rni.u32s[1];
         if rki.u32s[0] != TEXTOID
             || collid == 0
@@ -483,7 +483,7 @@ unsafe fn rc_bind(
         {
             return Ok(false);
         }
-        // Check collation deterministic via `rni.b[1]` (added in `f1_leaf_a1.c` op 1, k=1, m=0)!
+        // Check collation deterministic via `rni.b[1]` (added in `f1_pg_index_scan.c` op 1, k=1, m=0)!
         if !rni.b[1] {
             return Ok(false);
         }

@@ -15,7 +15,7 @@ use crate::{SiftAnalyzerConfig, SiftQuery, SiftTermFreq};
 pub(crate) use crate::index_access::host_doc::*;
 pub(crate) use crate::index_access::host_funcs::*;
 
-/// Uniform POD argument bag matching `Bm25aCall` in `bm25_pg_a.c` & `bm25_pg_a_ext.c`.
+/// Uniform POD argument bag matching `Bm25aCall` in `bm25_pg_a.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct Bm25aCall {

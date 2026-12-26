@@ -1,7 +1,7 @@
 //! Host bridge for col admin, AM router, locks, and connections.
 //!
 //! Wraps the flat `sift_cm_a_q` / `sift_cm_a_op` C leaves in
-//! `src/host_pg/col_misc_pg_a.c` and shared primitives in `col_pg_prim.c`.
+//! `src/host_pg/col_misc_pg_access.c` and shared primitives in `col_pg_prim.c`.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

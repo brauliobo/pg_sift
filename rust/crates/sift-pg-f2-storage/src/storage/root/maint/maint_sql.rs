@@ -1,5 +1,5 @@
 //! Rust-owned maintenance SQL functions (`SIFT_SQL_SPACE`..`SIFT_SQL_CLUSTERING`)
-//! and inspect SRF/row emission (replaces `op 48`, `op 49`, `op 71..74` in `f2_root_pg_ext.c`).
+//! and inspect SRF/row emission (replaces `op 48`, `op 49`, `op 71..74` in `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

@@ -1,4 +1,4 @@
-//! Format 1 PG leaf adapters and exports (`f1_leaf_b1`/`b2`/`b3`).
+//! Format 1 PG leaf adapters and exports for segments, maintenance, and readers.
 
 pub mod b1_exports;
 pub mod b3_exports;

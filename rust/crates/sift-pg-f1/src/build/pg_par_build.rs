@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 parallel index build and parallel merge
-//! workers (`src/host_pg/f1_leaf_a2.c` op 0 + `f1_leaf_a1.c` op 2).
+//! workers (`src/host_pg/f1_pg_parallel_build.c` op 0 + `f1_pg_index_scan.c` op 2).
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

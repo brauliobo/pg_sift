@@ -1,6 +1,6 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 connection journal walk hooks, public C
 //! connection entrypoints, and `sift_f1_journal_ops` / `sift_f1_conn_ops` callbacks
-//! (`src/host_pg/f1_leaf_a2.c` op 1).
+//! (`src/host_pg/f1_pg_parallel_build.c` op 1).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_conn_changed(
     res
 }
 
-/* ---- Vtable entrypoints wired into `f1_leaf_a2.c` ops tables ---- */
+/* ---- Vtable entrypoints wired into `f1_pg_parallel_build.c` ops tables ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_take(

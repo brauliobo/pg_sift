@@ -1,5 +1,5 @@
 //! Rust-side fast-path dispatch for Format-2 PG leaf ops (`c_op`, `d_op`, `d2_op`, `cd_op`),
-//! keeping `src/host_pg/table_f2_pg_ext.c` restricted to irreducible PG C-API leaf primitives.
+//! keeping `src/host_pg/table_f2_pg_vacuum.c` restricted to irreducible PG C-API leaf primitives.
 
 use crate::common::sift_tbl_f2_pg_log;
 use crate::host::sift_pacer_record_foreground;

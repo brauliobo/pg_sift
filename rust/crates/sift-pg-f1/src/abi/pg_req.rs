@@ -19,7 +19,7 @@ pub use crate::abi::consts::{
 pub(crate) use crate::abi::consts_shared::ERRCODE_UNDEFINED_COLUMN;
 pub(crate) const ERRCODE_OBJ_NOT_IN_PREREQ: u32 = pg_sqlstate(b"55000");
 
-/// Internal node-tag codes returned by `f1_leaf_a1.c` `f1a1_tag_of`.
+/// Internal node-tag codes returned by `f1_pg_index_scan.c` `f1a1_tag_of`.
 pub const F1A_TAG_OP_EXPR: i32 = 1;
 pub const F1A_TAG_SAO_EXPR: i32 = 2;
 pub const F1A_TAG_NULL_TEST: i32 = 3;

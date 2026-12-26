@@ -162,7 +162,7 @@
 	X(max_segments, "SIFT_DIR_POLICY_MAX", "core/f1/page.h", SIFT_DIR_POLICY_MAX, "segments", \
 	  "directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768", \
 	  "writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE)", "-", 1) \
-	X(run_resident_bytes, "-", "host_pg/bm25_pg_b.c", 67108864, "bytes", \
+	X(run_resident_bytes, "-", "host_pg/bm25_pg_runtime.c", 67108864, "bytes", \
 	  "resident bytes of one parallel BM25 run at the default maintenance_work_mem, further limited by the shared arena", "the rest goes to a temporary file", "maintenance_work_mem", 1) \
 	X(term_bytes, "SIFT_MAX_TERM_BYTES", "core/sift.h", SIFT_MAX_TERM_BYTES, "bytes", \
 	  "a BM25 token", "the token is its first 236 bytes and a hash of all of it", "-", 1) \
@@ -192,9 +192,9 @@
 	  "combined boost of a query term", "ERROR 54000", "-", 1) \
 	X(regex_bytes, "SIFT_MAX_REGEX_BYTES", "bm25/query/query.h", SIFT_MAX_REGEX_BYTES, "bytes", \
 	  "a regular expression of a query", "ERROR 54000", "-", 1) \
-	X(any_list_rows, "-", "host_pg/bm25_pg_d.c", 100000, "rows", \
+	X(any_list_rows, "-", "host_pg/bm25_pg_maint.c", 100000, "rows", \
 	  "rows a query list (= ANY(array)) may match in one scan", "normal plan", "-", 1) \
-	X(maint_backoff_ms, "-", "host_pg/plan_maint_pg_ext.c", 3600000, "ms", \
+	X(maint_backoff_ms, "-", "host_pg/plan_maint_pg_workers.c", 3600000, "ms", \
 	  "longest wait before a failing background maintenance retries", "retried once an hour", "-", 1) \
 	X(semi_set, "SIFT_SEMI_MAX_SET", "bm25/planner/planner.h", 65536, "rows", \
 	  "rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys)", "the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns)", "-", 1) \
@@ -215,7 +215,7 @@
 	X(shared_tables, "-", "host_pg/core_entry_pg.c", 1024, "tables", \
 	  "named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it", \
 	  "the table is not made and the backend goes without that cache (sift.shared_memory() says why)", "-", 1) \
-	X(arena_slots, "ARENA_SLOTS", "host_pg/f1_leaf_b3.c", 256, "write buffers", \
+	X(arena_slots, "ARENA_SLOTS", "host_pg/f1_pg_reader.c", 256, "write buffers", \
 	  "write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots)", \
 	  "a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back", "-", 1) \
 	X(progress_attempts, "PROGRESS_ATTEMPTS", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 3, "attempts", \
@@ -248,10 +248,10 @@
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
 	X(blob_keep_min, "BLOB_KEEP_MIN", "rust/crates/sift-pg-bm25/src/posting_api.rs", 8192, "bytes", \
 	  "minimum posting blob size for backend caching or streaming", "smaller blobs are copied into the query", "-", 1) \
-	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "host_pg/bm25_pg_b.c", 4, "terms", \
+	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "host_pg/bm25_pg_runtime.c", 4, "terms", \
 	  "scoring leaves of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \
-	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "host_pg/bm25_pg_b.c", 65536, "units", \
+	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "host_pg/bm25_pg_runtime.c", 65536, "units", \
 	  "ranking units of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \
 	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "core/f1/store/store.h", 512, "blocks", \
@@ -364,7 +364,7 @@
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \
-	X(bsort_run_rows, "-", "host_pg/agg_exec_pg_d.c", PG_UINT32_MAX, "rows", \
+	X(bsort_run_rows, "-", "host_pg/agg_exec_pg_sort_gpu.c", PG_UINT32_MAX, "rows", \
 	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
 	X(bsort_bytes, "-", "rust/crates/sift-pg-agg-plan/src/plan/group/order.rs", 268435455, "bytes", \
 	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
@@ -404,7 +404,7 @@
 	  "row locks held for a partition before escalation", "the transaction can lock the partition", "-", 1) \
 	X(validation_words, "-", "rust/crates/sift-pg-f2-storage/src/storage/build/core/validate.rs", 1024, "words", \
 	  "64-block masks of concurrent validation in one window", "the leader pages the remaining masks through a temporary file", "-", 1) \
-	X(validation_tid_kb, "-", "host_pg/f2_store_tier_pg_a.c", 32, "kB", \
+	X(validation_tid_kb, "-", "host_pg/f2_store_pg_delta_scan.c", 32, "kB", \
 	  "resident prefix of the slab address map in concurrent validation", "more addresses use one page of a temporary file", "-", 1) \
 	X(f2_granule_rows, "SIFT_GRANULE_ROWS", "core/granule_rows.h", 8192, "rows", \
 	  "rows in a Format 2 granule", "the writer starts another granule", "-", 1) \
@@ -422,7 +422,7 @@
 	  "smallest part of an S3 or R2 multipart upload", "larger parts are used when needed to stay within S3_MAX_PARTS", "-", 1) \
 	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/cube/meta.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem", "maintenance_work_mem", 1) \
-	X(scope_refresh_members, "-", "host_pg/f2_scope_pg_a.c", 1048576, "members", \
+	X(scope_refresh_members, "-", "host_pg/f2_scope_pg_access.c", 1048576, "members", \
 	  "changed members a scope refresh reconciles when the journals cannot name them", "the next steps reconcile the members past it", "maintenance_work_mem", 1) \
 	X(scope_em_budget, "-", "host_pg/f2_cube_pg_leaf.c", 2097152, "bytes", \
 	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
@@ -442,9 +442,9 @@
 	  "write budget for high-watermark column delta folds per maintenance pass", "remaining folds stay queued", "-", 1) \
 	X(scope_member_array_max, "-", "host_pg/agg_plan_pg_a.c", MaxAllocSize - 24, "bytes", \
 	  "serialized member array passed to a scope scan", "falls back to the join", "-", 1) \
-	X(probe_batch_bytes, "-", "host_pg/f2_root_pg_ext.c", MaxAllocSize, "bytes", \
+	X(probe_batch_bytes, "-", "host_pg/f2_root_pg_dml_maint.c", MaxAllocSize, "bytes", \
 	  "validation TID batch read from the heap-ordered sort", "a heap page shared by consecutive batches is read once", "maintenance_work_mem", 1) \
-	X(probe_vm_bytes, "-", "host_pg/f2_root_pg_ext.c", MaxAllocSize, "bytes", \
+	X(probe_vm_bytes, "-", "host_pg/f2_root_pg_dml_maint.c", MaxAllocSize, "bytes", \
 	  "validation visibility bitset cache before falling back to per-block VM reads", "VM pages beyond the cached range are checked in heap block order", "maintenance_work_mem", 1) \
 	X(check_heap_tids, "-", "host_pg/f2_journal_tail_pg.c", 33554432, "addresses", \
 	  "live index addresses one pass of sift.check(..., heapallindexed) keeps in memory (half of maintenance_work_mem, 8 bytes each, at least 1 MB and at most 256 MB)", "the heap tuples of the blocks above the kept ones are looked up in the index by address, in batches", "maintenance_work_mem", 1) \
@@ -453,9 +453,9 @@
 	X(vexpr_in_elems, "SIFT_VEXPR_MAX_IN_ELEMS", "agg/vexpr/vexpr.h", SIFT_VEXPR_MAX_IN_ELEMS, "elements", \
 	  "elements of a constant IN list compiled into a batch filter expression", \
 	  "larger IN lists are evaluated by PostgreSQL's expression evaluator", "-", 1) \
-	X(bm25_facet_chunk_sbs, "-", "host_pg/bm25_pg_a.c", 4294967295, "superblocks", \
+	X(bm25_facet_chunk_sbs, "-", "host_pg/bm25_pg_build.c", 4294967295, "superblocks", \
 	  "matching superblocks in one keyword facet pass", "continue in the next pass when the groups reach this limit or fill work_mem", "work_mem", 1) \
-	X(bm25_facet_sort_kb, "-", "host_pg/bm25_pg_a.c", 1024, "kB", \
+	X(bm25_facet_sort_kb, "-", "host_pg/bm25_pg_build.c", 1024, "kB", \
 	  "test ceiling for each facet count sort (normally a quarter of work_mem)", "larger sets spill to temporary files", "work_mem", 1) \
 	X(doc_terms, "SIFT_MAX_DOC_TERMS", "core/sift.h", SIFT_MAX_DOC_TERMS, "terms", \
 	  "distinct analyzed terms in a single BM25 document", \

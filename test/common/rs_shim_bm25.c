@@ -1,5 +1,5 @@
 /*
- * test/common/rs_shim_bm25.c - weak stand-in for sift_bm25_host_op (host_pg/bm25_pg_b.c) in standalone harnesses:
+ * test/common/rs_shim_bm25.c - weak stand-in for sift_bm25_host_op (host_pg/bm25_pg_runtime.c) in standalone harnesses:
  * memory contexts, encoding checks, regular expressions and limits. An op without a stand-in raises.
  */
 #include "postgres.h"

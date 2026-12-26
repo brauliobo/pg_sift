@@ -1,5 +1,5 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 index build, spill, scope, serial build,
-//! C-ABI build entrypoints, and `sift_rs_f1a1_cb` router (`f1_leaf_a1.c` op 2).
+//! C-ABI build entrypoints, and `sift_rs_f1a1_cb` router (`f1_pg_index_scan.c` op 2).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -161,7 +161,7 @@ pub(super) unsafe fn pg_make_row(
         .p(4, isnull.cast_mut().cast())
         .p(5, row.cast())
         .p(6, mcxt.cast());
-    // SAFETY: invokes `sift_col_make_row` under `SIFT_HOST_TRY` in `f1_leaf_a3.c`.
+    // SAFETY: invokes `sift_col_make_row` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
     unsafe { call3(19, &mut r) }
 }
 
@@ -376,7 +376,7 @@ pub(super) unsafe extern "C" fn colb_flush_batch_cb(
 }
 
 pub(super) unsafe extern "C" fn colb_switch_mcxt_cb(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    // SAFETY: switches `CurrentMemoryContext` via `f1_leaf_a3.c`.
+    // SAFETY: switches `CurrentMemoryContext` via `f1_pg_root_hooks.c`.
     unsafe { mcxt_switch(cx) }
 }
 
@@ -500,12 +500,12 @@ pub(super) unsafe fn colb_scan_report(
     let natts = rtd.i32s[2];
     let mut rdesc = SiftF1APgReq::sub(1).i(1, 0).p(0, index);
     let _ = &mut rdesc;
-    // Fetch RelationGetDescr(index) via `f1_leaf_a3.c`? Wait: `f1a1_scan_leaf_name` takes TupleDesc!
+    // Fetch RelationGetDescr(index) via `f1_pg_root_hooks.c`? Wait: `f1a1_scan_leaf_name` takes TupleDesc!
     // Let's pass `index` or check `f1a1_cb_table[7]` (`f1a1_scan_leaf_name` casts ctx to TupleDesc).
     // Note `sift_col_ambeginscan` sets `scan->xs_itupdesc = RelationGetDescr(index)`, and we can
-    // read `RelationGetDescr(index)` from `f1_leaf_a3.c` op 4 or let's check!
-    // Actually `f1_leaf_a3.c` op 4 doesn't return `desc` pointer, let's check `f1_leaf_a2.c`!
-    // Wait: we can format leaf names in Rust directly using `f1_leaf_a3.c` op 4 (`attname`) + quote_identifier!
+    // read `RelationGetDescr(index)` from `f1_pg_root_hooks.c` op 4 or let's check!
+    // Actually `f1_pg_root_hooks.c` op 4 doesn't return `desc` pointer, let's check `f1_pg_parallel_build.c`!
+    // Wait: we can format leaf names in Rust directly using `f1_pg_root_hooks.c` op 4 (`attname`) + quote_identifier!
     unsafe extern "C" fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
         let mut r = SiftF1APgReq::sub(leaf + 1).p(0, ctx);
         // SAFETY: reads attribute `leaf + 1` name from `Relation`.
@@ -580,10 +580,10 @@ pub(super) unsafe fn colb_scan_report(
     Ok(())
 }
 
-/// C->Rust callback router for `f1_leaf_a1.c` (infallible callbacks).
+/// C->Rust callback router for `f1_pg_index_scan.c` (infallible callbacks).
 ///
 /// # Safety
-/// Called by `f1_leaf_a1.c` trampolines with valid arguments for `id`.
+/// Called by `f1_pg_index_scan.c` trampolines with valid arguments for `id`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a1_cb(
     id: u32,
@@ -593,7 +593,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb(
     d: *mut c_void,
     u: u64,
 ) -> u64 {
-    // SAFETY: dispatches by trampoline id registered in `f1_leaf_a1.c`.
+    // SAFETY: dispatches by trampoline id registered in `f1_pg_index_scan.c`.
     unsafe {
         match id {
             0 => sift_rs_gbuf_oldest(),
@@ -618,10 +618,10 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb(
     }
 }
 
-/// C->Rust callback router for `f1_leaf_a1.c` (fallible callbacks).
+/// C->Rust callback router for `f1_pg_index_scan.c` (fallible callbacks).
 ///
 /// # Safety
-/// Called by `f1_leaf_a1.c` trampolines with valid arguments and `SiftErrBuf`.
+/// Called by `f1_pg_index_scan.c` trampolines with valid arguments and `SiftErrBuf`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
     id: u32,
@@ -634,7 +634,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<u64, SiftError> {
-        // SAFETY: dispatches by trampoline id registered in `f1_leaf_a1.c`.
+        // SAFETY: dispatches by trampoline id registered in `f1_pg_index_scan.c`.
         unsafe {
             match id {
                 1 => adjust_indexes_impl(a, b).map(|_| 0),

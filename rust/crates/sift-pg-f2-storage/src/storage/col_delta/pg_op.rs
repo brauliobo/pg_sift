@@ -1,5 +1,5 @@
 //! Flat `sift_store_pg_op` (ops 41..60) C-leaf wrappers for ColDelta,
-//! sharing `CStorePgOp` and `SIFT_HOST_TRY` with `f2_store_tier_pg_a.c`.
+//! sharing `CStorePgOp` and `SIFT_HOST_TRY` with `f2_store_pg_delta_scan.c`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;

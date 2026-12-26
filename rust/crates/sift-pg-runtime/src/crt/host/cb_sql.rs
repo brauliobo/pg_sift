@@ -33,7 +33,7 @@ struct CWorkerExtra {
     claim: u64,
 }
 
-/// Unified callback dispatcher invoked from `core_rt_pg.c` and `core_rt_pg_ext.c`.
+/// Unified callback dispatcher invoked from `core_rt_pg.c` and `core_rt_pg_sql.c`.
 ///
 /// # Safety
 /// Pointer arguments must match the contract for each callback `id`.

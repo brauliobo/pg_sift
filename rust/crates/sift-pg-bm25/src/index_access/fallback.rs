@@ -224,7 +224,7 @@ unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
     run_fb_slot(arg, true)
 }
 
-/* ---- C-ABI entrypoints called by bm25_pg_a.c ---- */
+/* ---- C-ABI entrypoints called by bm25_pg_query.c ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(

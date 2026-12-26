@@ -1,4 +1,4 @@
-//! Rust-side dispatcher for slimmed `agg_plan_pg_e.c` ops (`400..=409`).
+//! Rust-side dispatcher for slimmed `agg_plan_pg_executor.c` ops (`400..=409`).
 
 #[cfg(feature = "host-pg")]
 pub mod aggregate;

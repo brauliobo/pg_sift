@@ -1,4 +1,4 @@
-//! Rust handlers for slimmed `agg_plan_pg_d.c` ops `304..=306`
+//! Rust handlers for slimmed `agg_plan_pg_bridge.c` ops `304..=306`
 //! (`ap_d_scope_cat`, `ap_d_s1_plan`, `ap_d_pb_plan_refuse`).
 #![cfg(feature = "host-pg")]
 

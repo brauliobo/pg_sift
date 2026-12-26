@@ -1,5 +1,5 @@
 //! Direct Rust implementations of PG-AST/executor helpers moved out of
-//! `src/host_pg/agg_exec_pg_b.c`:
+//! `src/host_pg/agg_exec_pg_group_spill.c`:
 //! - `sift_two_fold_direct_inputs`
 //! - `sift_two_fold_arm_projection_raises`
 //! - `sift_agg_pct_cont_of`, `sift_agg_pct_disc_of`
