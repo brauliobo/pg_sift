@@ -48,7 +48,6 @@ extern SiftAggFound *sift_agg_found_open(const SiftAggFoundFact *fact, const Sif
 /* The answer as a block of bytes (its size, its copy into dst) and the answer that reads such a block in place, in cx: the leader of a parallel scan proves the flags once, its participants map its answer */
 extern uint64 sift_agg_found_flat_bytes(const SiftAggFound *f);
 extern void sift_agg_found_flat_write(const SiftAggFound *f, char *dst);
-extern SiftAggFound *sift_agg_found_flat_map(const char *src, MemoryContext cx);
 /* The column of the fact scan that holds the flag */
 extern SiftAggCol sift_agg_found_col(const SiftAggFound *f);
 /* Clears from the rows of bs those the join does not keep: flag is the column of sift_agg_found_col, key the probing key of the dimension */

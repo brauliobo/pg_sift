@@ -39,10 +39,7 @@ ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-base", "sift-simd", "sif
 # In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
 INFLIGHT_SELF_FFI_PREFIXES = (
     "rust/crates/sift-ffi/src/agg_core_b_ffi/",
-    "rust/crates/sift-ffi/src/agg_plan_pl_rest_ffi/",
     "rust/crates/sift-ffi/src/agg_pwt_ffi/",
-    "rust/crates/sift-ffi/src/planner_ir_ffi/",
-    "rust/crates/sift-ffi/src/r3_ajsp_ffi/",
 )
 
 KEYWORDS = """as async await break const continue crate dyn else enum extern false fn for if impl

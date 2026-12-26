@@ -46,7 +46,7 @@ use sift_rs::agg_exec_f2_ffi::vexpr_kern::{
     CVexprFail, vx_add_i32, vx_div_i64, vx_mul_f64, vx_neg_i32,
 };
 use sift_rs::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec, SVEC_I64};
-use sift_rs::agg_plan_ffi::distinct_u64::SiftDuStats;
+use sift_rs::agg::plan::group::distinct_u64::SiftDuStats;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}

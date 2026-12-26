@@ -96,7 +96,7 @@ reporters = ['src/agg/**/*.c', 'src/col/f2/agg/**/*.c', 'src/col/f2/derived/*.c'
 for path in [p for pattern in reporters for p in glob.glob(pattern, recursive=True)]:
     used.update(re.findall(r'\bagg_(?:refuse|refused|refuse_note|report)\w*\(\s*(?:"[^"]*",\s*)?(?:AGG_REFUSE_)?([A-Z_]+)', read(path)))
     used.update(re.findall(r'\bAGG_REFUSE_([A-Z_]+)', read(path)))
-for path in [p for pattern in ('rust/crates/sift-ffi/src/agg_plan_ffi/**/*.rs', 'rust/crates/sift-plan-ir/src/**/*.rs', 'rust/crates/sift-planner/src/**/*.rs') for p in glob.glob(pattern, recursive=True)]:
+for path in [p for pattern in ('rust/crates/sift-ffi/src/agg/plan/**/*.rs', 'rust/crates/sift-plan-ir/src/**/*.rs', 'rust/crates/sift-planner/src/**/*.rs') for p in glob.glob(pattern, recursive=True)]:
     used_slugs.update(re.findall(r'\bslug:\s*c?"([a-z_]+)"', read(path)))
 for id_, slug, _, _, _, _ in slugs:
     if id_ != 'OTHER' and id_ not in used and slug not in used_slugs:

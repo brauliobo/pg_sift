@@ -102,7 +102,7 @@ RUST_EMITTER_SPECS = (
      'NOTICE', 'sift_col index "%s": the rollup of the rows (%s) takes %.1f MB of the index (+%.1f%%)', '', ''),
     ('rust/crates/sift-ffi/src/f1/build/spill_orch.rs', 'the rollup of the rows ({cols}) is kept in the units and key groups',
      'NOTICE', 'sift_col index "%s": the rollup of the rows (%s) is kept in the units and key groups', '', ''),
-    ('rust/crates/sift-ffi/src/r3_ajsp_ffi/quar_pg_ops.rs', 'is quarantined; {act}',
+    ('rust/crates/sift-ffi/src/agg/plan/quarantine/pg_ops.rs', 'is quarantined; {act}',
      'WARNING', 'sift index "%s" is quarantined; %s', '', '?'),
     ('rust/crates/sift-ffi/src/f1/dml/vac_exec.rs', 'removed in {} batches, {:.0} remain, {:.0} are dead but not yet removable',
      'INFO', 'table "%s": rows: %llu removed in %d batches, %.0f remain, %.0f are dead but not yet removable', '', ''),

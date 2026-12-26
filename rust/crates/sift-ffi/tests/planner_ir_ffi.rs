@@ -9,36 +9,13 @@ use sift_plan_ir::{QueryFlags, pg_oid};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-use sift_rs::planner_ir_ffi::cost_scope_ffi::{
-    SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan,
-    sift_rs_refusal_arm_why, sift_rs_scope_dim_set_elem_ok, sift_rs_scope_readiness_refusal,
-    sift_rs_scope_repair_reason, sift_rs_star_pass_cost, sift_rs_star_str_bytes,
-};
-use sift_rs::planner_ir_ffi::cte_ffi::{
-    SiftRsCteStep, SiftRsPlannedStmtSummary, sift_rs_cte_copy_cap, sift_rs_cte_driver_begin,
-    sift_rs_cte_driver_drop, sift_rs_cte_driver_feed, sift_rs_cte_driver_new,
-    sift_rs_plan_equiv_cost, sift_rs_plan_no_costlier, sift_rs_plan_no_costlier_plain,
-    sift_rs_rank_sort_eligible,
-};
-use sift_rs::planner_ir_ffi::decision::{sift_rs_plan_query, sift_rs_plan_scope};
-use sift_rs::planner_ir_ffi::fuse_ffi::{
-    SiftRsFuseArmDesc, sift_rs_fuse_arm_excluded, sift_rs_fuse_arms_may_fuse,
-    sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
-};
-use sift_rs::planner_ir_ffi::ir_builder::{
-    SiftRsRelDesc, sift_rs_catalog_add_store, sift_rs_catalog_drop, sift_rs_catalog_new,
-    sift_rs_query_ir_add_const_expr, sift_rs_query_ir_add_cte, sift_rs_query_ir_add_existing_path,
-    sift_rs_query_ir_add_node_expr, sift_rs_query_ir_add_qual, sift_rs_query_ir_add_rel,
-    sift_rs_query_ir_add_sort_group, sift_rs_query_ir_add_target, sift_rs_query_ir_add_var_expr,
-    sift_rs_query_ir_drop, sift_rs_query_ir_new,
-};
-use sift_rs::planner_ir_ffi::qual_jsonb_ffi::{
-    sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
-    sift_rs_json_len_int4_const,
-};
-use sift_rs::planner_ir_ffi::{
-    SiftRsPathCost, SiftRsPgCaps, SiftRsPgCostParams, SiftRsPlanDecision, SiftRsPlannerConfig,
-};
+use sift_rs::agg::plan::cost::scope::{SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan, sift_rs_refusal_arm_why, sift_rs_scope_dim_set_elem_ok, sift_rs_scope_readiness_refusal, sift_rs_scope_repair_reason, sift_rs_star_pass_cost, sift_rs_star_str_bytes};
+use sift_rs::agg::plan::cte::trial::{SiftRsCteStep, SiftRsPlannedStmtSummary, sift_rs_cte_copy_cap, sift_rs_cte_driver_begin, sift_rs_cte_driver_drop, sift_rs_cte_driver_feed, sift_rs_cte_driver_new, sift_rs_plan_equiv_cost, sift_rs_plan_no_costlier, sift_rs_plan_no_costlier_plain, sift_rs_rank_sort_eligible};
+use sift_rs::agg::plan::ir::decision::{sift_rs_plan_query, sift_rs_plan_scope};
+use sift_rs::agg::plan::fuse::planner::{SiftRsFuseArmDesc, sift_rs_fuse_arm_excluded, sift_rs_fuse_arms_may_fuse, sift_rs_fuse_union_keys, sift_rs_fuse_union_time};
+use sift_rs::agg::plan::ir::builder::{SiftRsRelDesc, sift_rs_catalog_add_store, sift_rs_catalog_drop, sift_rs_catalog_new, sift_rs_query_ir_add_const_expr, sift_rs_query_ir_add_cte, sift_rs_query_ir_add_existing_path, sift_rs_query_ir_add_node_expr, sift_rs_query_ir_add_qual, sift_rs_query_ir_add_rel, sift_rs_query_ir_add_sort_group, sift_rs_query_ir_add_target, sift_rs_query_ir_add_var_expr, sift_rs_query_ir_drop, sift_rs_query_ir_new};
+use sift_rs::agg::plan::qual::normalize::{sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit, sift_rs_json_len_int4_const};
+use sift_rs::agg::plan::abi::ir::{SiftRsPathCost, SiftRsPgCaps, SiftRsPgCostParams, SiftRsPlanDecision, SiftRsPlannerConfig};
 
 fn default_caps(major: u16) -> SiftRsPgCaps {
     SiftRsPgCaps {

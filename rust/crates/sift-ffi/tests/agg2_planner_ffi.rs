@@ -17,37 +17,17 @@ use sift_planner::agg2_core::{
     star_coalesce_ranges, unnest_float_to_int,
 };
 use sift_rs::agg_exec_f2_ffi::{CSiftVec, SVEC_I32, SVEC_I64};
-use sift_rs::agg2_planner_ffi::CSiftArrayLayout;
-use sift_rs::agg2_planner_ffi::col_scope_keys::{
-    sift_keymap_same_kind, sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal,
-    sift_scope_word_type,
-};
-use sift_rs::agg2_planner_ffi::join_asof::{
-    CSiftAsofArrays, CSiftAsofHit, CSiftAsofSpec, SIFT_ASOF_BACKWARD, sift_asof_match_arrays,
-};
-use sift_rs::agg2_planner_ffi::join_par::{
-    sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec,
-    sift_rs_jpar_worker_budget,
-};
-use sift_rs::agg2_planner_ffi::join_series::{
-    CSiftSeriesCursor, sift_series_expand, sift_series_in,
-};
-use sift_rs::agg2_planner_ffi::star_abi::CSiftStarRange;
-use sift_rs::agg2_planner_ffi::star_push::sift_star_coalesce_ranges;
-use sift_rs::agg2_planner_ffi::star_row::{sift_rs_star_norm_period, sift_star_int_width};
-use sift_rs::agg2_planner_ffi::time_bounds_ffi::{
-    CSiftTimeBound, sift_agg_time_bound_zone_safe, sift_rs_tb_parse_year_numeric,
-    sift_rs_tb_trunc_unit,
-};
-use sift_rs::agg2_planner_ffi::unnest_core::{
-    CSiftUnnestCursor, CSiftUnnestIn, sift_unnest_any, sift_unnest_count_bits,
-    sift_unnest_count_codes, sift_unnest_done, sift_unnest_elem_mask, sift_unnest_expand,
-    sift_unnest_float_int, sift_unnest_semi, sift_unnest_weights,
-};
-use sift_rs::agg2_planner_ffi::unnest_rules::{
-    sift_agg_table_elem_type, sift_rs_cells_month_key_ok, sift_rs_table_elems_seed_kind,
-    sift_rs_two_i64_exact_f64,
-};
+use sift_rs::agg::plan::bridge::pg_common::CSiftArrayLayout;
+use sift_rs::agg::plan::scope::col_keys::{sift_keymap_same_kind, sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal, sift_scope_word_type};
+use sift_rs::agg::plan::join::asof::{CSiftAsofArrays, CSiftAsofHit, CSiftAsofSpec, SIFT_ASOF_BACKWARD, sift_asof_match_arrays};
+use sift_rs::agg::plan::join::par::{sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget};
+use sift_rs::agg::plan::join::series::{CSiftSeriesCursor, sift_series_expand, sift_series_in};
+use sift_rs::agg::plan::abi::star::CSiftStarRange;
+use sift_rs::agg::plan::star::push::sift_star_coalesce_ranges;
+use sift_rs::agg::plan::star::row::{sift_rs_star_norm_period, sift_star_int_width};
+use sift_rs::agg::plan::qual::time_bounds::{CSiftTimeBound, sift_agg_time_bound_zone_safe, sift_rs_tb_parse_year_numeric, sift_rs_tb_trunc_unit};
+use sift_rs::agg::plan::unnest::cursor::{CSiftUnnestCursor, CSiftUnnestIn, sift_unnest_any, sift_unnest_count_bits, sift_unnest_count_codes, sift_unnest_done, sift_unnest_elem_mask, sift_unnest_expand, sift_unnest_float_int, sift_unnest_semi, sift_unnest_weights};
+use sift_rs::agg::plan::unnest::rules::{sift_agg_table_elem_type, sift_rs_cells_month_key_ok, sift_rs_table_elems_seed_kind, sift_rs_two_i64_exact_f64};
 use sift_scope_plan::agg2_keys::{
     keymap_column_refusal, keymap_same_kind, keymap_type, member_hash_bytes, scope_word_type,
 };

@@ -366,7 +366,7 @@
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \
 	X(bsort_run_rows, "-", "host_pg/agg_exec_pg_tgv.c", PG_UINT32_MAX, "rows", \
 	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
-	X(bsort_bytes, "-", "rust/crates/sift-ffi/src/r3_apv_ffi/group_order_api.rs", 268435455, "bytes", \
+	X(bsort_bytes, "-", "rust/crates/sift-ffi/src/agg/plan/group/order.rs", 268435455, "bytes", \
 	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
 	X(par_dist, "SIFT_PAR_MAX_DIST", "agg/par/par.h", PG_UINT16_MAX, "aggregates", \
 	  "count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs", \
@@ -414,7 +414,7 @@
 	  "smallest Format 1 table write buffer option", "a smaller option is rejected", "-", 1) \
 	X(max_wide_alloc_bytes, "-", "agg/ht/spill.h", MaxAllocSize, "bytes", \
 	  "single allocation for wide aggregation keys", "groups spill before exceeding the cap", "-", 1) \
-	X(lookup_dense_max, "-", "rust/crates/sift-ffi/src/agg_core/plan/star_dense.rs", 524288, "slots", \
+	X(lookup_dense_max, "-", "rust/crates/sift-ffi/src/agg/plan/star/dense.rs", 524288, "slots", \
 	  "reference test ceiling for a lookup whose dense capacity depends on memory", "keys outside the dense span use a hash table", "-", 1) \
 	X(tier_single_put_max, "SIFT_TIER_SINGLE_PUT_MAX", "col/f2/tier/tier.h", SIFT_TIER_SINGLE_PUT_MAX, "bytes", \
 	  "largest object sent in one PUT before multipart upload is used", "the object is uploaded in parts", "-", 1) \

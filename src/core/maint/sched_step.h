@@ -71,12 +71,8 @@ extern bool sift_maint_worker_rss_check(SiftMaintShmem *m, struct SiftRssRelease
 
 extern void sift_maint_step_watch_rel(Oid relid);
 extern bool sift_maint_step_lock_waiter(void);
-extern void sift_maint_step_lock_reset(void);
-extern bool sift_maint_step_lock_yielded(void);
 extern bool sift_maint_step_cap_yield(void);
-extern bool sift_maint_step_cap_yielded(void);
 /* Did this step take the cold pass of the pacer (or outwait it)? Its cold work then asks no more */
-extern bool sift_maint_step_cold_admitted(void);
 extern bool sift_maint_step_progressed(void);
 extern bool sift_maint_step_spent(uint64 budget);
 extern bool sift_maint_step_active(void);

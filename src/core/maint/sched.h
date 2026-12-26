@@ -833,7 +833,6 @@ sift_maint_part_parallel(SiftMaintKind kind, uint64 part_id)
 						   kind == SIFT_MK_COMPACT_L2 || kind == SIFT_MK_L0_SETTLE);
 }
 
-
 extern void sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s);
 extern void sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before);
 extern void sift_maint_worker_free(SiftMaintShmem *m, int w);
@@ -856,17 +855,6 @@ extern int	sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, Sif
 extern SiftMaintRelState sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel);
 extern const char *sift_maint_skip_name(SiftMaintSkip why);
 extern bool sift_maint_obs_read(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintRelObs *out, TimestampTz *next_run_at);
-extern void sift_maint_rel_obs_note_run(Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
-										uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger);
-extern void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger trigger);
-extern void sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
-extern void sift_maint_rel_obs_note_synced(Oid db, Oid rel, Oid index_relnum, Oid base_relnum, uint64 synced_ver);
-extern uint64 sift_maint_rel_obs_synced_ver(Oid db, Oid rel, Oid index_relnum, Oid base_relnum);
-extern void sift_maint_history_note_step(Oid db, Oid rel, SiftMaintKind kind, SiftPacerTier tier,
-										 SiftMaintStep step, SiftDerivedTrigger trigger, uint8 flags,
-										 TimestampTz started_at, int64 bytes_written, int64 wal_bytes,
-										 int64 blocks_before, int64 blocks_after, uint16 shrink_blocked,
-										 uint32 sqlstate);
 /* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
 extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);

@@ -3,17 +3,14 @@
 pub use sift_pg_base::{abi, ffi_catch_or, ffi_guard, try_status};
 pub mod pg;
 
+pub mod agg;
+
 #[cfg(feature = "host-pg")]
 pub mod agg1_exec_ffi;
 pub mod agg_core;
 #[cfg(feature = "host-pg")]
-pub use agg_core::plan as agg2_planner_ffi;
-#[cfg(feature = "host-pg")]
 pub mod agg_core_b_ffi;
 pub use agg_core::exec as agg_exec_f2_ffi;
-pub mod agg_plan_ffi;
-#[cfg(feature = "host-pg")]
-pub mod agg_plan_pl_rest_ffi;
 #[cfg(feature = "host-pg")]
 pub mod agg_pwt_ffi;
 pub mod alloc;
@@ -40,8 +37,6 @@ pub use f1::compat::f1_tbl_dml_ffi;
 pub(crate) mod f2;
 #[cfg(feature = "host-pg")]
 pub use agg_core::exec as flip5_agg_exec;
-#[cfg(feature = "host-pg")]
-pub use agg_core::plan as flip6_planner;
 pub use bm25 as flip1_bm25;
 pub use f1::compat::flip2_f1;
 #[cfg(feature = "host-pg")]
@@ -83,19 +78,10 @@ pub(crate) use ile as ile_ffi;
 pub mod kll;
 pub mod kll_wire;
 #[cfg(feature = "host-pg")]
-pub use agg_core::plan as plan_pg_ffi;
-#[cfg(feature = "host-pg")]
 pub use sys::compat::maint_pg_ffi;
-pub mod planner_ir_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_aex_ffi;
 pub use agg_core::exec as r3_agv_ffi;
-#[cfg(feature = "host-pg")]
-pub mod r3_ajsp_ffi;
-#[cfg(feature = "host-pg")]
-pub use agg_core::plan as r3_apc_ffi;
-#[cfg(feature = "host-pg")]
-pub mod r3_apv_ffi;
 pub use col::compat as r3_col_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use f1::compat::r3_f1_bm_ffi;
@@ -126,8 +112,25 @@ pub use sys::compat::tbc_rest_ffi;
 pub use table::compat::table_core;
 #[cfg(feature = "host-pg")]
 pub mod tgv_host;
+
 #[cfg(feature = "host-pg")]
-pub mod unnest_pg;
+pub(crate) use agg::plan::compat::agg_core_plan as agg2_planner_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use agg::plan::compat::agg_core_plan as flip6_planner;
+#[cfg(feature = "host-pg")]
+pub(crate) use agg::plan::compat::agg_core_plan as plan_pg_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use agg::plan::compat::agg_core_plan as r3_apc_ffi;
+pub(crate) use agg::plan::compat::agg_plan_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use agg::plan::compat::agg_plan_pl_rest_ffi;
+pub(crate) use agg::plan::compat::planner_ir_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use agg::plan::compat::r3_ajsp_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use agg::plan::compat::r3_apv_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use agg::plan::compat::unnest_pg;
 
 #[cfg(feature = "testing")]
 pub mod selftest;

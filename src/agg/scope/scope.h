@@ -281,7 +281,6 @@ extern void sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member
 								void *arg);
 extern uint32 sift_agg_scope_weight_i64(const SiftScopeWeights *w, int64 key);
 extern uint32 sift_agg_scope_weight_str(const SiftScopeWeights *w, const char *s, int len);
-extern bool sift_agg_scope_scale_acc(const SiftAggCall *a, AggAcc *acc, uint32 mult);
 extern bool sift_agg_scope_spec_scalable(const SiftAggSpec *spec);
 
 /* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
@@ -619,7 +618,6 @@ extern void sift_agg_scope_union_probe_close(SiftScopeUnionProbe *pr);
 extern bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k);
 extern Query *sift_agg_scope_cte_query(PlannerInfo *root, const RangeTblEntry *rte);
 extern Query *sift_agg_scope_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
-extern AttrNumber sift_agg_scope_union_key_col(const Query *u, const SiftScopeLeg *leg);
 extern bool sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, const char **why);
 extern bool sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, Query **matched_out);
 typedef bool (*ScopeJoinFlatten) (const JoinExpr *j, List **rtis, List **quals, void *arg);
@@ -631,6 +629,5 @@ extern bool sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber f
 extern bool sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause);
 extern bool sift_agg_scope_topk_in_reach(const ScopePlan *p);
 extern bool sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members, double *dirty_lookup_pages);
-extern bool sift_agg_scope_out_float_sum_has_nan(const PlannerInfo *root, const RelOptInfo *out);
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

@@ -58,7 +58,6 @@ typedef struct SiftJoinParDsm
 
 extern Size sift_jpar_dsm_estimate(uint64 est_build_bytes, int nworkers);
 extern void sift_jpar_dsm_init(void *coordinate, uint64 est_build_bytes, int nworkers);
-extern void sift_jpar_dsm_reinit(void *coordinate);
 extern uint64 sift_jpar_worker_work_mem(const SiftJoinParDsm *dsm);
 extern int	sift_jpar_attach(SiftJoinParDsm *dsm, bool *attached);
 extern void sift_jpar_detach(SiftJoinParDsm *dsm, bool *attached);
@@ -76,7 +75,6 @@ extern void sift_jpar_run_build(SiftJoinParDsm *dsm, SiftGraceJoin *gj, MemoryCo
 								SiftJparBuildFn build_fn, void *arg, bool *is_builder);
 extern void sift_jpar_replay_into(const SiftJoinParDsm *dsm, SiftGraceJoin *gj);
 extern void sift_jpar_record_stats(SiftJoinParDsm *dsm, const SiftGraceStats *st, bool is_builder);
-extern void sift_jpar_read_stats(const SiftJoinParDsm *dsm, SiftGraceStats *out);
 extern SiftJoinParDsm *sift_jpar_worker_attach(void *coordinate);
 extern void sift_jpar_finish_stats(const SiftJoinParDsm *dsm, SiftGraceStats *out);
 

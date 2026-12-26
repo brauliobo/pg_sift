@@ -1,5 +1,5 @@
 /*
- * host_pg/plan_bridge.h - C-ABI declarations for Rust planner_ir_ffi + PG 17/18/19/20-dev
+ * host_pg/plan_bridge.h - C-ABI declarations for Rust agg::plan + PG 17/18/19/20-dev
  * version-independent planner compatibility helpers.
  *
  * All #if PG_VERSION_NUM planner churn lives inside src/host_pg/.
@@ -35,7 +35,7 @@ typedef struct SiftRsRefusalTrace SiftRsRefusalTrace;
 #define SIFT_QFLAG_FORCE_AGG         (1U << 9)
 #define SIFT_QFLAG_IS_UTILITY        (1U << 12)
 
-/* HookStage codes matching planner_ir_ffi::decode_hook_stage */
+/* HookStage codes matching agg::plan::abi::ir::decode_hook_stage */
 #define SIFT_HOOK_PLANNER_TOP        0U
 
 typedef struct SiftRsPgCaps
@@ -221,7 +221,7 @@ typedef struct SiftRsStarDimPassIn
 	double		reread_cost;
 } SiftRsStarDimPassIn;
 
-/* ---- Rust planner_ir_ffi extern declarations ---- */
+/* ---- Rust agg::plan extern declarations ---- */
 extern SiftRsQueryIr *sift_rs_query_ir_new(uint8 hook_stage, uint8 upper_kind, uint16 query_level,
 										   uint32 flags, const SiftRsPgCaps *caps,
 										   const SiftRsPgCostParams *cost_params);

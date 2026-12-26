@@ -8,7 +8,6 @@
 #include "nodes/parsenodes.h"
 
 /* in place, at every level: collapse contiguous runs of homogeneous same-key constant OR equalities into = ANY(...) (agg/plan/prednorm.c) */
-extern bool sift_agg_query_has_or(const Query *q);
 extern void sift_agg_normalize_or_membership(Query *q);
 
 /* in place, at every level of a SELECT: the LEFT JOIN LATERAL (.. LIMIT 1) that nothing reads is its left side */

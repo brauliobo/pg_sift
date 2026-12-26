@@ -18,21 +18,14 @@ typedef struct SiftGenKey SiftGenKey;
 extern bool sift_genkey_supported(Oid typid);
 /* An empty interner of the values of typid compared under collid, in cx */
 extern SiftGenKey *sift_genkey_new(MemoryContext cx, Oid typid, Oid collid);
-extern void sift_genkey_presize(SiftGenKey *k, uint32 n);
 /* The code of the value: that of an equal value met before, else a new one (the value is copied then). Codes are 1, 2, ...; a NULL has none: the caller keeps it out of the table's key */
 extern uint32 sift_genkey_intern(SiftGenKey *k, Datum value);
 /* The existing code of the value, or 0 if not present (allocates nothing) */
 extern uint32 sift_genkey_find(SiftGenKey *k, Datum value);
 /* The hash value_hash computes for value */
 extern uint32 sift_genkey_value_hash(SiftGenKey *k, Datum value);
-/* The value of a code the interner gave */
-extern Datum sift_genkey_datum(const SiftGenKey *k, uint32 code);
 /* Whether two values are equal under the type's equality */
 extern bool sift_genkey_equal(SiftGenKey *k, Datum a, Datum b);
-/* The bytes the distinct values take, with the interner's own tables */
-extern uint64 sift_genkey_bytes(const SiftGenKey *k);
-/* The hash of the value of a code: the one the interner compares by, which equal values share whatever their bytes */
-extern uint32 sift_genkey_code_hash(const SiftGenKey *k, uint32 code);
 /* The interner emptied, its values and tables given back: no code stands for anything */
 extern void sift_genkey_reset(SiftGenKey *k);
 extern void sift_genkey_free(SiftGenKey *k);

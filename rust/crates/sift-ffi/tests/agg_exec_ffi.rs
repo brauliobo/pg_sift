@@ -6,50 +6,16 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
-use sift_rs::agg_plan_ffi::acc_wide::{
-    SiftAggAcc, sift_rs_acc_wide_add, sift_rs_acc_wide_combine, sift_rs_acc_wide_overflow_err,
-};
-use sift_rs::agg_plan_ffi::cal::{
-    sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc, sift_rs_vcal_extract, vcal_extract_scale,
-};
-use sift_rs::agg_plan_ffi::distinct_du64g::{
-    sift_rs_du64g_add, sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create,
-    sift_rs_du64g_drop, sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare,
-    sift_rs_du64g_pairs_next, sift_rs_du64g_pairs_prepare,
-};
-use sift_rs::agg_plan_ffi::distinct_tiered::{
-    sift_rs_tiered_add_slow, sift_rs_tiered_bytes, sift_rs_tiered_create,
-    sift_rs_tiered_drain_collect, sift_rs_tiered_drop, sift_tiered_finalize,
-};
-use sift_rs::agg_plan_ffi::distinct_u64::{
-    SiftDuPair, SiftDuStats, sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket,
-    sift_du64g_rehash, sift_rs_du64_add, sift_rs_du64_bytes, sift_rs_du64_bytes_after,
-    sift_rs_du64_count, sift_rs_du64_create, sift_rs_du64_drop, sift_rs_du64_iter_next,
-};
-use sift_rs::agg_plan_ffi::filter_adapt::{
-    SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_dense, sift_afilt_granule_done,
-    sift_afilt_init, sift_afilt_order, sift_afilt_record, sift_afilt_sample_cpu,
-    sift_afilt_skipped, sift_cost_class_ns,
-};
-use sift_rs::agg_plan_ffi::rawkey::{
-    sift_rs_rawkeys_bytes, sift_rs_rawkeys_code, sift_rs_rawkeys_drop, sift_rs_rawkeys_new,
-    sift_rs_rawkeys_presize, sift_rs_rawkeys_reset,
-};
-use sift_rs::agg_plan_ffi::tdigest::{
-    SiftTDigest, sift_tdigest_add, sift_tdigest_add_batch_f64, sift_tdigest_count,
-    sift_tdigest_decode, sift_tdigest_disc, sift_tdigest_encode, sift_tdigest_encoded_size,
-    sift_tdigest_free, sift_tdigest_init, sift_tdigest_merge, sift_tdigest_quantile,
-};
-use sift_rs::agg_plan_ffi::tourn::{
-    SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, TOURN_STEP_SCAN,
-    TOURN_STEP_STOP,
-};
-use sift_rs::agg_plan_ffi::tourn_ffi::{
-    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_finish, sift_rs_tourn_merge,
-    sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step,
-    sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats, sift_rs_tourn_theta,
-    sift_tourn_fits,
-};
+use sift_rs::agg::plan::expr::acc_wide::{SiftAggAcc, sift_rs_acc_wide_add, sift_rs_acc_wide_combine, sift_rs_acc_wide_overflow_err};
+use sift_rs::agg::plan::expr::calendar::{sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc, sift_rs_vcal_extract, vcal_extract_scale};
+use sift_rs::agg::plan::group::du64_grouped::{sift_rs_du64g_add, sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create, sift_rs_du64g_drop, sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare, sift_rs_du64g_pairs_next, sift_rs_du64g_pairs_prepare};
+use sift_rs::agg::plan::group::distinct_tiered::{sift_rs_tiered_add_slow, sift_rs_tiered_bytes, sift_rs_tiered_create, sift_rs_tiered_drain_collect, sift_rs_tiered_drop, sift_tiered_finalize};
+use sift_rs::agg::plan::group::distinct_u64::{SiftDuPair, SiftDuStats, sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash, sift_rs_du64_add, sift_rs_du64_bytes, sift_rs_du64_bytes_after, sift_rs_du64_count, sift_rs_du64_create, sift_rs_du64_drop, sift_rs_du64_iter_next};
+use sift_rs::agg::plan::qual::adaptive::{SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_dense, sift_afilt_granule_done, sift_afilt_init, sift_afilt_order, sift_afilt_record, sift_afilt_sample_cpu, sift_afilt_skipped, sift_cost_class_ns};
+use sift_rs::agg::plan::group::rawkey::{sift_rs_rawkeys_bytes, sift_rs_rawkeys_code, sift_rs_rawkeys_drop, sift_rs_rawkeys_new, sift_rs_rawkeys_presize, sift_rs_rawkeys_reset};
+use sift_rs::agg::plan::order::tdigest::{SiftTDigest, sift_tdigest_add, sift_tdigest_add_batch_f64, sift_tdigest_count, sift_tdigest_decode, sift_tdigest_disc, sift_tdigest_encode, sift_tdigest_encoded_size, sift_tdigest_free, sift_tdigest_init, sift_tdigest_merge, sift_tdigest_quantile};
+use sift_rs::agg::plan::order::tournament::{SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, TOURN_STEP_SCAN, TOURN_STEP_STOP};
+use sift_rs::agg::plan::order::tournament_abi::{sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_finish, sift_rs_tourn_merge, sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats, sift_rs_tourn_theta, sift_tourn_fits};
 
 // ============================================================================
 // Minimal C-host stubs for testing sift-ffi without PostgreSQL/SQLite

@@ -83,6 +83,5 @@ extern uint64 sift_agg_par_node_lookup_rows(const SiftAggParNode *pn);
 /* What the participants of the scan counted, added to the counters of EXPLAIN (ANALYZE) */
 struct SiftAggExplainStats;
 extern void sift_agg_par_node_explain(const SiftAggParNode *par, struct SiftAggExplainStats *ex);
-extern const char *sift_agg_par_strategy_name(int strategy);
 
 #endif							/* SIFT_AGG_PAR_NODE_H */

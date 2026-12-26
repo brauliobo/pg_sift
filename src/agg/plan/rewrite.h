@@ -50,8 +50,6 @@ extern List *sift_agg_count_present_vars(PlannerInfo *root, const Aggref *a);
 
 /* e is the first key plus delta, a column of type *type (int4 or int8): the first key's Var (not copied) */
 extern const Var *sift_agg_affine_of(const Expr *e, int64 *delta, Oid *type);
-/* the range of x for which x + delta stays in the type: its bounds, tightened by the delta of one more derived key */
-extern void sift_agg_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi);
 
 /* e is date_trunc(unit, timestamp column) of a unit of fixed length: its source column and the bin (key: the index the scan gives it) */
 extern bool sift_agg_date_trunc_unit(const Node *node, int64 *stride_us);

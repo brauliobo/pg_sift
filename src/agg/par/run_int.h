@@ -135,10 +135,6 @@ extern bool par_load(const ParShape *sh, const SiftPinSlot *sl, SiftArena *scrat
 /* qual.c: whether the quals of the spec that no scan key says are ones a thread runs (added to sh, with their leaves), and the rows of ld they leave */
 extern bool par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh, ParQual *quals);
 extern bool par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *err);
-extern bool par_arena_full(SiftArena *a, SiftErr *err);
-extern bool par_serial(SiftErr *err, const char *why);
-/* An array of n elements of size bytes in scratch; NULL, with err filled, when the arena is full */
-extern void *par_rows_array(SiftArena *scratch, uint32 n, size_t size, SiftErr *err);
 /* 1 for each row of ld that passes and is not null in cv, else 0 (the COUNT(x) of the row); NULL when the arena is full */
 extern uint64 *par_nonnull_flags(const ParLoad *ld, const ColView *cv, SiftArena *scratch, SiftErr *err);
 

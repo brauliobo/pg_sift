@@ -1,5 +1,11 @@
 # rust clones baseline v1
-rust/crates/sift-ffi/src/agg_plan_pl_rest_ffi/pg_ops.rs	11
+rust/crates/sift-ffi/src/agg/plan/bridge/pg_ops.rs	11
+rust/crates/sift-ffi/src/agg/plan/cte/tree.rs	11
+rust/crates/sift-ffi/src/agg/plan/group/genkeys.rs	11
+rust/crates/sift-ffi/src/agg/plan/order/first_exec.rs	14
+rust/crates/sift-ffi/src/agg/plan/order/first_path.rs	10
+rust/crates/sift-ffi/src/agg/plan/quarantine/pg_entry.rs	10
+rust/crates/sift-ffi/src/agg/plan/unnest/elements.rs	11
 rust/crates/sift-ffi/src/f1/amscan/pg_cost_paths.rs	22
 rust/crates/sift-ffi/src/f1/amscan/pg_ops.rs	20
 rust/crates/sift-ffi/src/f1/amscan/pg_ord_hooks.rs	25
@@ -34,14 +40,8 @@ rust/crates/sift-ffi/src/f1/root/a3_rk_ops.rs	21
 rust/crates/sift-ffi/src/f1/root/a3_rk_tl.rs	75
 rust/crates/sift-ffi/src/f1/root/rel_cache_api.rs	44
 rust/crates/sift-ffi/src/f1/store/host.rs	11
-rust/crates/sift-ffi/src/planner_ir_ffi/pl_cte_tree.rs	11
 rust/crates/sift-ffi/src/r3_aex_ffi/leaf/first_cells.rs	10
 rust/crates/sift-ffi/src/r3_aex_ffi/leaf/spill_stream.rs	20
 rust/crates/sift-ffi/src/r3_aex_ffi/leaf/win_topk.rs	12
 rust/crates/sift-ffi/src/r3_aex_ffi/two_join_api.rs	11
 rust/crates/sift-ffi/src/r3_aex_ffi/two_plan_api.rs	25
-rust/crates/sift-ffi/src/r3_ajsp_ffi/quar_pg_entry.rs	10
-rust/crates/sift-ffi/src/r3_apv_ffi/core_a/first_exec.rs	14
-rust/crates/sift-ffi/src/r3_apv_ffi/core_a/first_path.rs	10
-rust/crates/sift-ffi/src/r3_apv_ffi/core_a/genkeys.rs	11
-rust/crates/sift-ffi/src/unnest_pg/unnest_a.rs	11

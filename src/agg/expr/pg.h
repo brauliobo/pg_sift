@@ -121,9 +121,6 @@ extern bool sift_agg_pgexpr_plan_ok(PlannerInfo *root, const Expr *e);
 /* the same for a batch qual, whose $n the node binds as constants before it opens it (sift_agg_bind_params) */
 extern bool sift_agg_pgexpr_plan_ok_bound(PlannerInfo *root, const Expr *e);
 
-/* The function is the cast of a jsonb to a number (int2, int4, int8, float8), which raises for a JSON null before PostgreSQL 18 */
-extern bool sift_agg_jsonb_number_cast(Oid funcid);
-
 /* CASE WHEN pred THEN res END (sum: CASE WHEN pred THEN 1 ELSE 0 END of integers), which counts the rows pred holds for: pred and res; NULL: e is no such CASE */
 extern const Node *sift_agg_case_count_pred(const Node *e, bool sum, const Node **res);
 /* Unwrap no-op zero-interval additions like (d + interval '0 day')::date or ts + interval '0 day' */
@@ -184,10 +181,8 @@ extern void sift_agg_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, S
 extern SiftVecType sift_agg_pgexpr_vec_type(const SiftAggSpec *s, const SiftAggDerive *d);
 /* The type of the vector a derivation d of the spec gives, for those whose vector has one type for the whole scan (SVD_NUM_EXPR's is a NUM64 or a NUM128 by the batch, SVD_ARITH's an unnest's) */
 extern SiftVecType sift_agg_derive_vec_type(const SiftAggSpec *s, const SiftAggDerive *d);
-extern bool sift_agg_derive_vec_typed(const SiftAggDerive *d);
 extern void sift_agg_pgexpr_item_at(const SiftAggSpec *s, int at, SiftAggPgItem *out);
 extern bool sift_agg_has_float_sum_avg(const SiftAggSpec *spec);
-extern bool sift_agg_col_only_elem_slot0(const SiftAggSpec *spec, const SiftAggCol *c, bool reject_empty);
 extern List *sift_agg_ext_exprs(const struct SiftAggExt *ext);
 /* Why the workers of a parallel scan cannot run the statement (NULL: they can): its PostgreSQL expressions are parallel safe, and its groups are bytes the leader merges (a generic key's codes are the state of one backend, a constant group is a row of the one that read some, a percentile_cont's values are offsets into the arena of one backend) */
 extern const char *sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s);

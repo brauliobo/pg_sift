@@ -7,37 +7,11 @@ use core::ffi::CStr;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
-use sift_rs::flip6_planner::cost_ffi::{
-    sift_rs_f6_agg_scan_cost, sift_rs_f6_block_share, sift_rs_f6_card_modulo_groups,
-    sift_rs_f6_card_mstats_pg_fresh, sift_rs_f6_card_real_pred_bound,
-    sift_rs_f6_card_rel_should_apply, sift_rs_f6_card_shape_prune_factor, sift_rs_f6_clause_share,
-    sift_rs_f6_dim_size_exceeds_fact, sift_rs_f6_group_spill_cost, sift_rs_f6_in_test_ops,
-    sift_rs_f6_key_pg_ndv, sift_rs_f6_key_skew, sift_rs_f6_key_top_excess,
-    sift_rs_f6_lookup_keys_guess, sift_rs_f6_lookups_guess, sift_rs_f6_parts_open_cost,
-    sift_rs_f6_preagg_scale, sift_rs_f6_tid_share, sift_rs_f6_two_shared_savings,
-};
-use sift_rs::flip6_planner::cte_scope_ffi::{
-    SiftRsArithBound, sift_rs_f6_advice_trunc_unit, sift_rs_f6_agg_members_again,
-    sift_rs_f6_arith_binop, sift_rs_f6_arith_const_bound, sift_rs_f6_bin_band_arm_eff,
-    sift_rs_f6_bin_band_finalize, sift_rs_f6_bin_band_remainder, sift_rs_f6_cte_alt_agg_ok,
-    sift_rs_f6_cte_alt_order_ok, sift_rs_f6_cte_lateral_beats, sift_rs_f6_int_width_max_abs,
-    sift_rs_f6_marker_join_reason, sift_rs_f6_scope_shape_reason, sift_rs_f6_semi_rel_too_small,
-    sift_rs_f6_series_cost, sift_rs_f6_star_fit_int_keys, sift_rs_f6_star_fit_int_ranges,
-    sift_rs_f6_truth_apply_op, sift_rs_f6_truth_passes_mask,
-};
-use sift_rs::flip6_planner::hybrid_sel_ffi::{SiftGranuleSelC, sift_granule_sel_compose};
-use sift_rs::flip6_planner::rules_ffi::{
-    sift_rs_f6_agg_kind_from_name, sift_rs_f6_agg_kind_takes, sift_rs_f6_arm_cost_within_fuzz,
-    sift_rs_f6_bin_step_gcd, sift_rs_f6_calendar_values_count, sift_rs_f6_const_key_all_sets_have,
-    sift_rs_f6_const_key_same_set_presence, sift_rs_f6_cut_decode, sift_rs_f6_cut_encode,
-    sift_rs_f6_fuse_finalize_spans, sift_rs_f6_fuse_narrow_bound, sift_rs_f6_hybrid_par_scale,
-    sift_rs_f6_hybrid_par_shape_ok, sift_rs_f6_json_float_to_int, sift_rs_f6_memo_ring_oldest_idx,
-    sift_rs_f6_path_cost_at_k, sift_rs_f6_plan_arm_from_name, sift_rs_f6_refusal_cat_name,
-    sift_rs_f6_rewrite_apply_role, sift_rs_f6_rewrite_pass_at, sift_rs_f6_step_runs_group,
-    sift_rs_f6_step_unit_lookup, sift_rs_f6_text_qual_op, sift_rs_f6_tid_column_first,
-    sift_rs_f6_tid_narrow,
-};
-use sift_rs::planner_ir_ffi::SiftRsPgCostParams;
+use sift_rs::agg::plan::cost::pricing::{sift_rs_f6_agg_scan_cost, sift_rs_f6_block_share, sift_rs_f6_card_modulo_groups, sift_rs_f6_card_mstats_pg_fresh, sift_rs_f6_card_real_pred_bound, sift_rs_f6_card_rel_should_apply, sift_rs_f6_card_shape_prune_factor, sift_rs_f6_clause_share, sift_rs_f6_dim_size_exceeds_fact, sift_rs_f6_group_spill_cost, sift_rs_f6_in_test_ops, sift_rs_f6_key_pg_ndv, sift_rs_f6_key_skew, sift_rs_f6_key_top_excess, sift_rs_f6_lookup_keys_guess, sift_rs_f6_lookups_guess, sift_rs_f6_parts_open_cost, sift_rs_f6_preagg_scale, sift_rs_f6_tid_share, sift_rs_f6_two_shared_savings};
+use sift_rs::agg::plan::cte::decisions::{SiftRsArithBound, sift_rs_f6_advice_trunc_unit, sift_rs_f6_agg_members_again, sift_rs_f6_arith_binop, sift_rs_f6_arith_const_bound, sift_rs_f6_bin_band_arm_eff, sift_rs_f6_bin_band_finalize, sift_rs_f6_bin_band_remainder, sift_rs_f6_cte_alt_agg_ok, sift_rs_f6_cte_alt_order_ok, sift_rs_f6_cte_lateral_beats, sift_rs_f6_int_width_max_abs, sift_rs_f6_marker_join_reason, sift_rs_f6_scope_shape_reason, sift_rs_f6_semi_rel_too_small, sift_rs_f6_series_cost, sift_rs_f6_star_fit_int_keys, sift_rs_f6_star_fit_int_ranges, sift_rs_f6_truth_apply_op, sift_rs_f6_truth_passes_mask};
+use sift_rs::agg::plan::hybrid::sel::{SiftGranuleSelC, sift_granule_sel_compose};
+use sift_rs::agg::plan::ir::rules::{sift_rs_f6_agg_kind_from_name, sift_rs_f6_agg_kind_takes, sift_rs_f6_arm_cost_within_fuzz, sift_rs_f6_bin_step_gcd, sift_rs_f6_calendar_values_count, sift_rs_f6_const_key_all_sets_have, sift_rs_f6_const_key_same_set_presence, sift_rs_f6_cut_decode, sift_rs_f6_cut_encode, sift_rs_f6_fuse_finalize_spans, sift_rs_f6_fuse_narrow_bound, sift_rs_f6_hybrid_par_scale, sift_rs_f6_hybrid_par_shape_ok, sift_rs_f6_json_float_to_int, sift_rs_f6_memo_ring_oldest_idx, sift_rs_f6_path_cost_at_k, sift_rs_f6_plan_arm_from_name, sift_rs_f6_refusal_cat_name, sift_rs_f6_rewrite_apply_role, sift_rs_f6_rewrite_pass_at, sift_rs_f6_step_runs_group, sift_rs_f6_step_unit_lookup, sift_rs_f6_text_qual_op, sift_rs_f6_tid_column_first, sift_rs_f6_tid_narrow};
+use sift_rs::agg::plan::abi::ir::SiftRsPgCostParams;
 
 fn default_cost_params() -> SiftRsPgCostParams {
     SiftRsPgCostParams {

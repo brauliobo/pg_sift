@@ -17,7 +17,6 @@
 
 #include "core/host.h"
 
-
 typedef enum SiftCostClass
 {
 	SIFT_CC_CONST,				/* key present, all null, constant */
@@ -75,8 +74,6 @@ typedef struct SiftAdaptiveFilter
 
 /* n conjuncts in the order of the query; they are ranked by their priors, within the groups the barriers leave */
 extern void sift_afilt_init(SiftAdaptiveFilter *af, const SiftConjunctInit *init, int n, bool io_cold);
-
-extern void sift_afilt_reset(SiftAdaptiveFilter *af, const SiftConjunctInit *init, bool io_cold);
 
 /* The order to test the conjuncts of the next granule in */
 extern const int *sift_afilt_order(const SiftAdaptiveFilter *af);

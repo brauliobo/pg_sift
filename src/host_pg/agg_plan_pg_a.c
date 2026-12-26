@@ -83,7 +83,7 @@ typedef struct ApCbCtx
 
 /*
  * Universal field descriptor table.
- * Indices 0..317 match `planner_ir_ffi::pl_cte_leaf` verbatim; indices 318+
+ * Indices 0..317 match `agg::plan::cte::leaf` verbatim; indices 318+
  * cover the remaining PG AST, Plan, Path, RelOptInfo, PlannerInfo, and Sift
  * planner structs across all planner shards.
  */

@@ -1,0 +1,26 @@
+//! `agg/plan/rewrites` modules.
+
+#[cfg(feature = "host-pg")]
+pub mod flat;
+#[cfg(feature = "host-pg")]
+pub mod offset_sums;
+#[cfg(feature = "host-pg")]
+pub mod partition;
+#[cfg(feature = "host-pg")]
+pub mod partition_sig;
+#[cfg(feature = "host-pg")]
+pub mod path_build;
+#[cfg(feature = "host-pg")]
+pub mod pk_strip;
+#[cfg(feature = "host-pg")]
+pub mod plan_compile;
+#[cfg(feature = "host-pg")]
+pub mod plan_core;
+#[cfg(feature = "host-pg")]
+pub mod plan_paths;
+#[cfg(feature = "host-pg")]
+pub mod planner;
+#[cfg(feature = "host-pg")]
+pub mod union_collapse;
+#[cfg(feature = "host-pg")]
+pub mod union_emit;

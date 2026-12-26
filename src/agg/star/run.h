@@ -83,7 +83,6 @@ extern const SiftStarDim *sift_agg_star_dim_try(const SiftAggStarRun *r, int d);
 extern const SiftStarDim *sift_agg_star_dim(const SiftAggStarRun *r, int d);
 /* The tables of the pass, every dimension in one (sift_agg_star_one_pass), as one block of bytes: its size, its copy into dst (MAXALIGN'd; returns the rows of the tables), and the run that reads the
  * tables of such a block in place, which it neither writes nor frees: the leader of a parallel scan reads its dimensions once and the participants map them from the shared block */
-extern uint64 sift_agg_star_flat_bytes(const SiftAggStarRun *r);
 extern uint64 sift_agg_star_flat_write(const SiftAggStarRun *r, char *dst);
 extern void sift_agg_star_map(SiftAggStarRun *r, const char *src);
 /* The passes the dimensions need (known after pass 0) */

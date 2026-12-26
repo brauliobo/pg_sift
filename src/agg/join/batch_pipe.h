@@ -75,16 +75,13 @@ typedef struct SiftBatchEmitter
 /* Query-scoped producer registry (cleaned up on es_query_cxt reset) */
 extern void sift_batch_register(EState *estate, PlanState *ps, const char *kind,
 								SiftBatchNextFn next, SiftBatchResetFn reset, void *ctx);
-extern void sift_batch_unregister(EState *estate, PlanState *ps);
 extern const SiftBatchProducer *sift_batch_lookup(EState *estate, PlanState *ps);
 
 /* Batch lifecycle and columnar helpers */
 /* d into row r of the column data of a vector of type type (its valid bit apart): a by-reference datum or a long string copied into cx */
 extern void sift_batch_put_value(SiftVecType type, void *data, uint16 r, Datum d, Oid typid, bool typbyval, int16 typlen, MemoryContext cx);
 extern void sift_pipe_batch_init(SiftPipeBatch *b, MemoryContext cx, TupleDesc desc);
-extern void sift_pipe_batch_reset(SiftPipeBatch *b);
 extern void sift_pipe_batch_free(SiftPipeBatch *b);
-extern void sift_pipe_batch_finalize(SiftPipeBatch *b);
 typedef struct SiftBatchFilter
 {
 	Node	   *node;
