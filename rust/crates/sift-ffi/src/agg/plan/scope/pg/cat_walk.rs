@@ -4,7 +4,7 @@
 
 #![cfg(feature = "host-pg")]
 
-use core::ffi::c_void;
+use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -405,7 +405,7 @@ pub(crate) fn match_lax_jsonpath_filter(
     if fld.is_null() {
         fld = try_side(&mut rhs, &mut lhs, &mut lit)?;
     }
-    if fld.is_null() || lit.kind != b's' as i8 {
+    if fld.is_null() || lit.kind != b's' as c_char {
         return Ok(0);
     }
     let val_dup = mem_op(
