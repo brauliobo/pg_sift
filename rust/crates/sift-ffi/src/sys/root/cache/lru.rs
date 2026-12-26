@@ -1,49 +1,17 @@
 //! Keyed LRU backend cache replacing `src/core/cache_lru.c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-/// Intrusive doubly-linked list node matching PostgreSQL `dlist_node`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct DListNode {
-    pub prev: *mut DListNode,
-    pub next: *mut DListNode,
-}
+pub use sift_pg_f2_storage::host::DListNode;
 
-/// Intrusive doubly-linked list head matching PostgreSQL `dlist_head`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct DListHead {
-    pub head: DListNode,
-}
+pub use sift_pg_f2_storage::host::DListHead;
 
-/// Intrusive LRU node embedded inside cached entries (`SiftCacheLruNode`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftCacheLruNode {
-    pub lru: DListNode,
-    pub used: u64,
-}
+pub use sift_pg_f2_storage::host::SiftCacheLruNode;
 
-/// Keyed LRU backend cache (`src/core/cache_lru.h` `SiftCacheLru`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftCacheLru {
-    pub name: *const c_char,
-    pub htab_name: *const c_char,
-    pub keysize: usize,
-    pub entrysize: usize,
-    pub node_off: usize,
-    pub drop_fn: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub hold_in_xact: bool,
-    pub kind: *const c_void,
-    pub cx: *mut HostMemCtx,
-    pub htab: *mut c_void,
-    pub lru: DListHead,
-}
+pub use sift_pg_f2_storage::host::SiftCacheLru;
 
 pub(super) const HASH_FIND: c_int = 0;
 pub(super) const HASH_ENTER: c_int = 1;

@@ -353,14 +353,7 @@ pub struct CSiftScopeStorage {
     pub publication_cost: u64,
 }
 
-/// C-ABI mirror of `SiftScopeMembers` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftScopeMembers {
-    pub n: u32,
-    pub member: *mut Datum,
-    pub nkeys: *mut u32,
-}
+pub use sift_pg_f2_storage::host::CSiftScopeMembers;
 
 /// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/scope/int.h`).
 #[repr(C)]

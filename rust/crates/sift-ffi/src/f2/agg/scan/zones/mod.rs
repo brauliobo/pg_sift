@@ -18,7 +18,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use crate::agg_core::exec::f2_proj::SIFT_BOUND_BYTES;
 use crate::agg_core::exec::sip::sift_sip_probe_granule;
 use crate::f2::agg::source::pred::set_meets_i64;
 use crate::f2::manifest::core::sift_manifest_overlaps;
@@ -41,41 +40,11 @@ use crate::f2::storage::abi::consts::SIFT_F2_MAX_RANGES;
 /// C-ABI mirror of `SiftColPrune` (`src/col/api/source.h`).
 pub use crate::f2::storage::part::pull_prune::abi::CSiftColPrune;
 
-/// C-ABI mirror of `SiftF2KeyRange` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2KeyRange {
-    pub lo: [u8; SIFT_BOUND_BYTES],
-    pub hi: [u8; SIFT_BOUND_BYTES],
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub null_only: bool,
-    pub ilo: i64,
-    pub ihi: i64,
-}
+pub use sift_pg_f2_storage::host::CSiftF2KeyRange;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union CSiftF2KeySetTail {
-    pub in_vals: *const i64,
-    pub overflow: *const CSiftF2KeyRange,
-}
+pub use sift_pg_f2_storage::host::CSiftF2KeySetTail;
 
-impl core::fmt::Debug for CSiftF2KeySetTail {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "CSiftF2KeySetTail")
-    }
-}
-
-/// C-ABI mirror of `SiftF2KeySet` prefix (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2KeySetPrefix {
-    pub n: c_int,
-    pub range: [CSiftF2KeyRange; SIFT_F2_MAX_RANGES],
-    pub tail: CSiftF2KeySetTail,
-    pub n_in_vals: u32,
-}
+pub use sift_pg_f2_storage::host::CSiftF2KeySetPrefix;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -6,13 +6,13 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 
 use crate::f2::cube::abi::{
-    SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopePairMapC, SiftScopeParMergePlanC,
-    SiftScopePoolBudgetC, SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
+    SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeParMergePlanC, SiftScopePoolBudgetC,
+    SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
 };
 use crate::f2::storage::abi::SiftPartDesc;
 
 use super::CStaticCell;
-use super::cfg_structs::{CScopeCfgFull, CScopeMapMeasures};
+use super::cfg_structs::CScopeMapMeasures;
 use super::list_meas_exec::CSiftScopeListMeasures;
 
 #[repr(C)]
@@ -366,14 +366,7 @@ pub struct CF2PartDiff {
 /// C ABI mirror of `SiftScopeInput` (4056 bytes).
 pub use crate::f2::scope::store::store_structs::CScopeInput;
 
-/// C ABI mirror of `SiftScopeDimPlan` (32 bytes, align 8).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CScopeDimPlan {
-    pub ndict: u32,
-    pub _pad: u32,
-    pub _ptrs: [u64; 3],
-}
+pub use sift_pg_f2_storage::host::CScopeDimPlan;
 
 /// C ABI mirror of `SiftHandoffLen` (24 bytes).
 #[repr(C)]
@@ -446,62 +439,11 @@ pub struct CFuseScope {
     pub merge_plan: SiftScopeParMergePlanC,
 }
 
-/// C ABI mirror of `FuseHdr` (104 bytes header before flexible `scope[]`).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CFuseHdr {
-    pub nscopes: i32,
-    pub nranges: i32,
-    pub max_participants: i32,
-    pub nparticipants: i32,
-    pub mem_budget: u64,
-    pub lens_off: usize,
-    pub phase3: [u8; 56],
-    pub phase3_ready: bool,
-    pub _pad0: [u8; 3],
-    pub merge_nparts: u32,
-    pub merge_parts_dp: u64,
-}
+pub use sift_pg_f2_storage::host::CFuseHdr;
 
-/// C ABI mirror of `FuseBuilder` (20056 bytes).
-#[repr(C)]
-pub struct CFuseBuilder {
-    pub b: *mut c_void,
-    pub cfg: CScopeCfgFull,
-    pub maps: CScopeMapMeasures,
-    pub lists: CSiftScopeListMeasures,
-    pub pm: SiftScopePairMapC,
-    pub dim_plan: CScopeDimPlan,
-    pub out: SiftScopeWriteC,
-    pub ring_order: [u8; 24],
-}
+pub use sift_pg_f2_storage::host::CFuseBuilder;
 
-/// C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CF2ScopeFuse {
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
-    pub h: *mut CFuseHdr,
-    pub owned: *mut *mut SiftScopePairMapC,
-    pub nowned: i32,
-    pub _pad0: u32,
-    pub size: usize,
-    pub fs: *mut c_void,
-    pub sfs: *mut c_void,
-    pub dsa: *mut c_void,
-    pub local: *mut *mut c_void,
-    pub cx: *mut c_void,
-    pub bcx: *mut c_void,
-    pub mem: CMemTracker,
-    pub wb: *mut CFuseBuilder,
-    pub flush_order: *mut i32,
-    pub snap: *mut c_void,
-    pub snap_owner: *mut c_void,
-    pub who: i32,
-    pub _pad1: u32,
-    pub phase3: [u8; 32],
-}
+pub use sift_pg_f2_storage::host::CF2ScopeFuse;
 
 /// C ABI mirror of `FuseParSrcs` (56 bytes).
 #[repr(C)]

@@ -34,35 +34,9 @@ const SIFT_CSTRSET_MIN: usize = 8;
 
 pub use sift_pg_col::host::types::SiftColPredC;
 
-/// C-ABI mirror of `SiftCStrSet` in `src/col/f1/ctest.c`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCStrSetC {
-    pub n: c_int,
-    pub v: *mut *const SiftColValueC,
-}
+pub use sift_pg_f2_storage::host::SiftCStrSetC;
 
-/// C-ABI mirror of `SiftCTest` in `src/col/api/predicate.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCTestC {
-    pub kind: u32,
-    pub lo: i64,
-    pub hi: i64,
-    pub set: *const i64,
-    pub nset: u32,
-    pub chain: bool,
-    pub chain_c: u64,
-    pub chain_flip: u64,
-    pub chain_bmin: u64,
-    pub chain_bmax: u64,
-    pub lut: *const u64,
-    pub lutbits: u32,
-    pub fold: [u64; 4],
-    pub fold_valid: bool,
-    pub pred: *const SiftColPredC,
-    pub strset: *const SiftCStrSetC,
-}
+pub use sift_pg_f2_storage::host::SiftCTestC;
 
 #[inline]
 pub(crate) const fn col_nwords(n: u32) -> usize {

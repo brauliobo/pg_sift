@@ -28,15 +28,7 @@ pub struct CPreaggStreamCaps {
 
 const _: () = assert!(size_of::<CPreaggStreamCaps>() == 80);
 
-/// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/lookup/decl.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CListLookupSource {
-    pub index: *mut c_void,
-    pub base: *mut c_void,
-    pub schema: *const CColSchema,
-    pub decl: *const c_void,
-}
+pub use sift_pg_f2_storage::host::CListLookupSource;
 
 const _: () = assert!(size_of::<CListLookupSource>() == 32);
 
@@ -69,28 +61,11 @@ const _: () = assert!(offset_of!(CPreaggIndexSpec, lookup) == 13608);
 const _: () = assert!(offset_of!(CPreaggIndexSpec, ncond_streams) == 13640);
 const _: () = assert!(offset_of!(CPreaggIndexSpec, cond_streams) == 13648);
 
-/// C-ABI mirror of `SiftDerivedBase` (`src/col/f2/derived/derived.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDerivedBase {
-    pub rel: *mut c_void,
-    pub store: *mut CF2Store,
-    pub leaf: *mut i16,
-    pub required: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::CDerivedBase;
 
 const _: () = assert!(size_of::<CDerivedBase>() == 32);
 
-/// C-ABI mirror of `SiftDerivedPredicate` (`src/col/f2/derived/derived.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDerivedPredicate {
-    pub estate: *mut c_void,
-    pub context: *mut c_void,
-    pub qual: *mut c_void,
-    pub slot: *mut c_void,
-    pub attrs: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::CDerivedPredicate;
 
 const _: () = assert!(size_of::<CDerivedPredicate>() == 40);
 
@@ -231,22 +206,7 @@ pub use crate::f2::storage::abi::structs::CSiftColRemap as CColRemap;
 
 const _: () = assert!(size_of::<CColRemap>() == 40);
 
-/// C-ABI mirror of `SiftF2HostOps` (`src/col/f2/store/store.h`, 128 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2HostOps {
-    pub host_kind: c_int,
-    pub _pad0: [u8; 100],
-    pub build_col_remap: Option<
-        unsafe extern "C" fn(
-            *const CF2Store,
-            *mut c_void,
-            *const CPart,
-            *mut c_void,
-        ) -> *mut CColRemap,
-    >,
-    pub _tail: [u8; 16],
-}
+pub use sift_pg_f2_storage::host::CF2HostOps;
 
 const _: () = assert!(size_of::<CF2HostOps>() == 128);
 const _: () = assert!(offset_of!(CF2HostOps, build_col_remap) == 104);
@@ -267,43 +227,14 @@ const _: () = assert!(offset_of!(CColDef, store) == 5);
 const _: () = assert!(offset_of!(CColDef, flags) == 6);
 const _: () = assert!(offset_of!(CColDef, r#type) == 10);
 
-/// C-ABI mirror of `SiftColSchema` (`src/col/api/schema.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColSchema {
-    pub ncols: c_int,
-    pub _pad4: [u8; 12],
-    pub cols: *mut CColDef,
-    pub _pad24: [u8; 16],
-    pub hash: u32,
-    pub _pad44: [u8; 4],
-}
+pub use sift_pg_f2_storage::host::CColSchema;
 const _: () = assert!(core::mem::size_of::<CColSchema>() == 48);
 
 const _: () = assert!(size_of::<CColSchema>() == 48);
 const _: () = assert!(offset_of!(CColSchema, ncols) == 0);
 const _: () = assert!(offset_of!(CColSchema, cols) == 16);
 
-/// C-ABI mirror of `SiftF2Store` (`src/col/f2/store/store.h`, 592 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2Store {
-    pub _head: [u8; 16],
-    pub host: *const CF2HostOps,
-    pub _mid0: [u8; 112],
-    pub schema: *mut CColSchema,
-    pub _mid1: [u8; 36],
-    pub ncols: c_int,
-    pub natts: c_int,
-    pub _pad0: u32,
-    pub att_first: *mut c_int,
-    pub leaf_attno: *mut i16,
-    pub _mid2: [u8; 67],
-    pub headerless: bool,
-    pub _mid3: [u8; 132],
-    pub spec: CPartSpec,
-    pub host_data: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::CF2Store;
 
 const _: () = assert!(size_of::<CF2Store>() == 592);
 const _: () = assert!(offset_of!(CF2Store, host) == 16);
@@ -574,14 +505,7 @@ const _: () = assert!(offset_of!(CColMetaPageData, failures_consec) == 224);
 const _: () = assert!(offset_of!(CColMetaPageData, shrink_blocked) == 234);
 const _: () = assert!(offset_of!(CColMetaPageData, inline_len) == 238);
 
-/// Inline mirror of `SiftDerivedPayloadRange`.
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct DerivedPayloadRange {
-    pub payload_id: u64,
-    pub logical_start: u32,
-    pub physical_start: u32,
-    pub len: u32,
-}
+pub(crate) use sift_pg_f2_storage::host::DerivedPayloadRange;
 
 #[inline]
 pub(crate) fn record_same_payload(a: &SiftDerivedRecord, b: &SiftDerivedRecord) -> bool {

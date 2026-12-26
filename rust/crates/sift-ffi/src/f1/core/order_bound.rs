@@ -25,14 +25,7 @@ fn crun_key(def: &SiftColDef, key: i64) -> i64 {
 const ORDER_DEFAULT_ROWS: u32 = 1024;
 const ORDER_MAX_ROWS: u32 = 32_768;
 
-/// C-ABI mirror of `OrderCtx` in `src/col/f1/order/bound.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct OrderCtxC {
-    pub schema: *const SiftColSchema,
-    pub leaf: *const c_int,
-    pub nleaf: c_int,
-}
+pub use sift_pg_f2_storage::host::OrderCtxC;
 
 /// C-ABI mirror of `BoundKey` in `src/col/f1/order/bound.h`.
 #[repr(C)]

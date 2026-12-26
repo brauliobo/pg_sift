@@ -93,17 +93,7 @@ pub(super) struct CParCommon {
     _rest: [u8; 24],
 }
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CParLeader {
-    pub pcxt: *mut c_void,
-    pub aux_workers: i32,
-    pub _pad0: u32,
-    pub snapshot: *mut c_void,
-    pub shared: *mut c_void,
-    pub parts: *mut c_void,
-    pub _tail: [u8; 16],
-}
+pub use sift_pg_f2_storage::host::CParLeader;
 
 pub(super) use crate::f2::storage::build::core::par::CParWorker;
 

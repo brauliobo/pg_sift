@@ -100,7 +100,7 @@ use crate::f2::preagg::decl::sift_preagg_decl_disabled;
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_close;
 use crate::sys::crt::memtrack::sift_mem_budget_bytes;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 
@@ -135,21 +135,7 @@ const SIFT_F24_LDEP_V2: u64 = 1u64 << 40;
 use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
 use crate::f2::preagg::common::{ACCESS_SHARE_LOCK, NO_LOCK};
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CListLookupResolved {
-    pub heap: [*mut c_void; 2],
-    pub journal: [*mut c_void; 2],
-    pub _mid0: [u8; 10],
-    pub key: [i16; 2],
-    pub _mid1: [u8; 6],
-    pub fk: c_int,
-    pub group: c_int,
-    pub raw: [c_int; 2],
-    pub bypass: c_int,
-    pub _mid2: [u8; 24],
-    pub where_str: *const c_char,
-}
+pub use sift_pg_f2_storage::host::CListLookupResolved;
 
 const _: () = assert!(size_of::<CListLookupResolved>() == 104);
 const _: () = assert!(offset_of!(CListLookupResolved, key) == 42);
@@ -184,31 +170,7 @@ const _: () = assert!(offset_of!(CLookupDirtyView, lookup_unchanged) == 36);
 const _: () = assert!(offset_of!(CLookupDirtyView, entity_ids) == 40);
 const _: () = assert!(offset_of!(CLookupDirtyView, map_hashes) == 80);
 
-#[repr(C)]
-pub struct CDerivedListCache {
-    pub validation: *mut c_void,
-    pub cx: *mut c_void,
-    pub _mid0: [u8; 24],
-    pub rs_cache: *mut c_void,
-    pub str_cx: *mut c_void,
-    pub lookup_cx: *mut c_void,
-    pub scan_cx: *mut c_void,
-    pub scratch_cx: *mut c_void,
-    pub r: CListLookupResolved,
-    pub h: CDerivedListHdr,
-    pub dirty_cx: *mut c_void,
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub snap: *mut c_void,
-    pub _mid1: [u8; 8],
-    pub fact_pk: *const c_void,
-    pub entity_wide_cx: *mut c_void,
-    pub entity_idx: *mut c_void,
-    pub _mid2: [u8; 769],
-    pub published: bool,
-    pub _pad1: [u8; 2],
-    pub next_part_id: u32,
-}
+pub use sift_pg_f2_storage::host::CDerivedListCache;
 
 const _: () = assert!(size_of::<CDerivedListCache>() == 1184);
 const _: () = assert!(offset_of!(CDerivedListCache, cx) == 8);

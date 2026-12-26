@@ -5,14 +5,7 @@
 use core::ffi::c_int;
 use core::slice;
 
-/// C-ABI mirror of `SiftStoreTimeWindow` (`src/col/f2/store/scan.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftStoreTimeWindow {
-    pub r#use: bool,
-    pub lo: i64,
-    pub hi: i64,
-}
+pub use sift_pg_f2_storage::host::CSiftStoreTimeWindow;
 
 /// Returns whether a partition or part with time bounds `[tmin, tmax]` may hold rows
 /// matching `w` (`sift_store_time_may_hold`).

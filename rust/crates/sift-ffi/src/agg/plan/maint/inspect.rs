@@ -90,18 +90,7 @@ pub struct CRssReleaseReport {
     pub _pad: [u8; 7],
 }
 
-/// C-ABI mirror of `SiftMaintDiag` (`src/core/maint/sched_step.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMaintDiag {
-    pub mode: u32,
-    pub configured_max: c_int,
-    pub effective_max: c_int,
-    pub other_bgworkers: c_int,
-    pub legacy_workers: c_int,
-    pub async_on: bool,
-    pub _pad: [u8; 3],
-}
+pub use sift_pg_f2_storage::host::CMaintDiag;
 
 /// Pointers into `SiftMaintShmem` observability & history sections provided by C host.
 #[repr(C)]

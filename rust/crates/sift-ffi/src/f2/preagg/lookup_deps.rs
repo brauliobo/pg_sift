@@ -27,164 +27,42 @@ use super::{
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
 use crate::f2::consts::{SIFT_DERIVED_LIST_DEPS, SIFT_KJ_MULTI_SPEC};
 
-/// C-ABI mirror of `SiftLookupDepsHdr` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLookupDepsHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub ngranules: u32,
-    pub directory_off: u32,
-    pub spec: u64,
-    pub data_bytes: u64,
-}
+pub use sift_pg_f2_storage::host::SiftLookupDepsHdr;
 
 const _: () = assert!(size_of::<SiftLookupDepsHdr>() == 32);
 
-/// C-ABI mirror of `SiftLookupDepsSlot` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLookupDepsSlot {
-    pub fk_min: i64,
-    pub fk_max: i64,
-    pub fk_bloom: u64,
-    pub map_bloom: u64,
-    pub nfks: u32,
-    pub nmaps: u32,
-    pub fk_off: u32,
-    pub map_off: u32,
-    pub refs_off: u32,
-    pub refs_len: u32,
-    pub fk_codec: u16,
-    pub map_codec: u16,
-    pub flags: u32,
-}
+pub use sift_pg_f2_storage::host::SiftLookupDepsSlot;
 
 const _: () = assert!(size_of::<SiftLookupDepsSlot>() == 64);
 
-/// C-ABI mirror of `SiftDerivedGranDeps` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftDerivedGranDeps {
-    pub fk_min: i64,
-    pub fk_max: i64,
-    pub fk_bloom: u64,
-    pub map_bloom: u64,
-    pub n_fks: u32,
-    pub n_maps: u32,
-}
+pub use sift_pg_f2_storage::host::SiftDerivedGranDeps;
 
 const _: () = assert!(size_of::<SiftDerivedGranDeps>() == 40);
 
-/// C-ABI mirror of `SiftGranDepsBuf`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftGranDepsBuf {
-    pub fks: *mut i64,
-    pub n_fks: u32,
-    pub cap_fks: u32,
-    pub maps: *mut i64,
-    pub n_maps: u32,
-    pub cap_maps: u32,
-}
+pub use sift_pg_f2_storage::host::SiftGranDepsBuf;
 
-/// C-ABI mirror of `SiftConnKeys` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftConnKeys {
-    pub keys: *mut i64,
-    pub kept: *mut bool,
-    pub added: *mut bool,
-    pub n: u32,
-    pub cap: u32,
-    pub nkept: u64,
-}
+pub use sift_pg_f2_storage::host::SiftConnKeys;
 
 const _: () = assert!(size_of::<SiftConnKeys>() == 40);
 const _: () = assert!(offset_of!(SiftConnKeys, n) == 24);
 
-/// C-ABI mirror of `SiftLookupDirtyView` (136 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftLookupDirtyView {
-    pub key_raw: [u8; 32],
-    pub entity_exact: bool,
-    pub entity_unkeyed_add: bool,
-    pub entity_unchanged: bool,
-    pub lookup_exact: bool,
-    pub lookup_unchanged: bool,
-    pub entity_ids: SiftConnKeys,
-    pub map_hashes: SiftConnKeys,
-    pub entity_bloom_union: u64,
-    pub map_bloom_union: u64,
-}
+pub use sift_pg_f2_storage::host::SiftLookupDirtyView;
 
 const _: () = assert!(size_of::<SiftLookupDirtyView>() == 136);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, entity_ids) == 40);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, map_hashes) == 80);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, entity_bloom_union) == 120);
 
-/// C-ABI mirror of `SiftDerivedListRefSpan` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftDerivedListRefSpan {
-    pub off: u32,
-    pub len: u32,
-}
+pub use sift_pg_f2_storage::host::SiftDerivedListRefSpan;
 
-/// C-ABI mirror of `SiftDerivedListHdr` (168 bytes, 8-byte aligned).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDerivedListHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub pad_mid: [u8; 116],
-    pub lk_attr_attnum: i16,
-    pub lk_key_attnum: [i16; 2],
-    pub pad_tail: [u8; 38],
-}
+pub use sift_pg_f2_storage::host::SiftDerivedListHdr;
 
 const _: () = assert!(size_of::<SiftDerivedListHdr>() == 168);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, flags) == 6);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, lk_attr_attnum) == 124);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, lk_key_attnum) == 126);
 
-/// C-ABI mirror of `SiftDerivedListPart` (408 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDerivedListPart {
-    pub cx: *mut c_void,
-    pub source: *mut c_void,
-    pub part: *const c_void,
-    pub hdr: SiftDerivedListHdr,
-    pub dict: [super::ops::SiftPartDictC; 2],
-    pub preagg: *mut c_void,
-    pub raw_cube: *mut c_void,
-    pub where_str: *mut c_char,
-    pub dependent: *const u8,
-    pub refs: *const SiftDerivedListRefSpan,
-    pub ref_data: *const u8,
-    pub deps_v2_hdr: *const SiftLookupDepsHdr,
-    pub deps_v2_slots: *const SiftLookupDepsSlot,
-    pub deps_v2_data: *const u8,
-    pub deps_v2_len: u64,
-    pub deps_pool_nstrings: u32,
-    pub _pad_pool: u32,
-    pub deps_pool_offs: *const u32,
-    pub deps_pool_bytes: *const c_char,
-    pub rdep_data: *const c_char,
-    pub rdep_len: u64,
-    pub rdep_dirty_bm: *mut u8,
-    pub rdep_dirty_ready: bool,
-    pub lookup_stale: bool,
-    pub mvcc_cached: bool,
-    pub has_raw_cube: bool,
-    pub raw_cube_loaded: bool,
-    pub deps_loaded: bool,
-    pub _pad_tail: [u8; 2],
-}
+pub use sift_pg_f2_storage::host::SiftDerivedListPart;
 
 const _: () = assert!(size_of::<SiftDerivedListPart>() == 408);
 const _: () = assert!(offset_of!(SiftDerivedListPart, hdr) == 24);

@@ -19,7 +19,7 @@ use crate::agg_core::exec::{
     SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
 use crate::f2::agg::common::host_alloc_in;
-use crate::f2::agg::source::small::{CSiftF2ExtBatch, CSiftF2PullCol, CSiftVexprMaskIn};
+use crate::f2::agg::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 
 pub use crate::f2::consts::SIFT_F2_PULL_MAX_CHILD;
 pub const SIFT_F2_PULL_SIZE: usize = 6048;
@@ -134,35 +134,11 @@ pub struct CPullGroup {
     pub every_elem: bool,
 }
 
-/// C-ABI mirror of `SiftF2PullGroup` (`ext.h`, 272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PullGroup {
-    pub leaf: c_int,
-    pub image: u32,
-    pub absent_empty: bool,
-    pub nchild: c_int,
-    pub child: [CSiftF2PullCol; SIFT_F2_PULL_MAX_CHILD],
-}
+pub use sift_pg_f2_storage::host::CSiftF2PullGroup;
 
 pub use crate::f2::storage::part::pull_prune::abi::CSiftF2PullSpec;
 
-/// C-ABI mirror of `SiftF2ElemStream` (`ext.h`, 520 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2ElemStream {
-    pub layout: CSiftArrayLayout,
-    pub n_elems: u32,
-    pub elem_lo: u32,
-    pub elem_hi: u32,
-    pub child_data: [*const c_void; SIFT_F2_PULL_MAX_CHILD],
-    pub child_valid: [*const u64; SIFT_F2_PULL_MAX_CHILD],
-    pub child_type: [u32; SIFT_F2_PULL_MAX_CHILD],
-    pub child_dict: [*const CSiftGranuleDict; SIFT_F2_PULL_MAX_CHILD],
-    pub poison: *const u64,
-    pub doc_valid: *const u64,
-    pub gcx_gen: u64,
-}
+pub use sift_pg_f2_storage::host::CSiftF2ElemStream;
 
 /// C-ABI mirror of `SiftF2PullHost` (`ext_int.h`, 40 bytes).
 #[repr(C)]

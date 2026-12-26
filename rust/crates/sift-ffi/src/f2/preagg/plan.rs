@@ -1,6 +1,6 @@
 //! Live C-ABI FFI exports replacing `src/col/f2/preagg/plan.c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
@@ -10,7 +10,6 @@ pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_ENUM_SLOTS, SIFT_PCUBE_ELEM_ENUM,
     SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-    SIFT_PREAGG_MAX_SKETCHES,
 };
 
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
@@ -19,7 +18,6 @@ use super::decl::{SiftPreaggDecl, sift_preagg_cube_declared, sift_preagg_decl_di
 use super::distinct::SiftDictEnc;
 use super::elem::sift_pag_add_elem_cubes;
 use super::elem_map::sift_pag_add_map_row_cubes;
-use super::soa_pack::SiftPreaggSketchSpec;
 
 pub use crate::abi::consts::{SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_F4, SIFT_CHINT_NUM64};
 pub use crate::f2::consts::{
@@ -40,32 +38,7 @@ const PAG_BUCKET_DIST_MAX_CARD: u32 = 4096;
 const PAG_SAMPLE_ROWS: usize = 16384;
 const PAG_SPARSE_PERCENT: u32 = 2;
 
-/// C-ABI mirror of `SiftColIn` (120 bytes, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColIn {
-    pub kind: u32,
-    pub pad0: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const c_char,
-    pub slen: *const u32,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub hint: u8,
-    pub key_leaf: bool,
-    pub scale: u8,
-    pub pad1: u8,
-    pub group1: u16,
-    pub pad2: u16,
-    pub eoff: *const u32,
-    pub pad3: [u8; 16],
-    pub dcode: *const u32,
-    pub pdict: *const c_void,
-    pub astext: bool,
-    pub pad4: [u8; 7],
-    pub promo: *const c_void,
-}
+pub use sift_pg_f2_storage::host::SiftColIn;
 
 const _: () = assert!(size_of::<SiftColIn>() == 120);
 const _: () = assert!(offset_of!(SiftColIn, i) == 8);
@@ -79,27 +52,7 @@ const _: () = assert!(offset_of!(SiftColIn, pdict) == 96);
 const _: () = assert!(offset_of!(SiftColIn, astext) == 104);
 const _: () = assert!(offset_of!(SiftColIn, promo) == 112);
 
-/// C-ABI mirror of `SiftRows` (320 bytes, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRows {
-    pub nrows: c_int,
-    pub ncols: c_int,
-    pub pad0: [u8; 24],
-    pub cols: *const SiftColIn,
-    pub pad1: [u8; 8],
-    pub sort_cols: *const u16,
-    pub pad2: [u8; 8],
-    pub nsort: c_int,
-    pub pad3: [u8; 28],
-    pub preagg_decl: *const SiftPreaggDecl,
-    pub pad4: [u8; 8],
-    pub preagg_share: *mut SiftPreaggShare,
-    pub map_key: *const bool,
-    pub pad5: [u8; 4],
-    pub time_cols: [c_int; 2],
-    pub tail_pad: [u8; 180],
-}
+pub use sift_pg_f2_storage::host::SiftRows;
 
 const _: () = assert!(size_of::<SiftRows>() == 320);
 const _: () = assert!(offset_of!(SiftRows, cols) == 32);
@@ -110,21 +63,7 @@ const _: () = assert!(offset_of!(SiftRows, preagg_share) == 112);
 const _: () = assert!(offset_of!(SiftRows, map_key) == 120);
 const _: () = assert!(offset_of!(SiftRows, time_cols) == 132);
 
-/// C-ABI mirror of `SiftPreaggPlan` (13472 bytes, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPreaggPlan {
-    pub packed_distinct: bool,
-    pub extrema_counts: bool,
-    pub _pad_head: u16,
-    pub ncubes: c_int,
-    pub ncols: c_int,
-    pub pad_mid: u32,
-    pub exempt: u64,
-    pub keep_rollups: u64,
-    pub cube: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
-    pub sketches: [[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES],
-}
+pub use sift_pg_f2_storage::host::SiftPreaggPlan;
 
 const _: () = assert!(size_of::<SiftPreaggPlan>() == 13472);
 const _: () = assert!(offset_of!(SiftPreaggPlan, ncubes) == 4);
@@ -133,15 +72,7 @@ const _: () = assert!(offset_of!(SiftPreaggPlan, exempt) == 16);
 const _: () = assert!(offset_of!(SiftPreaggPlan, cube) == 32);
 const _: () = assert!(offset_of!(SiftPreaggPlan, sketches) == 7328);
 
-/// C-ABI mirror of `SiftPreaggShare` (13544 bytes, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPreaggShare {
-    pub planned: bool,
-    pub pad0: [u8; 7],
-    pub plan: SiftPreaggPlan,
-    pub tail_pad: [u8; 64],
-}
+pub use sift_pg_f2_storage::host::SiftPreaggShare;
 
 const _: () = assert!(size_of::<SiftPreaggShare>() == 13544);
 const _: () = assert!(offset_of!(SiftPreaggShare, plan) == 8);

@@ -15,50 +15,11 @@ use sift_vec::adapt::{
 use crate::agg::plan::common::{c_slice, c_slice_mut};
 use crate::c_host::sift_host_alloc;
 
-/// C-ABI mirror of `SiftConjunctInit` (`src/agg/filter_adapt.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftConjunctInit {
-    pub col: c_int,
-    pub barrier_group: u8,
-    pub pass_prior: f64,
-    pub cpu_ns_row: f64,
-    pub io_bytes_row: f64,
-}
+pub use sift_pg_f2_storage::host::SiftConjunctInit;
 
-/// C-ABI mirror of `SiftConjunctState` (`src/agg/filter_adapt.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftConjunctState {
-    pub col: c_int,
-    pub barrier_group: u8,
-    pub seen: bool,
-    pub seen_cpu: bool,
-    pub pass: f64,
-    pub cpu: f64,
-    pub io: f64,
-    pub total_rows_in: u64,
-    pub total_rows_out: u64,
-    pub total_skipped: u64,
-}
+pub use sift_pg_f2_storage::host::SiftConjunctState;
 
-/// C-ABI mirror of `SiftAdaptiveFilter` (`src/agg/filter_adapt.h`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftAdaptiveFilter {
-    pub n: c_int,
-    pub io_cold: bool,
-    pub order: *mut c_int,
-    pub cur: *mut c_int,
-    pub seg_start: *mut c_int,
-    pub seg_end: *mut c_int,
-    pub explore_cursor: c_int,
-    pub explore_slot: c_int,
-    pub granules_seen: u32,
-    pub n_reorders: u32,
-    pub window: u32,
-    pub st: *mut SiftConjunctState,
-}
+pub use sift_pg_f2_storage::host::SiftAdaptiveFilter;
 
 #[inline]
 fn slot_rank(st: &[SiftConjunctState], order: &[c_int], pos: usize, w_io: f64) -> f64 {

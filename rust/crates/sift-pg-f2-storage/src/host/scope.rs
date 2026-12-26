@@ -1,0 +1,193 @@
+use super::*;
+fn host() -> &'static ScopeHost {
+    &super::host().scope
+}
+sift_pg_base::host_table! {
+ScopeHost;
+rs_unsafe fn sift_f2_scope_meta_topk_in_reach(
+    meta: *const SiftScopeMetaC,
+    keys: *const i64,
+    nkeys: c_int,
+    hi: i64,
+    want: c_int,
+) -> bool;
+c_unsafe fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool;
+rs_unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void) -> f64;
+rs_unsafe fn sift_f2s_bridge_attach();
+c_unsafe fn sift_f2s_bridge_begin(
+    rel: *mut c_void,
+    part_id: u64,
+    inputs: *const u8,
+    stride: usize,
+    nold: i32,
+    outputs: *const crate::f2::storage::abi::SiftPartDesc,
+    nnew: i32,
+) -> i32;
+c_unsafe fn sift_f2s_bridge_finish(slot: i32, committed: bool);
+c_unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool;
+c_unsafe fn sift_f2s_bridge_prune(rel: *mut c_void);
+c_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
+c_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
+rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut c_void, part: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_f2s_fresh_snapshot() -> *mut c_void;
+c_unsafe fn sift_f2s_pair_edits(
+    rel: *mut c_void,
+    ord: i32,
+    m: *const SiftScopeMetaC,
+    snap: *mut c_void,
+    keys: *const i64,
+    nkeys: u32,
+    km: *mut c_void,
+    out: *mut *mut i64,
+    nout: *mut u32,
+) -> bool;
+c_unsafe fn sift_f2s_pairs_unchanged(
+    rel: *mut c_void,
+    ord: i32,
+    m: *const SiftScopeMetaC,
+    snap: *mut c_void,
+) -> bool;
+rs_unsafe fn sift_f2s_pairs_unchanged_stamps(
+    rel: *mut c_void,
+    ord: i32,
+    stamps: *const u8,
+    summary_gen: u64,
+    snap: *mut c_void,
+) -> bool;
+c_unsafe fn sift_f2s_key_members(
+    heap: *mut c_void,
+    index: *mut c_void,
+    summary: *mut c_void,
+    ord: i32,
+    snap: *mut c_void,
+    km: *mut c_void,
+    keys: *const i64,
+    nkeys: u32,
+    member_type: u32,
+    by_key: bool,
+    out: *mut CSiftScopeMembers,
+);
+rs_unsafe fn sift_scope_plan_synopsis_read_meta(
+    index: *mut c_void,
+    syn_out: *mut CScopePlanSynopsis,
+    has_syn_out: *mut bool,
+) -> sift_f2_manifest::wire::SiftColMetaPageData;
+c_unsafe fn sift_f2s_commit_lineage_cas(
+    rel: *mut c_void,
+    new_ref: *mut sift_abi::ffi::CSiftManifestScopeRef,
+    old_ref: *const sift_abi::ffi::CSiftManifestScopeRef,
+    rel_ext: *mut c_void,
+    nrel: i32,
+);
+c_unsafe fn sift_f2s_lineage_abort(rel: *mut c_void, prep: *mut c_void);
+c_unsafe fn sift_f2s_lineage_attach_run(
+    rel: *mut c_void,
+    part_id: u64,
+    draft: *mut c_void,
+    inputs: *const u8,
+    stride: usize,
+    nold: i32,
+    outputs: *const c_void,
+    nnew: i32,
+    pure_granule_order: bool,
+    dead_dropped: u64,
+    aborted_dropped: u64,
+    folded_deltas: bool,
+    fold_buf: *const CSiftLineageFoldBuf,
+    prep: *mut c_void,
+    edit: *mut c_void,
+    rel_ext: *mut *mut c_void,
+    nrel: *mut i32,
+);
+rs_unsafe fn sift_f2s_lineage_fold_add(
+    buf: *mut CSiftLineageFoldBuf,
+    old_gen: u64,
+    tid: u64,
+    old_granule: u32,
+    old_row: u16,
+    flags: u16,
+);
+rs_unsafe fn sift_f2s_scope_dependents(rel: *mut c_void) -> *mut c_void;
+rs_unsafe fn sift_f2s_unnamed_named(rel: *mut c_void);
+c_unsafe fn sift_f2_scope_request_refresh(rel: *mut c_void) -> bool;
+rs_unsafe fn sift_scope_plan_synopsis_find_key(
+    syn: *const CScopePlanSynopsis,
+    scope_key: i64,
+) -> *const sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey;
+rs_unsafe fn sift_scope_plan_synopsis_may_have_key(syn: *const CScopePlanSynopsis, scope_key: i64) -> bool;
+c_unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog);
+rs_unsafe fn sift_rs_f2b_lineage_read(
+    rel: *mut c_void,
+    log: *mut CSiftLineageLog,
+    ok_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus;
+c_unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> i32;
+c_unsafe fn sift_f2_scope_refresh_merged(rel: *mut c_void) -> i32;
+rs_unsafe fn sift_f2_scope_build_member_router_storage(
+    storage_ptr: *const CSiftScopeStorage,
+    ord: i32,
+    snap: *mut c_void,
+    members: *const i64,
+    nmembers: u32,
+    mcxt: *mut c_void,
+) -> *mut CScopeRouter;
+rs_unsafe fn sift_f2_scope_build_router(
+    rel: *mut c_void,
+    ord: i32,
+    snap: *mut c_void,
+    keys: *const i64,
+    nkeys: u32,
+    km: *mut c_void,
+    span: *const CSiftScopeSpan,
+    mcxt: *mut c_void,
+) -> *mut CScopeRouter;
+rs_unsafe fn sift_f2_scope_build_router_storage(
+    storage_ptr: *const CSiftScopeStorage,
+    ord: i32,
+    snap: *mut c_void,
+    keys: *const i64,
+    nkeys: u32,
+    km: *mut c_void,
+    span_ptr: *const CSiftScopeSpan,
+    mcxt: *mut c_void,
+) -> *mut CScopeRouter;
+rs_unsafe fn sift_f2_scope_probe_members(
+    storage_ptr: *const CSiftScopeStorage,
+    ord: i32,
+    snap: *mut c_void,
+    keys: *const i64,
+    nkeys: u32,
+    members: *const i64,
+    nmembers: u32,
+    keep: *mut bool,
+) -> bool;
+c_unsafe fn sift_f2s_release_made_quiet(
+    rel: *mut c_void,
+    refs: *mut sift_abi::ffi::CSiftManifestScopeRef,
+    nrefs: i32,
+);
+rs_unsafe fn sift_f2_scope_layout_storage(
+    storage_ptr: *const CSiftScopeStorage,
+    ord: i32,
+    out_ptr: *mut CScopeLayoutFull,
+) -> bool;
+rs_unsafe fn sift_f2_scope_keymap(rel: *mut c_void, ord: i32) -> *mut c_void;
+rs_unsafe fn sift_f2_scope_reads_any(rel: *mut c_void, leaves: *const i16, n: i32) -> bool;
+c_unsafe fn sift_f2_scoped(rel: *mut c_void) -> bool;
+c_unsafe fn sift_f2s_write_sections(
+    rel: *mut c_void,
+    ord: i32,
+    sec: *const c_void,
+    nsec: i32,
+    gen_id: u64,
+    nkeys: u32,
+    part: *mut c_void,
+) -> sift_abi::ffi::CSiftManifestScopeRef;
+c_unsafe fn sift_scope_storage_open(
+    storage: *const CSiftScopeStorage,
+    ord: i32,
+    meta: *mut c_void,
+    flags: u32,
+) -> bool;
+}

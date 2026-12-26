@@ -21,25 +21,7 @@ use crate::f2::agg::consts::PREAGG_QUAL_MAX_LEAVES;
 
 use crate::f2::agg::consts::{PQ_AND, PQ_PRED};
 
-/// C-ABI mirror of `SiftPreaggQual` (`src/col/f2/agg/preagg_internal.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggQual {
-    pub kind: u32,
-    pub pred: SiftColPred,
-    pub val: SiftColValue,
-    pub vals: *mut SiftColValue,
-    pub r#type: u32,
-    pub attno: c_int,
-    pub is_jint: bool,
-    pub leaf_id: c_int,
-    pub kids: *mut CSiftPreaggQual,
-    pub nkids: c_int,
-    pub may_raise: bool,
-    pub safe_allow_inf: bool,
-    pub safe_lo: i64,
-    pub safe_hi: i64,
-}
+pub use sift_pg_f2_storage::host::CSiftPreaggQual;
 
 /// Extracted `SiftTimeBound` fields from `sift_agg_time_bound_of`.
 #[repr(C)]

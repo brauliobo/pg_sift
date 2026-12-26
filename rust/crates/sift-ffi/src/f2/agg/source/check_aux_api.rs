@@ -71,30 +71,9 @@ use crate::f2::storage::abi::consts::{
     SIFT_PSK_KLL_TIMESTAMP,
 };
 
-/// C-ABI mirror of `SiftAuxPart` in `src/col/f2/check_aux.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAuxPart {
-    pub ngranules: u32,
-    pub ncols: u16,
-    pub dir: *const c_void,
-    pub km_spec: *const c_void,
-    pub dict_n: *const u32,
-    pub nderived: u16,
-    pub derived_n: [u32; 2],
-    pub compact_vers: bool,
-}
+pub use sift_pg_f2_storage::host::CSiftAuxPart;
 
-/// C-ABI mirror of `SiftAuxSchema` in `src/col/f2/check_aux.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAuxSchema {
-    pub ncols: c_int,
-    pub nsort: c_int,
-    pub sort_cols: [u16; 8],
-    pub sort_flags: [u8; 8],
-    pub ids: *const c_void,
-}
+pub use sift_pg_f2_storage::host::CSiftAuxSchema;
 
 /// C-ABI mirror of `SiftLookupRawHdr` in `src/col/f2/lookup/raw_cube.h` (40 bytes).
 #[repr(C)]

@@ -253,53 +253,11 @@ impl Default for CPdlListLookupResolved {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPdlLookupKey {
-    pub p: [*const c_char; 3],
-    pub len: [u32; 3],
-    pub _pad: u32,
-}
+pub use sift_pg_f2_storage::host::CPdlLookupKey;
 const _: () = assert!(size_of::<CPdlLookupKey>() == 40);
 
-impl Default for CPdlLookupKey {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null(); 3],
-            len: [0; 3],
-            _pad: 0,
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPdlLookupEntry {
-    pub key: CPdlLookupKey,
-    pub charge: usize,
-    pub out: [*const c_void; 2],
-    pub dict_code: [u32; 2],
-    pub dict_gen: u32,
-    pub found: bool,
-    pub invalid: bool,
-    pub _pad: [u8; 2],
-}
+pub use sift_pg_f2_storage::host::CPdlLookupEntry;
 const _: () = assert!(size_of::<CPdlLookupEntry>() == 80);
-
-impl Default for CPdlLookupEntry {
-    fn default() -> Self {
-        Self {
-            key: CPdlLookupKey::default(),
-            charge: 0,
-            out: [ptr::null(); 2],
-            dict_code: [0; 2],
-            dict_gen: 0,
-            found: false,
-            invalid: false,
-            _pad: [0; 2],
-        }
-    }
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

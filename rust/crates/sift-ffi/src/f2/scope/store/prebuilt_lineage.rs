@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::lineage_remap::CSiftLineageGranMap;
 use super::pack_open::CSiftManifestScopeRef;
@@ -42,42 +42,11 @@ pub use crate::f2::storage::compact::xform_draft::CSiftLineagePartRef;
 /// Exact C ABI layout of `SiftLineageFoldedRow` (24 bytes).
 pub use crate::f2::storage::compact::xform_draft::CSiftLineageFoldedRow;
 
-/// Exact C ABI layout of `SiftLineageEvent` (96 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLineageEvent {
-    pub hdr: CSiftLineageEventHdr,
-    pub old_parts: *mut CSiftLineagePartRef,
-    pub extra_fields: [u64; 3],
-    pub new_parts: *mut CSiftLineagePartRef,
-    pub gran_map: *mut CSiftLineageGranMap,
-    pub folded: *mut CSiftLineageFoldedRow,
-}
+pub use sift_pg_f2_storage::host::CSiftLineageEvent;
 
-/// Exact C ABI layout of `SiftLineageLog` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLineageLog {
-    pub hdr: CSiftLineageLogHdr,
-    pub nevents: u32,
-    pub pad: u32,
-    pub events: *mut CSiftLineageEvent,
-    pub raw: *mut u8,
-}
+pub use sift_pg_f2_storage::host::CSiftLineageLog;
 
-/// Exact C ABI layout of `SiftLineageFoldBuf` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLineageFoldBuf {
-    pub cx: *mut HostMemCtx,
-    pub rows: *mut CSiftLineageFoldedRow,
-    pub n: u32,
-    pub cap: u32,
-    pub ndel: u32,
-    pub nupd: u32,
-    pub overflow: bool,
-    pub pad: [u8; 7],
-}
+pub use sift_pg_f2_storage::host::CSiftLineageFoldBuf;
 
 const _: () = assert!(size_of::<CSiftLineageLogHdr>() == 16);
 const _: () = assert!(size_of::<CSiftLineageEventHdr>() == 40);

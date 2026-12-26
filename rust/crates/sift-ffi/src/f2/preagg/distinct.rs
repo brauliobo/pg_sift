@@ -2,7 +2,7 @@
 //! - `src/col/f2/preagg/distinct.c`
 //! - `src/col/f2/preagg/distinct_read.c` (`sift_preagg_dist_values` throws via C trampoline)
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -19,16 +19,7 @@ use crate::f2::storage::preagg::types::SiftPreaggDistRef;
 
 pub const SIFT_PDIST_MULT_SAT: u32 = u32::MAX;
 
-/// C-ABI mirror of `SiftDictEnc` in `src/col/granule/granule.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDictEnc {
-    pub n: u32,
-    pub p: *mut *const c_char,
-    pub len: *mut u32,
-    pub row_codes: *mut u32,
-    pub nrows: core::ffi::c_int,
-}
+pub use sift_pg_f2_storage::host::SiftDictEnc;
 
 const _: () = assert!(size_of::<SiftDictEnc>() == 40);
 

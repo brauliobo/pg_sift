@@ -123,66 +123,10 @@ pub(crate) unsafe fn read_sec_pod<T: Default>(sec: *const c_void, len: u64) -> O
 }
 
 #[cfg(feature = "testing")]
-/// C-ABI mirror of `SiftPreaggRefreshStats` in `src/col/f2/preagg/stats_test.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggRefreshStats {
-    pub base_granules_decoded: i64,
-    pub summary_granules_reused: i64,
-    pub lookup_exact_matches: i64,
-    pub summary_only_compaction_merges: i64,
-    pub payload_bytes_written: i64,
-    pub dict_reverse_lookups: i64,
-    pub pred_measure_decodes_skipped: i64,
-    pub pred_measure_decodes_unnecessary: i64,
-    pub prior_payload_opens: i64,
-    pub base_rows_rescanned: i64,
-    pub dep_postings_decoded: i64,
-    pub logical_slices_changed: i64,
-    pub intermediate_cube_remaps: i64,
-    pub contrib_children_merged: i64,
-    pub contrib_tree_fallbacks: i64,
-    pub unchanged_payload_bytes_rewritten: i64,
-    pub blocks_read: i64,
-    pub blocks_pruned: i64,
-    pub stream_bytes_decoded: i64,
-    pub svec_dict32_batches: i64,
-    pub raw_cube_reads: i64,
-    pub deps_sec_validations: i64,
-    pub rdep_payload_evals: i64,
-    pub rdep_parts_written: i64,
-}
+pub use sift_pg_f2_storage::host::SiftPreaggRefreshStats;
 
 #[cfg(feature = "testing")]
-/// C-ABI mirror of `SiftPreaggReadStats` in `src/core/reads.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggReadStats {
-    pub source_traversals: u64,
-    pub gran_reads: u64,
-    pub payload_cache_hits: u64,
-    pub cell_allocs: u64,
-    pub cell_borrows: u64,
-    pub fold_scratch_allocs: u64,
-    pub whole_part_folds: u64,
-    pub lookup_qual_parses: u64,
-    pub lookup_qual_hits: u64,
-    pub stored_opens: u64,
-    pub stored_reuses: u64,
-    pub shared_pass_hits: u64,
-    pub shared_dim_hits: u64,
-    pub shared_dist_hits: u64,
-    pub shared_comp_hits: u64,
-    pub cell_pass_evals: u64,
-    pub worker_reduced_cells: u64,
-    pub worker_reduced_groups: u64,
-    pub spine_probe_hits: u64,
-    pub spine_probe_misses: u64,
-    pub rank_sort_skips: u64,
-    pub soa_cells_decoded: u64,
-    pub rollup_priced: u64,
-    pub rollup_priced_pages: u64,
-}
+pub use sift_pg_f2_storage::host::SiftPreaggReadStats;
 
 #[cfg(feature = "testing")]
 const _: () = assert!(core::mem::size_of::<SiftPreaggRefreshStats>() == 24 * 8);
@@ -190,14 +134,8 @@ const _: () = assert!(core::mem::size_of::<SiftPreaggRefreshStats>() == 24 * 8);
 const _: () = assert!(core::mem::size_of::<SiftPreaggReadStats>() == 24 * 8);
 
 unsafe extern "C" {
-    pub(crate) static sift_format_version: c_int;
-    pub(crate) static sift_format_write_ceiling: c_int;
     pub(crate) static sift_format_24_compat: c_int;
 
-    #[cfg(feature = "testing")]
-    pub(crate) static mut sift_preagg_refresh_stats: SiftPreaggRefreshStats;
-    #[cfg(feature = "testing")]
-    pub(crate) static mut sift_preagg_read_stats: SiftPreaggReadStats;
     pub fn sift_f2c_phase_visit(which: c_int);
 }
 
@@ -371,7 +309,7 @@ pub use crate::f2::consts::{
 pub use crate::f2::consts::{
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
 };
-pub const SIFT_PREAGG_MAX_SKETCHES: usize = 16;
+pub use sift_pg_f2_storage::host::SIFT_PREAGG_MAX_SKETCHES;
 
 pub use crate::f2::consts::SIFT_PREAGG_PART;
 
@@ -399,14 +337,7 @@ pub struct SiftDerivedPgIoCtxC {
     pub guard: *mut core::ffi::c_void,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftPreaggSketchSpec {
-    pub leaf: u16,
-    pub kind: u16,
-    pub k: u16,
-    pub pad: u16,
-}
+pub use sift_pg_f2_storage::host::SiftPreaggSketchSpec;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -447,3 +378,7 @@ pub const fn sift_derived_classify_leaf(inp: &CSiftDerivedLeafInput) -> u32 {
     }
     crate::f2::consts::SIFT_COV_CORRECT
 }
+
+pub(crate) use sift_pg_f2_storage::host::{sift_format_version, sift_format_write_ceiling};
+#[cfg(feature = "testing")]
+pub(crate) use sift_pg_f2_storage::host::{sift_preagg_read_stats, sift_preagg_refresh_stats};

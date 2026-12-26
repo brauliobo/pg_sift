@@ -143,17 +143,7 @@ pub(crate) struct CSiftStreamReader {
     pub bas: *mut c_void,
 }
 
-#[repr(C)]
-pub struct CSiftParLeader {
-    pub pcxt: *mut c_void,
-    pub aux_workers: c_int,
-    pub paced: bool,
-    pub snapshot: *mut c_void,
-    pub shared: *mut c_void,
-    pub parts: *mut c_void,
-    pub walusage: *mut c_void,
-    pub bufferusage: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::CSiftParLeader;
 
 #[repr(C)]
 pub(crate) struct CSiftParWorker {

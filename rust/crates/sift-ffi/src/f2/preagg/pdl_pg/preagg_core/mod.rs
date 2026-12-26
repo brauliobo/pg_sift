@@ -53,20 +53,7 @@ pub(super) struct JournalEntry {
     current: bool,
 }
 
-#[repr(C)]
-pub struct SiftJournalVerdict {
-    entries: *mut c_void,
-    lookup_certified: bool,
-    _pad0: [u8; 7],
-    certified_lookup: [SiftConnStamp; 2],
-    certified_checked: bool,
-    certified_current: bool,
-    _pad1: [u8; 6],
-    certified_snap: *mut c_void,
-    certified_completions: u64,
-    certified_cid: u32,
-    _pad2: u32,
-}
+pub use sift_pg_f2_storage::host::SiftJournalVerdict;
 
 #[inline]
 pub(super) fn fmix64(mut k: u64) -> u64 {

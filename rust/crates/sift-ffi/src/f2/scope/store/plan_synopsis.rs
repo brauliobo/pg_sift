@@ -24,13 +24,7 @@ use crate::ffi_guard;
 use crate::f2::scope::common::SIFT_DERIVED_READY;
 const SCOPE_SYN_CRC_FROM: usize = 16;
 
-/// Exact C ABI layout of `SiftScopePlanSynopsis` (2032 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopePlanSynopsis {
-    pub hdr: SiftScopePlanSynopsisHdr,
-    pub top_keys: [SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS],
-}
+pub use sift_pg_f2_storage::host::CScopePlanSynopsis;
 
 /// Snapshot of metadata extracted from PG `Relation` + `SiftDerivedLedger` + `SiftScopeMeta`
 /// by the thin C hook in `f2b_pg_hooks.c`.

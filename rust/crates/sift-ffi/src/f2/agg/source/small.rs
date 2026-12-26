@@ -18,7 +18,6 @@ use crate::agg_core::exec::CSiftVec;
 use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in};
 use crate::f2::agg::leaf::pg_leaf::{rd_off, wr_off};
 use crate::f2::agg::preagg::cost_hdr::CRelFileLocator;
-use crate::f2::storage::abi::structs::CSiftPartDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 const TWO_PREAGG_CTX_SIZE: usize = 123360;
@@ -34,44 +33,9 @@ const SIFT_CACHED_OPEN_OPS: f64 = 7000.0;
 const TWO_MVCC_CACHE_MAX: usize = 64;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
 
-/// C-ABI mirror of `SiftF2PullCol` (`src/col/f2/sink/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PullCol {
-    pub leaf: c_int,
-    pub vec_type: u32,
-    pub scale: i16,
-    pub kind: bool,
-    pub null_raises: bool,
-    pub jtype: bool,
-    pub jbase: u8,
-    pub int_bits: u8,
-    pub nan: bool,
-}
+pub use sift_pg_f2_storage::host::CSiftF2PullCol;
 
-impl CSiftF2PullCol {
-    #[inline]
-    fn key(self) -> SlabPullColKey {
-        SlabPullColKey {
-            leaf: self.leaf,
-            vec_type: self.vec_type,
-            scale: i32::from(self.scale),
-            kind: self.kind,
-            jtype: self.jtype,
-            jbase: self.jbase,
-            int_bits: self.int_bits,
-            null_raises: self.null_raises,
-            nan: self.nan,
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftF2PullMask` (`src/col/f2/sink/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PullMask {
-    pub leaf: c_int,
-}
+pub use sift_pg_f2_storage::host::CSiftF2PullMask;
 
 /// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr.h`).
 pub use crate::agg_core::exec::vexpr_eval::CSiftVexprMaskIn;
@@ -86,20 +50,7 @@ pub struct CTwoSlabArmMap {
     pub masks: *mut CSiftVexprMaskIn,
 }
 
-/// C-ABI mirror of `SiftF2ExtBatch` (`src/col/f2/sink/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2ExtBatch {
-    pub n: u16,
-    pub col: *const CSiftVec,
-    pub masks: *const CSiftVexprMaskIn,
-    pub tid: *const u64,
-    pub live: *const u64,
-    pub elem: *const c_void,
-    pub visible: bool,
-    pub part: *const CSiftPartDesc,
-    pub granule: u32,
-}
+pub use sift_pg_f2_storage::host::CSiftF2ExtBatch;
 
 /// Extracted metadata of `SiftDerivedListPart` for MVCC cache lookup (`two_preagg_derived_mvcc.c`).
 #[repr(C)]

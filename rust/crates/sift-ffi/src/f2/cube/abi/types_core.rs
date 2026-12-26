@@ -170,22 +170,7 @@ pub struct SiftBuildSpecSnapC {
     pub pad1: [u8; 2],
 }
 
-/// C-ABI mirror of `ScopeRootV3`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct ScopeRootV3C {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub owner_gen: u64,
-    pub epoch: u64,
-    pub live_granules: u64,
-    pub directory_off: u64,
-    pub npartitions: u64,
-    pub nstreams: u64,
-    pub crc32c: u32,
-    pub reserved: u32,
-}
+pub use sift_pg_f2_storage::host::ScopeRootV3C;
 
 /// C-ABI mirror of `ScopePartitionV3`.
 #[repr(C)]
@@ -287,67 +272,11 @@ pub struct SiftScopePartContribBoundsC {
     pub sub_span_bytes: u32,
 }
 
-/// C-ABI mirror of `SiftScopePartMapEntry`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopePartMapEntryC {
-    pub part_gen: u64,
-    pub base_granule_idx: u32,
-    pub ngranules: u32,
-}
+pub use sift_pg_f2_storage::host::SiftScopePartMapEntryC;
 
-/// C-ABI mirror of `SiftScopeL1Node` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeL1NodeC {
-    pub node_id: u32,
-    pub key_ordinal: u32,
-    pub nrefs: u16,
-    pub nmonths: u16,
-    pub flags: u32,
-    pub member_lo: i64,
-    pub member_hi: i64,
-    pub time_min: i64,
-    pub time_max: i64,
-    pub row_count: u64,
-    pub ref_off: u32,
-    pub ref_len: u32,
-    pub bloom_off: u32,
-    pub bloom_len: u32,
-    pub all_cube_off: u32,
-    pub all_cube_len: u32,
-    pub month_dir_off: u32,
-    pub member_count: u32,
-    pub day_off: u32,
-    pub day_len: u32,
-    pub excl_off: u32,
-    pub excl_len: u32,
-}
+pub use sift_pg_f2_storage::host::SiftScopeL1NodeC;
 
-/// C-ABI mirror of `SiftScopeL2Root` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeL2RootC {
-    pub scope_key: i64,
-    pub row_count: u64,
-    pub member_count: u32,
-    pub l1_first: u32,
-    pub l1_count: u32,
-    pub flags: u32,
-    pub time_min: i64,
-    pub time_max: i64,
-    pub all_cube_off: u32,
-    pub all_cube_len: u32,
-    pub month_dir_off: u32,
-    pub nmonths: u16,
-    pub topk_count: u16,
-    pub topk_off: u32,
-    pub monthmap_off: u32,
-    pub monthmap_len: u32,
-    pub reserved0: u32,
-    pub key_epoch: u64,
-    pub reserved1: [u64; 2],
-}
+pub use sift_pg_f2_storage::host::SiftScopeL2RootC;
 
 /// C-ABI mirror of `SiftScopeGranRef`.
 #[repr(C)]

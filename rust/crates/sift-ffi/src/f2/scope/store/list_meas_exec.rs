@@ -48,14 +48,7 @@ pub struct ListP1ColFfi {
     pub dict_len: *const u32,
 }
 
-/// C ABI mirror of `SiftScopeListMeasures`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeListMeasures {
-    pub n: u16,
-    pub pad: [u8; 6],
-    pub entry: [CSiftScopeListMeasure; LIST_MAX],
-}
+pub use sift_pg_f2_storage::host::CSiftScopeListMeasures;
 
 pub type ListScanPartCb = unsafe extern "C" fn(
     ctx: *mut c_void,

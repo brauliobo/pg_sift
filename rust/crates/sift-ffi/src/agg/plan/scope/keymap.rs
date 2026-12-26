@@ -26,34 +26,9 @@ use crate::agg::plan::bridge::pg_common::{
 use crate::agg::plan::scope::scan_shell::*;
 /* ---- 3. Col Scope Keys Catalog / Keystore Glue ---- */
 
-/// Private `SiftKeyMap` layout owned by `plan_pg_ffi::agg2_scope`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftKeyMap {
-    pub store: u32,
-    pub typid: u32,
-    pub collation: u32,
-    pub write: bool,
-    pub _pad0: [u8; 3],
-    pub pending: *mut CSiftCDictHead,
-    pub extra: *mut CSiftCDictHead,
-    pub extra_cx: *mut c_void,
-    pub held: *mut c_void,
-    pub holds: c_int,
-    pub _pad1: c_int,
-    pub cx: *mut c_void,
-    pub pol: [u64; 16], // >= sizeof(SiftCcPolicy)
-}
+pub use sift_pg_f2_storage::host::CSiftKeyMap;
 
-/// Prefix of `SiftCDict` (`src/col/dict.h`): `mcxt` is first, `n` is second (`uint32`).
-/// Wait: check exact field layout of `SiftCDict` before reading `n`/`mcxt` directly!
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCDictHead {
-    pub mcxt: *mut c_void,
-    pub n: u32,
-    pub cap: u32,
-}
+pub use sift_pg_f2_storage::host::CSiftCDictHead;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {

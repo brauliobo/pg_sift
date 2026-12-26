@@ -183,13 +183,7 @@ pub(crate) unsafe extern "C" fn sift_drop_newest_xid(
     newest_xid(at.into_iter().map(|i| age(&parts[i])))
 }
 
-/// C-ABI mirror of `SiftVmClearRange` in `src/table/f2/vm/vm.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftVmClearRange {
-    pub lo: u32,
-    pub hi: u32,
-}
+pub use sift_pg_f2_storage::host::SiftVmClearRange;
 
 /// Stores the vblock ranges the listed parts had rows in.
 ///

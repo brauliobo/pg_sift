@@ -18,7 +18,6 @@ use crate::f2::manifest::col_delta_idx::patch_next;
 use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_find_row;
 use crate::f2::manifest::col_delta_types::{SIFT_CDCOL_IS_NULL, col_kind};
 use crate::f2::storage::abi::SiftPartBuf;
-use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::compact::exec_core::f2cv_vac_op::CSiftU64Set;
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;

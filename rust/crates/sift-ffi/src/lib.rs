@@ -30,9 +30,13 @@ pub extern "C" fn sift_rs_register_host() {
     bm25_host_table::register();
     table_host::register();
     sift_pg_col::host::register(&col_host::COL_HOST);
+    #[cfg(feature = "host-pg")]
+    f2_storage_host::register();
 }
 
 mod col_host;
+#[cfg(feature = "host-pg")]
+mod f2_storage_host;
 pub use bm25 as bm25_engine;
 pub use sift_pg_base::c_host;
 pub(crate) use sift_pg_col as col;

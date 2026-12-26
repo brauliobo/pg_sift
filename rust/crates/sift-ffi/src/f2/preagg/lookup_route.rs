@@ -12,14 +12,7 @@ use crate::f2::storage::l0::rdep_read::{sift_rdep_validate, sift_rdep_validate_h
 const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C; // "LKRT"
 const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
 
-/// C-ABI mirror of `SiftPlanBudget` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPlanBudget {
-    pub cap: u64,
-    pub spent: u64,
-    pub exhausted: bool,
-}
+pub use sift_pg_f2_storage::host::SiftPlanBudget;
 
 const _: () = assert!(size_of::<SiftPlanBudget>() == 24);
 

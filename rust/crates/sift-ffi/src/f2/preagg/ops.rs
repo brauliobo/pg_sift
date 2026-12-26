@@ -2,7 +2,7 @@
 //! cube/range builder, dictionary sort/merge, and contrib-patch logic in
 //! `src/col/f2/preagg/*.c` via `#![forbid(unsafe_code)]` `sift-f2-preagg::merge_plan`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -18,19 +18,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::distinct::SiftDictEnc;
 
-/// C-ABI mirror of `SiftPartDict` in `src/col/granule/granule.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPartDictC {
-    pub col: u16,
-    pub kind: u8,
-    pub _pad0: u8,
-    pub n: u32,
-    pub off: *mut u32,
-    pub bytes: *mut c_char,
-    pub fsst: *mut c_void,
-    pub zstd_ddict: *const c_void,
-}
+pub use sift_pg_f2_storage::host::SiftPartDictC;
 
 const _: () = assert!(size_of::<SiftPartDictC>() == 40);
 

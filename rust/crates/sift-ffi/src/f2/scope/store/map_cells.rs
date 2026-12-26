@@ -22,18 +22,7 @@ pub struct CMapDispatch {
     pub bucket: [CSiftMeasMask; 2 * SIFT_SCOPE_MEAS_CAP],
 }
 
-/// Exact C ABI layout of `SiftScopeMapMeasure` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeMapMeasure {
-    pub slot: u16,
-    pub val_leaf: u16,
-    pub key_leaf: u16,
-    pub key: [u8; 64],
-    pub has_bins: u8,
-    pub complete: u8,
-    pub bin_cut: [f64; 2],
-}
+pub use sift_pg_f2_storage::host::CSiftScopeMapMeasure;
 
 /// Exact C ABI layout of `SiftMapProjection` (56 bytes).
 #[repr(C)]

@@ -225,26 +225,9 @@ pub unsafe extern "C" fn sift_proj_part_spec(
     }
 }
 
-/// C-ABI mirror of `SiftProjColumn` (`src/col/f2/proj/proj.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftProjColumnC {
-    pub name: *const core::ffi::c_char,
-    pub kind: c_int,
-    pub scale: u8,
-    pub numeric: bool,
-    pub boolean: bool,
-    pub usable: bool,
-}
+pub use sift_pg_f2_storage::host::SiftProjColumnC;
 
-/// C-ABI mirror of `SiftProjColumns` (`src/col/f2/proj/proj.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftProjColumnsC {
-    pub n: c_int,
-    pub _pad0: u32,
-    pub col: *const SiftProjColumnC,
-}
+pub use sift_pg_f2_storage::host::SiftProjColumnsC;
 
 use crate::f2::storage::root::stor_pg::{sift_proj_host_fill_col, sift_proj_host_store_ncols};
 

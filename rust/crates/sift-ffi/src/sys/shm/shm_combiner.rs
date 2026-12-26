@@ -17,11 +17,11 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use core::sync::atomic::{AtomicU32, Ordering, fence};
 
 const SIFT_COMB_NONE: u32 = u32::MAX;
 const SIFT_COMB_POOL_SLOTS: usize = 64;
-const SIFT_COMB_SHARDS: usize = 16;
+use sift_pg_f2_storage::host::SIFT_COMB_SHARDS;
 const SIFT_COMB_MAX_SLOTS: usize = SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS;
 const SIFT_COMB_BATCH_MAX: usize = 32;
 use crate::abi::consts::SIFT_COMB_HOT_EPOCHS;
@@ -52,19 +52,11 @@ pub struct CCombHdr {
 
 const _: () = assert!(size_of::<CCombHdr>() == 24);
 
-#[repr(C, align(128))]
-#[derive(Debug)]
-pub struct CCombShard {
-    pub free_mask: AtomicU64,
-}
+pub use sift_pg_f2_storage::host::CCombShard;
 
 const _: () = assert!(size_of::<CCombShard>() == 128);
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CCombPool {
-    pub shard: [CCombShard; SIFT_COMB_SHARDS],
-}
+pub use sift_pg_f2_storage::host::CCombPool;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

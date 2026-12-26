@@ -18,10 +18,8 @@ pub(crate) use super::pg_host::{
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 
-use sift_abi::ffi::{CRelFileLocator, CSiftGranuleDesc};
+use sift_abi::ffi::CSiftGranuleDesc;
 
-use super::map_cells::CSiftScopeMapMeasure;
-use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use super::structs::CScopeCfg;
 
 pub(crate) use crate::f2::storage::abi::base::CColDef;
@@ -40,14 +38,7 @@ pub(crate) struct CStoreSpec {
     pub _pad3: [u8; 64],
 }
 
-/// Exact C ABI mirror of `SiftPreaggDecl` (632 bytes).
-#[repr(C)]
-pub(crate) struct CPreaggDecl {
-    pub _pad0: [u8; 308],
-    pub nbuckets: i32,
-    pub bleaf: [i32; 16],
-    pub bcut: [[f64; 2]; 16],
-}
+pub(crate) use sift_pg_f2_storage::host::CPreaggDecl;
 
 /// Exact C ABI mirror of `SiftScopeDecl` (16 bytes).
 #[repr(C)]
@@ -103,15 +94,7 @@ pub(crate) struct CScopeMeasureOption {
     pub cut: [f64; 2],
 }
 
-/// Exact C ABI mirror of `SiftScopeMapMeasures` (13320 bytes).
-#[repr(C)]
-pub(crate) struct CScopeMapMeasures {
-    pub n: u16,
-    pub built_n: u16,
-    pub _pad: u32,
-    pub entry: [CSiftScopeMapMeasure; SIFT_SCOPE_MEAS_CAP],
-    pub slot_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP],
-}
+pub(crate) use sift_pg_f2_storage::host::CScopeMapMeasures;
 
 /// Exact C ABI mirror of `SiftRowBuf` (272 bytes).
 pub(crate) use crate::f2::storage::l0::rowbuf::CRowBuf;
@@ -163,58 +146,9 @@ pub(crate) struct CF2sGranView {
     pub _pad1: [u8; 16],
 }
 
-/// Exact C ABI mirror of `SiftScopeDimDesc` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CScopeDimDesc {
-    pub leaf: i16,
-    pub kind: u8,
-    pub nflag_codes: u8,
-    pub wide_dict: u32,
-    pub flag_codes: [u32; 3],
-    pub _pad: u32,
-}
+pub(crate) use sift_pg_f2_storage::host::CScopeDimDesc;
 
-/// Exact C ABI full writable mirror of `SiftF2ScopeCfg` (3072 bytes).
-#[repr(C)]
-pub(crate) struct CScopeCfgFull {
-    pub ord: i32,
-    pub summary: CRelFileLocator,
-    pub owner: *mut c_void,
-    pub spec: *const CScopeKeyDecl,
-    pub mem: *mut c_void,
-    pub member_leaf: i32,
-    pub time_leaf: i32,
-    pub time_unit: i64,
-    pub topk: i32,
-    pub _pad0: u32,
-    pub dims: *mut c_void,
-    pub measure_options: *mut c_void,
-    pub buckets: *const CPreaggDecl,
-    pub predicate: *const c_void,
-    pub explicit_dims: bool,
-    pub explicit_measures: bool,
-    pub explicit_rings: bool,
-    pub store_l0: bool,
-    pub _pad1: u32,
-    pub shape: crate::f2::cube::abi::SiftScopeShapeC,
-    pub nrings: i32,
-    pub ring_leaf: [i32; 3],
-    pub ring_unit: [i64; 3],
-    pub meas_leaf: [i32; SIFT_SCOPE_MEAS_CAP],
-    pub path_meas: CSiftMeasMask,
-    pub map_meas: *const CScopeMapMeasures,
-    pub list_meas: *const c_void,
-    pub list_slot_mask: CSiftMeasMask,
-    pub dset_filter_meas: i32,
-    pub _pad2: u32,
-    pub bin_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP],
-    pub dim_leaf: [i32; 8],
-    pub dim_desc: [CScopeDimDesc; 8],
-    pub report_progress: bool,
-    pub _pad3: [u8; 7],
-    pub run: *const c_void,
-}
+pub(crate) use sift_pg_f2_storage::host::CScopeCfgFull;
 
 const _: () = {
     assert!(size_of::<CColDef>() == 40);

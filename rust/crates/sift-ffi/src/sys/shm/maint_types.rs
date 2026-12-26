@@ -7,8 +7,8 @@ use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 pub(crate) use crate::sys::runtime::maint_sched::{
     CMaintDbDir, CMaintDbState, CMaintLive, CMaintRelHold, CMaintSlot, CMaintWorkerSlot,
-    SIFT_BOUND_BYTES, SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS,
-    SIFT_MAINT_DBSTATE, SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
+    SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE,
+    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
     SIFT_REFRESH_BUILDING_FAST, SIFT_REFRESH_BUILDING_SCOPE,
 };
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
@@ -123,46 +123,11 @@ pub const SIFT_KICK_DEFERRED: u32 = 4;
 pub const SIFT_MPOOL_FAST: u8 = 0;
 pub const SIFT_MPOOL_HEAVY: u8 = 1;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRefreshPolicy {
-    pub dirty: u64,
-    pub trigger: f64,
-    pub delay_ms: i32,
-    pub base: u32,
-    pub flags: u8,
-    pub _pad: [u8; 7],
-}
+pub use sift_pg_f2_storage::host::CRefreshPolicy;
 
 const _: () = assert!(size_of::<CRefreshPolicy>() == 32);
 
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CMaintPartKey8 {
-    pub raw: [u8; SIFT_BOUND_BYTES],
-}
-
-impl Default for CMaintPartKey8 {
-    fn default() -> Self {
-        Self {
-            raw: [0; SIFT_BOUND_BYTES],
-        }
-    }
-}
-
-impl CMaintPartKey8 {
-    #[inline]
-    pub fn refresh(&self) -> CRefreshPolicy {
-        // SAFETY: `CMaintPartKey8` is 8-byte aligned and 40 >= 32 bytes; `CRefreshPolicy` is POD.
-        unsafe { core::ptr::read(self.raw.as_ptr().cast::<CRefreshPolicy>()) }
-    }
-
-    #[inline]
-    pub fn set_refresh(&mut self, r: CRefreshPolicy) {
-        // SAFETY: `CMaintPartKey8` is 8-byte aligned and 40 >= 32 bytes.
-        unsafe { core::ptr::write(self.raw.as_mut_ptr().cast::<CRefreshPolicy>(), r) }
-    }
-}
+pub use sift_pg_f2_storage::host::CMaintPartKey8;
 
 const _: () = assert!(size_of::<CMaintPartKey8>() == 40);
 
@@ -203,80 +168,16 @@ pub fn refresh_debounce(p: CRefreshPolicy, now: i64) -> i64 {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMaintReq {
-    pub db: u32,
-    pub rel: u32,
-    pub kind: u32,
-    pub tier: i32,
-    pub urgency: u32,
-    pub _pad0: u32,
-    pub part_id: u64,
-    pub wake_backoff: bool,
-    pub _pad1: [u8; 7],
-    pub not_before: i64,
-    pub prepared_xid: u32,
-    pub _pad2: u32,
-    pub horizon: u64,
-    pub part_key: CMaintPartKey8,
-}
+pub use sift_pg_f2_storage::host::CMaintReq;
 
 const _: () = assert!(size_of::<CMaintReq>() == 104);
 const _: () = assert!(offset_of!(CMaintReq, part_key) == 64);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMaintCursor {
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub retry: u32,
-    pub active: bool,
-    pub rewind: bool,
-    pub compact: u8,
-    pub _pad: u8,
-    pub compact_part: u64,
-}
-
-impl Default for CMaintCursor {
-    fn default() -> Self {
-        Self {
-            key_lo: [0; SIFT_BOUND_BYTES],
-            retry: 0,
-            active: false,
-            rewind: false,
-            compact: 0,
-            _pad: 0,
-            compact_part: 0,
-        }
-    }
-}
+pub use sift_pg_f2_storage::host::CMaintCursor;
 
 const _: () = assert!(size_of::<CMaintCursor>() == 56);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMaintClaim {
-    pub slot: i32,
-    pub generation: u32,
-    pub db: u32,
-    pub rel: u32,
-    pub kind: u32,
-    pub tier: u32,
-    pub part_id: u64,
-    pub score: u32,
-    pub failures: u32,
-    pub enqueued_at: i64,
-    pub prepared_xid: u32,
-    pub _pad0: u32,
-    pub cursor: CMaintCursor,
-    pub part_key: CMaintPartKey8,
-    pub prior_done: u64,
-    pub prior_total: u64,
-    pub prior_bytes_written: u64,
-    pub quanta: u8,
-    pub _pad1: [u8; 7],
-    pub first_due: i64,
-}
+pub use sift_pg_f2_storage::host::CMaintClaim;
 
 const _: () = assert!(size_of::<CMaintClaim>() == 192);
 const _: () = assert!(offset_of!(CMaintClaim, cursor) == 56);

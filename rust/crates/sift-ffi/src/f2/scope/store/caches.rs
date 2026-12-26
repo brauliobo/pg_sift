@@ -60,16 +60,7 @@ pub(crate) struct CacheKind {
     pub(crate) ctx: *mut c_void,
 }
 
-/// Exact C ABI layout of `SiftScopeSpan` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeSpan {
-    pub all: bool,
-    pub hi_open: bool,
-    pub pad: [u8; 6],
-    pub lo: i64,
-    pub hi: i64,
-}
+pub use sift_pg_f2_storage::host::CSiftScopeSpan;
 
 const _: () = assert!(size_of::<CSiftScopeSpan>() == 24);
 

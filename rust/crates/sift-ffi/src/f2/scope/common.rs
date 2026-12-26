@@ -324,7 +324,7 @@ pub const SIFT_SCOPE_FRESH: i32 = 0;
 pub use crate::f2::consts::SIFT_SCOPE_L1_CAP;
 pub const SIFT_SCOPE_LAYOUT_MEAS: usize = 128;
 pub use crate::f2::consts::SIFT_SCOPE_MAP_KEY_BYTES;
-pub const SIFT_SCOPE_MEAS_CAP: usize = 128;
+pub use sift_pg_f2_storage::host::SIFT_SCOPE_MEAS_CAP;
 pub const SIFT_SCOPE_MEMBERS_BATCH: usize = 256;
 pub use crate::f2::consts::SIFT_SCOPE_NO_MONTH;
 pub const SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS: u32 = 2048;

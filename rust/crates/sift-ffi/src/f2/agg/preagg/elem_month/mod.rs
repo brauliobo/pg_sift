@@ -19,8 +19,7 @@ use crate::f2::agg::preagg::elem::range::{
     sift_agg_preagg_load_range_zone, sift_agg_preagg_range_month_aligned,
     sift_agg_preagg_range_rows_distinct_ok,
 };
-use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use crate::table::col::api::SiftColSchema;
 use sift_abi::col::{
     SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLS_INT, SIFT_COLT_DATE,
@@ -57,73 +56,9 @@ use crate::f2::agg::consts::SIFT_PPRED_UNRESOLVED;
 /// C-ABI mirror of `SiftPreaggCubeDesc` (`src/col/f2/preagg/v2.h`, 152 bytes).
 pub use crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc;
 
-/// The head of `SiftPartDesc` that the aggregate reads.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartDescHead {
-    pub part_gen: u64,
-    pub level: u8,
-    pub ext_flags: u8,
-    pub _pad: [u8; 46],
-    pub nrows: u64,
-}
+pub use sift_pg_f2_storage::host::CSiftPartDescHead;
 
-/// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/sink/sink.h`, 168 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2GranOffer {
-    pub rel: *mut c_void,
-    pub part: *const c_void,
-    pub desc: *const CSiftPartDescHead,
-    pub schema: *const SiftColSchema,
-    pub g: u32,
-    pub gd: *const CGranuleDesc,
-    pub dead: *const c_void,
-    pub snap: *mut c_void,
-    pub preds: *const SiftColPred,
-    pub psets: *mut c_void,
-    pub npreds: c_int,
-    pub decided: *const bool,
-    pub zones: *const *const SiftZone,
-    pub exceptions: *const bool,
-    pub pend_hit: bool,
-    pub patch: *const c_void,
-    pub patch_attno: *const i16,
-    pub px: *const c_void,
-    pub vis: u32,
-    pub phys: *const i16,
-    pub rows_pass: bool,
-}
-
-impl CSiftF2GranOffer {
-    /// The rows the offer covers: those of its granule, or of the whole part.
-    ///
-    /// # Safety
-    /// `self.desc` must be valid, and `self.gd` null or valid.
-    #[inline]
-    pub unsafe fn nrows(&self) -> u64 {
-        // SAFETY: caller contract.
-        unsafe {
-            self.gd
-                .as_ref()
-                .map_or_else(|| (*self.desc).nrows, |gd| u64::from(gd.nrows))
-        }
-    }
-
-    /// Maps logical leaf id to physical leaf id in the offered part.
-    ///
-    /// # Safety
-    /// When `self.phys` is non-null, `leaf` must be a valid non-negative index into `self.phys`.
-    #[inline]
-    pub unsafe fn offer_leaf(&self, leaf: i32) -> i32 {
-        if self.phys.is_null() {
-            leaf
-        } else {
-            // SAFETY: caller guarantees `leaf` is a valid index into `self.phys`.
-            i32::from(unsafe { *self.phys.add(leaf as usize) })
-        }
-    }
-}
+pub use sift_pg_f2_storage::host::CSiftF2GranOffer;
 
 /// C-ABI mirror of `SiftPreaggDateSpan` (`src/col/f2/agg/preagg_elem.h`).
 #[repr(C)]

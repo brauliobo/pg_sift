@@ -312,24 +312,7 @@ pub struct CSiftAggPreagg {
     pub totals: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftPreaggPart` (`src/col/f2/preagg/v2.h`, 13512 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggPart {
-    pub _pad0: [u8; 14],
-    pub ncubes: u16,
-    pub ngranules: u32,
-    pub _pad20: [u8; 12],
-    pub dist_off: u64,
-    pub cube: [CSiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
-    pub sketches: [[CSiftPreaggSketchSpec; 16]; SIFT_PREAGG_MAX_CUBES],
-    pub sec_len: u64,
-    pub sec_base: u64,
-    pub sec_tag: u16,
-    pub _pad13498: [u8; 2],
-    pub wire_layout: u32,
-    pub _pad13504: [u8; 8],
-}
+pub use sift_pg_f2_storage::host::CSiftPreaggPart;
 const _: () = assert!(core::mem::size_of::<CSiftPreaggPart>() == 13512);
 
 #[repr(C)]

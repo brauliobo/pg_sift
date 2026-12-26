@@ -42,14 +42,7 @@ pub struct SiftColWindowC {
     pub _tail: u64,
 }
 
-/// Row reference compatible with `SiftColRowRef` prefix (`b`, `r`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct RowRefC {
-    pub b: *const SiftColBatchC,
-    pub r: u32,
-    pub chunk: u32,
-}
+pub use sift_pg_f2_storage::host::RowRefC;
 
 const _: () = assert!(size_of::<OrderCtxC>() == 24);
 const _: () = assert!(size_of::<BoundKeyC>() == 48);

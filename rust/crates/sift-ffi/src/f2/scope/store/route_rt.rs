@@ -45,8 +45,8 @@ use super::pg_leaf::{
     sift_pg_part_read_sec_bytes,
 };
 use super::route_reader::{
-    CSiftScopeRoutePart, sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free,
-    sift_rs_f2b_route_reader_open, sift_rs_f2b_route_reader_read,
+    sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free, sift_rs_f2b_route_reader_open,
+    sift_rs_f2b_route_reader_read,
 };
 use super::scan_storage::CSiftScopeStorage;
 use super::slot_meta_rt::sift_f2s_slot_zone;
@@ -85,13 +85,7 @@ pub(super) struct RouteMetaSlot {
     reader: *mut c_void,
 }
 
-#[repr(C)]
-pub(crate) struct CScopeRouter {
-    pub mask: SiftScopeReadMaskC,
-    pub nparts: u32,
-    pub parts_touched: u32,
-    pub parts: *mut CSiftScopeRoutePart,
-}
+pub(crate) use sift_pg_f2_storage::host::CScopeRouter;
 
 pub(super) use crate::f2::scope::store::members_scan_rt::CColVal;
 

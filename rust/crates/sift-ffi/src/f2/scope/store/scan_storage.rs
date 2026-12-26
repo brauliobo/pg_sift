@@ -17,15 +17,7 @@ use crate::ffi_guard;
 
 use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_SNAPSHOT};
 
-/// Exact C ABI layout of `SiftScopeStorage` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeStorage {
-    pub base: *mut c_void,
-    pub summaries: *mut c_void,
-    pub summary_gen: u64,
-    pub rest: [u64; 2],
-}
+pub use sift_pg_f2_storage::host::CSiftScopeStorage;
 
 const _: () = assert!(size_of::<CSiftScopeStorage>() == 40);
 

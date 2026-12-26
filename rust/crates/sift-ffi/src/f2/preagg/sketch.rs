@@ -23,13 +23,7 @@ pub struct SiftPreaggSketch {
     pub state: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftPreaggSketchRef` in `src/col/f2/preagg/v2.h` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggSketchRef {
-    pub off: u32,
-    pub len: u32,
-}
+pub use sift_pg_f2_storage::host::SiftPreaggSketchRef;
 
 const _: () = assert!(size_of::<SiftPreaggSketchRef>() == 8);
 

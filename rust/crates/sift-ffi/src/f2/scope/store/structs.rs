@@ -233,16 +233,7 @@ pub(crate) struct CScopeParts {
     pub lazy_extra_rows: u64,
 }
 
-/// Exact C ABI mirror of `SiftScopeSpec` (96 bytes).
-#[repr(C)]
-pub struct CScopeKeyDecl {
-    pub key_name: *const core::ffi::c_char,
-    pub _pad0: [u8; 48],
-    pub joined: *const c_void,
-    pub _pad1: [u8; 8],
-    pub cols: *const c_void,
-    pub _pad2: [u8; 16],
-}
+pub use sift_pg_f2_storage::host::CScopeKeyDecl;
 
 /// Exact C ABI mirror of `struct SiftF2ScopeRowSet` (4848 bytes).
 #[repr(C)]

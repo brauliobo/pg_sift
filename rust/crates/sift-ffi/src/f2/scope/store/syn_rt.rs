@@ -60,16 +60,7 @@ struct CScopeTopKDesc {
     extra_leaf: [i16; 3],
 }
 
-/// Exact C ABI layout of `SiftScopeLayoutDim` (208 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CScopeLayoutDim {
-    pub col: i32,
-    pub path: i32,
-    pub kind: u8,
-    pub nflags: u8,
-    pub flags: [[u8; 64]; 3],
-}
+pub(crate) use sift_pg_f2_storage::host::CScopeLayoutDim;
 
 /// Exact C ABI layout of `SiftScopeLayoutListCube` (16 bytes).
 #[repr(C)]

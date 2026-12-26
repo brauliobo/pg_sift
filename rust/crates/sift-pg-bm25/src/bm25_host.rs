@@ -31,56 +31,8 @@ fn host() -> &'static Bm25Host {
     }
 }
 
-macro_rules! host_type {
-    (c_unsafe, ($($t:ty),*), $r:ty) => { unsafe extern "C" fn($($t),*) -> $r };
-    (c_safe, ($($t:ty),*), $r:ty) => { extern "C" fn($($t),*) -> $r };
-    (rs_unsafe, ($($t:ty),*), $r:ty) => { unsafe fn($($t),*) -> $r };
-    (rs_safe, ($($t:ty),*), $r:ty) => { fn($($t),*) -> $r };
-}
-
-macro_rules! host_call {
-    (@unsafe $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
-        $(#[$m])*
-        #[inline]
-        #[allow(clippy::too_many_arguments)]
-        /// # Safety
-        /// The contract of the registered target.
-        pub unsafe fn $n($($a: $t),*) -> $r {
-            // SAFETY: the caller upholds the contract of the registered target.
-            unsafe { (host().$n)($($a),*) }
-        }
-    };
-    (@safe $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
-        $(#[$m])*
-        #[inline]
-        #[allow(clippy::too_many_arguments)]
-        pub fn $n($($a: $t),*) -> $r {
-            (host().$n)($($a),*)
-        }
-    };
-    (c_unsafe $($rest:tt)*) => { host_call!(@unsafe $($rest)*); };
-    (rs_unsafe $($rest:tt)*) => { host_call!(@unsafe $($rest)*); };
-    (c_safe $($rest:tt)*) => { host_call!(@safe $($rest)*); };
-    (rs_safe $($rest:tt)*) => { host_call!(@safe $($rest)*); };
-}
-
-// Each row below is `<abi>_<safety> fn name(..)`: `c` targets are `extern "C"`, `rs` targets use the Rust ABI.
-macro_rules! host_table {
-    ($($(#[$m:meta])* $kind:ident fn $n:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
-        #[allow(missing_debug_implementations)]
-        pub struct Bm25Host {
-            $($(#[$m])* pub $n: host_type!($kind, ($($t),*), host_table!(@ret $($r)?)),)*
-        }
-
-        $(host_table!(@call $kind [$(#[$m])*] $n ($($a: $t),*) $($r)?);)*
-    };
-    (@ret) => { () };
-    (@ret $r:ty) => { $r };
-    (@call $kind:ident [$($m:tt)*] $n:ident $args:tt) => { host_call!($kind $($m)* $n $args ()); };
-    (@call $kind:ident [$($m:tt)*] $n:ident $args:tt $r:ty) => { host_call!($kind $($m)* $n $args $r); };
-}
-
-host_table! {
+sift_pg_base::host_table! {
+Bm25Host;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_agg_asof_paths(
     root: *mut c_void,

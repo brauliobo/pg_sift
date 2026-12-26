@@ -18,7 +18,7 @@ use sift_f2_preagg::soa_read::{
 thread_local! {
     static SOA_SCRATCH: RefCell<PreaggSoaGran> = RefCell::new(PreaggSoaGran::default());
 }
-use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, Span};
+use sift_f2_preagg::wire::Span;
 
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr, part_buf_reserve};
@@ -33,20 +33,7 @@ use super::{
 #[cfg(feature = "testing")]
 use super::{sift_preagg_read_stats, sift_preagg_refresh_stats};
 
-/// C-ABI mirror of `SiftPreaggSoaGran` in `src/col/f2/preagg/v2_soa.h` (432 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPreaggSoaGran {
-    pub ncells: u32,
-    pub row_count: *mut u64,
-    pub dim_null_mask: *mut u16,
-    pub grp_flags: *mut u8,
-    pub dim_mask: u16,
-    pub dim_i64: [*mut i64; SIFT_PREAGG_MAX_DIMS],
-    pub dim_u32: [*mut u32; SIFT_PREAGG_MAX_DIMS],
-    pub meas_mask: u16,
-    pub meas: [*mut SiftPreaggMeasure; SIFT_PREAGG_MAX_MEAS],
-}
+pub use sift_pg_f2_storage::host::SiftPreaggSoaGran;
 
 const _: () = assert!(size_of::<SiftPreaggSoaGran>() == 432);
 const _: () = assert!(offset_of!(SiftPreaggSoaGran, row_count) == 8);

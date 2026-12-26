@@ -239,30 +239,9 @@ pub struct SiftScopeOptStreamStatsC {
     pub membership_spills: i64,
 }
 
-/// C-ABI mirror of `SiftScopeOptStreamFooter`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeOptStreamFooterC {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub nframes: u32,
-    pub nrestarts: u32,
-    pub restarts_off: u64,
-    pub lengths_off: u64,
-}
+pub use sift_pg_f2_storage::host::SiftScopeOptStreamFooterC;
 
-/// C-ABI mirror of `SiftOptStreamCache`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftOptStreamCacheC {
-    pub ft_valid: bool,
-    pub block_valid: bool,
-    pub block: u32,
-    pub block_off: u64,
-    pub ft: SiftScopeOptStreamFooterC,
-    pub lens: [u32; SIFT_OPT_STREAM_RESTART as usize],
-}
+pub use sift_pg_f2_storage::host::SiftOptStreamCacheC;
 
 /// C-ABI mirror of `SiftOptStreamWriter` (embeds three opaque 1472-byte `SiftScopePool`s).
 #[repr(C)]
@@ -577,26 +556,7 @@ pub struct SiftScopeDirtyC {
     pub rows_only: bool,
 }
 
-/// C-ABI mirror of `SiftScopePairMap`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopePairMapC {
-    pub nmembers: u32,
-    pub npairs: u64,
-    pub nkeys: u32,
-    pub member_ids: *mut i64,
-    pub offsets: *mut u64,
-    pub key_ordinals: *mut u32,
-    pub scope_keys: *mut i64,
-    pub probe: *mut c_void,
-    pub from_btree: bool,
-    pub base: *const SiftScopePairMapC,
-    pub tomb_members: *mut i64,
-    pub ntomb: u32,
-    pub base_nkeys: u32,
-    pub extra_keys: *mut i64,
-    pub nextra_keys: u32,
-}
+pub use sift_pg_f2_storage::host::SiftScopePairMapC;
 
 /// Group merge callback signature matching `SiftGroupFn`.
 pub type SiftGroupFnC = unsafe extern "C" fn(

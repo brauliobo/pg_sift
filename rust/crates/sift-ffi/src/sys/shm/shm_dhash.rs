@@ -33,12 +33,7 @@ const _: () = assert!(size_of::<DHashNode>() == 32);
 
 pub use sift_pg_table::types::CDHashLocal;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDHashPin {
-    pub node_dp: u64,
-    pub val: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::CDHashPin;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -36,12 +36,11 @@ use super::cfg_structs::{
     sift_pg_store_is_table,
 };
 use super::list_meas_exec::CSiftScopeListMeasures;
-use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
+use super::over_core::CSiftMeasMask;
 use super::scan_storage::CSiftScopeStorage;
 use super::storage_api::sift_f2s_key_map;
 use super::store_structs::sift_pg_rel_locator_copy;
 use super::structs::CScopeHandle;
-use super::syn_rt::CScopeLayoutDim;
 use super::w6_externs::scope_root_at as sift_scope_root_at;
 
 #[path = "scope_open_rt_b.rs"]
@@ -54,36 +53,7 @@ pub(super) use crate::f2::scope::common::{
     SIFT_SMETA_OPEN_LAZY_TOPK,
 };
 
-/// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).
-#[repr(C)]
-pub(crate) struct CScopeLayoutFull {
-    pub summary_gen: u64,
-    pub ring_cols: *mut c_void,
-    pub topk: i32,
-    pub member_col: i32,
-    pub time_col: i32,
-    pub has_entity_month: bool,
-    pub has_em_day_masks: bool,
-    pub has_dsets: bool,
-    pub _pad0: u8,
-    pub nmeas: i32,
-    pub meas_col: [i32; SIFT_SCOPE_MEAS_CAP],
-    pub meas_path: [i32; SIFT_SCOPE_MEAS_CAP],
-    pub meas_key: [[u8; 64]; SIFT_SCOPE_MEAS_CAP],
-    pub _pad1: u32,
-    pub float_meas: CSiftMeasMask,
-    pub bin_meas: CSiftMeasMask,
-    pub complete_map_meas: CSiftMeasMask,
-    pub bin_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP],
-    pub meas_scale: [i8; SIFT_SCOPE_MEAS_CAP],
-    pub ndims: i32,
-    pub dims: [CScopeLayoutDim; 8],
-    pub nrollups: i32,
-    pub rollups: [u8; 16],
-    pub nlist_cubes: u16,
-    pub list_cubes: [u8; 76],
-    pub _pad2: [u8; 2],
-}
+pub(crate) use sift_pg_f2_storage::host::CScopeLayoutFull;
 
 const _: () = {
     assert!(size_of::<CScopeLayoutFull>() == 13216);

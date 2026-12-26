@@ -11,27 +11,11 @@ use sift_f2_wire::page::crc32c;
 // BLCKSZ - PageHeaderData(24) - SiftPageOpaqueData(16)
 const EPOCH_PAGE_HDR: u64 = 16;
 const EPOCH_CAP: u32 = (((SIFT_PAGE_PAYLOAD as u64) - EPOCH_PAGE_HDR) / 32) as u32;
-/// C-ABI mirror of `SiftDerivedEpoch` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDerivedEpoch {
-    pub src_gen: u64,
-    pub dv_gen: u64,
-    pub ndead: u64,
-    pub part_id: u32,
-    pub settled: u32,
-}
+pub use sift_pg_f2_storage::host::SiftDerivedEpoch;
 
 const _: () = assert!(size_of::<SiftDerivedEpoch>() == 32);
 
-/// C-ABI mirror of `SiftDerivedWatermark` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftDerivedWatermark {
-    pub part_gen: u64,
-    pub head: u32,
-    pub count: u32,
-}
+pub use sift_pg_f2_storage::host::SiftDerivedWatermark;
 
 const _: () = assert!(size_of::<SiftDerivedWatermark>() == 16);
 

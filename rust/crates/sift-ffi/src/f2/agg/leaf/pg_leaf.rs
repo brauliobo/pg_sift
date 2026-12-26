@@ -1,6 +1,6 @@
 //! Shared PG leaf `extern "C"` declarations and C-ABI helpers for `r3_f2as_ffi`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
@@ -8,7 +8,6 @@ use sift_abi::SiftStatus;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 
 pub(crate) use crate::f2::agg::common::sift_f2agg_mcxt_create;
-use crate::f2::agg::source::pred::CColView;
 use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPatchIter};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
@@ -20,23 +19,7 @@ const CD_MAP_LAYERS: usize = 4;
 
 pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
 
-/// Verified C-ABI mirror of `SiftF2Batch` (`col/f2/sink/sink.h`, 88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2Batch {
-    pub views: *const CColView,
-    pub tid: *const u64,
-    pub live: *const u64,
-    pub scores: *const f32,
-    pub maybe: *const u64,
-    pub part: *const CSiftPartDesc,
-    pub n: c_int,
-    pub _pad0: u32,
-    pub load_leaves: *const c_void,
-    pub load_elems: *const c_void,
-    pub leaf_zone: *const c_void,
-    pub load_ctx: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::CF2Batch;
 
 /// Verified C-ABI mirror of `SiftPlanPartList` (`col/f2/cache.h`, 32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;

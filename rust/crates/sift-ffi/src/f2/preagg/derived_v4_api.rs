@@ -54,11 +54,7 @@ const SIFT_ON_CORRUPTION_QUARANTINE: c_int = 1;
 
 use crate::f2::preagg::common::SiftDerivedPgIoCtxC;
 
-#[repr(C)]
-pub struct DerivedOutputPrefix {
-    pub records: *mut c_void,
-    pub sort: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::DerivedOutputPrefix;
 
 /// C-ABI mirror of `SiftDerivedPredicate` (`src/col/f2/derived/derived.h`, 40 bytes).
 #[repr(C)]

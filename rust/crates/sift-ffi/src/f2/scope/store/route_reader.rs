@@ -16,17 +16,7 @@ use sift_f2_scope_store::route_reader::{
 use super::state::opt_slice;
 use crate::ffi_guard;
 
-/// Exact C ABI layout of `SiftScopeRoutePart` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeRoutePart {
-    pub part_gen: u64,
-    pub base_granule_idx: u32,
-    pub phys_first: u32,
-    pub ngranules: u32,
-    pub wanted: bool,
-    pub pad: [u8; 3],
-}
+pub use sift_pg_f2_storage::host::CSiftScopeRoutePart;
 
 const _: () = assert!(core::mem::size_of::<CSiftScopeRoutePart>() == 24);
 

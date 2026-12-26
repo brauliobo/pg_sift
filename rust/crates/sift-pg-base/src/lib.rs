@@ -10,4 +10,5 @@ pub mod abi;
 pub mod c_host;
 pub mod cpu;
 pub mod guard;
+mod host_table;
 pub mod pg;

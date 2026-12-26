@@ -2,13 +2,13 @@
 
 #[cfg(feature = "host-pg")]
 pub mod agg;
-pub(crate) mod consts;
+pub(crate) use sift_pg_f2_storage::consts;
 #[cfg(feature = "host-pg")]
 pub mod cube;
 #[cfg(feature = "host-pg")]
-pub mod manifest;
+pub use sift_pg_f2_storage::manifest;
 #[cfg(feature = "host-pg")]
 pub mod preagg;
 #[cfg(feature = "host-pg")]
 pub mod scope;
-pub mod storage;
+pub use sift_pg_f2_storage::storage;

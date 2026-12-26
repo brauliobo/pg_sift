@@ -1,0 +1,9 @@
+use super::*;
+fn host() -> &'static RuntimeHost {
+    &super::host().runtime
+}
+sift_pg_base::host_table! {
+RuntimeHost;
+c_unsafe fn sift_cc_close(c: *mut c_void);
+rs_unsafe fn sift_cc_rs_handle(c: *const c_void) -> *mut c_void;
+}

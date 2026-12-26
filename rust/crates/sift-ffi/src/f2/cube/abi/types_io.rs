@@ -1,89 +1,6 @@
 use super::*;
 
-/// C-ABI mirror of `SiftScopeMeta` (22672 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct SiftScopeMetaC {
-    pub hdr: SiftScopeMetaHeaderC,
-    pub map_meas: [u64; 1665],
-    pub has_base_bins: bool,
-    pub pad_bb: [u8; 7],
-    pub base_bins: [u64; 258],
-    pub list_meas: [u64; 425],
-    pub len: u64,
-    pub owner: *mut HostMemCtx,
-    pub partmap: SiftScopeSectionC,
-    pub slices_off: u64,
-    pub nodes_off: u64,
-    pub roots_off: u64,
-    pub l0_off64: bool,
-    pub l1_off64: bool,
-    pub pad_off64: [u8; 6],
-    pub parts: *const SiftScopePartMapEntryC,
-    pub l0: SiftScopeSectionC,
-    pub l1: SiftScopeSectionC,
-    pub topk: SiftScopeSectionC,
-    pub monthmap: SiftScopeSectionC,
-    pub l2: SiftScopeSectionC,
-    pub keydir: SiftScopeSectionC,
-    pub dict: SiftScopeSectionC,
-    pub ent_route: SiftScopeSectionC,
-    pub member_keys: SiftScopeSectionC,
-    pub dayblocks: SiftScopeSectionC,
-    pub l2_year: SiftScopeSectionC,
-    pub excl: SiftScopeSectionC,
-    pub entity_month: SiftScopeSectionC,
-    pub dims_meta: SiftScopeSectionC,
-    pub part_owner: SiftScopeSectionC,
-    pub part_contrib: SiftScopeSectionC,
-    pub pair_ckpt_v2: SiftScopeSectionC,
-    pub member_postings: SiftScopeSectionC,
-    pub part_dir: SiftScopeSectionC,
-    pub part_cubes: SiftScopeSectionC,
-    pub key_part_route: SiftScopeSectionC,
-    pub root_v3: ScopeRootV3C,
-    pub dset_streams: SiftScopeSectionC,
-    pub lazy_groups: SiftScopeSectionC,
-    pub opt_cache: [SiftOptStreamCacheC; 2],
-    pub opt_dir: SiftScopeSectionC,
-    pub absorbed: SiftScopeSectionC,
-    pub list_cube: SiftScopeSectionC,
-    pub delta_overlay: *mut SiftScopeMetaC,
-    pub delta_buf: *mut c_char,
-    pub delta_base_gen: u64,
-    pub delta_base_blk: u32,
-    pub delta_base_nbytes: u32,
-    pub delta_journal_bytes: u64,
-    pub dim_desc: [SiftScopeDimDescC; SIFT_SCOPE_DIMS_CAP],
-    pub rollup_def: [SiftScopeRollupDefC; SIFT_SCOPE_ROLLUPS_CAP],
-    pub ndims_meta: u16,
-    pub nrollups_meta: u8,
-    pub pad_dm: u8,
-    pub ntopk_rings: u32,
-    pub topk_raw: *mut c_char,
-    pub topk_stored: u64,
-    pub topk_cx: *mut HostMemCtx,
-    pub topk_packed: bool,
-    pub pad_tp: [u8; 7],
-    pub roots: *const SiftScopeL2RootC,
-    pub nodes: *const SiftScopeL1NodeC,
-    pub slices: *const SiftScopeL0SliceEntryC,
-    pub chunk_reader: *mut c_void,
-    pub chunk_close: *const c_void,
-    pub chunk_rebind: *const c_void,
-    pub chunk_trim: *const c_void,
-    pub hot_pin: *mut c_void,
-    pub hot_unpin: *const c_void,
-}
-
-impl core::fmt::Debug for SiftScopeMetaC {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftScopeMetaC")
-            .field("hdr", &self.hdr)
-            .field("len", &self.len)
-            .finish_non_exhaustive()
-    }
-}
+pub use sift_pg_f2_storage::host::SiftScopeMetaC;
 
 /// C-ABI mirror of `SiftScopeSpan`.
 #[repr(C)]
@@ -95,14 +12,7 @@ pub struct SiftScopeSpanC {
     pub hi: i64,
 }
 
-/// C-ABI mirror of `SiftScopeReadMask`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeReadMaskC {
-    pub n: u32,
-    pub want: *mut u64,
-    pub kept: u64,
-}
+pub use sift_pg_f2_storage::host::SiftScopeReadMaskC;
 
 /// C-ABI mirror of `SiftScopeTopKBlock`.
 #[repr(C)]
@@ -158,16 +68,7 @@ pub struct SiftKeyRecC {
 /// C-ABI mirror of PostgreSQL `StringInfoData`.
 pub use crate::table::col::gorder::StringInfoDataC;
 
-/// C-ABI mirror of `SiftScopeSection`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeSectionC {
-    pub p: *const c_char,
-    pub len: u64,
-    pub off: u64,
-    pub read: *const c_void,
-    pub arg: *mut c_void,
-}
+pub use sift_pg_f2_storage::host::SiftScopeSectionC;
 
 /// C-ABI mirror of `SiftScopeCubeHeader`.
 #[repr(C)]
@@ -507,23 +408,7 @@ pub struct SiftScopeSortC {
     pub unique: bool,
 }
 
-/// C-ABI mirror of `SiftScopeWrite` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeWriteC {
-    pub append: *const c_void,
-    pub arg: *mut c_void,
-    pub len: u64,
-    pub read: *const c_void,
-    pub write_at: *const c_void,
-    pub mark: *const c_void,
-    pub mark_reused: *const c_void,
-    pub reference_reused: bool,
-    pub pad0: [u8; 7],
-    pub borrow: *const c_void,
-    pub borrow_source: *const c_void,
-    pub stop: *const c_void,
-}
+pub use sift_pg_f2_storage::host::SiftScopeWriteC;
 
 /// C-ABI mirror of `SiftParShardFooter` (296 bytes).
 #[repr(C)]

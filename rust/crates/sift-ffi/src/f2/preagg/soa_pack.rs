@@ -35,13 +35,7 @@ const F2C_PV_NULLS_ASSEMBLE: c_int = 50;
 const F2C_PV_NULLS_CUBE: c_int = 51;
 const F2C_PV_NULLS_ADD: c_int = 52;
 
-/// C-ABI mirror of `SiftPreaggGranNulls` in `src/col/f2/preagg/v2.h` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftPreaggGranNulls {
-    pub n: u16,
-    pub pat: [u16; 3],
-}
+pub use sift_pg_f2_storage::host::SiftPreaggGranNulls;
 
 const _: () = assert!(size_of::<SiftPreaggGranNulls>() == 8);
 
@@ -49,18 +43,7 @@ pub use crate::f2::preagg::common::SiftPreaggSketchSpec;
 
 const _: () = assert!(size_of::<SiftPreaggSketchSpec>() == 8);
 
-/// C-ABI mirror of `SiftPreaggSecHdr` in `src/col/f2/preagg/v2.h` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggSecHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub ncubes: u16,
-    pub ngranules: u32,
-    pub flags: u32,
-    pub cubes_off: u64,
-    pub dist_off: u64,
-}
+pub use sift_pg_f2_storage::host::SiftPreaggSecHdr;
 
 const _: () = assert!(size_of::<SiftPreaggSecHdr>() == 32);
 

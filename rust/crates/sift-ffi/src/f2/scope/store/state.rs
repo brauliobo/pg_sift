@@ -8,7 +8,7 @@ use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};
-use sift_f2_scope_store::list_meas::{LIST_VAL_BYTES, compute_elem_offsets};
+use sift_f2_scope_store::list_meas::compute_elem_offsets;
 use sift_f2_scope_store::slot_dims::{
     compute_exact_mask, gen_map_capacity, gen_map_find, gen_map_put, plan_dict_binary_search,
 };
@@ -22,30 +22,9 @@ pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
 
 pub use crate::f2::scope::store::common::CScopePartitionV3;
 
-/// Exact C ABI layout of `SiftScopeListEnum` (68 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeListEnum {
-    pub leaf: u16,
-    pub slot: u16,
-    pub val: [u8; LIST_VAL_BYTES],
-}
+pub use sift_pg_f2_storage::host::CSiftScopeListEnum;
 
-/// Exact C ABI layout of `SiftScopeListMeasure` (848 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeListMeasure {
-    pub parent_leaf: u16,
-    pub val_leaf: u16,
-    pub avg_slot: u16,
-    pub cnt_slot: u16,
-    pub has_bins: u8,
-    pub nenums: u8,
-    pub pad: [u8; 2],
-    pub enum_complete_mask: u32,
-    pub bin_cut: [f64; 2],
-    pub enums: [CSiftScopeListEnum; 12],
-}
+pub use sift_pg_f2_storage::host::CSiftScopeListMeasure;
 
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
 const _: () = assert!(size_of::<CScopePartitionV3>() == 40);
