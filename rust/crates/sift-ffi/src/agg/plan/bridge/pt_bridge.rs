@@ -12,6 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_planner::plan_tail_ops::{pt_date_op_kind, pt_func_name_code, pt_is_plain_count_agg};
 
+use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
@@ -631,7 +632,9 @@ pub(crate) fn plan_bridge_dispatch(
             } else if b == 3 {
                 acc = pg_try(49, &[a, 0, 0])?[0];
             } else if b == 4 {
-                acc = pg_try(51, &[a, PVC_RECURSE_PLACEHOLDERS as u64, 0, 0])?[0];
+                let flags =
+                    PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
+                acc = pg_try(51, &[a, flags as u64, 0, 0])?[0];
             } else {
                 walk_collect(a, b, &mut acc)?;
             }

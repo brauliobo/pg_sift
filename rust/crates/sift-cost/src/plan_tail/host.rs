@@ -24,6 +24,7 @@ pub const PT_TAG_FROM: u64 = 4;
 pub const PT_TAG_JOIN: u64 = 5;
 pub const PT_TAG_SETOP: u64 = 6;
 pub const PT_TAG_TLE: u64 = 8;
+pub const PT_TAG_SORT_GROUP: u64 = 9;
 pub const PT_TAG_VAR: u64 = 10;
 pub const PT_TAG_CONST: u64 = 11;
 pub const PT_TAG_PARAM: u64 = 12;

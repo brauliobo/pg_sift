@@ -304,7 +304,7 @@ void sift_pg_f2_stor_fast1_sift(SiftF2StorReq *r) {
 	else if (k == 9) {
 		Relation	idx = (Relation) r->p[0];
 		Form_pg_index ix = idx->rd_index;
-		*r = (SiftF2StorReq) {.i32s = {k, ix && ix->indisvalid && ix->indisready && ix->indislive && heap_attisnull(idx->rd_indextuple, Anum_pg_index_indpred, NULL) && (!ix->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(idx->rd_indextuple->t_data), TransactionXmin)) && !sift_index_quarantined(idx), sift_col_format_major(idx), sift_derived_kind(idx->rd_rel->relam), sift_tbl_is_table(idx)}};
+		*r = (SiftF2StorReq) {.i32s = {k, ix && ix->indisvalid && ix->indisready && ix->indislive && heap_attisnull(idx->rd_indextuple, Anum_pg_index_indpred, NULL) && (!ix->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(idx->rd_indextuple->t_data), TransactionXmin)) && !sift_index_quarantined(idx), sift_col_is_index(idx) ? sift_col_format_major(idx) : 0, sift_derived_kind(idx->rd_rel->relam), sift_tbl_is_table(idx)}};
 	}
 }
 

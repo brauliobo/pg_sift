@@ -525,7 +525,11 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(root: *mut c_void, sh: *mut CSif
                 pg_op(7, ptr_u64(quals), 0, 1)?
             };
             let tl = list_append(ptr::null_mut(), te)?;
-            let q = ile_op_ptr(225, &[8, ptr_u64(root), ptr_u64(rte), qn, ptr_u64(tl)])?;
+            let perms = ile_op(225, &[8, ptr_u64(root), ptr_u64(rte)])?;
+            if perms != 0 {
+                ile_op(45, &[4, ptr_u64(rte), 3, 1])?;
+            }
+            let q = ile_op_ptr(227, &[15, ptr_u64(rte), perms, qn, ptr_u64(tl)])?;
             let sub = ile_op_ptr(
                 225,
                 &[

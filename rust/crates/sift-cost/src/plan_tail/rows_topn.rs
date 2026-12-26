@@ -281,6 +281,9 @@ fn row_part<H: PlanTailHost>(h: &H, n: u64, relid: u32, scored: bool) -> Result<
         return Ok(0);
     }
     let tag = h.tag(n)?;
+    if tag == PT_TAG_SORT_GROUP {
+        return h.copy_obj(n);
+    }
     let branchy = match tag {
         PT_TAG_CASE | PT_TAG_COALESCE | PT_TAG_ROWCMP | PT_TAG_JSONEXPR => true,
         PT_TAG_BOOL => h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_BOOL)?[0] != PT_BOOL_NOT,

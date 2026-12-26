@@ -598,14 +598,7 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             pa.u[2] = a.u[2];
             p2u(make_node_op(&mut pa)?)
         }
-        138 => {
-            let mut ra = SiftApArgs::default();
-            ra.u[0] = 0;
-            ra.u[1] = 32; // RangeTblRef
-            let r = make_node_op(&mut ra)?;
-            crate::agg::plan::host::client::fd_set(r, FD_RANGETBLREF_RTINDEX, a.u[1]);
-            p2u(r)
-        }
+        138 => crate::agg::plan::bridge::pg_ops::make_rtr(a.u[1] as u32)?,
         139 => tfn(22, sift_agg_case_when as *mut c_void, &[p1, p2])?,
         140 => tfn(
             29,
