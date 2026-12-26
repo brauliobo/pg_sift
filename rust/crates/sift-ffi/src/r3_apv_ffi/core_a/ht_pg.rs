@@ -294,7 +294,7 @@ pub(crate) unsafe fn r3_buffile_read_maybe_eof(
     a.p[1] = dst.cast();
     a.u[0] = len as u64;
     a.b[0] = eof_ok;
-    let st = unsafe { super::sift_ca_op(9, &mut a, err) };
+    let st = unsafe { super::ca_op_raw(9, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *nread_out = a.u[0] as usize };
     }
@@ -310,7 +310,7 @@ pub(crate) unsafe fn r3_buffile_seek_block(
     a.w[0] = 4;
     a.p[0] = f.cast();
     a.i[0] = blknum;
-    unsafe { super::sift_ca_op(9, &mut a, err) }
+    unsafe { super::ca_op_raw(9, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_rec_flush_ht(
@@ -329,7 +329,7 @@ pub(crate) unsafe fn r3_rec_flush_ht(
     a.p[2] = buf.cast();
     a.p[3] = put as usize as *mut c_void;
     a.p[4] = arg;
-    unsafe { super::sift_ca_op(34, &mut a, err) }
+    unsafe { super::ca_op_raw(34, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_rec_table_init(
@@ -344,7 +344,7 @@ pub(crate) unsafe fn r3_rec_table_init(
     a.p[0] = ht.cast();
     a.w[1] = slots;
     a.p[1] = shape.cast_mut().cast();
-    unsafe { super::sift_ca_op(34, &mut a, err) }
+    unsafe { super::ca_op_raw(34, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_rec_merge(
@@ -357,7 +357,7 @@ pub(crate) unsafe fn r3_rec_merge(
     a.b[1] = true;
     a.p[0] = m.cast();
     a.p[1] = rec.cast_mut().cast();
-    unsafe { super::sift_ca_op(34, &mut a, err) }
+    unsafe { super::ca_op_raw(34, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_rec_merge_state(
@@ -370,7 +370,7 @@ pub(crate) unsafe fn r3_rec_merge_state(
     a.w[0] = 13;
     a.p[0] = m.cast();
     a.p[1] = rec.cast_mut().cast();
-    let st = unsafe { super::sift_ca_op(34, &mut a, err) };
+    let st = unsafe { super::ca_op_raw(34, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *slot_out = a.p[2].cast() };
     }
@@ -388,7 +388,7 @@ pub(crate) unsafe fn r3_rec_distinct_count(
     a.p[0] = m.cast();
     a.p[1] = slot.cast();
     a.u[0] = count;
-    unsafe { super::sift_ca_op(34, &mut a, err) }
+    unsafe { super::ca_op_raw(34, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_shape_part_begin(
@@ -399,7 +399,7 @@ pub(crate) unsafe fn r3_shape_part_begin(
     a.w[0] = 14;
     a.b[0] = true;
     a.p[0] = sh.cast_mut().cast();
-    unsafe { super::sift_ca_op(34, &mut a, err) }
+    unsafe { super::ca_op_raw(34, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_shape_held(
@@ -410,7 +410,7 @@ pub(crate) unsafe fn r3_shape_held(
     let mut a = CoreAArgs::default();
     a.w[0] = 14;
     a.p[0] = sh.cast_mut().cast();
-    let st = unsafe { super::sift_ca_op(34, &mut a, err) };
+    let st = unsafe { super::ca_op_raw(34, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *held_out = a.u[0] };
     }
@@ -432,7 +432,7 @@ pub(crate) unsafe fn r3_bsort_begin_raw(
     a.u[0] = budget;
     a.p[1] = cmp as usize as *mut c_void;
     a.p[3] = arg;
-    let st = unsafe { super::sift_ca_op(32, &mut a, err) };
+    let st = unsafe { super::ca_op_raw(32, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = a.p[2] };
     }
@@ -453,7 +453,7 @@ pub(crate) unsafe fn r3_bsort_put_raw(
     a.u[0] = hash;
     a.p[1] = rec.cast_mut().cast();
     a.w[1] = len;
-    unsafe { super::sift_ca_op(32, &mut a, err) }
+    unsafe { super::ca_op_raw(32, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_bsort_finish(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
@@ -461,7 +461,7 @@ pub(crate) unsafe fn r3_bsort_finish(bs: *mut c_void, err: *mut SiftErrBuf) -> S
     a.w[0] = 9;
     a.s[0] = 5;
     a.p[0] = bs;
-    unsafe { super::sift_ca_op(32, &mut a, err) }
+    unsafe { super::ca_op_raw(32, &mut a, err) }
 }
 
 pub(crate) unsafe fn r3_bsort_next_raw(
@@ -475,7 +475,7 @@ pub(crate) unsafe fn r3_bsort_next_raw(
     a.w[0] = 9;
     a.s[0] = 2;
     a.p[0] = bs;
-    let st = unsafe { super::sift_ca_op(32, &mut a, err) };
+    let st = unsafe { super::ca_op_raw(32, &mut a, err) };
     if st == SiftStatus::Ok {
         unsafe {
             *rec_out = a.p[1].cast::<u8>();

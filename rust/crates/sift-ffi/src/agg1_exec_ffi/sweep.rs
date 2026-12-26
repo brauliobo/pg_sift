@@ -427,8 +427,7 @@ pub unsafe extern "C" fn sift_rs_sweep_plan_new(
 ///
 /// # Safety
 /// `p` must be null or returned by `sift_rs_sweep_plan_new`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
+pub(crate) unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsSweepPlan>()) });
@@ -440,8 +439,7 @@ pub unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
 ///
 /// # Safety
 /// `p`, `bs`, `v`, `bands_out`, `masks_out` (`VEC_LEN * VEC_WORDS`), and `counts_out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_sweep_route_batch(
+pub(crate) unsafe fn sift_rs_sweep_route_batch(
     p: *mut c_void,
     bs: *const CSiftBatchSel,
     v: *const CSiftVec,
@@ -510,8 +508,7 @@ pub unsafe extern "C" fn sift_rs_sweep_route_batch(
 ///
 /// # Safety
 /// `p`, `ref_out`, and `g_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_sweep_next_unit(
+pub(crate) unsafe fn sift_rs_sweep_next_unit(
     p: *mut c_void,
     ref_out: *mut u32,
     g_out: *mut u32,
@@ -534,8 +531,7 @@ pub unsafe extern "C" fn sift_rs_sweep_next_unit(
 ///
 /// # Safety
 /// `p` must be a valid `RsSweepPlan` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_sweep_advance_read(p: *mut c_void) {
+pub(crate) unsafe fn sift_rs_sweep_advance_read(p: *mut c_void) {
     // SAFETY: `p` is valid.
     unsafe { (*p.cast::<RsSweepPlan>()).read += 1 };
 }
@@ -544,8 +540,7 @@ pub unsafe extern "C" fn sift_rs_sweep_advance_read(p: *mut c_void) {
 ///
 /// # Safety
 /// `p`, `est_open_out`, and `groups_est_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_sweep_band_meta(
+pub(crate) unsafe fn sift_rs_sweep_band_meta(
     p: *const c_void,
     b: u32,
     emit: u32,
@@ -582,8 +577,7 @@ pub unsafe extern "C" fn sift_rs_sweep_band_meta(
 ///
 /// # Safety
 /// `p`, `n_out`, `read_out`, and `rows_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_sweep_info(
+pub(crate) unsafe fn sift_rs_sweep_info(
     p: *const c_void,
     n_out: *mut u32,
     read_out: *mut u32,
@@ -665,8 +659,7 @@ pub unsafe extern "C" fn sift_agg_sweep_lead_col(
 ///
 /// # Safety
 /// `spec_raw` must be a valid `SiftAggSpec *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_sweep_dist_agg(
+pub(crate) unsafe fn sift_rs_sweep_dist_agg(
     spec_raw: *const c_void,
     has_ext: bool,
     par_strategy: c_int,

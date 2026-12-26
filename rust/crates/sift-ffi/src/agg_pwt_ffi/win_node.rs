@@ -369,7 +369,7 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
             sift_agg_window_partsort(st.spec, (&raw const inp).cast());
             let src = st.src;
             let ps = &raw const (*st.spec).ps;
-            st.src = c_try(|| sift_win_partsort_open(cx, src, ps))?;
+            st.src = sift_win_partsort_open(cx, src, ps)?;
         }
         let src = st.src;
         let st_ptr: *mut c_void = (st as *mut WindowState).cast();

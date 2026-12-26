@@ -46,6 +46,7 @@ pub mod par_winpart;
 pub mod par_wordsink;
 pub mod spill_set;
 pub mod sweep;
+pub mod sweep_exec;
 pub mod two_cohort_ffi;
 pub mod two_plan_ffi;
 pub mod unnest_join_ffi;

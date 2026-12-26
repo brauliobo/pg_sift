@@ -202,8 +202,7 @@ pub(crate) unsafe fn group_agg_datum_rs(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_tlht_next(
+pub(crate) unsafe fn sift_rs_group_tlht_next(
     g: *const CSiftAggGroup,
     set: *mut CAggSet,
     values: *mut u64,
@@ -246,8 +245,7 @@ unsafe fn rec_state_rs(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_bulk_settle(
+pub(crate) unsafe fn sift_rs_group_bulk_settle(
     g: *mut CSiftAggGroup,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -302,8 +300,7 @@ pub unsafe extern "C" fn sift_rs_group_bulk_settle(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_bulk_next(
+pub(crate) unsafe fn sift_rs_group_bulk_next(
     g: *mut CSiftAggGroup,
     values: *mut u64,
     isnull: *mut bool,
@@ -352,8 +349,7 @@ pub unsafe extern "C" fn sift_rs_group_bulk_next(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_bulk_any(
+pub(crate) unsafe fn sift_rs_group_bulk_any(
     g: *const CSiftAggGroup,
     fn_cb: *mut c_void,
     found_out: *mut bool,
@@ -387,8 +383,7 @@ pub unsafe extern "C" fn sift_rs_group_bulk_any(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_fold_rec(
+pub(crate) unsafe fn sift_rs_group_fold_rec(
     g: *mut CSiftAggGroup,
     key: *const i64,
     str_in: *const CSiftAggStrIn,
@@ -480,8 +475,7 @@ pub unsafe extern "C" fn sift_rs_group_fold_rec(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_key_datums(
+pub(crate) unsafe fn sift_rs_group_key_datums(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
     ht: *const CSiftSaltedHT,
@@ -494,8 +488,7 @@ pub unsafe extern "C" fn sift_rs_group_key_datums(
     unsafe { group_key_datums_rs(g, set, ht, s, values, isnull, want, err) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_agg_datum(
+pub(crate) unsafe fn sift_rs_group_agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
     acc: *const CAggAcc,
@@ -507,8 +500,7 @@ pub unsafe extern "C" fn sift_rs_group_agg_datum(
     unsafe { group_agg_datum_rs(g, a, acc, mask, val_out, isnull_out, err) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_raise_overflow(
+pub(crate) unsafe fn sift_rs_group_raise_overflow(
     g: *const CSiftAggGroup,
     mask: u32,
     acc: *const CAggAcc,
@@ -530,8 +522,7 @@ pub unsafe extern "C" fn sift_rs_group_raise_overflow(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_ht_any(
+pub(crate) unsafe fn sift_rs_group_ht_any(
     g: *const CSiftAggGroup,
     mask: u32,
     ht: *const CSiftSaltedHT,

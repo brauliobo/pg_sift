@@ -6,15 +6,21 @@
 //! guaranteeing zero `siglongjmp` unwinds across Rust stack frames.
 
 pub mod col_scan;
+mod direct;
 pub mod pg_exec;
 pub mod pg_tourn;
+mod pipe_direct;
 pub mod pipe_exec;
 pub mod prune_exec;
+#[cfg(feature = "host-pg")]
+mod scan_direct;
 pub mod scan_exec;
 pub mod shells;
 pub mod shells_ext;
 pub mod shells_vexpr;
 pub mod sql_exec;
+#[cfg(feature = "host-pg")]
+pub(crate) mod state_abi;
 pub mod stream_exec;
 pub mod stream_plan;
 pub mod two_cohorts;
@@ -120,11 +126,6 @@ unsafe extern "C" {
         a: *mut SiftCoreBArgs,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_cb_pipe_op(
-        op: u32,
-        a: *mut SiftCoreBArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_cb_prune_op(
         op: u32,
         a: *mut SiftCoreBArgs,
@@ -222,36 +223,67 @@ pub(crate) fn cb_call(
 
 #[inline]
 pub(crate) fn cb_core(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    if let Some(res) = direct::try_cb_core(op, a) {
+        return res;
+    }
     cb_call(sift_cb_core_op, op, a)
 }
 
 #[inline]
 pub(crate) fn cb_two(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    if let Some(res) = direct::try_cb_two(op, a) {
+        return res;
+    }
     cb_call(sift_cb_two_op, op, a)
 }
 
 #[inline]
 pub(crate) fn cb_explain(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    if let Some(res) = direct::try_cb_explain(op, a) {
+        return res;
+    }
     cb_call(sift_cb_explain_op, op, a)
 }
 
 #[inline]
 pub(crate) fn cb_pipe(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    cb_call(sift_cb_pipe_op, op, a)
+    if let Some(res) = pipe_direct::try_cb_pipe(op, a) {
+        return res;
+    }
+    Err(SiftError::Invariant {
+        msg: format!("unknown cb_pipe op {op}"),
+    })
 }
 
 #[inline]
 pub(crate) fn cb_prune(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    if let Some(res) = direct::try_cb_prune(op, a) {
+        return res;
+    }
+    #[cfg(feature = "host-pg")]
+    if let Some(res) = scan_direct::try_cb_prune_extra(op, a) {
+        return res;
+    }
     cb_call(sift_cb_prune_op, op, a)
 }
 
 #[inline]
 pub(crate) fn cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    if let Some(res) = direct::try_cb_scan(op, a) {
+        return res;
+    }
+    #[cfg(feature = "host-pg")]
+    if let Some(res) = scan_direct::try_cb_scan_state(op, a) {
+        return res;
+    }
     cb_call(sift_cb_scan_op, op, a)
 }
 
 #[inline]
 pub(crate) fn cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    if let Some(res) = direct::try_cb_sql_stream(op, a) {
+        return res;
+    }
     cb_call(sift_cb_sql_stream_op, op, a)
 }
 
@@ -265,21 +297,28 @@ pub(crate) unsafe fn alloc_owned_wrapper<W, T>(
     rs: *mut T,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut W, SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: cx,
-        p1: rs.cast::<c_void>(),
-        p2: drop_fn as *const () as *mut c_void,
-        u0: core::mem::size_of::<W>() as u64,
-        ..SiftCoreBArgs::default()
-    };
-    match cb_core(CB_OWN_ALLOC, &mut a) {
-        Ok(()) => Ok(a.p3.cast::<W>()),
-        Err(e) => {
-            // SAFETY: `rs` was never registered with `sift_rs_own`; drop it now.
-            unsafe { drop_fn(rs.cast::<c_void>()) };
-            Err(e)
-        }
+    #[repr(C)]
+    struct OwnedHead {
+        own: *mut c_void,
+        rs: *mut c_void,
     }
+    let res = (|| -> Result<*mut W, SiftError> {
+        let w = crate::agg_pwt_ffi::pg_leaves::mcxt_alloc0(cx.cast(), core::mem::size_of::<W>())?
+            .cast::<OwnedHead>();
+        // SAFETY: `w` is freshly zeroed and `W` starts with `(own, rs)`.
+        unsafe {
+            (*w).rs = rs.cast();
+            (*w).own = crate::agg_pwt_ffi::pg_leaves::c_try(|| {
+                crate::agg_pwt_ffi::sift_externs::sift_rs_own(cx.cast(), rs.cast(), drop_fn)
+            })?;
+        }
+        Ok(w.cast::<W>())
+    })();
+    if res.is_err() {
+        // SAFETY: `rs` was never registered with `sift_rs_own`; drop it now.
+        unsafe { drop_fn(rs.cast()) };
+    }
+    res
 }
 
 /// Creates a PG `MemoryContext`-owned `CSiftOwnedHandle<T>` under `pg_run`.

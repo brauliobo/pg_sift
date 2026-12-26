@@ -34,8 +34,7 @@ pub unsafe extern "C" fn sift_agg_gate_reads(g: *const CSiftAggPipeGate) -> bool
 ///
 /// # Safety
 /// `p` and `fact` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pipe_bind_cells(
+pub(crate) unsafe fn sift_rs_pipe_bind_cells(
     p: *mut CSiftAggPipe,
     fact: *const *mut CSiftVec,
     dist_agg: i32,

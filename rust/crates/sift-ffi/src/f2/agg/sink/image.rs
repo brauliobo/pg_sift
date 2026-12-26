@@ -42,16 +42,7 @@ pub struct CPullImageView {
     pub poison: *mut u64,
 }
 
-unsafe extern "C" {
-    fn sift_host_alloc_huge(
-        cx: *mut sift_abi::HostMemCtx,
-        bytes: usize,
-        align: usize,
-        zero: bool,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> *mut c_void;
-
-}
+use crate::agg_core::exec::sift_host_alloc_huge;
 
 #[inline]
 unsafe fn bit_set(bits: *mut u64, i: u32) {

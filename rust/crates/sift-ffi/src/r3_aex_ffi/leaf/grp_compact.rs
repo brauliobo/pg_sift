@@ -594,24 +594,21 @@ pub(crate) unsafe fn group_compact_key_datums_rs(
 
 // ---- Exported C-API entrypoints for `agg_exec_leaf_api.c` ----
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_sets_settle(
+pub(crate) unsafe fn sift_rs_group_sets_settle(
     g: *mut CSiftAggGroup,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { group_sets_settle_rs(g, err) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_sets_unfold(
+pub(crate) unsafe fn sift_rs_group_sets_unfold(
     g: *mut CSiftAggGroup,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { group_sets_unfold_rs(g, err) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_compact_flush(
+pub(crate) unsafe fn sift_rs_group_compact_flush(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
@@ -619,8 +616,7 @@ pub unsafe extern "C" fn sift_rs_group_compact_flush(
     unsafe { group_compact_flush_rs(g, set, false, err) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_compact_batch_run(
+pub(crate) unsafe fn sift_rs_group_compact_batch_run(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     bs: *const CSiftBatchSel,
@@ -694,8 +690,7 @@ pub unsafe extern "C" fn sift_rs_group_compact_batch_run(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_gid_fold_slice_run(
+pub(crate) unsafe fn sift_rs_group_gid_fold_slice_run(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     n: u16,
@@ -756,8 +751,7 @@ pub unsafe extern "C" fn sift_rs_group_gid_fold_slice_run(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_compact_any(
+pub(crate) unsafe fn sift_rs_group_compact_any(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
     fn_cb: *mut c_void,
@@ -800,8 +794,7 @@ pub unsafe extern "C" fn sift_rs_group_compact_any(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_compact_next(
+pub(crate) unsafe fn sift_rs_group_compact_next(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     values: *mut u64,

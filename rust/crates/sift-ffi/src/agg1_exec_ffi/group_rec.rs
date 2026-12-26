@@ -146,8 +146,7 @@ pub(super) unsafe fn hbytes_put_rec(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_rec_state(
+pub(crate) unsafe fn sift_rs_group_rec_state(
     g_raw: *mut c_void,
     key: *const i64,
     str_in: *const CSiftAggStrIn,

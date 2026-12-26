@@ -212,15 +212,15 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftAggExec {
-    ps: *mut c_void,
-    qual: *mut c_void,
-    qual_uncast: *mut c_void,
-    item: *mut *mut c_void,
-    heap_qual: *mut c_void,
-    joined: *mut *mut c_void,
-    map_joined: *mut *mut c_void,
-    map_resid: *mut *mut c_void,
+pub(crate) struct CSiftAggExec {
+    pub(crate) ps: *mut c_void,
+    pub(crate) qual: *mut c_void,
+    pub(crate) qual_uncast: *mut c_void,
+    pub(crate) item: *mut *mut c_void,
+    pub(crate) heap_qual: *mut c_void,
+    pub(crate) joined: *mut *mut c_void,
+    pub(crate) map_joined: *mut *mut c_void,
+    pub(crate) map_resid: *mut *mut c_void,
 }
 
 pub(crate) fn exec_begin_res(

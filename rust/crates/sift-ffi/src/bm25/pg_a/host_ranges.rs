@@ -16,7 +16,7 @@ use crate::bm25::pg_b::pg_syms::{tuplesort_end, tuplesort_performsort};
 use crate::pg::externs::BufFileClose;
 
 unsafe extern "C" {
-    fn BufFileCreateTemp(inter_xact: bool) -> *mut c_void;
+    pub(crate) fn BufFileCreateTemp(inter_xact: bool) -> *mut c_void;
     fn tuplesort_rescan(state: *mut c_void);
 }
 

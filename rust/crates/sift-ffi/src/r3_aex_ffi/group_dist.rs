@@ -83,7 +83,6 @@ pub(crate) unsafe extern "C" fn sift_dictseen_free(d: *mut c_void) {
     unsafe { crate::agg_core_b_ffi::shells::sift_dictseen_free(d.cast()) }
 }
 
-
 #[inline]
 const fn agg_kind_valued(kind: u32) -> bool {
     kind == SAGG_SUM_DISTINCT || kind == SAGG_AVG_DISTINCT
@@ -142,8 +141,7 @@ pub(crate) unsafe fn dist_set_budget(g: *const CSiftAggGroup, set: *const CAggSe
 ///
 /// # Safety
 /// `g`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_init(
+pub(crate) unsafe fn sift_rs_group_dist_init(
     g: *mut CSiftAggGroup,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -213,8 +211,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_init(
 ///
 /// # Safety
 /// `g`, `set`, `fg`, `prefix`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_emit_mask(
+pub(crate) unsafe fn sift_rs_group_dist_emit_mask(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     fg: *const CAggFusedGroup,
@@ -266,8 +263,7 @@ pub unsafe extern "C" fn group_dist_key_hash(key: *const u8) -> u64 {
 ///
 /// # Safety
 /// `arg`, `a`, `b`, `eq_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_key_equal(
+pub(crate) unsafe extern "C" fn sift_rs_group_dist_key_equal(
     arg: *mut c_void,
     a: *const u8,
     alen: u32,
@@ -351,8 +347,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_key_equal(
 ///
 /// # Safety
 /// `g`, `set`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_dist_of(
+pub(crate) unsafe fn sift_rs_group_dist_dist_of(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     out: *mut *mut c_void,
@@ -552,8 +547,7 @@ pub unsafe extern "C" fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool 
 ///
 /// # Safety
 /// `g`, `src`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_dict_part(
+pub(crate) unsafe fn sift_rs_group_dist_dict_part(
     g: *mut CSiftAggGroup,
     attno: i32,
     src: *const CSiftDictSrc,
@@ -587,8 +581,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_part(
 ///
 /// # Safety
 /// `g`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_dict_drain(
+pub(crate) unsafe fn sift_rs_group_dist_dict_drain(
     g: *mut CSiftAggGroup,
     fn_cb: AggDistKeyFn,
     arg: *mut c_void,
@@ -650,8 +643,7 @@ pub unsafe extern "C" fn group_dist_dict_load(g: *const CSiftAggGroup) -> u64 {
 ///
 /// # Safety
 /// `g`, `set`, `take`, `argvec`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_plain(
+pub(crate) unsafe fn sift_rs_group_dist_plain(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     j: i32,

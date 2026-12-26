@@ -326,8 +326,7 @@ pub(crate) unsafe fn sift_rs_un_exists_cost(
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_un_select_elems_type(
+pub(crate) fn sift_rs_un_select_elems_type(
     fn_kind: u32,
     holds_text: bool,
     holds_i2: bool,

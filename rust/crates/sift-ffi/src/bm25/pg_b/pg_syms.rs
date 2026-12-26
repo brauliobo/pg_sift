@@ -247,6 +247,11 @@ unsafe extern "C" {
         slot: *mut c_void,
         abbrev: *mut usize,
     ) -> bool;
+    pub(crate) fn tuplestore_begin_heap(
+        random_access: bool,
+        inter_xact: bool,
+        max_kbytes: c_int,
+    ) -> *mut c_void;
     pub(crate) fn tuplestore_puttupleslot(state: *mut c_void, slot: *mut c_void);
     pub(crate) fn tuplestore_rescan(state: *mut c_void);
     pub(crate) fn tuplestore_end(state: *mut c_void);

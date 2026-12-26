@@ -33,9 +33,9 @@ use super::jsonb_qual::{
 };
 use super::qual_contains::{contains_quals, map_contains, null_test_folded};
 
-const TAG_CASEEXPR: u64 = 10;
-const TAG_COALESCE: u64 = 11;
-const TAG_COERCEVIAIO: u64 = 30;
+pub(crate) const TAG_CASEEXPR: u64 = 10;
+pub(crate) const TAG_COALESCE: u64 = 11;
+pub(crate) const TAG_COERCEVIAIO: u64 = 30;
 const TAG_LIST: u64 = 38;
 
 pub(super) const IS_NOT_NULL_TEST: u64 = 1;

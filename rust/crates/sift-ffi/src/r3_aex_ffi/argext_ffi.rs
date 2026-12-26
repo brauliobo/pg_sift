@@ -11,8 +11,7 @@ use sift_agg_exec::argext::{
 use crate::guard::{opt_slice, opt_slice_mut};
 
 /// Returns whether a new `cmp` value beats the current state under `dir`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_argext_is_better(dir: c_int, cmp_res: i32) -> bool {
+pub(crate) fn sift_rs_argext_is_better(dir: c_int, cmp_res: i32) -> bool {
     argext_is_better(dir, cmp_res)
 }
 
@@ -20,8 +19,7 @@ pub extern "C" fn sift_rs_argext_is_better(dir: c_int, cmp_res: i32) -> bool {
 ///
 /// # Safety
 /// `dst` must point to at least 16 writable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_argext_wire_encode(
+pub(crate) unsafe fn sift_rs_argext_wire_encode(
     cmp_type: u32,
     val_type: u32,
     collation: u32,
@@ -47,8 +45,7 @@ pub unsafe extern "C" fn sift_rs_argext_wire_encode(
 ///
 /// # Safety
 /// `src` must cover 16 bytes; output pointers must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_argext_wire_decode(
+pub(crate) unsafe fn sift_rs_argext_wire_decode(
     src: *const u8,
     cmp_type_out: *mut u32,
     val_type_out: *mut u32,
@@ -86,8 +83,7 @@ pub unsafe extern "C" fn sift_rs_argext_wire_decode(
 ///
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_argext_aggref_dir(
+pub(crate) unsafe fn sift_rs_argext_aggref_dir(
     name: *const c_char,
     in_sift_ns: bool,
     has_distinct: bool,

@@ -121,10 +121,7 @@ pub struct CSiftClause {
     pub pred: [CSiftPred; SIFT_CLAUSE_MAX_PREDS],
 }
 
-unsafe extern "C" {
-    fn sift_host_numeric_cmp(a: usize, b: usize) -> c_int;
-    fn sift_host_numeric_hash(a: usize) -> u32;
-}
+use crate::r3_aex_ffi::host_shims::{sift_host_numeric_cmp, sift_host_numeric_hash};
 
 #[inline]
 fn cmp_f64_i32(a: f64, b: f64) -> i32 {

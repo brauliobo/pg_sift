@@ -39,8 +39,8 @@ pub(crate) const SCAN_OP_ENTER_DETACH_SHUTDOWN: u32 = 25;
 pub(crate) const SCAN_OP_PAR_HOOK: u32 = 27;
 pub(crate) const SCAN_OP_SOURCE_INFO: u32 = 29;
 pub(crate) const SCAN_OP_MCXT_OP: u32 = 30;
-const SSO_DONE: i64 = 0;
-const SSO_SCAN: i64 = 2;
+pub(super) const SSO_DONE: i64 = 0;
+pub(super) const SSO_SCAN: i64 = 2;
 
 // ============================================================================
 // 1. SiftAggState scan execution (`src/agg/exec/scan.c`)

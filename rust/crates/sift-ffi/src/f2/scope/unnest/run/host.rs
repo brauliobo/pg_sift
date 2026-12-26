@@ -57,9 +57,12 @@ unsafe extern "C" {
 
     pub fn sift_agg_vet_end(v: *mut c_void);
 
-    pub fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void);
-
     // Guarded leaves in `src/host_pg/f2_agg_pg_unnest.c`:
+}
+
+#[inline]
+pub unsafe fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void) {
+    unsafe { crate::r3_aex_ffi::handles::sift_agg_gsink_emit(sink.cast(), w, r) };
 }
 
 #[allow(unused_imports)]

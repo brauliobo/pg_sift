@@ -152,8 +152,7 @@ pub unsafe extern "C" fn sift_agg_group_takes_cells(g: *const CSiftAggGroup) -> 
 ///
 /// # Safety
 /// `g`, `set`, `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_table_only(
+pub(crate) unsafe fn sift_rs_group_table_only(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     err: *mut SiftErrBuf,

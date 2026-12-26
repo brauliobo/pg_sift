@@ -330,12 +330,7 @@ unsafe fn put_row(
 
 /// # Safety
 /// `g`, `puts`, `bytes` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_rows_stats(
-    g: *const c_void,
-    puts: *mut u64,
-    bytes: *mut u64,
-) {
+pub(crate) unsafe fn sift_rs_group_rows_stats(g: *const c_void, puts: *mut u64, bytes: *mut u64) {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let rs: *const AggRows = rd(g, G_ROWS);

@@ -187,8 +187,7 @@ unsafe fn fused_tile_push(
 ///
 /// # Safety
 /// `g`, `set`, `v`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_fused_group_arms(
+pub(crate) unsafe fn sift_rs_group_dist_fused_group_arms(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
@@ -333,9 +332,8 @@ unsafe fn fused_prepare_multi(
 ///
 /// # Safety
 /// `g`, `set`, `v`, `bs`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_dist_fused_plain_arms(
+pub(crate) unsafe fn sift_rs_group_dist_fused_plain_arms(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
@@ -386,8 +384,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_fused_plain_arms(
 ///
 /// # Safety
 /// `g`, `set`, `argvec`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_fused_group(
+pub(crate) unsafe fn sift_rs_group_dist_fused_group(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
@@ -443,8 +440,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_fused_group(
 ///
 /// # Safety
 /// `g`, `set`, `bs`, `argvec`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_fused_plain(
+pub(crate) unsafe fn sift_rs_group_dist_fused_plain(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
@@ -498,8 +494,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_fused_plain(
 ///
 /// # Safety
 /// `g`, `set`, `argvec`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_fused_single(
+pub(crate) unsafe fn sift_rs_group_dist_fused_single(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     j: i32,
@@ -549,9 +544,8 @@ pub unsafe extern "C" fn sift_rs_group_dist_fused_single(
 ///
 /// # Safety
 /// `g`, `set`, `gids`, `vals`, `masks`, `prefix_buf`, `offs`, `plens`, `err` must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_dist_fused_merge_batch(
+pub(crate) unsafe fn sift_rs_group_dist_fused_merge_batch(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,

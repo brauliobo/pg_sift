@@ -99,7 +99,6 @@ pub(crate) unsafe extern "C" fn sift_du64g_free(d: *mut c_void) {
     unsafe { crate::agg_core_b_ffi::pg_exec::sift_du64g_free(d.cast()) }
 }
 
-
 #[inline]
 fn fused_same_target(a: &CSiftAggCall, b: &CSiftAggCall) -> bool {
     if agg_col_same(&a.arg, &b.arg) {
@@ -259,8 +258,7 @@ pub(crate) unsafe fn row_takes_value(
 ///
 /// # Safety
 /// `g`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_fused_init(
+pub(crate) unsafe fn sift_rs_group_dist_fused_init(
     g: *mut CSiftAggGroup,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -364,8 +362,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_fused_init(
 ///
 /// # Safety
 /// `g`, `set`, `argvec`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_tiered_rows(
+pub(crate) unsafe fn sift_rs_group_dist_tiered_rows(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     j: i32,
@@ -496,8 +493,7 @@ unsafe fn fallback_rows_to_dist(
 ///
 /// # Safety
 /// `g`, `set`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_flush_set(
+pub(crate) unsafe fn sift_rs_group_dist_flush_set(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
@@ -550,8 +546,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_flush_set(
 ///
 /// # Safety
 /// `g`, `set`, `by_gid_io`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_gflat_emit(
+pub(crate) unsafe fn sift_rs_group_dist_gflat_emit(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     k: i32,
@@ -581,8 +576,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_gflat_emit(
 ///
 /// # Safety
 /// `g`, `set`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_tiered_finish(
+pub(crate) unsafe fn sift_rs_group_dist_tiered_finish(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     err: *mut SiftErrBuf,

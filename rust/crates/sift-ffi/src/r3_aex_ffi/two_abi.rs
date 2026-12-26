@@ -128,53 +128,53 @@ impl Default for CTwoPlan {
 /// (`src/agg/two/exec_int.h`).
 #[repr(C)]
 #[derive(Debug)]
-pub(super) struct CTwoStateTail {
-    pub(super) spec: *mut CSiftAggSpec,
-    pub(super) inputs: *mut c_void,
-    pub(super) labels: *mut c_void,
-    pub(super) sort: *mut c_void,
-    pub(super) dims: *mut c_void,
-    pub(super) ndims: c_int,
-    pub(super) dim_kind: *mut c_int,
-    pub(super) dim_off: *mut c_int,
-    pub(super) dim_ncols: *mut c_int,
-    pub(super) dim_slot: *mut c_void,
-    pub(super) post: *mut c_void,
-    pub(super) post_cx: *mut c_void,
-    pub(super) fold_cx: *mut c_void,
-    pub(super) hash_cx: *mut c_void,
-    pub(super) arms: *mut c_void,
-    pub(super) gcx: *mut HostMemCtx,
-    pub(super) group: *mut c_void,
-    pub(super) arm_groups: *mut *mut c_void,
-    pub(super) n_arm_groups: c_int,
-    pub(super) arm_group_at: c_int,
-    pub(super) jexpr_cache: *mut *mut *mut c_void,
-    pub(super) sorted: *mut c_void,
-    pub(super) sorted_slot: *mut c_void,
-    pub(super) id_attno: c_int,
-    pub(super) disjoint_arms: *mut c_void,
-    pub(super) stored_arms: *mut c_void,
-    pub(super) disjoint_folds: c_int,
-    pub(super) arm_id_attnos: *mut c_void,
-    pub(super) cells: u64,
-    pub(super) preagg_grans: u64,
-    pub(super) stored_preagg_arms: c_int,
-    pub(super) streamed: c_int,
-    pub(super) stream_parallel_batches: u64,
-    pub(super) inner_peak_bytes: u64,
-    pub(super) inner_budget_bytes: u64,
-    pub(super) inner_spill_count: u64,
-    pub(super) inner_spill_bytes: u64,
-    pub(super) inner_spill_parts: u64,
-    pub(super) scope_served: bool,
-    pub(super) scope_dirty: bool,
-    pub(super) ran: bool,
-    pub(super) fallback_reason: *const c_char,
+pub(crate) struct CTwoStateTail {
+    pub(crate) spec: *mut CSiftAggSpec,
+    pub(crate) inputs: *mut c_void,
+    pub(crate) labels: *mut c_void,
+    pub(crate) sort: *mut c_void,
+    pub(crate) dims: *mut c_void,
+    pub(crate) ndims: c_int,
+    pub(crate) dim_kind: *mut c_int,
+    pub(crate) dim_off: *mut c_int,
+    pub(crate) dim_ncols: *mut c_int,
+    pub(crate) dim_slot: *mut c_void,
+    pub(crate) post: *mut c_void,
+    pub(crate) post_cx: *mut c_void,
+    pub(crate) fold_cx: *mut c_void,
+    pub(crate) hash_cx: *mut c_void,
+    pub(crate) arms: *mut c_void,
+    pub(crate) gcx: *mut HostMemCtx,
+    pub(crate) group: *mut c_void,
+    pub(crate) arm_groups: *mut *mut c_void,
+    pub(crate) n_arm_groups: c_int,
+    pub(crate) arm_group_at: c_int,
+    pub(crate) jexpr_cache: *mut *mut *mut c_void,
+    pub(crate) sorted: *mut c_void,
+    pub(crate) sorted_slot: *mut c_void,
+    pub(crate) id_attno: c_int,
+    pub(crate) disjoint_arms: *mut c_void,
+    pub(crate) stored_arms: *mut c_void,
+    pub(crate) disjoint_folds: c_int,
+    pub(crate) arm_id_attnos: *mut c_void,
+    pub(crate) cells: u64,
+    pub(crate) preagg_grans: u64,
+    pub(crate) stored_preagg_arms: c_int,
+    pub(crate) streamed: c_int,
+    pub(crate) stream_parallel_batches: u64,
+    pub(crate) inner_peak_bytes: u64,
+    pub(crate) inner_budget_bytes: u64,
+    pub(crate) inner_spill_count: u64,
+    pub(crate) inner_spill_bytes: u64,
+    pub(crate) inner_spill_parts: u64,
+    pub(crate) scope_served: bool,
+    pub(crate) scope_dirty: bool,
+    pub(crate) ran: bool,
+    pub(crate) fallback_reason: *const c_char,
 }
 
 #[inline]
-pub(super) unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CTwoStateTail {
+pub(crate) unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CTwoStateTail {
     // SAFETY: `sift_tgv_two_state_tail` returns `&((TwoState *) st)->spec`.
     unsafe { &mut *sift_tgv_two_state_tail(st).cast::<CTwoStateTail>() }
 }
@@ -185,6 +185,10 @@ pub(super) unsafe fn two_call(
     io: &mut CTgvIo,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
+    #[cfg(feature = "host-pg")]
+    if let Some(res) = unsafe { super::two_ops::try_two_direct(op, io, eb) } {
+        return res;
+    }
     // SAFETY: `sift_tgv_two_op` wraps all PG calls in `SIFT_HOST_TRY`.
     let st = unsafe { sift_tgv_two_op(op, io, eb) };
     if st == SiftStatus::Ok {
@@ -420,7 +424,7 @@ pub(super) unsafe fn pg_bms_del_member(a: *mut c_void, x: c_int) -> *mut c_void 
     io.i[0] = 2;
     io.i[1] = i64::from(x);
     io.p[0] = a;
-    let _ = unsafe { sift_tgv_two_op(TWO_OP_BMS, &mut io, ptr::null_mut()) };
+    let _ = unsafe { two_call(TWO_OP_BMS, &mut io, ptr::null_mut()) };
     io.p[0]
 }
 

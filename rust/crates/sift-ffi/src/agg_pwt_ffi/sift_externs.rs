@@ -4,6 +4,8 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::HostMemCtx;
 
+pub(crate) use super::r3_direct::*;
+
 use super::abi::{
     CSiftAggParDsmHdr, CSiftAggParShape, CSiftAggRelSource, CSiftAggScanSrc, CSiftAggTopNSpec,
     CSiftMorselQueue, CSiftSpoolArena, CSiftSpoolRef, CSiftStoreOps, CSiftTopNWinRow,
@@ -288,80 +290,6 @@ unsafe extern "C" {
         arg: *mut c_void,
     );
     pub(crate) fn sift_agg_group_may_overflow(g: *const CSiftAggGroup) -> bool;
-    pub(crate) fn group_sets_settle(g: *mut CSiftAggGroup);
-    pub(crate) fn group_sets_unfold(g: *mut CSiftAggGroup);
-    pub(crate) fn group_compact_flush(g: *mut CSiftAggGroup, set: *mut CAggSet);
-    pub(crate) fn group_reset_state(g: *mut CSiftAggGroup, mode: u32);
-    pub(crate) fn group_spill_if_over(g: *mut CSiftAggGroup);
-    pub(crate) fn group_table_only(g: *mut CSiftAggGroup, set: *mut CAggSet);
-    pub(crate) fn group_ext_merge(
-        g: *mut CSiftAggGroup,
-        a: *const CSiftAggCall,
-        d: *mut CAggAcc,
-        s: *const CAggAcc,
-    );
-    pub(crate) fn group_ext_merge_text(
-        g: *mut CSiftAggGroup,
-        a: *const CSiftAggCall,
-        d: *mut CAggAcc,
-        s: *const CAggAcc,
-        bytes: *const c_char,
-    );
-    pub(crate) fn group_keys_put(
-        g: *mut CSiftAggGroup,
-        set: *const CAggSet,
-        ky: *const i64,
-        st: *const CSiftAggStrIn,
-        nl: u64,
-        out: *mut CSiftHugeBytes,
-    ) -> u64;
-    pub(crate) fn group_keys_take(
-        g: *mut CSiftAggGroup,
-        set: *mut CAggSet,
-        ht: *mut CSiftSaltedHT,
-        nl: u64,
-        tail: *mut *const c_char,
-    ) -> *mut CSiftAggSlot64;
-    pub(crate) fn group_dist_flush_set(g: *mut CSiftAggGroup, set: *mut CAggSet);
-    pub(crate) fn group_dist_dict_drain(
-        g: *mut CSiftAggGroup,
-        put: unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32),
-        arg: *mut c_void,
-    );
-    pub(crate) fn group_dist_add(
-        g: *mut CSiftAggGroup,
-        set: *mut CAggSet,
-        slot: u32,
-        bytes: *const u8,
-        len: u32,
-    );
-    pub(crate) fn group_dist_add_dkey(
-        g: *mut CSiftAggGroup,
-        set: *mut CAggSet,
-        slot: u32,
-        key: *const CSiftBytes,
-    );
-    pub(crate) fn group_dist_count(g: *const CSiftAggGroup, slot: u32) -> u64;
-    pub(crate) fn group_dist_put_slot_prefix(
-        g: *mut CSiftAggGroup,
-        set: *const CAggSet,
-        out: *mut CSiftBytes,
-        s: *const CSiftAggSlot64,
-    );
-    pub(crate) fn group_dist_gflat_flush(g: *mut CSiftAggGroup, set: *mut CAggSet);
-    pub(crate) fn group_dist_fused_merge_batch(
-        g: *mut CSiftAggGroup,
-        set: *mut CAggSet,
-        f: c_int,
-        gid: *const u32,
-        val: *const u64,
-        mask: *const u64,
-        prefix: *const u8,
-        off: *const u32,
-        plen: *const u32,
-        n: u32,
-    );
-    pub(crate) fn group_dist_tiered_finish(g: *mut CSiftAggGroup, set: *mut CAggSet);
     pub(crate) fn agg_gen_bytes(g_gen: *const c_void) -> u64;
     pub(crate) fn agg_gen_hold(g_gen: *mut c_void);
     pub(crate) fn agg_gen_state_stream(
@@ -401,20 +329,6 @@ unsafe extern "C" {
         nkeys: *mut c_int,
         rtkeys: *mut *mut c_void,
         nrt: *mut c_int,
-    );
-    pub(crate) fn sift_agg_topk_run_new(
-        cx: *mut HostMemCtx,
-        sp: *const CSiftAggSpec,
-        desc: *mut c_void,
-    ) -> *mut c_void;
-    pub(crate) fn sift_agg_topk_run_finish(r: *mut c_void);
-    pub(crate) fn sift_agg_topk_run_next(r: *mut c_void, v: *mut u64, nl: *mut bool) -> bool;
-    pub(crate) fn sift_agg_topk_run_offer_groups(
-        tk: *mut c_void,
-        g: *mut CSiftAggGroup,
-        a: *mut c_void,
-        b: *mut c_void,
-        c: *mut c_void,
     );
     pub(crate) fn sift_agg_star_open(st: *mut c_void, pass: u32, nsrc: u32) -> c_int;
     pub(crate) fn sift_agg_star_one_pass(st: *const c_void) -> bool;
@@ -660,11 +574,6 @@ unsafe extern "C" {
         arg: *mut c_void,
     ) -> *mut c_void;
     pub(crate) fn sift_window_step(w: *mut c_void) -> bool;
-    pub(crate) fn sift_win_partsort_open(
-        cx: *mut HostMemCtx,
-        in_: *mut CSiftAggSource,
-        ps: *const crate::r3_aex_ffi::win_partsort::CSiftWinPsSpec,
-    ) -> *mut CSiftAggSource;
     pub(crate) fn sift_win_carry_open(
         cx: *mut HostMemCtx,
         in_: *const super::abi::CSiftAggInput,

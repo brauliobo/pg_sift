@@ -37,8 +37,7 @@ pub unsafe extern "C" fn group_compact_count(set_raw: *const c_void, slot: *cons
 ///
 /// # Safety
 /// `c_raw` and `at` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_compact_next_slot(
+pub(crate) unsafe fn sift_rs_compact_next_slot(
     c_raw: *const CSiftCompact,
     at: *mut u64,
 ) -> *const u64 {
@@ -204,8 +203,7 @@ unsafe fn hbytes_put(
 ///
 /// # Safety
 /// `g_raw`, `set_raw`, `c_raw`, `slot`, `out_slot`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_compact_upsert(
+pub(crate) unsafe fn sift_rs_compact_upsert(
     g_raw: *mut c_void,
     set_raw: *mut c_void,
     c_raw: *const CSiftCompact,

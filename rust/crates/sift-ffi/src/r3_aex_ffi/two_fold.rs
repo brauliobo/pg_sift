@@ -510,8 +510,7 @@ unsafe fn eval_spine_slot(
 
 /// # Safety
 /// `f`, `inputs`, `spine`, `out`, `out_nonnull`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_fold_eval_spine(
+pub(crate) unsafe fn sift_rs_two_fold_eval_spine(
     f: *mut TwoFold,
     inputs: *const TwoDirectInput,
     input: c_int,
@@ -539,8 +538,7 @@ pub unsafe extern "C" fn sift_rs_two_fold_eval_spine(
 
 /// # Safety
 /// `f`, `keyvec`, `acc`, `dist_arg`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_fold_merge_vecs(
+pub(crate) unsafe fn sift_rs_two_fold_merge_vecs(
     f: *mut TwoFold,
     keyvec: *const *mut c_void,
     acc: *const c_void,
@@ -609,8 +607,7 @@ unsafe fn fold_row_in_bcx(
 
 /// # Safety
 /// `f`, `inputs`, `values`, `nulls`, `spine`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_fold_values(
+pub(crate) unsafe fn sift_rs_two_fold_values(
     f: *mut TwoFold,
     inputs: *const TwoDirectInput,
     values: *const usize,
@@ -654,8 +651,7 @@ pub unsafe extern "C" fn sift_rs_two_fold_values(
 
 /// # Safety
 /// `f`, `cell`, `spine`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_fold_cell(
+pub(crate) unsafe fn sift_rs_two_fold_cell(
     f: *mut TwoFold,
     cell: *mut c_void,
     spine: *mut c_void,
@@ -680,8 +676,7 @@ pub unsafe extern "C" fn sift_rs_two_fold_cell(
 
 /// # Safety
 /// `f`, `out_group`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_fold_finish(
+pub(crate) unsafe fn sift_rs_two_fold_finish(
     f: *mut TwoFold,
     out_group: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -737,8 +732,7 @@ pub unsafe extern "C" fn sift_two_fold_stream_parallel_batches(f: *const TwoFold
 
 /// # Safety
 /// `spec`, `plan`, `cx`, `out_spec`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_fold_outer_spec(
+pub(crate) unsafe fn sift_rs_two_fold_outer_spec(
     spec: *const c_void,
     plan: *const c_void,
     left_spine: bool,
@@ -783,8 +777,7 @@ pub unsafe extern "C" fn sift_rs_two_fold_outer_spec(
 
 /// # Safety
 /// `fold`, `arm`, `hash`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_fold_arm(
+pub(crate) unsafe fn sift_rs_two_fold_arm(
     fold: *mut TwoFold,
     arm: *mut c_void,
     hash: *mut c_void,
@@ -846,8 +839,7 @@ pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_
 
 /// # Safety
 /// `ist`, `src`, `group`, `keys`, `snap`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_run_raw(
+pub(crate) unsafe fn sift_rs_two_run_raw(
     ist: *mut c_void,
     src: *mut c_void,
     group: *mut c_void,

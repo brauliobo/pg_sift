@@ -794,8 +794,7 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
 ///
 /// # Safety
 /// `in_src`, `spec`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_win_partsort_open(
+pub(crate) unsafe fn sift_rs_win_partsort_open(
     cx: *mut HostMemCtx,
     in_src: *mut CSiftAggSource,
     spec: *const CSiftWinPsSpec,

@@ -2,7 +2,7 @@
 # the loss of a device, the cancel of a query and a host without a driver are run on any machine. The real device is tools/vk.
 CFLAGS += -DSIFT_VULKAN
 
-VK_LAYER = host_pg/agg_exec_pg_core_a.c
+VK_LAYER = host_pg/agg_exec_pg_a.c
 
 TESTS += agg/vk/sums col/gpu_part
 LIB_agg/vk/sums  = $(VK_LAYER)

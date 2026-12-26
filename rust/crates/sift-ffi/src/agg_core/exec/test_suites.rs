@@ -96,16 +96,29 @@ unsafe fn sift_agg_group_next(g: *mut c_void, values: *mut u64, isnull: *mut boo
     }
 }
 
+#[inline]
+unsafe fn sift_agg_group_update_dist_cells(
+    g: *mut c_void,
+    agg: c_int,
+    bs: *const CSiftBatchSel,
+    keyvec: *const *mut CSiftVec,
+    argvec: *const *mut CSiftVec,
+    from_cube: bool,
+) {
+    unsafe {
+        crate::r3_aex_ffi::c_api::sift_agg_group_update_dist_cells(
+            g.cast(),
+            agg,
+            bs.cast(),
+            keyvec.cast(),
+            argvec.cast(),
+            from_cube,
+        );
+    }
+}
+
 unsafe extern "C" {
     static mut sift_du_stats: CSiftDuStats;
-    fn sift_agg_group_update_dist_cells(
-        g: *mut c_void,
-        agg: c_int,
-        bs: *const CSiftBatchSel,
-        keyvec: *const *mut CSiftVec,
-        argvec: *const *mut CSiftVec,
-        from_cube: bool,
-    );
 }
 
 struct Rng(u64);

@@ -325,8 +325,7 @@ pub unsafe extern "C" fn sift_pack_get(
 ///
 /// # Safety
 /// `wb` must be writable; `cx` and `err` must be valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wide_batch_init(
+pub(crate) unsafe fn sift_rs_wide_batch_init(
     wb: *mut CSiftWideBatch,
     cx: *mut HostMemCtx,
     rows: u16,
@@ -544,8 +543,7 @@ unsafe fn append_meta_key(
 ///
 /// # Safety
 /// All pointers must be valid for their respective counts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wide_batch_build(
+pub(crate) unsafe fn sift_rs_wide_batch_build(
     wb: *mut CSiftWideBatch,
     kidx: *const c_int,
     nk: c_int,
@@ -667,8 +665,7 @@ pub unsafe extern "C" fn sift_rs_wide_batch_build(
 ///
 /// # Safety
 /// `ht`, `wb`, `slots` (`n` entries), and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wide_batch_upsert(
+pub(crate) unsafe fn sift_rs_wide_batch_upsert(
     ht: *mut CSiftSaltedHT,
     wb: *const CSiftWideBatch,
     n: u16,
@@ -938,8 +935,7 @@ pub unsafe extern "C" fn sift_rs_wide_dict_upsert(
 ///
 /// # Safety
 /// `ht`, `kv`, `sel`, `hash`, `slots`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_str_batch_upsert(
+pub(crate) unsafe fn sift_rs_str_batch_upsert(
     ht: *mut CSiftSaltedHT,
     kv: *const CSiftVec,
     sel: *const u16,

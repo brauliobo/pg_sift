@@ -32,7 +32,7 @@ use crate::f2::preagg::common::SIFT_DICT_KIND_STR;
 
 unsafe extern "C" {
 
-    fn bms_copy(a: *const c_void) -> *mut c_void;
+    pub(crate) fn bms_copy(a: *const c_void) -> *mut c_void;
 
 }
 

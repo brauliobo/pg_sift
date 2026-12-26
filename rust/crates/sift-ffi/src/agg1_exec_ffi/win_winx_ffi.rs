@@ -22,8 +22,7 @@ use super::win_winx::{
 ///
 /// # Safety
 /// `spec` and `out_ptr` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_winx_create(
+pub(crate) unsafe fn sift_rs_winx_create(
     spec: *const CSiftWinxSpec,
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -133,8 +132,7 @@ pub unsafe extern "C" fn sift_rs_winx_create(
 ///
 /// # Safety
 /// `p` must be null or returned by `sift_rs_winx_create`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_winx_drop(p: *mut c_void) {
+pub(crate) unsafe fn sift_rs_winx_drop(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsWinx>()) });
@@ -145,8 +143,7 @@ pub unsafe extern "C" fn sift_rs_winx_drop(p: *mut c_void) {
 ///
 /// # Safety
 /// `p` must be null or returned by `sift_rs_winx_create`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_winx_drop_mem(p: *mut c_void) {
+pub(crate) unsafe fn sift_rs_winx_drop_mem(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`; detach `pspill` before drop.
         let mut w = unsafe { Box::from_raw(p.cast::<RsWinx>()) };
@@ -159,8 +156,7 @@ pub unsafe extern "C" fn sift_rs_winx_drop_mem(p: *mut c_void) {
 ///
 /// # Safety
 /// `p` must be a valid `RsWinx` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_winx_batch_ptr(p: *mut c_void) -> *mut CSiftWinxBatch {
+pub(crate) unsafe fn sift_rs_winx_batch_ptr(p: *mut c_void) -> *mut CSiftWinxBatch {
     // SAFETY: `p` is valid.
     let w = unsafe { &mut *p.cast::<RsWinx>() };
     w.batch.n = 0;
@@ -172,8 +168,7 @@ pub unsafe extern "C" fn sift_rs_winx_batch_ptr(p: *mut c_void) -> *mut CSiftWin
 ///
 /// # Safety
 /// `p` must be a valid `RsWinx` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_winx_set_eof(p: *mut c_void) {
+pub(crate) unsafe fn sift_rs_winx_set_eof(p: *mut c_void) {
     // SAFETY: `p` is valid.
     unsafe { (*p.cast::<RsWinx>()).eof = true };
 }
@@ -182,8 +177,7 @@ pub unsafe extern "C" fn sift_rs_winx_set_eof(p: *mut c_void) {
 ///
 /// # Safety
 /// `p`, `tag_out`, `res_out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_winx_step(
+pub(crate) unsafe fn sift_rs_winx_step(
     p: *mut c_void,
     tag_out: *mut u64,
     res_out: *mut *const CSiftWinxVal,
@@ -299,8 +293,7 @@ pub unsafe extern "C" fn sift_rs_winx_step(
 ///
 /// # Safety
 /// `p` must be a valid `RsWinx` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_winx_stats(p: *const c_void) -> *const CSiftWinxStats {
+pub(crate) unsafe fn sift_rs_winx_stats(p: *const c_void) -> *const CSiftWinxStats {
     // SAFETY: `p` is valid.
     unsafe { &(*p.cast::<RsWinx>()).st }
 }

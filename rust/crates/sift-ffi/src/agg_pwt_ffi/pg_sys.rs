@@ -171,6 +171,7 @@ unsafe extern "C" {
     );
     pub(crate) fn datumRestore(start: *mut *mut c_char, isnull: *mut bool) -> u64;
     pub(crate) fn fmgr_info(fnoid: u32, finfo: *mut c_void);
+    pub(crate) fn FunctionCall1Coll(finfo: *mut c_void, coll: u32, a: u64) -> u64;
     pub(crate) fn FunctionCall2Coll(finfo: *mut c_void, coll: u32, a: u64, b: u64) -> u64;
     pub(crate) fn DirectFunctionCall1Coll(
         func: unsafe extern "C" fn(*mut c_void) -> u64,
@@ -319,6 +320,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub(crate) fn ChangeVarNodes(node: *mut c_void, rt_index: c_int, new_index: c_int, sub: c_int);
     pub(crate) fn ExecInitExpr(node: *mut c_void, parent: *mut c_void) -> *mut c_void;
+    pub(crate) fn ExecShutdownNode(node: *mut c_void);
     pub(crate) fn CreateExprContext(estate: *mut c_void) -> *mut c_void;
     pub(crate) fn FreeExprContext(ec: *mut c_void, is_commit: bool);
     pub(crate) fn ExplainPropertyText(label: *const c_char, val: *const c_char, es: *mut c_void);
@@ -326,6 +328,12 @@ unsafe extern "C" {
         label: *const c_char,
         unit: *const c_char,
         val: i64,
+        es: *mut c_void,
+    );
+    pub(crate) fn ExplainPropertyUInteger(
+        qlabel: *const c_char,
+        unit: *const c_char,
+        value: u64,
         es: *mut c_void,
     );
     pub(crate) fn ExplainPropertyBool(label: *const c_char, val: bool, es: *mut c_void);

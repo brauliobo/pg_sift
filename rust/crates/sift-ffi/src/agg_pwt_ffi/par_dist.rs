@@ -121,7 +121,7 @@ unsafe extern "C" fn fused_sink(
                 sift_aggk_hash1(val)
             } else {
                 let g = o.g;
-                c_try(|| group_dist_put_slot_prefix(g, set, &raw mut (*g).dkey, s))?;
+                group_dist_put_slot_prefix(g, set, &raw mut (*g).dkey, s)?;
                 pl = (*g).dkey.len - 4;
                 pref_hash(set, (*g).dkey.buf.add(4), pl)
             };
@@ -403,8 +403,8 @@ unsafe fn add_gen(
                 sift_bytes_put(&raw mut (*d).key, p.cast(), pl);
             }
             sift_dkey_i64(&raw mut (*d).key, v as i64);
-            group_dist_add_dkey(g, set, sl, &raw const (*d).key);
-        })
+        })?;
+        group_dist_add_dkey(g, set, sl, &raw const (*d).key)
     }
 }
 
@@ -514,7 +514,7 @@ unsafe fn flush_slot_impl(
                 let gp = b.gid.as_ptr();
                 let vp = b.val.as_ptr();
                 done = c_try(|| sift_du64g_add_batch(gf, gp, vp, n))?;
-                c_try(|| group_spill_if_over(g))?;
+                group_spill_if_over(g)?;
             }
             if done < n {
                 if (*set).nk == 0 {
@@ -527,7 +527,7 @@ unsafe fn flush_slot_impl(
                     *(*set).dstate.flat.add(sl) = ptr::null_mut();
                     *(*set).dstate.flat_moved.add(sl) = true;
                 } else {
-                    c_try(|| group_dist_gflat_flush(g, set))?;
+                    group_dist_gflat_flush(g, set)?;
                 }
             }
         }
@@ -568,7 +568,7 @@ unsafe fn flush_fused_impl(
         let pp = b.base.prefix.as_ptr();
         let op = b.base.off.as_ptr();
         let plp = b.base.plen.as_ptr();
-        c_try(|| group_dist_fused_merge_batch(g, set, f as i32, gp, vp, mp, pp, op, plp, n))
+        group_dist_fused_merge_batch(g, set, f as i32, gp, vp, mp, pp, op, plp, n)
     }
 }
 
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u3
                     .cast::<u8>()
                     .add(off)
                     .cast::<crate::agg1_exec_ffi::CAggAcc>();
-                c_try(|| group_dist_tiered_finish(g, set))?;
+                group_dist_tiered_finish(g, set)?;
                 let c = (*acc).v0;
                 (*acc).v0 = 0;
                 return Ok(c);
@@ -635,7 +635,7 @@ pub unsafe extern "C" fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u3
             {
                 return Ok(sift_du64_count(*(*set).dstate.flat.add(sl as usize)));
             }
-            c_try(|| group_dist_count(g, sl))
+            group_dist_count(g, sl)
         })
     }
 }

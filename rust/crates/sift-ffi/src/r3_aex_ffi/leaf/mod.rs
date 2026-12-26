@@ -6,6 +6,10 @@
 //! `sift_agg_leaf_query`. Every former Rust->C->Rust bounce now calls sibling
 //! Rust modules directly inside `sift-ffi`.
 
+#[cfg(feature = "host-pg")]
+mod direct;
+#[cfg(feature = "host-pg")]
+mod direct_q;
 pub(crate) mod dist;
 pub(crate) mod dist_rows;
 pub(crate) mod dist_tiered;
@@ -47,27 +51,26 @@ impl Default for SiftAggLeafArgs {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_agg_leaf_op(
-        op: u32,
-        a: *mut SiftAggLeafArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_agg_leaf_query(
-        op: u32,
-        p0: *const c_void,
-        p1: *const c_void,
-        i0: i64,
-    ) -> u64;
+    fn sift_agg_leaf_op(op: u32, a: *mut SiftAggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_agg_leaf_query(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
 }
 
 #[inline]
 pub(crate) unsafe fn leaf_op(op: u32, a: &mut SiftAggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
+    #[cfg(feature = "host-pg")]
+    if let Some(st) = unsafe { direct::try_direct_op(op, a, err) } {
+        return st;
+    }
     // SAFETY: `sift_agg_leaf_op` wraps PG calls inside `SIFT_HOST_TRY`.
     unsafe { sift_agg_leaf_op(op, a, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
+    #[cfg(feature = "host-pg")]
+    if let Some(v) = unsafe { direct_q::try_direct_q(op, p0, p1, i0) } {
+        return v;
+    }
     // SAFETY: `sift_agg_leaf_query` executes non-throwing PG queries/teardowns.
     unsafe { sift_agg_leaf_query(op, p0, p1, i0) }
 }
@@ -90,7 +93,7 @@ pub(crate) unsafe fn leaf_call(
     for (idx, &v) in i.iter().enumerate() {
         a.i[idx] = v;
     }
-    let st = unsafe { sift_agg_leaf_op(op, &mut a, err) };
+    let st = unsafe { leaf_op(op, &mut a, err) };
     if st.is_ok() { Ok(a) } else { Err(st) }
 }
 

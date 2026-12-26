@@ -206,8 +206,7 @@ unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: *mut u32) -> bool {
 ///
 /// # Safety
 /// `shm`, `gen_out`, `idx_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gpu_slot_claim(
+pub(crate) unsafe fn sift_rs_gpu_slot_claim(
     shm: *mut CSiftGpuShm,
     gen_out: *mut u32,
     idx_out: *mut i32,
@@ -241,8 +240,7 @@ pub unsafe extern "C" fn sift_rs_gpu_slot_claim(
 ///
 /// # Safety
 /// `shm`, `s`, `state_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gpu_slot_wait(
+pub(crate) unsafe fn sift_rs_gpu_slot_wait(
     shm: *mut CSiftGpuShm,
     s: *mut CSiftGpuSlot,
     gen_id: u32,
@@ -281,8 +279,7 @@ pub unsafe extern "C" fn sift_rs_gpu_slot_wait(
 ///
 /// # Safety
 /// `s`, `ok_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gpu_slot_handoff(
+pub(crate) unsafe fn sift_rs_gpu_slot_handoff(
     s: *mut CSiftGpuSlot,
     gen_id: u32,
     target_state: u32,
@@ -404,9 +401,8 @@ unsafe fn stream_part_feed(
 ///
 /// # Safety
 /// `shm`, `s`, `stage`, `res`, `ok_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_gpu_slot_stream(
+pub(crate) unsafe fn sift_rs_gpu_slot_stream(
     shm: *mut CSiftGpuShm,
     s: *mut CSiftGpuSlot,
     gen_id: u32,
@@ -537,8 +533,7 @@ pub unsafe extern "C" fn sift_rs_gpu_slot_stream(
 ///
 /// # Safety
 /// `job`, `res` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gpu_result_feed(
+pub(crate) unsafe fn sift_rs_gpu_result_feed(
     job: *const CSiftVkJob,
     res: *const CSiftVkResult,
     sink: GpuResSink,
@@ -580,9 +575,8 @@ pub unsafe extern "C" fn sift_rs_gpu_result_feed(
 ///
 /// # Safety
 /// `shm`, `s`, `stage`, `res`, `ok_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_gpu_slot_result(
+pub(crate) unsafe fn sift_rs_gpu_slot_result(
     shm: *mut CSiftGpuShm,
     s: *mut CSiftGpuSlot,
     gen_id: u32,

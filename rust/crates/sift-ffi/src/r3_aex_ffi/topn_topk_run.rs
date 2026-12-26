@@ -452,8 +452,7 @@ unsafe extern "C" fn offer_compact_cb(arg: *mut c_void, s: *const u64) {
 ///
 /// # Safety
 /// `spec`, `desc`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_run_new(
+pub(crate) unsafe fn sift_rs_topk_run_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     desc: *mut c_void,
@@ -524,8 +523,7 @@ pub unsafe extern "C" fn sift_rs_topk_run_new(
 ///
 /// # Safety
 /// `r_ptr`, `g`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_run_offer_groups(
+pub(crate) unsafe fn sift_rs_topk_run_offer_groups(
     r_ptr: *mut CSiftAggTopKRun,
     g: *mut CSiftAggGroup,
     qual: *mut c_void,
@@ -656,8 +654,7 @@ pub unsafe extern "C" fn sift_agg_topk_run_worst(
 ///
 /// # Safety
 /// `r_ptr`, `values`, `isnull`, `got_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_run_next(
+pub(crate) unsafe fn sift_rs_topk_run_next(
     r_ptr: *mut CSiftAggTopKRun,
     values: *mut u64,
     isnull: *mut bool,
@@ -709,8 +706,7 @@ unsafe fn run_wants_with(
 ///
 /// # Safety
 /// `r_ptr`, `wants_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_run_wants(
+pub(crate) unsafe fn sift_rs_topk_run_wants(
     r_ptr: *mut CSiftAggTopKRun,
     value: TopKValueFn,
     ctx: *mut c_void,
@@ -729,8 +725,7 @@ pub unsafe extern "C" fn sift_rs_topk_run_wants(
 ///
 /// # Safety
 /// `r_ptr`, `wants_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_run_wants_compare(
+pub(crate) unsafe fn sift_rs_topk_run_wants_compare(
     r_ptr: *mut CSiftAggTopKRun,
     compare: TopKCompareFn,
     ctx: *mut c_void,
@@ -749,8 +744,7 @@ pub unsafe extern "C" fn sift_rs_topk_run_wants_compare(
 ///
 /// # Safety
 /// `r_ptr`, `values`, `isnull`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_run_put(
+pub(crate) unsafe fn sift_rs_topk_run_put(
     r_ptr: *mut CSiftAggTopKRun,
     values: *const u64,
     isnull: *const bool,
@@ -784,8 +778,7 @@ pub unsafe extern "C" fn sift_agg_topk_run_dropped(r: *const CSiftAggTopKRun) ->
 ///
 /// # Safety
 /// `r_ptr`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_run_finish(
+pub(crate) unsafe fn sift_rs_topk_run_finish(
     r_ptr: *mut CSiftAggTopKRun,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

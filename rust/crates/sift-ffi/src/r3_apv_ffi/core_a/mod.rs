@@ -13,6 +13,8 @@ pub mod dim_cache;
 pub mod dim_keyed;
 pub mod dim_keyed_open;
 pub mod dim_plan;
+#[cfg(feature = "host-pg")]
+mod direct;
 pub mod explain;
 pub mod explain_stats;
 pub mod first_exec;
@@ -101,12 +103,26 @@ impl Default for CoreAArgs {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_ca_op(op: u32, a: *mut CoreAArgs, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ca_op(op: u32, a: *mut CoreAArgs, err: *mut SiftErrBuf) -> SiftStatus;
+}
+
+/// Calls `try_ca_direct` first, then falls back to C `sift_ca_op`, returning `SiftStatus`.
+#[inline]
+pub(super) unsafe fn ca_op_raw(op: u32, a: &mut CoreAArgs, err: *mut SiftErrBuf) -> SiftStatus {
+    #[cfg(feature = "host-pg")]
+    if let Some(res) = direct::try_ca_direct(op, a) {
+        return unsafe { crate::guard::run_ffi(err, || res) };
+    }
+    unsafe { sift_ca_op(op, a, err) }
 }
 
 /// Calls a `SIFT_HOST_TRY`-guarded PG leaf in `src/host_pg/agg_exec_pg_core_a.c`.
 #[inline]
 pub(crate) fn ca_op(op: u32, a: &mut CoreAArgs) -> Result<(), SiftError> {
+    #[cfg(feature = "host-pg")]
+    if let Some(res) = direct::try_ca_direct(op, a) {
+        return res;
+    }
     host_try(|eb| {
         // SAFETY: `sift_ca_op` wraps all throwing PG C-API calls in `SIFT_HOST_TRY`.
         unsafe { sift_ca_op(op, a, eb) }

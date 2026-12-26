@@ -205,13 +205,13 @@ pub(super) unsafe fn combine_accs(
                     } else {
                         tail
                     };
-                    c_try(|| group_ext_merge_text(g, a, dj, sj, bytes))?;
+                    group_ext_merge_text(g, a, dj, sj, bytes)?;
                     if !inl {
                         tail = tail.add(ts.v1 as usize);
                     }
                 }
             } else if group_is_ext(&*a) {
-                c_try(|| group_ext_merge(g, a, dj, sj))?;
+                group_ext_merge(g, a, dj, sj)?;
             } else {
                 let op = *(*e).op.add(j);
                 let nan = sift_agg_nan_op(a);

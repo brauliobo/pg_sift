@@ -444,8 +444,7 @@ unsafe fn spill(t: &mut CSiftGTopK, err: *mut SiftErrBuf) -> SiftStatus {
 ///
 /// # Safety
 /// `desc`, `items`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gtopk_new(
+pub(crate) unsafe fn sift_rs_gtopk_new(
     cx: *mut HostMemCtx,
     k: u32,
     desc: *mut c_void,
@@ -529,8 +528,7 @@ unsafe fn gtopk_wants_with(
 ///
 /// # Safety
 /// `t_ptr`, `wants_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gtopk_wants_compare(
+pub(crate) unsafe fn sift_rs_gtopk_wants_compare(
     t_ptr: *mut CSiftGTopK,
     compare: TopKCompareFn,
     ctx: *mut c_void,
@@ -549,8 +547,7 @@ pub unsafe extern "C" fn sift_rs_gtopk_wants_compare(
 ///
 /// # Safety
 /// `t_ptr`, `wants_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gtopk_wants(
+pub(crate) unsafe fn sift_rs_gtopk_wants(
     t_ptr: *mut CSiftGTopK,
     value: TopKValueFn,
     ctx: *mut c_void,
@@ -569,8 +566,7 @@ pub unsafe extern "C" fn sift_rs_gtopk_wants(
 ///
 /// # Safety
 /// `t_ptr`, `values`, `isnull`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gtopk_put(
+pub(crate) unsafe fn sift_rs_gtopk_put(
     t_ptr: *mut CSiftGTopK,
     values: *const u64,
     isnull: *const bool,
@@ -651,8 +647,7 @@ pub unsafe extern "C" fn sift_rs_gtopk_put(
 ///
 /// # Safety
 /// `t_ptr`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gtopk_finish(
+pub(crate) unsafe fn sift_rs_gtopk_finish(
     t_ptr: *mut CSiftGTopK,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -728,8 +723,7 @@ pub unsafe extern "C" fn sift_gtopk_count(t_ptr: *const CSiftGTopK) -> u32 {
 ///
 /// # Safety
 /// `t_ptr`, `values_out`, `isnull_out`, `got_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gtopk_next(
+pub(crate) unsafe fn sift_rs_gtopk_next(
     t_ptr: *mut CSiftGTopK,
     values_out: *mut *const u64,
     isnull_out: *mut *const bool,

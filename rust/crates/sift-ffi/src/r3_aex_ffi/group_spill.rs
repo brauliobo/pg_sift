@@ -83,8 +83,7 @@ pub unsafe extern "C" fn group_group_bytes(g: *const c_void) -> u64 {
 
 /// # Safety
 /// `g` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_live_bytes(g: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_rs_group_dist_live_bytes(g: *const c_void) -> u64 {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let mut bytes: u64 = 0;
@@ -124,8 +123,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_live_bytes(g: *const c_void) -> u64 
 
 /// # Safety
 /// `g` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_bytes(g: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_rs_group_dist_bytes(g: *const c_void) -> u64 {
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let cur = sift_rs_group_dist_live_bytes(g);
@@ -205,8 +203,7 @@ pub unsafe extern "C" fn group_slot_keys(
 
 /// # Safety
 /// All pointer arguments must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_slot_of(
+pub(crate) unsafe fn sift_rs_group_slot_of(
     g: *mut c_void,
     set: *mut c_void,
     ht: *mut c_void,
@@ -295,8 +292,7 @@ pub unsafe extern "C" fn sift_rs_group_slot_of(
 
 /// # Safety
 /// All pointer arguments must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_keys_put(
+pub(crate) unsafe fn sift_rs_group_keys_put(
     g: *const c_void,
     set: *const c_void,
     key: *const i64,
@@ -357,8 +353,7 @@ pub unsafe extern "C" fn sift_rs_group_keys_put(
 
 /// # Safety
 /// `g`, `set`, `ht`, `p`, `out_slot`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_keys_take(
+pub(crate) unsafe fn sift_rs_group_keys_take(
     g: *mut c_void,
     set: *mut c_void,
     ht: *mut c_void,
@@ -773,8 +768,7 @@ unsafe fn recycle_sets(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
 
 /// # Safety
 /// `g`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_reset_state(
+pub(crate) unsafe fn sift_rs_group_reset_state(
     g: *mut c_void,
     mode: c_int,
     err: *mut SiftErrBuf,

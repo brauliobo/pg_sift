@@ -33,7 +33,7 @@ use super::topn_topk_run::{
 };
 
 const SHORT_TEXT_MAX: usize = 126;
-const SIFT_AGG_ROWS_ALL: u32 = u32::MAX;
+pub(super) const SIFT_AGG_ROWS_ALL: u32 = u32::MAX;
 const SIFT_AGG_ROWS_ADDR_BITS: u32 = 48;
 pub(crate) const SIFT_COLW_32: usize = 2;
 
@@ -325,8 +325,7 @@ pub(crate) unsafe fn rows_worst(
 ///
 /// # Safety
 /// `spec`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_rows_new(
+pub(crate) unsafe fn sift_rs_agg_rows_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     out: *mut *mut CSiftAggRows,
@@ -397,8 +396,7 @@ pub unsafe extern "C" fn sift_rs_agg_rows_new(
 ///
 /// # Safety
 /// `r_ptr`, `values`, `isnull`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_rows_put(
+pub(crate) unsafe fn sift_rs_agg_rows_put(
     r_ptr: *mut CSiftAggRows,
     values: *const u64,
     isnull: *const bool,
@@ -439,8 +437,7 @@ pub unsafe extern "C" fn sift_rs_agg_rows_put(
 ///
 /// # Safety
 /// `r_ptr`, `bs_ptr`, `keyvec`, `tid`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_rows_update(
+pub(crate) unsafe fn sift_rs_agg_rows_update(
     r_ptr: *mut CSiftAggRows,
     bs_ptr: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
@@ -630,8 +627,7 @@ pub unsafe extern "C" fn sift_rs_agg_rows_put_raw(
 ///
 /// # Safety
 /// `r_ptr`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_rows_finish(
+pub(crate) unsafe fn sift_rs_agg_rows_finish(
     r_ptr: *mut CSiftAggRows,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -671,8 +667,7 @@ pub unsafe extern "C" fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
 ///
 /// # Safety
 /// `r_ptr`, `source`, `tid`, `got_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_rows_next(
+pub(crate) unsafe fn sift_rs_agg_rows_next(
     r_ptr: *mut CSiftAggRows,
     source: *mut u32,
     tid: *mut u64,
@@ -722,8 +717,7 @@ pub unsafe extern "C" fn sift_rs_agg_rows_next(
 ///
 /// # Safety
 /// `r_ptr`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_rows_skip(
+pub(crate) unsafe fn sift_rs_agg_rows_skip(
     r_ptr: *mut CSiftAggRows,
     mut n: i64,
     err: *mut SiftErrBuf,

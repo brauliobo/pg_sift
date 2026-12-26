@@ -28,8 +28,7 @@ use super::leaf::{
 ///
 /// # Safety
 /// `h`, `cell`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_hash_put_cell(
+pub(crate) unsafe fn sift_rs_two_hash_put_cell(
     h: *mut CTwoHash,
     cell: *mut c_void,
     err: *mut SiftErrBuf,

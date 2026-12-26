@@ -10,6 +10,8 @@ pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_free;
 pub mod agg_abi;
 pub mod agg_tail_ffi;
 pub mod argext_ffi;
+#[cfg(feature = "host-pg")]
+pub mod c_api;
 pub mod c_bridges;
 pub mod explain_stats;
 pub mod first_exec;
@@ -36,6 +38,10 @@ pub mod group_spill;
 pub mod group_spill_abi;
 pub mod group_spill_ops;
 pub mod group_topk;
+#[cfg(feature = "host-pg")]
+pub mod handles;
+#[cfg(feature = "host-pg")]
+pub mod host_shims;
 pub(crate) mod leaf;
 pub mod open_scan_ffi;
 pub mod par_exec_bridges;
@@ -56,6 +62,8 @@ pub mod topn_scan;
 pub mod topn_topk_run;
 pub mod two_abi;
 pub mod two_compile_api;
+#[cfg(feature = "host-pg")]
+pub mod two_direct;
 pub mod two_disjoint_api;
 pub mod two_exec_api;
 pub mod two_fold;
@@ -63,6 +71,10 @@ pub mod two_hash;
 pub mod two_hash_spill;
 pub mod two_join;
 pub mod two_join_api;
+#[cfg(feature = "host-pg")]
+pub mod two_ops;
+#[cfg(feature = "host-pg")]
+mod two_ops_exec;
 pub mod two_plan_api;
 pub mod two_plan_ffi;
 pub mod two_preagg_api;

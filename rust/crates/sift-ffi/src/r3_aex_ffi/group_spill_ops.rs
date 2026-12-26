@@ -479,8 +479,7 @@ unsafe fn in_local_tables(g: *const c_void) -> bool {
 
 /// # Safety
 /// `g`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_spill_if_over(
+pub(crate) unsafe fn sift_rs_group_spill_if_over(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -716,8 +715,7 @@ pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
 
 /// # Safety
 /// `set`, `out_ht`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_spill_next(
+pub(crate) unsafe fn sift_rs_group_spill_next(
     set: *mut c_void,
     out_ht: *mut *const c_void,
     err: *mut SiftErrBuf,

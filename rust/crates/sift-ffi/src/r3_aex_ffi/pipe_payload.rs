@@ -24,17 +24,16 @@ use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
 
 use super::agg_abi::{CSiftAggPipe, CSiftAggPipeBatch};
 
-#[allow(clashing_extern_declarations)]
-unsafe extern "C" {
-    fn sift_agg_pipe_level_of(p: *mut CSiftAggPipe, l: i32) -> *mut CSiftAggPipeBatch;
+#[inline]
+unsafe fn sift_agg_pipe_level_of(p: *mut CSiftAggPipe, l: i32) -> *mut CSiftAggPipeBatch {
+    unsafe { super::handles::sift_agg_pipe_level_of(p.cast(), l).cast() }
 }
 
 /// Rust entrypoint for `sift_agg_pipe_batch_new`.
 ///
 /// # Safety
 /// `p` and `out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_pipe_batch_new(
+pub(crate) unsafe fn sift_rs_agg_pipe_batch_new(
     p: *mut CSiftAggPipe,
     own_from: i32,
     out: *mut *mut CSiftAggPipeBatch,
@@ -99,8 +98,7 @@ pub unsafe extern "C" fn sift_rs_agg_pipe_batch_new(
 ///
 /// # Safety
 /// `p` and `out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_pipe_level_of(
+pub(crate) unsafe fn sift_rs_agg_pipe_level_of(
     p: *mut CSiftAggPipe,
     l: i32,
     out: *mut *mut CSiftAggPipeBatch,

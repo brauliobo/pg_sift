@@ -79,11 +79,21 @@ pub(crate) use super::leaf::{
 };
 pub(crate) use super::sift_r3_mcxt_reset;
 
-unsafe extern "C" {
-    pub(crate) fn sift_spill_nparts_of(sp: *const c_void) -> u32;
-    pub(crate) fn sift_spill_part_records(sp: *const c_void, p: u32) -> u64;
-    pub(crate) fn sift_spill_part_bytes(sp: *const c_void, p: u32) -> u64;
-    pub(crate) fn sift_spill_free(sp: *mut c_void);
+#[inline]
+pub(crate) unsafe fn sift_spill_nparts_of(sp: *const c_void) -> u32 {
+    unsafe { super::handles::sift_spill_nparts_of(sp.cast()) }
+}
+#[inline]
+pub(crate) unsafe fn sift_spill_part_records(sp: *const c_void, p: u32) -> u64 {
+    unsafe { super::handles::sift_spill_part_records(sp.cast(), p) }
+}
+#[inline]
+pub(crate) unsafe fn sift_spill_part_bytes(sp: *const c_void, p: u32) -> u64 {
+    unsafe { super::handles::sift_spill_part_bytes(sp.cast(), p) }
+}
+#[inline]
+pub(crate) unsafe fn sift_spill_free(sp: *mut c_void) {
+    unsafe { super::handles::sift_spill_free(sp.cast()) };
 }
 
 #[inline]
@@ -168,8 +178,7 @@ unsafe fn spill_begin(
 ///
 /// # Safety
 /// `dim`, `ps`, `econtext`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_hash_new(
+pub(crate) unsafe fn sift_rs_two_hash_new(
     dim: *mut c_void,
     ps: *mut c_void,
     econtext: *mut c_void,
@@ -309,8 +318,7 @@ pub unsafe extern "C" fn sift_rs_two_hash_new(
 ///
 /// # Safety
 /// `h_ptr`, `cell`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_hash_probe(
+pub(crate) unsafe fn sift_rs_two_hash_probe(
     h_ptr: *mut CTwoHash,
     cell: *mut c_void,
     err: *mut SiftErrBuf,
@@ -336,8 +344,7 @@ pub unsafe extern "C" fn sift_rs_two_hash_probe(
 ///
 /// # Safety
 /// `h_ptr`, `slot_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_hash_next(
+pub(crate) unsafe fn sift_rs_two_hash_next(
     h_ptr: *mut CTwoHash,
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -378,8 +385,7 @@ pub unsafe extern "C" fn sift_rs_two_hash_next(
 ///
 /// # Safety
 /// `h_ptr`, `rows`, `n_io`, `cap_io`, `found_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_two_hash_collect(
+pub(crate) unsafe fn sift_rs_two_hash_collect(
     h_ptr: *mut CTwoHash,
     rows: *mut *mut i64,
     n_io: *mut u32,

@@ -27,7 +27,7 @@ use crate::tgv_host::{CTgvIo, TWO_OP_AGG_CALL, TWO_OP_NODE, TWO_OP_PLAN};
 const SIFT_AGG_SCALE_DATUM: i16 = -1;
 const AGG_REFUSE_AGGREGATE: u32 = 4;
 const AGG_REFUSE_KEY: u32 = 5;
-const AGG_REFUSE_TWO_ARMS: u32 = 13;
+pub(super) const AGG_REFUSE_TWO_ARMS: u32 = 13;
 
 unsafe fn pg_strdup_msg(s: &str, eb: *mut SiftErrBuf) -> Result<*mut c_char, SiftStatus> {
     let raw =

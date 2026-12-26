@@ -36,8 +36,7 @@ use super::group_dist_tiered::{
 ///
 /// # Safety
 /// `ht`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_slots_by_gid(
+pub(crate) unsafe fn sift_rs_group_dist_slots_by_gid(
     ht: *const CSiftSaltedHT,
     out: *mut *mut *const CSiftAggSlot64,
     err: *mut SiftErrBuf,
@@ -72,8 +71,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_slots_by_gid(
 ///
 /// # Safety
 /// `g`, `set`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_gflat_flush(
+pub(crate) unsafe fn sift_rs_group_dist_gflat_flush(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
@@ -103,8 +101,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_gflat_flush(
 ///
 /// # Safety
 /// `g`, `set`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_enter_spill(
+pub(crate) unsafe fn sift_rs_group_dist_enter_spill(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
@@ -143,8 +140,7 @@ pub unsafe extern "C" fn group_dist_groups_in_pairs(
 ///
 /// # Safety
 /// `g`, `set`, `s`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_note_group(
+pub(crate) unsafe fn sift_rs_group_dist_note_group(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     s: *const CSiftAggSlot64,
@@ -204,8 +200,7 @@ unsafe fn gflat_of(
 ///
 /// # Safety
 /// `g`, `set`, `argvec`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_group_rows(
+pub(crate) unsafe fn sift_rs_group_dist_group_rows(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     j: i32,
@@ -306,9 +301,8 @@ pub unsafe extern "C" fn sift_rs_group_dist_group_rows(
 ///
 /// # Safety
 /// `g`, `key`, `str_in`, `text`, `err` must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_dist_fold_value(
+pub(crate) unsafe fn sift_rs_group_dist_fold_value(
     g: *mut CSiftAggGroup,
     slot: u32,
     key: *const i64,
@@ -343,8 +337,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_fold_value(
 ///
 /// # Safety
 /// `g`, `set`, `key`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_add(
+pub(crate) unsafe fn sift_rs_group_dist_add(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     slot: u32,
@@ -367,8 +360,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_add(
 ///
 /// # Safety
 /// `g`, `set`, `k`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_add_dkey(
+pub(crate) unsafe fn sift_rs_group_dist_add_dkey(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     slot: u32,
@@ -574,8 +566,7 @@ pub unsafe extern "C" fn group_dist_recycle(g: *mut CSiftAggGroup) {
 ///
 /// # Safety
 /// `g`, `count_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_count(
+pub(crate) unsafe fn sift_rs_group_dist_count(
     g: *mut CSiftAggGroup,
     k: u32,
     count_out: *mut u64,
@@ -601,8 +592,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_count(
 ///
 /// # Safety
 /// `g`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_finish(
+pub(crate) unsafe fn sift_rs_group_dist_finish(
     g: *mut CSiftAggGroup,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

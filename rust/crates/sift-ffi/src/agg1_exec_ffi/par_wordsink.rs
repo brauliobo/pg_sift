@@ -187,8 +187,7 @@ pub struct RsParWords {
 ///
 /// # Safety
 /// `sh_raw` must be a valid `SiftParWordShape *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_par_words_new(sh_raw: *const c_void, cap: u32) -> *mut c_void {
+pub(crate) unsafe fn sift_rs_par_words_new(sh_raw: *const c_void, cap: u32) -> *mut c_void {
     // SAFETY: caller guarantees `sh_raw` points to a valid `SiftParWordShape`.
     let sh = unsafe { &*sh_raw.cast::<CSiftParWordShape>() };
     let nk = sh.nk as usize;
@@ -253,8 +252,7 @@ pub unsafe extern "C" fn sift_rs_par_words_new(sh_raw: *const c_void, cap: u32) 
 ///
 /// # Safety
 /// `p` must be null or returned by `sift_rs_par_words_new`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_par_words_drop(p: *mut c_void) {
+pub(crate) unsafe extern "C" fn sift_rs_par_words_drop(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsParWords>()) });
@@ -265,8 +263,7 @@ pub unsafe extern "C" fn sift_rs_par_words_drop(p: *mut c_void) {
 ///
 /// # Safety
 /// `p` must be a valid `RsParWords` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_par_words_reset(p: *mut c_void) {
+pub(crate) unsafe fn sift_rs_par_words_reset(p: *mut c_void) {
     // SAFETY: `p` is valid.
     let w = unsafe { &mut *p.cast::<RsParWords>() };
     w.n = 0;
@@ -278,8 +275,7 @@ pub unsafe extern "C" fn sift_rs_par_words_reset(p: *mut c_void) {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_par_words_sink(
+pub(crate) unsafe fn sift_rs_par_words_sink(
     arg: *mut c_void,
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
@@ -379,8 +375,7 @@ pub unsafe extern "C" fn sift_rs_par_words_sink(
 ///
 /// # Safety
 /// `p` must be a valid `RsParWords` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_par_words_halted(p: *const c_void) -> bool {
+pub(crate) unsafe fn sift_rs_par_words_halted(p: *const c_void) -> bool {
     // SAFETY: `p` is valid.
     let w = unsafe { &*p.cast::<RsParWords>() };
     w.serial || w.full
@@ -390,8 +385,7 @@ pub unsafe extern "C" fn sift_rs_par_words_halted(p: *const c_void) -> bool {
 ///
 /// # Safety
 /// `p` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> bool {
     // SAFETY: `p` is valid.
     let w = unsafe { &*p.cast::<RsParWords>() };
     if w.serial {
@@ -427,8 +421,7 @@ pub unsafe extern "C" fn sift_rs_par_words_refused(p: *const c_void, err: *mut c
 ///
 /// # Safety
 /// `p` and `out_raw` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_par_words_out(p: *const c_void, out_raw: *mut c_void) {
+pub(crate) unsafe fn sift_rs_par_words_out(p: *const c_void, out_raw: *mut c_void) {
     // SAFETY: `p` and `out_raw` point to valid structs.
     let (w, out) = unsafe {
         (

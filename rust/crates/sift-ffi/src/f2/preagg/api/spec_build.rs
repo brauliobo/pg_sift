@@ -92,7 +92,7 @@ const _: () = assert!(offset_of!(CPreaggPaths, bypass) == 100);
 
 unsafe extern "C" {
 
-    fn bms_del_member(a: *mut c_void, x: c_int) -> *mut c_void;
+    pub(crate) fn bms_del_member(a: *mut c_void, x: c_int) -> *mut c_void;
 }
 
 use crate::f2::preagg::common::bms_add_member;

@@ -459,8 +459,7 @@ unsafe fn cursor_consume(
 ///
 /// # Safety
 /// `se` must be writable and `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_stream_init(
+pub(crate) unsafe fn sift_rs_stream_init(
     se: *mut CSiftStreamExec,
     nkeys: i32,
     nvals: i32,
@@ -536,8 +535,7 @@ pub unsafe extern "C" fn sift_rs_stream_init(
 ///
 /// # Safety
 /// `se` must be valid and `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_stream_add_source(
+pub(crate) unsafe fn sift_rs_stream_add_source(
     se: *mut CSiftStreamExec,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
     src: *mut c_void,
@@ -601,8 +599,7 @@ pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
 ///
 /// # Safety
 /// `se`, `more_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_stream_step(
+pub(crate) unsafe fn sift_rs_stream_step(
     se: *mut CSiftStreamExec,
     more_out: *mut bool,
     err: *mut SiftErrBuf,

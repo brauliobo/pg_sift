@@ -130,14 +130,34 @@ pub(crate) unsafe fn sift_tupdesc_finalize(td: *mut c_void) {
 
 #[inline]
 pub(crate) unsafe fn sift_collate_is_c(collid: u32) -> bool {
-    // SAFETY: runs PG op 13 sub-op 1 via `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| Ok(pg_op(13, &[1, u64::from(collid)])?[0] != 0)) }
+    // SAFETY: calls `f2_agg_pg_leaf_a.c`'s `sift_f2e_pg_collate_is_c` under `c_try`.
+    unsafe {
+        pwt_pg_entry(|| {
+            super::pg_leaves::c_try(|| {
+                crate::f2::agg::proj::ctx_key::sift_f2e_pg_collate_is_c(collid)
+            })
+        })
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_collation_deterministic(collid: u32) -> bool {
-    // SAFETY: runs PG op 13 sub-op 2 via `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| Ok(pg_op(13, &[2, u64::from(collid)])?[0] != 0)) }
+    // SAFETY: calls `f2_agg_pg_leaf_a.c`'s `sift_f2e_pg_collation_deterministic` under `host_try`.
+    unsafe {
+        pwt_pg_entry(|| {
+            let mut ok = false;
+            crate::guard::host_try(|eb| {
+                ok = crate::f2::agg::proj::ctx_key::sift_f2e_pg_collation_deterministic(collid, eb);
+                let raw = (*eb).status;
+                if raw == 0 {
+                    sift_abi::SiftStatus::Ok
+                } else {
+                    sift_abi::SiftStatus::from_u32(raw)
+                }
+            })?;
+            Ok(ok)
+        })
+    }
 }
 
 #[inline]
@@ -189,10 +209,10 @@ pub(crate) unsafe fn sift_hbytes_reset(b: *mut CSiftHugeBytes) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n: usize) {
-    // SAFETY: grows `b->buf` with `MCXT_ALLOC_HUGE` and copies `n` bytes.
+pub(crate) unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
+    // SAFETY: grows `b->buf` with `MCXT_ALLOC_HUGE` to hold `len + more` bytes and returns `&buf[len]`.
     unsafe {
-        let need = (*b).len.wrapping_add(n);
+        let need = (*b).len.wrapping_add(more);
         if need < (*b).len {
             pwt_pg_entry::<()>(|| {
                 Err(ereport_err(
@@ -219,8 +239,22 @@ pub(crate) unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n
                 repalloc_huge((*b).buf.cast(), (*b).cap).cast()
             };
         }
+        let at = if (*b).buf.is_null() {
+            ptr::null_mut()
+        } else {
+            (*b).buf.add((*b).len)
+        };
+        at
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n: usize) {
+    // SAFETY: reserves `n` bytes and copies `p[..n]`.
+    unsafe {
         if n > 0 {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), (*b).buf.add((*b).len), n);
+            let dst = sift_hbytes_room(b, n);
+            ptr::copy_nonoverlapping(p.cast::<u8>(), dst, n);
         }
         (*b).len += n;
     }

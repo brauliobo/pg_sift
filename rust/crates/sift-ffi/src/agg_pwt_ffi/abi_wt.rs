@@ -192,7 +192,22 @@ pub struct CSiftStoreParOps {
 /// C-ABI mirror of `SiftJsonbOps` (`src/core/store/ops.h`, size 160).
 #[repr(C)]
 pub struct CSiftJsonbOps {
-    _head: [u8; 136],
+    pub key_leaf: *const c_void,
+    pub member_leaf: *const c_void,
+    _flags0: [u8; 8],
+    pub paths_plan_cheap: *const c_void,
+    pub paths_exact: *const c_void,
+    pub recordset_exact: *const c_void,
+    pub float8_paths_bounded: *const c_void,
+    _flags1: [u8; 16],
+    pub path_declared: *const c_void,
+    pub unnest_run: *const c_void,
+    pub unnest_arms: *const c_void,
+    pub unnest_two_level: *const c_void,
+    pub unnest_two_level_multi: *const c_void,
+    pub two_lookup_distinct_ok: *const c_void,
+    pub two_gran_set_new: *const c_void,
+    pub two_scope_eligible: *const c_void,
     pub two_stream_specs: *const c_void,
     pub two_scope_level: *const c_void,
     pub unnest_par: *const CSiftStoreParOps,

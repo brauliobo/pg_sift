@@ -158,8 +158,7 @@ unsafe fn prefetch_to(
 ///
 /// # Safety
 /// `v`, `tid`, `bs`, `active_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_vet_mask(
+pub(crate) unsafe fn sift_rs_agg_vet_mask(
     v: *mut CSiftAggVet,
     tid: *const u64,
     off: i32,
@@ -308,8 +307,7 @@ pub unsafe extern "C" fn sift_rs_agg_vet_mask(
 ///
 /// # Safety
 /// `v`, `tid`, `bs`, `active_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_tid_mask(
+pub(crate) unsafe fn sift_rs_agg_tid_mask(
     v: *mut CSiftAggVet,
     lo: u64,
     hi: u64,

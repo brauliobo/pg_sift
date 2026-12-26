@@ -32,9 +32,7 @@ pub struct CSiftAggInSet {
     pub has_empty: bool,
 }
 
-unsafe extern "C" {
-    fn sift_r3_agv_work_mem_kb() -> i32;
-}
+use crate::r3_aex_ffi::handles::sift_r3_agv_work_mem_kb;
 
 /// Builds the blocked bloom filter and open-addressed hash table for `SiftAggInSet`.
 ///

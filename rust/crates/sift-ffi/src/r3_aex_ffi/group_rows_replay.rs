@@ -552,8 +552,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_drain(
 
 /// # Safety
 /// `g`, `out_more`, `err` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_rows_replay(
+pub(crate) unsafe fn sift_rs_group_rows_replay(
     g: *mut c_void,
     out_more: *mut bool,
     err: *mut SiftErrBuf,

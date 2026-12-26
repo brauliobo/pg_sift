@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_agg_par_topk_new(
     unsafe {
         pwt_pg_entry(|| {
             let t = mcxt_alloc0(cx, size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
-            (*t).run = c_try(|| sift_agg_topk_run_new(cx, sp, desc))?;
+            (*t).run = sift_agg_topk_run_new(cx, sp, desc)?;
             Ok(t)
         })
     }
@@ -90,11 +90,11 @@ pub unsafe extern "C" fn sift_agg_par_topk_next(
                     "a run with a heap offers its groups there and emits none",
                 )?;
                 let run = (*t).run;
-                c_try(|| sift_agg_topk_run_finish(run))?;
+                sift_agg_topk_run_finish(run)?;
                 par_run_publish_inner(r);
             }
             let run = (*t).run;
-            c_try(|| sift_agg_topk_run_next(run, v, nl))
+            sift_agg_topk_run_next(run, v, nl)
         })
     }
 }

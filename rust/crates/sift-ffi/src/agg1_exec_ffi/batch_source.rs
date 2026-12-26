@@ -14,8 +14,7 @@ use super::{TIMESTAMPOID, TIMESTAMPTZOID, alloc_pg_bytes};
 ///
 /// # Safety
 /// `cx`, `quals`, `out_ptr`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_vexpr_dup(
+pub(crate) unsafe fn sift_rs_agg_vexpr_dup(
     cx: *mut HostMemCtx,
     quals: *const u8,
     out_ptr: *mut *mut c_void,
@@ -40,8 +39,7 @@ pub unsafe extern "C" fn sift_rs_agg_vexpr_dup(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_vexpr_ts_bounds(
+pub(crate) unsafe fn sift_rs_agg_vexpr_ts_bounds(
     quals_raw: *const c_void,
     in_raw: *const c_void,
     b_raw: *const CSiftAggBatch,

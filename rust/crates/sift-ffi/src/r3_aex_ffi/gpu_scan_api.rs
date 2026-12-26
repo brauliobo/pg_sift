@@ -89,82 +89,82 @@ pub(super) struct CSiftScanRowMask {
 /// C-ABI mirror of `SiftStoreSchema` (`src/core/store/ops.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CSiftStoreSchemaFull {
-    pub(super) _pad0: [u8; 24],
-    pub(super) att_first: *const i32,
-    pub(super) att_nleaves: *const i32,
-    pub(super) att_opfamily: *const u32,
-    pub(super) leaf_kinds: *const u32,
-    pub(super) leaf_hints: *const u8,
+pub(crate) struct CSiftStoreSchemaFull {
+    pub(crate) _pad0: [u8; 24],
+    pub(crate) att_first: *const i32,
+    pub(crate) att_nleaves: *const i32,
+    pub(crate) att_opfamily: *const u32,
+    pub(crate) leaf_kinds: *const u32,
+    pub(crate) leaf_hints: *const u8,
 }
 
 /// C-ABI mirror of `SiftGpuDictCmp` (`src/agg/gpu/dict.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CSiftGpuDictCmp {
-    pub(super) slot: c_int,
-    pub(super) ne: bool,
-    pub(super) str_ptr: *const c_char,
-    pub(super) len: u32,
-    pub(super) code: *mut CSiftVexprNode,
+pub(crate) struct CSiftGpuDictCmp {
+    pub(crate) slot: c_int,
+    pub(crate) ne: bool,
+    pub(crate) str_ptr: *const c_char,
+    pub(crate) len: u32,
+    pub(crate) code: *mut CSiftVexprNode,
 }
 
 /// C-ABI mirror of `SiftGpuDictQual` (`src/agg/gpu/dict.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CSiftGpuDictQual {
-    pub(super) n: c_int,
-    pub(super) cmp: [CSiftGpuDictCmp; SIFT_GPU_DICT_CMPS],
-    pub(super) r#where: *const CSiftVexprNode,
+pub(crate) struct CSiftGpuDictQual {
+    pub(crate) n: c_int,
+    pub(crate) cmp: [CSiftGpuDictCmp; SIFT_GPU_DICT_CMPS],
+    pub(crate) r#where: *const CSiftVexprNode,
 }
 
 /// C-ABI mirror of `SiftGpuUnit` (`src/agg/gpu/dict.h`).
 #[repr(C)]
 #[derive(Debug)]
-pub(super) struct CSiftGpuUnit {
-    pub(super) g0: u32,
-    pub(super) g1: u32,
-    pub(super) part: u32,
-    pub(super) skip: bool,
-    pub(super) r#where: CSiftVexprProg,
+pub(crate) struct CSiftGpuUnit {
+    pub(crate) g0: u32,
+    pub(crate) g1: u32,
+    pub(crate) part: u32,
+    pub(crate) skip: bool,
+    pub(crate) r#where: CSiftVexprProg,
 }
 
 /// C-ABI mirror of `SiftGpuUnits` (`src/agg/gpu/dict.h`).
 #[repr(C)]
 #[derive(Debug)]
-pub(super) struct CSiftGpuUnits {
-    pub(super) n: u32,
-    pub(super) unit: *mut CSiftGpuUnit,
-    pub(super) text_key: bool,
+pub(crate) struct CSiftGpuUnits {
+    pub(crate) n: u32,
+    pub(crate) unit: *mut CSiftGpuUnit,
+    pub(crate) text_key: bool,
 }
 
 /// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/gpu/scan.h`, size 736).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CSiftGpuQueryFull {
-    pub(super) rel: *mut c_void,
-    pub(super) heap: *mut c_void,
-    pub(super) ops: *const c_void,
-    pub(super) sch: CSiftStoreSchemaFull,
-    pub(super) live_rows: f64,
-    pub(super) snap: *mut c_void,
-    pub(super) spec: *const CSiftAggSpec,
-    pub(super) ncols: c_int,
-    pub(super) leaf: [c_int; SIFT_VK_MAXCOLS],
-    pub(super) mask_col: [i8; SIFT_VEXPR_MAX_MASKS],
-    pub(super) r#where: *const CSiftVexprProg,
-    pub(super) nin: c_int,
-    pub(super) r#in: *const CSiftGpuIn,
-    pub(super) nzone: c_int,
-    pub(super) zone: [CSiftGpuZoneCmp; SIFT_GPU_ZONE_TESTS],
-    pub(super) key: [*const CSiftVexprProg; SIFT_VK_MAXKEYS],
-    pub(super) arg: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
-    pub(super) filter: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
-    pub(super) sort: *const CSiftVexprProg,
-    pub(super) topk: CSiftVkTopk,
-    pub(super) est_groups: f64,
-    pub(super) parallel_workers: c_int,
-    pub(super) dict: *const CSiftGpuDictQual,
+pub(crate) struct CSiftGpuQueryFull {
+    pub(crate) rel: *mut c_void,
+    pub(crate) heap: *mut c_void,
+    pub(crate) ops: *const c_void,
+    pub(crate) sch: CSiftStoreSchemaFull,
+    pub(crate) live_rows: f64,
+    pub(crate) snap: *mut c_void,
+    pub(crate) spec: *const CSiftAggSpec,
+    pub(crate) ncols: c_int,
+    pub(crate) leaf: [c_int; SIFT_VK_MAXCOLS],
+    pub(crate) mask_col: [i8; SIFT_VEXPR_MAX_MASKS],
+    pub(crate) r#where: *const CSiftVexprProg,
+    pub(crate) nin: c_int,
+    pub(crate) r#in: *const CSiftGpuIn,
+    pub(crate) nzone: c_int,
+    pub(crate) zone: [CSiftGpuZoneCmp; SIFT_GPU_ZONE_TESTS],
+    pub(crate) key: [*const CSiftVexprProg; SIFT_VK_MAXKEYS],
+    pub(crate) arg: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
+    pub(crate) filter: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
+    pub(crate) sort: *const CSiftVexprProg,
+    pub(crate) topk: CSiftVkTopk,
+    pub(crate) est_groups: f64,
+    pub(crate) parallel_workers: c_int,
+    pub(crate) dict: *const CSiftGpuDictQual,
 }
 
 const _: () = assert!(size_of::<CSiftGpuQueryFull>() == 736);

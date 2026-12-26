@@ -782,8 +782,7 @@ pub(crate) unsafe fn sift_r3_dt_fused_spill_put_pfx(
 ///
 /// # Safety
 /// `g`, `set`, `k`, `slot`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_dist_put_slot_prefix(
+pub(crate) unsafe fn sift_rs_group_dist_put_slot_prefix(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     k: *mut CSiftBytes,

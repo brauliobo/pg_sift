@@ -53,6 +53,16 @@ pub(crate) fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
     let n = args.len().min(8);
     a[..n].copy_from_slice(&args[..n]);
     let mut r = [0u64; 8];
+    if op == 13 && a[0] >= 1 {
+        r[0] = u64::from(unsafe {
+            if a[0] == 1 {
+                sift_collate_is_c(a[1] as u32)
+            } else {
+                sift_collation_deterministic(a[1] as u32)
+            }
+        });
+        return Ok(r);
+    }
     host_try(|eb| {
         // SAFETY: `sift_pwt_pg_op` reads `a[..8]` and writes `r[..8]` under `SIFT_HOST_TRY`.
         unsafe { sift_pwt_pg_op(op, a.as_ptr(), r.as_mut_ptr(), eb) }
@@ -91,6 +101,17 @@ pub(crate) fn u64_p<T>(v: u64) -> *mut T {
     v as usize as *mut T
 }
 
+/// Loads a typed C function pointer `F` from a raw non-null `*const c_void`.
+#[inline]
+pub(crate) unsafe fn fn_ptr<F: Copy>(p: *const c_void) -> F {
+    debug_assert_eq!(
+        core::mem::size_of::<F>(),
+        core::mem::size_of::<*const c_void>()
+    );
+    // SAFETY: caller guarantees `p` is a valid non-null C function pointer matching `F`.
+    unsafe { ptr::read((&raw const p).cast::<F>()) }
+}
+
 #[inline]
 pub(crate) fn mcxt_cur() -> *mut HostMemCtx {
     // SAFETY: reads PG `CurrentMemoryContext`.
@@ -99,7 +120,12 @@ pub(crate) fn mcxt_cur() -> *mut HostMemCtx {
 
 #[inline]
 pub(crate) fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    u64_p(fast(0, p_u64(cx), 0, 0))
+    // SAFETY: updates PG `CurrentMemoryContext`.
+    unsafe {
+        let old = CurrentMemoryContext;
+        CurrentMemoryContext = cx;
+        old
+    }
 }
 
 #[inline]

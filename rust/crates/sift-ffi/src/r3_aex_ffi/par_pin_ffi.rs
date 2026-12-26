@@ -104,8 +104,9 @@ unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol)
     unsafe { crate::r3_apv_ffi::core_a::datum::sift_agg_key_generic(spec.cast(), c.cast()) }
 }
 
-unsafe extern "C" {
-    fn sift_par_words_halted(w: *const c_void) -> bool;
+#[inline]
+unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
+    unsafe { super::handles::sift_par_words_halted(w.cast()) }
 }
 
 #[inline]

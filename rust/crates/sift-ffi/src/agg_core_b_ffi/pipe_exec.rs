@@ -66,8 +66,6 @@ static NO_GATE: SyncGate = SyncGate(CSiftAggPipeGate {
 });
 
 unsafe extern "C" {
-    fn sift_agg_pipe_level_of(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggPipeBatch;
-    fn sift_agg_pipe_batch_new(p: *mut CSiftAggPipe, lvl: c_int) -> *mut CSiftAggPipeBatch;
     fn sift_agg_type_native(typid: u32) -> bool;
     fn sift_agg_result_vec_type(typid: u32) -> u32;
     fn sift_cb_pipe_invoke_sink(
@@ -139,7 +137,17 @@ pub(crate) unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(),
                 let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
                 let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
                 if pr.series_b.is_null() {
-                    pr.series_b = sift_agg_pipe_batch_new(p, 0);
+                    let mut nb = ptr::null_mut();
+                    let p_c = p.cast();
+                    crate::guard::host_try(|eb| {
+                        crate::r3_aex_ffi::pipe_payload::sift_rs_agg_pipe_batch_new(
+                            p_c,
+                            0,
+                            &raw mut nb,
+                            eb,
+                        )
+                    })?;
+                    pr.series_b = nb.cast();
                 }
                 sc.nb = pr.series_b;
                 sc.cur = core::mem::zeroed();
@@ -852,7 +860,7 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
         ptr::copy_nonoverlapping(pr.key_slot, cr.key_slot, nkeys);
         ptr::copy_nonoverlapping(pr.arg_slot, cr.arg_slot, nvec);
         for l in 0..=cr.ndims {
-            let _ = sift_agg_pipe_level_of(c, l);
+            let _ = crate::r3_aex_ffi::handles::sift_agg_pipe_level_of(c, l);
         }
         out = c;
         Ok(())

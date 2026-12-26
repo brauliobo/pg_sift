@@ -86,8 +86,25 @@ const PG_REACH_GROUPS: u32 = 10;
 const PG_EVAL_KEXPR: u32 = 11;
 const PG_FINISH_FREE_RESID: u32 = 12;
 
-unsafe extern "C" {
-    fn sift_agg_pipe_level_of(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggPipeBatch;
+#[inline]
+unsafe fn pipe_level_of_direct(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggPipeBatch {
+    // SAFETY: `p` is a valid `CSiftAggPipe` and `l` is in range.
+    unsafe {
+        let cur = *(*p).lvl.as_ptr().add(l as usize);
+        if !cur.is_null() {
+            return cur;
+        }
+        let mut out = ptr::null_mut();
+        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+            crate::r3_aex_ffi::pipe_payload::sift_rs_agg_pipe_level_of(
+                p.cast(),
+                l,
+                &raw mut out,
+                eb,
+            )
+        });
+        out.cast()
+    }
 }
 
 #[inline]
@@ -302,7 +319,7 @@ impl PipeHost for PipeBridge {
     fn init_lvl0_fact(&mut self, fact: usize, bs: usize) -> Result<usize, Self::Err> {
         let p = self.pipe;
         // SAFETY: `sift_agg_pipe_level_of` returns lvl[0].
-        let b = unsafe { sift_agg_pipe_level_of(p, 0) };
+        let b = unsafe { pipe_level_of_direct(p, 0) };
         let nfact = self.p().nfact.max(0) as usize;
         // SAFETY: `fact` and `(*b).vec` cover `nfact` entries.
         let (fptrs, dst) = unsafe {
@@ -741,7 +758,7 @@ impl PipeHost for PipeBridge {
             if m == 0 {
                 return 0;
             }
-            let nb = sift_agg_pipe_level_of(pipe_ptr, (d + 1) as c_int);
+            let nb = pipe_level_of_direct(pipe_ptr, (d + 1) as c_int);
             let pay_d = p.pay_slot[d].max(0) as usize;
             let types = opt_slice(p.r#type, pay_d);
             for (s, &ty) in types.iter().enumerate() {

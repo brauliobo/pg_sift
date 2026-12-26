@@ -135,8 +135,7 @@ pub extern "C" fn sift_spill_nparts(expect_bytes: u64, budget_bytes: u64) -> u32
 ///
 /// # Safety
 /// `cx` must be a valid `HostMemCtx` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut c_void {
+pub(crate) unsafe fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut c_void {
     let np = nparts as usize;
     let s = Box::new(RsSpillSet {
         cx,
@@ -154,8 +153,7 @@ pub unsafe extern "C" fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) 
 ///
 /// # Safety
 /// `p` must be null or returned by `sift_rs_spill_create`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_drop(p: *mut c_void) {
+pub(crate) unsafe fn sift_rs_spill_drop(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsSpillSet>()) });
@@ -167,8 +165,7 @@ pub unsafe extern "C" fn sift_rs_spill_drop(p: *mut c_void) {
 ///
 /// # Safety
 /// `p` must be null or returned by `sift_rs_spill_create`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_drop_mem(p: *mut c_void) {
+pub(crate) unsafe fn sift_rs_spill_drop_mem(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`; detach `HostBufFile` pointers before drop.
         let mut s = unsafe { Box::from_raw(p.cast::<RsSpillSet>()) };
@@ -290,8 +287,7 @@ pub unsafe extern "C" fn sift_rs_spill_flush(p: *mut c_void, err: *mut SiftErrBu
 ///
 /// # Safety
 /// `p` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_rewind(
+pub(crate) unsafe fn sift_rs_spill_rewind(
     p: *mut c_void,
     part: u32,
     err: *mut SiftErrBuf,
@@ -433,8 +429,7 @@ pub unsafe extern "C" fn sift_rs_spill_get(
 ///
 /// # Safety
 /// `p` must be a valid `RsSpillSet` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_drop_part(p: *mut c_void, part: u32) {
+pub(crate) unsafe fn sift_rs_spill_drop_part(p: *mut c_void, part: u32) {
     // SAFETY: `p` is valid.
     let s = unsafe { &mut *p.cast::<RsSpillSet>() };
     let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
@@ -453,8 +448,7 @@ pub unsafe extern "C" fn sift_rs_spill_drop_part(p: *mut c_void, part: u32) {
 ///
 /// # Safety
 /// `p` must be a valid `RsSpillSet` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_part_records(p: *const c_void, part: u32) -> u64 {
+pub(crate) unsafe fn sift_rs_spill_part_records(p: *const c_void, part: u32) -> u64 {
     // SAFETY: `p` is valid.
     let s = unsafe { &*p.cast::<RsSpillSet>() };
     s.nrec[part as usize]
@@ -464,8 +458,7 @@ pub unsafe extern "C" fn sift_rs_spill_part_records(p: *const c_void, part: u32)
 ///
 /// # Safety
 /// `p` must be a valid `RsSpillSet` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_part_bytes(p: *const c_void, part: u32) -> u64 {
+pub(crate) unsafe fn sift_rs_spill_part_bytes(p: *const c_void, part: u32) -> u64 {
     // SAFETY: `p` is valid.
     let s = unsafe { &*p.cast::<RsSpillSet>() };
     s.nbytes[part as usize]
@@ -484,8 +477,7 @@ pub unsafe extern "C" fn sift_rs_spill_total_records(p: *const c_void) -> u64 {
 ///
 /// # Safety
 /// `p` must be a valid `RsSpillSet` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_spill_total_bytes(p: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_rs_spill_total_bytes(p: *const c_void) -> u64 {
     // SAFETY: `p` is valid.
     unsafe { (*p.cast::<RsSpillSet>()).nbytes.iter().sum() }
 }

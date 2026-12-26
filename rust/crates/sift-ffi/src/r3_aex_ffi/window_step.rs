@@ -783,8 +783,7 @@ pub unsafe extern "C" fn sift_window_stats(w: *const CSiftWindowExec) -> *const 
 ///
 /// # Safety
 /// `w_ptr`, `emitted_out` must be valid; `err` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_window_step(
+pub(crate) unsafe fn sift_rs_window_step(
     w_ptr: *mut CSiftWindowExec,
     emitted_out: *mut bool,
     err: *mut SiftErrBuf,

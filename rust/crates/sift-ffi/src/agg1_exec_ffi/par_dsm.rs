@@ -338,8 +338,7 @@ pub unsafe extern "C" fn sift_agg_par_admit_fits(
 ///
 /// # Safety
 /// `sh_raw`, `dsm_bytes_out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_par_admit(
+pub(crate) unsafe fn sift_rs_agg_par_admit(
     sh_raw: *mut c_void,
     plan_window: usize,
     dsm_bytes_out: *mut usize,

@@ -29,6 +29,7 @@ pub mod par_units;
 pub mod par_win_run;
 pub mod pg_leaves;
 pub mod pg_sys;
+pub mod r3_direct;
 pub mod sift_externs;
 pub mod topn_batch;
 pub mod topn_node;

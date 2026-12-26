@@ -311,3 +311,150 @@ pub unsafe extern "C" fn group_filter_free(g_raw: *mut c_void) {
     }
     g.fmasks = ptr::null_mut();
 }
+
+/// C-ABI mirror of `SiftAggDerived` (`src/agg/expr/pg.h`).
+#[repr(C)]
+#[derive(Debug)]
+pub struct CSiftAggDerived {
+    pub d: *const crate::agg_exec_f2_ffi::expr_str::CSiftAggDerive,
+    pub src: *const CSiftVec,
+    pub cond: [*mut CSiftVec; 4],
+    pub prefix: *const CSiftAggDerived,
+    pub pg: *mut c_void,
+    pub pgin: [*const CSiftVec; 256],
+    pub out: crate::agg_exec_f2_ffi::expr_str::CSiftVxOut,
+}
+
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn group_filter_init(g_raw: *mut c_void) {
+    use crate::agg_exec_f2_ffi::filter_pivot::sift_fmasks_create;
+    use crate::agg_pwt_ffi::pg_leaves::{
+        c_try, invariant_check, list_nth_ptr, mcxt_alloc, pwt_pg_entry,
+    };
+    use crate::r3_apv_ffi::s1_exports::sift_agg_clause_bind;
+
+    unsafe {
+        pwt_pg_entry(|| {
+            let g = &mut *g_raw.cast::<CSiftAggGroup>();
+            let sp = &*g.spec.cast::<crate::r3_aex_ffi::agg_abi::CSiftAggSpec>();
+            g.nfilters = sp.nfilters;
+            if g.nfilters == 0 {
+                return Ok(());
+            }
+            g.fmasks = c_try(|| sift_fmasks_create(g.cx, g.nfilters))?.cast();
+            g.clause = mcxt_alloc(
+                g.cx,
+                (g.nfilters as usize) * core::mem::size_of::<CSiftClause>(),
+            )?
+            .cast();
+            for f in 0..g.nfilters {
+                let q = list_nth_ptr(sp.filter, f);
+                let ok = c_try(|| {
+                    sift_agg_clause_bind(
+                        g.cx.cast(),
+                        q,
+                        g.spec.cast(),
+                        g.clause.cast::<CSiftClause>().add(f as usize).cast(),
+                    )
+                })?;
+                invariant_check(
+                    ok,
+                    "the FILTER clause of the aggregate scan is not compiled",
+                )?;
+            }
+            group_derive_init(g_raw);
+            Ok(())
+        });
+    }
+}
+
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *const CSiftBatchSel) {
+    use crate::agg_plan_pl_rest_ffi::abi::{SVD_NUM_EXPR, SVD_PG_EXPR};
+
+    unsafe {
+        let d = &*(*dv).d;
+        if d.kind == SVD_PG_EXPR {
+            crate::r3_apv_ffi::s1_exports::sift_agg_pgexpr_derive(
+                (*dv).pg,
+                (*dv).pgin.as_ptr().cast(),
+                bs.cast(),
+                (&raw mut (*dv).out).cast(),
+            );
+        } else if d.kind == SVD_NUM_EXPR {
+            let (pv, pn) = if (*dv).prefix.is_null() {
+                (ptr::null(), 0)
+            } else {
+                (
+                    (&raw const (*(*dv).prefix).out.vec).cast(),
+                    (*(*(*dv).prefix).d).ncond,
+                )
+            };
+            crate::r3_apv_ffi::s1_exports::sift_vn_derive(
+                (*dv).d.cast(),
+                (*dv).cond.as_ptr().cast(),
+                pv,
+                pn,
+                bs.cast(),
+                (&raw mut (*dv).out).cast(),
+            );
+        } else {
+            crate::agg_exec_f2_ffi::expr_str::sift_vx_derive(
+                (*dv).d,
+                (*dv).src,
+                (*dv).cond.as_ptr().cast(),
+                bs,
+                &raw mut (*dv).out,
+            );
+        }
+    }
+}
+
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_derive_batch(
+    g_raw: *mut c_void,
+    dv: *mut CSiftAggDerived,
+    nd: core::ffi::c_int,
+    bs: *const CSiftBatchSel,
+    av: *const *mut CSiftVec,
+) {
+    use crate::agg_exec_f2_ffi::filter_pivot::sift_fmasks_union_rows;
+    use crate::agg_pwt_ffi::pg_leaves::mcxt_switch;
+
+    unsafe {
+        group_filter_invalidate(g_raw);
+        let g = if g_raw.is_null() {
+            None
+        } else {
+            Some(&*g_raw.cast::<CSiftAggGroup>())
+        };
+        let mut later = false;
+        for k in 0..(nd.max(0) as usize) {
+            if let Some(gr) = g
+                && gr.dclause[k] != 0
+            {
+                later = true;
+            } else {
+                sift_agg_derived_eval(dv.add(k), bs);
+            }
+        }
+        if !later {
+            return;
+        }
+        let gr = g.unwrap();
+        let old = mcxt_switch(gr.cx);
+        group_filter_eval(g_raw, bs, av);
+        group_filter_cache(g_raw, bs);
+        mcxt_switch(old);
+        for k in 0..(nd.max(0) as usize) {
+            if gr.dclause[k] != 0 {
+                let mut rows: CSiftBatchSel = core::mem::zeroed();
+                sift_fmasks_union_rows(gr.fmasks.cast(), gr.dclause[k], bs, &raw mut rows);
+                sift_agg_derived_eval(dv.add(k), &raw const rows);
+            }
+        }
+    }
+}

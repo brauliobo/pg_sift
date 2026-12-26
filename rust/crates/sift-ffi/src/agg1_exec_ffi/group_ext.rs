@@ -414,8 +414,7 @@ unsafe fn string_append(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_ext_fold_row(
+pub(crate) unsafe fn sift_rs_group_ext_fold_row(
     g_raw: *mut c_void,
     a_raw: *const c_void,
     acc_raw: *mut CAggAcc,
@@ -495,9 +494,8 @@ pub unsafe extern "C" fn sift_rs_group_ext_fold_row(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_ext_plain(
+pub(crate) unsafe fn sift_rs_group_ext_plain(
     g_raw: *mut c_void,
     a_raw: *const c_void,
     acc: *mut CAggAcc,
@@ -528,8 +526,7 @@ pub unsafe extern "C" fn sift_rs_group_ext_plain(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_ext_merge_text(
+pub(crate) unsafe fn sift_rs_group_ext_merge_text(
     g_raw: *mut c_void,
     a_raw: *const c_void,
     d_raw: *mut CAggAcc,
@@ -569,8 +566,7 @@ pub unsafe extern "C" fn sift_rs_group_ext_merge_text(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_group_ext_merge(
+pub(crate) unsafe fn sift_rs_group_ext_merge(
     g_raw: *mut c_void,
     a_raw: *const c_void,
     d_raw: *mut CAggAcc,

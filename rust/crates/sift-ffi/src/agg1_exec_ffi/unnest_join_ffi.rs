@@ -154,8 +154,7 @@ pub extern "C" fn sift_rs_exists_rel_classify_clause(
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_exists_rel_match_or_resid(
+pub(crate) fn sift_rs_exists_rel_match_or_resid(
     may_raise: bool,
     is_volatile: bool,
     is_left: bool,
@@ -164,8 +163,7 @@ pub extern "C" fn sift_rs_exists_rel_match_or_resid(
     exists_rel_match_or_resid(may_raise, is_volatile, is_left, has_later_dim)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_exists_rel_probe_ok(
+pub(crate) fn sift_rs_exists_rel_probe_ok(
     opno: u32,
     role: i32,
     at: i32,
@@ -177,8 +175,7 @@ pub extern "C" fn sift_rs_exists_rel_probe_ok(
 
 /// # Safety
 /// `roles` must cover `nroles` elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_exists_rel_has_later_dim(
+pub(crate) unsafe fn sift_rs_exists_rel_has_later_dim(
     roles: *const i32,
     nroles: i32,
     at: i32,
@@ -187,8 +184,7 @@ pub unsafe extern "C" fn sift_rs_exists_rel_has_later_dim(
     exists_rel_has_later_dim(unsafe { opt_slice(roles, nroles) }, at)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_exists_rel_subquery_cost(
+pub(crate) fn sift_rs_exists_rel_subquery_cost(
     subpath_total_cost: f64,
     subpath_rows: f64,
     cpu_tuple_cost: f64,

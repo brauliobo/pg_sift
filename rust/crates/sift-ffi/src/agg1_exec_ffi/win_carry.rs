@@ -97,8 +97,7 @@ unsafe fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
 ///
 /// # Safety
 /// `p` must be a valid `WinCarryTable` handle and `b` a valid `CSiftAggBatch *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
+pub(crate) unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
     // SAFETY: `p` and `b` are valid; `batch.col` covers every `col_slots[i]`.
     let (c, n_rows, mask, tags, col_ptr) = unsafe {
         let c = &mut *p.cast::<WinCarryTable>();

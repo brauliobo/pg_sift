@@ -39,5 +39,5 @@ FX_agg/kern_edges = $(SIMD_FX)
 
 TESTS += core/simd_dispatch
 AUTOSTUB += core/simd_dispatch
-LIB_core/simd_dispatch = $(SIMD_CPU) $(BITMAP_KERNELS) host_pg/bm25_pg_b.c host_pg/primitives.c host_pg/agg_exec_pg_core_b.c
+LIB_core/simd_dispatch = $(SIMD_CPU) $(BITMAP_KERNELS) host_pg/bm25_pg_b.c host_pg/primitives.c host_pg/agg_exec_pg_a.c host_pg/agg_exec_pg_b.c
 FX_core/simd_dispatch  = $(SIMD_FX)

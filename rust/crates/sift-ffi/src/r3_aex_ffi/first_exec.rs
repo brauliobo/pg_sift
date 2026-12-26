@@ -355,8 +355,7 @@ unsafe fn pass_park_partitions(
 ///
 /// # Safety
 /// `tupdesc`, `keys`, `out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_first_new(
+pub(crate) unsafe fn sift_rs_agg_first_new(
     cx: *mut HostMemCtx,
     tupdesc: *mut c_void,
     keys: *const CSiftAggFirstKeys,
@@ -389,8 +388,7 @@ pub unsafe extern "C" fn sift_rs_agg_first_new(
 ///
 /// # Safety
 /// `f_ptr`, `slot`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_first_offer(
+pub(crate) unsafe fn sift_rs_agg_first_offer(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut c_void,
     err: *mut SiftErrBuf,
@@ -416,8 +414,7 @@ pub unsafe extern "C" fn sift_rs_agg_first_offer(
 ///
 /// # Safety
 /// `f_ptr`, `slot`, `got_out`, `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_first_next(
+pub(crate) unsafe fn sift_rs_agg_first_next(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut c_void,
     got_out: *mut bool,

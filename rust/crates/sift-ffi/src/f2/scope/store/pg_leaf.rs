@@ -136,15 +136,15 @@ pub(crate) unsafe fn sift_pg_handoff_gate(kind: i32, err: *mut SiftErrBuf) -> Si
 pub(crate) use sift_maint_objects as sift_pg_maint_objects;
 pub(crate) use sift_part_write_cost as sift_pg_part_write_cost;
 
+#[allow(unused_imports)]
+pub(crate) use crate::agg_core::exec::sift_host_current_mcxt;
+
 #[allow(dead_code)]
 unsafe extern "C" {
-
-    pub(crate) fn sift_host_current_mcxt() -> *mut sift_abi::HostMemCtx;
     pub(crate) fn sift_host_pg_mcxt_delete(
         cx: *mut sift_abi::HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
 }
 
 use crate::f2::scope::common::sift_f2_rel_hash;

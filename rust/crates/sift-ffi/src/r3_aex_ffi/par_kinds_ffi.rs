@@ -112,36 +112,35 @@ use crate::f2d_storage_ffi::f2_root_scan_ffi::pin_win::{
     sift_pin_win_track_zone, sift_pin_win_zone_range,
 };
 
+#[inline]
+unsafe fn sift_agg_group_fold_rec(
+    g: *mut CSiftAggGroup,
+    key: *const i64,
+    str_in: *const CSiftAggStrIn,
+    key_nulls: u64,
+    acc: *const CSiftAggAccIn,
+) {
+    unsafe {
+        super::c_api::sift_agg_group_fold_rec(g.cast(), key, str_in.cast(), key_nulls, acc.cast());
+    }
+}
+
+#[inline]
+unsafe fn sift_agg_rows_put_raw(
+    r: *mut c_void,
+    ival: *const i64,
+    str_in: *const *const c_char,
+    slen: *const u32,
+    isnull: *const bool,
+    tid: u64,
+) {
+    unsafe { super::c_api::sift_agg_rows_put_raw(r.cast(), ival, str_in, slen, isnull, tid) };
+}
+
 unsafe extern "C" {
     static work_mem: c_int;
     fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
     fn sift_par_host_ordering_desc(sortop: u32) -> bool;
-    fn sift_agg_group_fold_rec(
-        g: *mut CSiftAggGroup,
-        key: *const i64,
-        str_in: *const CSiftAggStrIn,
-        key_nulls: u64,
-        acc: *const CSiftAggAccIn,
-    );
-    fn group_dist_fold_value(
-        g: *mut CSiftAggGroup,
-        slot: u32,
-        key: *const i64,
-        str_in: *const CSiftAggStrIn,
-        nulls: u64,
-        value: u64,
-        text: *const u8,
-        len: u32,
-        is_text: bool,
-    );
-    fn sift_agg_rows_put_raw(
-        r: *mut c_void,
-        ival: *const i64,
-        str_in: *const *const c_char,
-        slen: *const u32,
-        isnull: *const bool,
-        tid: u64,
-    );
 }
 
 #[inline]
@@ -365,17 +364,20 @@ unsafe extern "C" fn dist_val(
                 break;
             }
         }
-        group_dist_fold_value(
-            p.g,
-            sl,
-            wd.as_ptr(),
-            str_in.as_ptr(),
-            nl,
-            v,
-            vs.p,
-            vs.len,
-            p.sh.ds.vstr,
-        );
+        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+            super::group_dist_ops::sift_rs_group_dist_fold_value(
+                p.g,
+                sl,
+                wd.as_ptr(),
+                str_in.as_ptr().cast(),
+                nl,
+                v,
+                vs.p,
+                vs.len,
+                p.sh.ds.vstr,
+                eb,
+            )
+        });
     }
 }
 

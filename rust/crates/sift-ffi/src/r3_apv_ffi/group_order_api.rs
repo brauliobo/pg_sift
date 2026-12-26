@@ -31,7 +31,7 @@ use crate::tgv_host::{
 };
 
 const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
-const SWEEP_GROUP_BYTES: f64 = 256.0;
+pub(crate) const SWEEP_GROUP_BYTES: f64 = 256.0;
 
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 

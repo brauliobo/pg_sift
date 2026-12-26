@@ -16,11 +16,24 @@ pub(crate) use crate::agg_core::plan::pg_shells::{
     spill_put as sift_agg2_spill_put, spill_rewind as sift_agg2_spill_rewind,
 };
 
-unsafe extern "C" {
-    pub fn sift_spill_nparts_of(s: *const c_void) -> u32;
-    pub fn sift_spill_part_records(s: *const c_void, part: u32) -> u64;
-    pub fn sift_spill_part_bytes(s: *const c_void, part: u32) -> u64;
-    pub fn sift_spill_total_bytes(s: *const c_void) -> u64;
+#[inline]
+pub unsafe fn sift_spill_nparts_of(s: *const c_void) -> u32 {
+    unsafe { crate::r3_aex_ffi::handles::sift_spill_nparts_of(s.cast()) }
+}
+
+#[inline]
+pub unsafe fn sift_spill_part_records(s: *const c_void, part: u32) -> u64 {
+    unsafe { crate::r3_aex_ffi::handles::sift_spill_part_records(s.cast(), part) }
+}
+
+#[inline]
+pub unsafe fn sift_spill_part_bytes(s: *const c_void, part: u32) -> u64 {
+    unsafe { crate::r3_aex_ffi::handles::sift_spill_part_bytes(s.cast(), part) }
+}
+
+#[inline]
+pub unsafe fn sift_spill_total_bytes(s: *const c_void) -> u64 {
+    unsafe { crate::r3_aex_ffi::handles::sift_spill_total_bytes(s.cast()) }
 }
 
 #[inline]

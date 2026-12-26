@@ -5,7 +5,20 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
+use core::ptr;
 use core::slice;
+use sift_abi::HostMemCtx;
+use sift_gpu::SIFT_VK_MAXKEYS;
+
+use super::group_rec::CSiftAggStrIn;
+use crate::agg_pwt_ffi::pg_leaves::{c_try, invariant_check, mcxt_alloc0, pwt_pg_entry};
+use crate::f2::agg::source::store_ops_prefetch::CSiftGpuOps;
+use crate::flip5_agg_exec::vexpr_compile::sift_vexpr_compile;
+use crate::r3_aex_ffi::gpu_scan_api::{
+    CSiftGpuQueryFull, CSiftGpuUnit as CSiftGpuUnitFull, CSiftGpuUnits as CSiftGpuUnitsFull,
+};
+use crate::r3_col_ffi::gpu_chunk::{SIFT_CELL_STR, SIFT_CHINT_AUTO};
+use crate::r3_col_ffi::gpu_plan::CSiftGpuPlan;
 
 /// C-ABI mirror of `SiftGpuUnit` (`src/agg/gpu/dict.h`, size 40992, align 8).
 #[repr(C, align(8))]
@@ -52,12 +65,7 @@ pub struct CSiftVkTopk {
 ///
 /// # Safety
 /// `d` and `s` (when `len > 0`) must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gpu_dict_code_in(
-    d: *const CSiftGpuDictView,
-    s: *const u8,
-    len: u32,
-) -> i64 {
+pub unsafe fn sift_rs_gpu_dict_code_in(d: *const CSiftGpuDictView, s: *const u8, len: u32) -> i64 {
     // SAFETY: `d` is valid.
     let dv = unsafe { &*d };
     let needle = if len > 0 {
@@ -129,6 +137,168 @@ pub unsafe extern "C" fn sift_gpu_units_rank(
     }
     tk.cover = 0;
     tk.ncomp != 0
+}
+
+#[inline]
+unsafe fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
+    if slot < 0 {
+        return false;
+    }
+    // SAFETY: `slot < q.ncols` indexes valid `leaf` and schema arrays.
+    unsafe {
+        let leaf = q.leaf[slot as usize] as usize;
+        *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR as u32
+            && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO
+    }
+}
+
+#[inline]
+unsafe fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
+    // SAFETY: `attno` indexes `att_first`.
+    let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
+    for c in 0..(q.ncols as usize) {
+        if q.leaf[c] == leaf {
+            return c as c_int;
+        }
+    }
+    -1
+}
+
+/// Splits a GPU scan into per-dictionary units (`sift_gpu_units`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_gpu_units(
+    q_raw: *const c_void,
+    p_raw: *const c_void,
+    cx: *mut HostMemCtx,
+    why: *mut *const c_char,
+) -> *mut c_void {
+    // SAFETY: runs inside `pwt_pg_entry` with zero live Drop across PG raises.
+    unsafe {
+        pwt_pg_entry(|| {
+            *why = ptr::null();
+            let q = &*q_raw.cast::<CSiftGpuQueryFull>();
+            let p = &*p_raw.cast::<CSiftGpuPlan>();
+            let mut text = false;
+            for c in 0..q.ncols {
+                text |= gpu_slot_is_text(q, c);
+            }
+            if !text {
+                return Ok(ptr::null_mut());
+            }
+            let us = mcxt_alloc0(cx, size_of::<CSiftGpuUnitsFull>())?.cast::<CSiftGpuUnitsFull>();
+            let mut text_key = false;
+            if !q.spec.is_null() {
+                for i in 0..((*q.spec).nkeys as usize) {
+                    let att = (*(*q.spec).key.add(i)).attno;
+                    if gpu_slot_is_text(q, gpu_query_slot(q, att)) {
+                        text_key = true;
+                        break;
+                    }
+                }
+            }
+            (*us).text_key = text_key;
+            (*us).unit = mcxt_alloc0(
+                cx,
+                (p.ndevice as usize).max(1) * size_of::<CSiftGpuUnitFull>(),
+            )?
+            .cast();
+            let ops = &*p.ops.cast::<CSiftGpuOps>();
+            let mut code = [0i64; 4];
+            let mut last = [0i64; 4];
+            for i in 0..p.ndevice {
+                let mut g0 = 0u32;
+                let mut g1 = 0u32;
+                let mut none = false;
+                let dq = q.dict;
+                if !dq.is_null() {
+                    for j in 0..((*dq).n as usize) {
+                        let cmp = &(*dq).cmp[j];
+                        let dv = c_try(|| (ops.dict)(p, i, cmp.slot))?;
+                        code[j] = sift_rs_gpu_dict_code_in(
+                            (&raw const dv).cast(),
+                            cmp.str_ptr.cast(),
+                            cmp.len,
+                        );
+                        none |= code[j] < 0 && !cmp.ne;
+                    }
+                }
+                c_try(|| (ops.part)(p, i, &raw mut g0, &raw mut g1))?;
+                if (*us).n > 0 && !(*us).text_key {
+                    let prev = (*us).unit.add((*us).n as usize - 1);
+                    let same =
+                        dq.is_null() || code[..((*dq).n as usize)] == last[..((*dq).n as usize)];
+                    if same {
+                        (*prev).g1 = g1;
+                        continue;
+                    }
+                }
+                let u = (*us).unit.add((*us).n as usize);
+                (*us).n += 1;
+                (*u).g0 = g0;
+                (*u).g1 = g1;
+                (*u).part = i;
+                (*u).skip = none;
+                last = code;
+                if !none && !dq.is_null() && !(*dq).r#where.is_null() {
+                    for j in 0..((*dq).n as usize) {
+                        (*(*dq).cmp[j].code).i64_val = code[j];
+                    }
+                    if !sift_vexpr_compile((*dq).r#where.cast(), (&raw mut (*u).r#where).cast()) {
+                        *why = c"a comparison with the constant of a text does not compile for the device"
+                            .as_ptr();
+                        return Ok(ptr::null_mut());
+                    }
+                }
+            }
+            Ok(us.cast())
+        })
+    }
+}
+
+/// Maps GPU text-key dictionary codes back to strings (`sift_gpu_key_strings`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_gpu_key_strings(
+    q_raw: *const c_void,
+    p_raw: *const c_void,
+    us_raw: *const c_void,
+    u_raw: *const c_void,
+    nkeys: u32,
+    key_slot: *const c_int,
+    key: *const i64,
+    nulls: u64,
+    str_out: *mut CSiftAggStrIn,
+) -> *const CSiftAggStrIn {
+    // SAFETY: runs inside `pwt_pg_entry`.
+    unsafe {
+        pwt_pg_entry(|| {
+            if us_raw.is_null() || !(*us_raw.cast::<CSiftGpuUnitsFull>()).text_key {
+                return Ok(ptr::null());
+            }
+            let q = &*q_raw.cast::<CSiftGpuQueryFull>();
+            let p = &*p_raw.cast::<CSiftGpuPlan>();
+            let u = &*u_raw.cast::<CSiftGpuUnitFull>();
+            let ops = &*p.ops.cast::<CSiftGpuOps>();
+            ptr::write_bytes(str_out, 0, SIFT_VK_MAXKEYS);
+            for i in 0..(nkeys as usize) {
+                let sl = *key_slot.add(i);
+                if gpu_slot_is_text(q, sl) && ((nulls >> i) & 1) == 0 {
+                    let d = c_try(|| (ops.dict)(p, u.part, sl))?;
+                    let kv = *key.add(i);
+                    invariant_check(
+                        kv >= 0 && kv < i64::from(d.n),
+                        "sift gpu: the code of a text key is in no dictionary of its part",
+                    )?;
+                    let off0 = *d.off.add(kv as usize);
+                    let off1 = *d.off.add(kv as usize + 1);
+                    *str_out.add(i) = CSiftAggStrIn {
+                        p: d.bytes.add(off0 as usize).cast(),
+                        len: off1 - off0,
+                    };
+                }
+            }
+            Ok(str_out.cast_const())
+        })
+    }
 }
 
 const _: () = {

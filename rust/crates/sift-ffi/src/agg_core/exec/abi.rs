@@ -375,21 +375,38 @@ pub struct CSiftRecMerge {
     pub ext_copy: *mut u8,
 }
 
-unsafe extern "C" {
-    pub fn sift_host_current_mcxt() -> *mut HostMemCtx;
-    pub fn sift_host_alloc_huge(
-        cx: *mut HostMemCtx,
-        bytes: usize,
-        align: usize,
-        zero: bool,
-        err: *mut SiftErrBuf,
-    ) -> *mut c_void;
-    pub fn sift_host_realloc_huge(
-        ptr: *mut c_void,
-        new_bytes: usize,
-        err: *mut SiftErrBuf,
-    ) -> *mut c_void;
-    pub fn sift_host_mem_release_os(bytes: u64);
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn sift_host_current_mcxt() -> *mut HostMemCtx {
+    crate::r3_aex_ffi::handles::sift_host_current_mcxt().cast()
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn sift_host_alloc_huge(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    align: usize,
+    zero: bool,
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
+    unsafe { crate::r3_aex_ffi::handles::sift_host_alloc_huge(cx.cast(), bytes, align, zero, err) }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn sift_host_realloc_huge(
+    ptr: *mut c_void,
+    new_bytes: usize,
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
+    unsafe { crate::r3_aex_ffi::handles::sift_host_realloc_huge(ptr, new_bytes, err) }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn sift_host_mem_release_os(bytes: u64) {
+    crate::r3_aex_ffi::handles::sift_host_mem_release_os(bytes);
 }
 
 /// Writes a status + message + optional detail/hint into `err` when non-null.

@@ -25,8 +25,7 @@ pub unsafe extern "C" fn sift_agg_gsink_record_bytes(gs: *const CSiftParGroupSpe
 ///
 /// # Safety
 /// `gs`, `radix_out`, `full_flag`, and `row` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gsink_emit(
+pub(crate) unsafe fn sift_rs_gsink_emit(
     gs: *const CSiftParGroupSpec,
     radix_out: *mut c_void,
     full_flag: *const AtomicBool,
@@ -43,8 +42,7 @@ pub unsafe extern "C" fn sift_rs_gsink_emit(
 ///
 /// # Safety
 /// `radix_outs` must cover `nthreads` valid `SiftRadixOut *` pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gsink_records(
+pub(crate) unsafe fn sift_rs_gsink_records(
     radix_outs: *const *const c_void,
     nthreads: c_int,
 ) -> u64 {
@@ -60,8 +58,7 @@ pub unsafe extern "C" fn sift_rs_gsink_records(
 ///
 /// # Safety
 /// `gs`, `b`, `off`, and `row_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gsink_parse_next(
+pub(crate) unsafe fn sift_rs_gsink_parse_next(
     gs: *const CSiftParGroupSpec,
     b: *const u8,
     len: u32,
