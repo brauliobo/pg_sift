@@ -239,7 +239,7 @@ unsafe fn stage_for_target(
         idx,
         errctx: errctx.as_mut_ptr().cast(),
     };
-    let mut key = [0u8; 32];
+    let mut key = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
     let (held, _) = unsafe {
         extract_leaf_call(
             t,
@@ -298,7 +298,7 @@ unsafe fn stage_for_target(
         host_try(|eb| unsafe { uc.r(103, eb) })?;
         staged = uc.b[3];
         if queued && !staged {
-            let mut nkey = [0u8; 32];
+            let mut nkey = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
             let mut rb = [0u64; 12];
             let (ok, has_rb) = unsafe {
                 extract_leaf_call(

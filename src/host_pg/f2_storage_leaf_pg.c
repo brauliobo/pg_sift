@@ -769,7 +769,7 @@ st_op_gbuf_gpu_kll_proj(uint32 op, SiftF2StorReq *r) {
 		else if (s == 3)
 			r->p[5] = (void *) sift_cdi_snapshot_map((SiftDeltaPart) {rel, ST_C(SiftPartitionEntry, r->p[1]), ST_C(SiftPartTailView, r->p[2]), r->u64s[0], ST_M(SiftPart, r->p[3]), ST_M(SiftXidCache, r->p[4]), NULL});
 		else
-			r->i32s[2] = s == 2 ? sift_agg_vis_range_all_visible(ST_M(AggVisMap, r->p[1]), rel, ST_C(SiftPartDesc, r->p[2]), r->u64s[0], r->u64s[1], MaxBlockNumber) : s == 4 ? sift_f2_deletes_heard(rel, (Relation) r->p[1], (Snapshot) r->p[2]) : s == 6 ? (sift_col_rel(rel)->nleaves[r->i32s[3]] == 1 ? sift_col_rel(rel)->first[r->i32s[3]] : -1) : s == 7 ? sift_col_rel(rel)->first[r->i32s[3]] : sift_vis_inserted(r->u32s[0], FirstCommandId, (Snapshot) r->p[0]);
+			r->i32s[2] = s == 2 ? sift_agg_vis_range_all_visible(ST_M(AggVisMap, r->p[1]), rel, ST_C(SiftPartDesc, r->p[2]), r->u64s[0], r->u64s[1], MaxBlockNumber) : s == 4 ? sift_f2_deletes_heard(rel, (Relation) r->p[1], (Snapshot) r->p[2]) : s == 6 ? (sift_col_rel(rel)->nleaves[r->i32s[3]] == 1 ? sift_col_rel(rel)->first[r->i32s[3]] : -1) : s == 7 ? ST_C(SiftColRel, r->p[1])->first[r->i32s[3]] : sift_vis_inserted(r->u32s[0], FirstCommandId, (Snapshot) r->p[0]);
 	}
 	else if (k == 6) {
 		int32		s = r->i32s[1];

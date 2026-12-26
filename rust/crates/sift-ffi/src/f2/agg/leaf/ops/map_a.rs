@@ -462,8 +462,8 @@ pub(crate) unsafe fn sift_pg_map_vqual_absence(
         return ZoneVerdict::ZMaybe;
     }
     match a.w[0] {
-        0 => ZoneVerdict::ZNone,
-        1 => ZoneVerdict::ZAll,
+        1 => ZoneVerdict::ZNone,
+        2 => ZoneVerdict::ZAll,
         _ => ZoneVerdict::ZMaybe,
     }
 }

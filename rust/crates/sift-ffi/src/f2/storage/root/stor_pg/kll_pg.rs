@@ -269,6 +269,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
             lr.i32s[1] = 7;
             lr.i32s[3] = att + 1;
             lr.p[0] = index;
+            lr.p[1] = r_ptr.cast_mut();
             unsafe { st_op_res(7, &mut lr)? };
             unsafe { *leaf_out = lr.i32s[2] };
         }

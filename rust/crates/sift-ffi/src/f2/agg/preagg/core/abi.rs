@@ -51,11 +51,11 @@ pub const RELKIND_RELATION: u8 = b'r';
 pub const RELKIND_INDEX: u8 = b'i';
 
 pub const AGG_REFUSE_NONE: u32 = 0;
-pub const AGG_REFUSE_COST: u32 = 21;
-pub const AGG_REFUSE_PREDICATE: u32 = 43;
-pub const AGG_REFUSE_DERIVED_SHAPE: u32 = 66;
-pub const AGG_REFUSE_DETACHED: u32 = 68;
-pub const AGG_REFUSE_SERIALIZABLE: u32 = 71;
+pub const AGG_REFUSE_COST: u32 = 11;
+pub const AGG_REFUSE_PREDICATE: u32 = 15;
+pub const AGG_REFUSE_DETACHED: u32 = 17;
+pub const AGG_REFUSE_SERIALIZABLE: u32 = 19;
+pub const AGG_REFUSE_DERIVED_SHAPE: u32 = 23;
 
 pub const SIFT_PREAGG_FB_NONE: u32 = 0;
 pub const SIFT_PREAGG_FB_PENDING_DELETE: u32 = 1;

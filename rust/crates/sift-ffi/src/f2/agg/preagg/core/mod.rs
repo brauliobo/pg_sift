@@ -600,7 +600,7 @@ pub(crate) unsafe fn bind_cube(
                     // SiftAggBin: stride_us@8(i64), origin@16(i64), date_source@24(bool), status@28(i32)
                     let b = bin_p.cast::<u8>();
                     let status = *b.add(28).cast::<c_int>();
-                    if status == 1 {
+                    if status == 0 {
                         let stride = *b.add(8).cast::<i64>();
                         let origin = *b.add(16).cast::<i64>();
                         let ds = *b.add(24).cast::<bool>();

@@ -52,23 +52,33 @@ pub struct CSiftGraceJoin {
     pub match_ctx: *mut c_void,
 }
 
-/// Mirror of `SiftAggLeaves` (`src/agg/unnest/jsonb.h` / `agg/leaves.h`).
+/// Mirror of `SiftAggLeaves` (`src/agg/plan/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggLeaves {
     pub schema: *const CSiftColSchemaHead,
     pub first: *const c_int,
-    pub nleaves: c_int,
-    pub _pad: c_int,
+    pub nleaves: *const c_int,
     pub json: *const bool,
 }
 
-/// Minimal header of `SiftColSchema` (`cols` pointer is first field).
+/// Prefix of `SiftColSchema` (`src/col/api/schema.h`); `cols` sits at byte offset 16.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColSchemaHead {
+    pub ncols: c_int,
+    pub ngroups: c_int,
+    pub contain: bool,
+    pub wide: bool,
+    pub kinds: bool,
+    pub connected: bool,
+    pub coded: bool,
+    pub scoped: bool,
+    pub _pad: [u8; 2],
     pub cols: *const c_void,
 }
+
+const _: () = assert!(core::mem::offset_of!(CSiftColSchemaHead, cols) == 16);
 
 pub use super::join_abi::CSiftAggElemRte;
 
