@@ -2,17 +2,11 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+pub use sift_pg_agg_abi::sys_root_cache_lru::{
+    DListHead, DListNode, SiftCacheLru, SiftCacheLruNode,
+};
 
 use sift_abi::HostMemCtx;
-
-pub use sift_pg_f2_storage::host::DListNode;
-
-pub use sift_pg_f2_storage::host::DListHead;
-
-pub use sift_pg_f2_storage::host::SiftCacheLruNode;
-
-pub use sift_pg_f2_storage::host::SiftCacheLru;
-
 pub(super) const HASH_FIND: c_int = 0;
 pub(super) const HASH_ENTER: c_int = 1;
 pub(super) const HASH_REMOVE: c_int = 2;

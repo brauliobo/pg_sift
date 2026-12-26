@@ -91,7 +91,10 @@ def run_selftest(run_check, scratch_dir):
         )
         (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
         calls = root / "rust/crates/sift-ffi/src/lib.rs"
-        calls.write_text("fn f() { tfn(1, demo_takes as *mut c_void, &[p, u64::from(n < 0)]); tfn(2, demo_share as *mut c_void, &[x.to_bits()]); }\n")
+        calls.write_text("fn f() { tfn(1, demo_takes as *mut c_void, &[p, u64::from(n < 0)]); }\n")
+        calls = root / "rust/crates/sift-pg-agg-plan/src/lib.rs"
+        calls.parent.mkdir(parents=True)
+        calls.write_text("fn g() { tfn(2, demo_share as *mut c_void, &[x.to_bits()]); }\n")
         f, _, st = run_check(root, use_cache=False)
         assert not f and st["tramps"] == 2, f"clean trampolines failed: {f} {st}"
 

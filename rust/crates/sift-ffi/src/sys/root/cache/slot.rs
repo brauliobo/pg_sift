@@ -5,6 +5,7 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
+pub use sift_pg_agg_abi::sys_root_cache_slot::PgMemCtxCallback;
 
 use sift_abi::HostMemCtx;
 
@@ -49,15 +50,6 @@ pub struct SiftPinCache {
     pub n: c_int,
     pub release: Option<unsafe extern "C" fn(*mut SiftCacheSlot)>,
     pub lru: SiftPinLru,
-}
-
-/// PostgreSQL `MemoryContextCallback` layout (`func`, `arg`, `next`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct PgMemCtxCallback {
-    pub func: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub arg: *mut c_void,
-    pub next: *mut PgMemCtxCallback,
 }
 
 /// Pin handle registered on a reader's `MemoryContext` (`SiftCachePin`).

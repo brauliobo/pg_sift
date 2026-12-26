@@ -52,6 +52,8 @@ members = [
     "crates/sift-scope-plan",
     "crates/sift-planner",
     "crates/sift-pg-agg-exec",
+    "crates/sift-pg-agg-abi",
+    "crates/sift-pg-agg-plan",
     "crates/sift-ffi",
 ]
 default-members = [
@@ -106,6 +108,8 @@ default-members = [
     "crates/sift-scope-plan",
     "crates/sift-planner",
     "crates/sift-pg-agg-exec",
+    "crates/sift-pg-agg-abi",
+    "crates/sift-pg-agg-plan",
     "crates/sift-ffi",
 ]
 
@@ -189,6 +193,8 @@ sift-cost = { path = "crates/sift-cost" }
 sift-scope-plan = { path = "crates/sift-scope-plan" }
 sift-planner = { path = "crates/sift-planner" }
 sift-pg-agg-exec = { path = "crates/sift-pg-agg-exec" }
+sift-pg-agg-abi = { path = "crates/sift-pg-agg-abi" }
+sift-pg-agg-plan = { path = "crates/sift-pg-agg-plan" }
 
 # Fast incremental developer/testing builds (matches PG_CFLAGS -O2 -g1)
 [profile.dev]

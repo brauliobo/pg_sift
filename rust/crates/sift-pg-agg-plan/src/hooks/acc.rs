@@ -1,0 +1,9 @@
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::par_dsm::sift_agg_par_dsm_block;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::par_dsm::sift_agg_par_dsm_size;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::par_dsm::sift_agg_par_fit_workers;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::par_dsm::sift_agg_par_radix_parts;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::sweep::sift_agg_sweep_lead_col;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::vec_int_at;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::win_datebin::sift_datebin_init;
+pub use sift_pg_agg_exec::compat::agg1_exec_ffi::win_datebin::sift_datebin_one;

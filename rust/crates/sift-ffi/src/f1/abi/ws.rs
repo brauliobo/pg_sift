@@ -550,16 +550,7 @@ pub struct SiftSrcBoundC {
     pub isnull: bool,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftParPlanC {
-    pub refs: *mut c_void,
-    pub ref_bytes: usize,
-    pub nrefs: c_int,
-    pub staged_dead: *mut u64,
-    pub nstaged: u32,
-    pub pad_36: [u8; 20],
-}
+pub use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

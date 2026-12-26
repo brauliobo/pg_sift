@@ -6,6 +6,7 @@ use crate::f2::preagg::pdl_pg::lookup_core::{
     sift_derived_str_hash, sift_host_lookup_entity_full_find, sift_host_lookup_free_estate,
 };
 use crate::f2::preagg::pdl_pg::preagg_core::sift_r3_chunk_ctx;
+pub use sift_pg_agg_abi::externs::index_endscan;
 
 #[inline]
 unsafe fn sift_host_lookup_entity_probe_one(c: *mut c_void, key: i64) -> *const c_void {
@@ -123,10 +124,6 @@ unsafe fn read_ptr(base: *const c_void, off: usize) -> *mut c_void {
 unsafe fn write_ptr(base: *mut c_void, off: usize, val: *mut c_void) {
     // SAFETY: caller guarantees valid `SiftDerivedListCache`.
     unsafe { *base.cast::<u8>().add(off).cast::<*mut c_void>() = val };
-}
-
-unsafe extern "C" {
-    pub(crate) fn index_endscan(scan: *mut c_void);
 }
 
 use crate::col::am::tramps_c::sift_ixscan_end;

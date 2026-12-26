@@ -29,6 +29,8 @@ use crate::table::am::vm_recycle::sift_tbl_vm_recycle_init;
 use core::cell::{RefCell, UnsafeCell};
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
+pub(crate) use sift_pg_agg_abi::sys_crt_entry_pg_ops::ERRCODE_OUT_OF_MEM;
+pub use sift_pg_agg_abi::sys_crt_entry_pg_ops::{PgConfigEnumEntry, SiftCorePgReq};
 use std::ffi::CString;
 
 use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
@@ -51,33 +53,6 @@ pub(crate) use crate::pg::externs::{
 use crate::sys::crt::dispatch::{sift_dispatch_invalidate, sift_syscache_register};
 use crate::sys::crt::worker::sift_worker_define;
 use crate::sys::runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCorePgReq {
-    pub p: [*mut c_void; 8],
-    pub u64s: [u64; 4],
-    pub i64s: [i64; 4],
-    pub f64s: [f64; 2],
-    pub u32s: [u32; 6],
-    pub i32s: [i32; 6],
-    pub b: [bool; 6],
-}
-
-impl Default for SiftCorePgReq {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 8],
-            u64s: [0; 4],
-            i64s: [0; 4],
-            f64s: [0.0; 2],
-            u32s: [0; 6],
-            i32s: [0; 6],
-            b: [false; 6],
-        }
-    }
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -112,15 +87,6 @@ pub struct CSiftOptions {
     pub vacuum_truncate: bool,
     pub _pad2: [u8; 3],
 }
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct PgConfigEnumEntry {
-    pub name: *const c_char,
-    pub val: c_int,
-    pub hidden: bool,
-}
-unsafe impl Sync for PgConfigEnumEntry {}
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -264,16 +230,11 @@ thread_local! {
 
 pub(crate) use crate::abi::consts::PG_ERROR;
 pub(crate) use crate::abi::consts::PG_LOG;
-pub(crate) use crate::abi::consts::PG_WARNING;
 pub(crate) use crate::sys::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) const ERRCODE_INVALID_PARAM_VAL: i32 = 50856066;
-pub(crate) const ERRCODE_OUT_OF_MEM: i32 = 8389;
 pub(crate) const ERRCODE_INSUFFICIENT_RES: i32 = 197;
 pub(crate) const ERRCODE_CONFIG_LIMIT_EXCEEDED: i32 = 16581;
 pub(crate) const ERRCODE_DISK_FULL_CODE: i32 = 4293;
-pub(crate) const ERRCODE_FEATURE_NOT_SUPP: i32 = 1088;
-pub(crate) const ERRCODE_SERIALIZATION_FAIL: i32 = 16777220;
-
 const GUC_UNIT_MB: i32 = 67108864;
 
 unsafe extern "C" {

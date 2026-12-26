@@ -2,7 +2,8 @@
 
 use core::ffi::c_void;
 use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::Ordering;
+pub use sift_pg_agg_abi::sys_shm_quar_qset::CQSetView;
 
 use sift_shm::RelFileLocator;
 
@@ -14,22 +15,6 @@ use crate::sys::runtime::qset::{
 
 const QSET_INLINE: usize = 256;
 pub(crate) use crate::abi::consts::INVALID_DSA_POINTER;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CQSetView {
-    pub raw: *mut c_void,
-    pub spin_lock: *mut c_void,
-    pub generation: *mut AtomicU64,
-    pub dsa_state: *mut AtomicU32,
-    pub n: *mut u32,
-    pub cap: *mut u32,
-    pub hcap: *mut u32,
-    pub dsa_lock: *mut c_void,
-    pub rel_dp: *mut u64,
-    pub at_dp: *mut u64,
-    pub inline_rel: *mut RelFileLocator,
-}
 
 unsafe fn qset_view() -> CQSetView {
     let mut v = core::mem::MaybeUninit::<CQSetView>::zeroed();

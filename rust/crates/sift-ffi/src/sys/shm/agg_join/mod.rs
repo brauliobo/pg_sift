@@ -1,6 +1,7 @@
 //! Live Rust `JoinHost` implementation and C-ABI entrypoints for `sift_col_api::agg_join`
 //! (replaces `agg_plan_join_{common,a,b,c,dim_guard,raise_order}.c`).
 
+pub use sift_pg_agg_abi::sys_shm_agg_join::{PgCb, PgExtCb};
 pub(crate) mod exports;
 pub(crate) mod ext_a;
 pub(crate) mod ext_b;
@@ -15,39 +16,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::run_entry;
 use sift_host::SiftError;
-
-pub(crate) use ext_b::{cb_mutate_pair_var, cb_mutate_unnulled};
-pub(crate) use ext_c::{cb_mutate_strip_covered, cb_mutate_subst_values, cb_walk_subplan_may_vary};
-pub(crate) use ext_dg::cb_mutate_subst_vars;
-pub(crate) use ext_ro::cb_mutate_pgexpr_fact_var;
-
-/// Shared generic PG AST/Path callback type (still used by `plan_rewrites_ffi`).
-pub type PgCb = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-
-/// Optional module-local extension callback type (still used by `plan_rewrites_ffi`).
-pub type PgExtCb = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: c_int,
-    in_u64: *const u64,
-    n_u64: c_int,
-    in_i32: *const i32,
-    n_i32: c_int,
-    io_u8: *mut u8,
-    n_u8: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
 
 /// Calls an extension callback with its slices as `(ptr, len)` pairs.
 ///

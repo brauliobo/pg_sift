@@ -4,6 +4,9 @@ pub(crate) use crate::sys::runtime::maint_pick::sift_maint_runnable;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+pub use sift_pg_agg_abi::sys_shm_maint::{
+    SIFT_MAINT_DEFER_STARVE_US, SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED, SIFT_TIER_P2,
+};
 
 pub(crate) use crate::sys::runtime::maint_sched::{
     CMaintDbDir, CMaintDbState, CMaintLive, CMaintRelHold, CMaintSlot, CMaintWorkerSlot,
@@ -54,12 +57,10 @@ pub const SIFT_MAINT_REFUSED: usize = 64;
 pub const SIFT_MAINT_RECENT: usize = 4096;
 pub const SIFT_MAINT_JOB_ERRS: usize = 128;
 pub const SIFT_MAINT_ERR_DETAIL_LEN: usize = 152;
-pub const SIFT_MAINT_OUTCOMES: usize = 7;
 pub const SIFT_MAINT_FAIR_EVERY: u32 = 16;
 pub const SIFT_MAINT_LEASE_US: i64 = 30 * 1_000_000;
 pub const SIFT_MAINT_BUSY_US: i64 = 500_000;
 pub const SIFT_MAINT_DEFER_US: i64 = 5 * 1_000_000;
-pub const SIFT_MAINT_DEFER_STARVE_US: i64 = 300 * 1_000_000;
 pub const SIFT_MAINT_CONNECT_BACKOFF_US: u32 = 2 * 1_000_000;
 pub const SIFT_MAINT_CONNECT_BACKOFF_MAX_US: u32 = 60 * 1_000_000;
 pub const SIFT_MAINT_L0_WATCHDOG_HITS: u8 = 16;
@@ -81,12 +82,10 @@ pub const SIFT_MK_COMPACT_L2: u32 = 11;
 pub const SIFT_MK_L0_SETTLE: u32 = 13;
 
 pub const SIFT_SLOT_FREE: u8 = 0;
-pub const SIFT_SLOT_QUEUED: u8 = 1;
 pub const SIFT_SLOT_CLAIMED: u8 = 2;
 
 pub const SIFT_TIER_P0: u32 = 0;
 pub const SIFT_TIER_P1: u32 = 1;
-pub const SIFT_TIER_P2: u32 = 2;
 pub const SIFT_TIER_P3: u32 = 3;
 
 pub const SIFT_PHASE_QUEUED: u8 = 0;

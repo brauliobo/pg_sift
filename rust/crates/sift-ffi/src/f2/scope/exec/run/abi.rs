@@ -5,6 +5,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
 
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
@@ -161,28 +162,6 @@ pub struct CPgInterval {
     pub time: i64,
     pub day: i32,
     pub month: i32,
-}
-
-/// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMemTracker {
-    pub name: *const c_char,
-    pub root_cx: *mut c_void,
-    pub cls: u32,
-    pub budget: usize,
-    pub soft_limit: usize,
-    pub hard_limit: usize,
-    pub peak_bytes: usize,
-    pub checks: u64,
-    pub sample_mask: u32,
-    pub sample_cnt: u32,
-    pub last_used: usize,
-    pub admitted_bytes: usize,
-    pub admit_denied: bool,
-    pub owns_cx: bool,
-    pub parent: *mut c_void,
-    pub base: usize,
 }
 
 /// Tail of the PG scope custom-scan state starting at the `spec` pointer.

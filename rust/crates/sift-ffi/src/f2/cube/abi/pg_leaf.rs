@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+pub use sift_pg_agg_abi::externs::BufFileTell;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -51,8 +52,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub static mut sift_preagg_refresh_stats: [i64; 24];
     pub fn hash_bytes_uint32_extended(k: u32, seed: u64) -> u64;
-    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-    pub fn BufFileTell(file: *mut c_void, fileno: *mut core::ffi::c_int, offset: *mut i64);
 }
 #[cfg(feature = "testing")]
 pub use crate::pg::externs::hash_bytes_extended;

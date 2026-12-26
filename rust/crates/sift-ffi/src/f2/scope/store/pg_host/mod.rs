@@ -2,6 +2,7 @@
 //! flat `SIFT_HOST_TRY` C dispatchers (`src/host_pg/f2_scope_pg_{a,b,test}.c`)
 //! plus direct Rust module calls inside `sift_f2s_host_try`.
 
+pub use sift_pg_agg_abi::externs::sift_scope_am_pairs;
 pub mod abs_ops;
 pub mod abs_ops_2;
 pub mod abs_ops_3;
@@ -85,7 +86,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 
-    pub(crate) fn sift_scope_am_pairs(index: *mut c_void) -> *const core::ffi::c_char;
     #[cfg(feature = "testing")]
     pub(crate) fn sift_f2s_pg_test_op(
         op: u32,

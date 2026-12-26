@@ -1,15 +1,12 @@
 //! Server NaN addition operand-order probe replacing `src/core/nan_fold.c` and `src/core/nan_probe.c`.
 
 use core::ffi::c_int;
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::Ordering;
+use sift_pg_agg_abi::sys_root_nan_fold::SIFT_NAN_NOPS;
+pub use sift_pg_agg_abi::sys_root_nan_fold::sift_nan_next;
 
-const SIFT_NAN_NOPS: usize = 4;
 const SIFT_NAN_ACC8: usize = 2;
 const SIFT_NAN_ACC4: usize = 3;
-
-/// Per-op bitmask indicating when `prev + next` keeps `next` (`src/core/nan_fold.h`).
-#[unsafe(no_mangle)]
-pub static sift_nan_next: [AtomicU8; SIFT_NAN_NOPS] = [const { AtomicU8::new(0) }; SIFT_NAN_NOPS];
 
 use crate::sys::crt::entry_pg_ops::flip7_nan_probe_add as sift_flip7_nan_probe_add;
 

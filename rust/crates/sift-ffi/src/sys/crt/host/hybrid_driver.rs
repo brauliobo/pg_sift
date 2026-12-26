@@ -11,6 +11,10 @@ use crate::agg_core::plan::hybrid_sel_ffi::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+pub use sift_pg_agg_abi::sys_crt_host_hybrid_driver::{
+    CSiftHybridBatch, SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn,
+    SiftHybridSink,
+};
 const SIFT_GSEL_EMPTY: u32 = 0;
 const SIFT_GSEL_ALL: u32 = 1;
 const SIFT_GSEL_SPARSE_SELECTED: u32 = 2;
@@ -71,30 +75,6 @@ pub struct CSiftHybridStats {
     pub point: bool,
     pub empty: bool,
 }
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftHybridBatch {
-    pub tid: *const u64,
-    pub live: *const u64,
-    pub score: *const f32,
-    pub maybe: *const u64,
-    pub n: c_int,
-    pub part_slot: u16,
-    pub local_g: u32,
-    pub exact_vis: bool,
-    pub vm_trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    pub vm_arg: *mut c_void,
-    pub cols: *const c_void,
-    pub sel: *const CSiftGranuleSel,
-}
-
-pub type SiftHybridSink = unsafe extern "C" fn(*mut c_void, *const CSiftHybridBatch);
-pub type SiftHybridHeapCheck = unsafe extern "C" fn(*mut c_void, u64, bool) -> bool;
-pub type SiftHybridBatchCheck =
-    unsafe extern "C" fn(*mut c_void, *const CSiftHybridBatch, *mut u64);
-pub type SiftHybridHitFn = unsafe extern "C" fn(*mut c_void, *mut u64, *mut f32) -> bool;
-pub type SiftHybridPageFn = unsafe extern "C" fn(*mut c_void, *mut u32, *mut u64) -> bool;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

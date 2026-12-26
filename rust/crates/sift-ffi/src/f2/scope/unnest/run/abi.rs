@@ -457,15 +457,7 @@ const _: () = {
     assert!(offset_of!(CScanKeyData, sk_argument) == 64);
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggScanArm {
-    pub spec: *const CSiftAggSpec,
-    pub group: *mut c_void,
-    pub stats: *mut CSiftAggScanStats,
-    pub gate: *const c_void,
-    pub star: *mut c_void,
-}
+pub use sift_pg_agg_abi::CSiftAggScanArm;
 const _: () = {
     assert!(size_of::<CSiftAggScanArm>() == 40);
     assert!(offset_of!(CSiftAggScanArm, star) == 32);

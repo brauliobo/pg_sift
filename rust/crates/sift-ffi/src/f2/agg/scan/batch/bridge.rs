@@ -6,6 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+pub(crate) use sift_pg_agg_abi::f2_agg_scan_batch_bridge::CSiftSourceParState;
 
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLOP_IN;
@@ -83,18 +84,6 @@ pub(crate) struct CSiftF2TimeWin {
 
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/marks.h`, 136 bytes).
 pub(crate) use crate::abi::sift_types::CSiftF2Spans;
-
-/// C-ABI mirror of `SiftSourceParState` (`src/agg/batch_source.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftSourceParState {
-    pub refs: *const c_void,
-    pub nrefs: u32,
-    pub ref_bytes: u32,
-    pub staged_dead: *const u64,
-    pub nstaged: u32,
-    pub next_unit: *mut u64,
-}
 
 /// C-ABI mirror of `F2MorselCursor` (`src/col/f2/agg/scan_int.h`, 16 bytes).
 #[repr(C)]

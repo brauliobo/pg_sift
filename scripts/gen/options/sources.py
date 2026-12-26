@@ -153,8 +153,10 @@ def collect(srcs):
         calls += [(m.start(), m.end() - 1, 'guc', 'Enum') for m in re.finditer(r'\bsift_host_enum_option\(', text) if not text[:m.start()].rstrip().endswith('define')]
         calls += [(m.start(), m.end() - 1, 'rel', m.group(1)) for m in re.finditer(r'\badd_(int|real|bool|string|enum)_reloption\(', text)]
         if is_rs:
-            calls += [(m.start(), m.end() - 1, 'rs_guc', m.group(1)) for m in re.finditer(r'\bguc_(bool|int|enum|user)\(', text) if not text[:m.start()].rstrip().endswith('fn')]
-            calls += [(m.start(), m.end() - 1, 'rs_rel', m.group(1)) for m in re.finditer(r'\brelopt_(bool|int|real|str)\(', text) if not text[:m.start()].rstrip().endswith('fn')]
+            for kind, pattern in (('rs_guc', r'guc_(bool|int|enum|user)'), ('rs_rel', r'relopt_(bool|int|real|str)')):
+                for m in re.finditer(r'\b(?:fn\s+)?' + pattern + r'\(', text):
+                    if not m[0].startswith('fn'):
+                        calls.append((m.start(), m.end() - 1, kind, m[1]))
             # Rust SiftCorePgReq core_op(2, ...) real GUC and core_op(10, ...) enum reloption
             for m in re.finditer(r'let\s+mut\s+(\w+)\s*=\s*SiftCorePgReq::default\(\);(.*?)core_op\(\s*(2|10)\s*,\s*&mut\s+\1\s*\);', text, re.S):
                 var, blk, op_id = m.group(1), m.group(2), int(m.group(3))

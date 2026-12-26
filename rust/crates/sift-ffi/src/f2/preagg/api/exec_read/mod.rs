@@ -4,6 +4,7 @@
 
 use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_repalloc;
+pub use sift_pg_agg_abi::externs::pnstrdup;
 
 use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
@@ -196,10 +197,6 @@ struct RowBufGroupPatchCtx {
     elem_total: u32,
     elem_span_set: bool,
     _pad2: [u8; 3],
-}
-
-unsafe extern "C" {
-    pub(crate) fn pnstrdup(in_str: *const c_char, len: usize) -> *mut c_char;
 }
 
 #[inline]
