@@ -709,7 +709,7 @@ pub unsafe fn sift_rs_two_stream_outer_plan(
 ///
 /// # Safety
 /// `fold`, `b`, `ok_out`, and `err` must be valid.
-pub unsafe fn sift_rs_two_stream_outer_emit(
+pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
     scratch: &mut Option<Box<OuterKvecScratch>>,
     fold: *mut c_void,
     b: *const c_void,

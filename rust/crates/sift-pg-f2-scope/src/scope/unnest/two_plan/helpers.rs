@@ -296,7 +296,7 @@ unsafe fn build_kvecs(
     SiftStatus::Ok
 }
 
-struct OuterKvecScratch {
+pub(crate) struct OuterKvecScratch {
     kvecs: [CSiftVec; SIFT_AGG_MAX_KEYS],
     kptrs: [*mut c_void; SIFT_AGG_MAX_KEYS],
     storage: Box<[core::mem::MaybeUninit<CSiftStrView>]>,
