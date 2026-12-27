@@ -200,19 +200,14 @@ pub unsafe fn r3_seg_dictw_adopt_fst(
 }
 
 #[inline]
-pub unsafe fn r3_seg_dictw_nslots(dw: *const c_void) -> u32 {
-    // SAFETY: direct Rust dict writer nslots.
-    unsafe { crate::dict_api::sift_dict_writer_nslots(dw.cast()) }
-}
-
-#[inline]
 pub unsafe fn r3_seg_dictw_finish(
     dw: *mut c_void,
+    nslots: &mut u32,
     hdr: *mut CSiftSegHeaderData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust dict writer finish.
-    unsafe { crate::dict_api::dict_writer_finish_status(dw.cast(), hdr, err) }
+    unsafe { crate::dict_api::dict_writer_finish_status(dw.cast(), hdr, nslots, err) }
 }
 
 #[inline]

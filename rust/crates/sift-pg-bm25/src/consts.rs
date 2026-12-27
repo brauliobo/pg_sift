@@ -27,6 +27,7 @@ pub(crate) const LIMIT_FACET_CHUNK_SBS: c_int = 9;
 #[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::MAX_MERGE_FANIN;
 pub(crate) const MAX_RANGES: usize = 64;
+#[cfg(feature = "testing")]
 pub(crate) const PG_BLCKSZ_U64: u64 = sift_abi::pg::BLCKSZ as u64;
 pub(crate) const PHASE_SCAN: c_int = 2;
 pub(crate) const PHASE_SPILL: c_int = 3;
@@ -69,6 +70,7 @@ pub(crate) const SIFT_SEMI_OVER: c_int = -1;
 pub(crate) use sift_pg_base::abi::consts::SIFT_SIMD_ALIGN;
 pub const SIFT_STEM_NONE: u8 = 0;
 pub const SIFT_STEM_TS: u8 = 2;
+#[cfg(feature = "testing")]
 pub(crate) const SIFT_TBR_EXACT: u32 = 3;
 pub(crate) const SIFT_TERM_FMT11: u8 = 0x80;
 pub(crate) const SIFT_UNIQUE_TERM_BYTES: usize = 9;

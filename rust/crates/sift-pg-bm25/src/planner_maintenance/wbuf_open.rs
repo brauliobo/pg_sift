@@ -1,7 +1,7 @@
 //! Lock-free DSM open write-buffer totals table and write-buffer header summaries
 //! (migrated from `src/host_pg/bm25_wread.c`).
 
-use super::pg_args;
+use super::{host, write_buffer_ops};
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::hint::spin_loop;
@@ -11,7 +11,6 @@ use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
 
-use super::pg_op;
 use super::wread::wbuf_walk_totals;
 use crate::SiftSegEntry;
 
@@ -54,10 +53,10 @@ fn open_table() -> Result<OpenTablePtr, SiftError> {
     if let Some(t) = WBUF_OPEN_SHM.with(Cell::get) {
         return Ok(t);
     }
-    let c = pg_op(1, 0, pg_args([]))?;
+    let c = host::join_wbuf()?;
     let t = OpenTablePtr {
-        base: c.p[0].cast::<u8>(),
-        stride: c.u[0] as usize,
+        base: c.base.cast::<u8>(),
+        stride: c.stride as usize,
     };
     WBUF_OPEN_SHM.with(|cell| cell.set(Some(t)));
     Ok(t)
@@ -235,37 +234,38 @@ pub(crate) fn wbuf_stamp_summary(
     entry: &SiftSegEntry,
 ) -> Result<(), SiftError> {
     let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
-    let r1 = pg_op(
-        2,
-        0,
-        pg_args([index])
-            .uints([u64::from(entry.header_blk)])
-            .ints([i64::from(BUFFER_LOCK_SHARE)]),
+    let r1 = host::read_lane(
+        index,
+        u64::from(entry.header_blk),
+        i64::from(BUFFER_LOCK_SHARE),
     )?;
-    let already = if r1.b[0] && r1.u[1] == u64::from(SIFT_PT_WBUFHEADER) && r1.u[2] == entry.seg_gen
+    let already = if r1.valid
+        && r1.page_type == u64::from(SIFT_PT_WBUFHEADER)
+        && r1.generation == entry.seg_gen
     {
-        unsafe { read_summary_from_page(r1.p[1].cast(), r1.u[3] as usize) }
+        unsafe { read_summary_from_page(r1.data.cast(), r1.used as usize) }
     } else {
         None
     };
-    let _ = pg_op(2, 1, pg_args([]).ints([r1.i[2]]))?;
+    write_buffer_ops::unlock(r1.buffer)?;
     if let Some(ex) = already
         && (ex.flags & SIFT_WBUF_SUMMARY_SEALED) != 0
     {
         return wbuf_open_clear(&loc, entry.seg_gen);
     }
     let (ndocs, sum_dl) = wbuf_walk_totals(index, entry)?;
-    let r2 = pg_op(
-        2,
-        0,
-        pg_args([index])
-            .uints([u64::from(entry.header_blk)])
-            .ints([i64::from(BUFFER_LOCK_EXCLUSIVE)]),
+    let r2 = host::read_lane(
+        index,
+        u64::from(entry.header_blk),
+        i64::from(BUFFER_LOCK_EXCLUSIVE),
     )?;
     let write_res = (|| -> Result<(), SiftError> {
-        if r2.b[0] && r2.u[1] == u64::from(SIFT_PT_WBUFHEADER) && r2.u[2] == entry.seg_gen {
-            let used = r2.u[3] as usize;
-            let cur = unsafe { read_summary_from_page(r2.p[1].cast(), used) };
+        if r2.valid
+            && r2.page_type == u64::from(SIFT_PT_WBUFHEADER)
+            && r2.generation == entry.seg_gen
+        {
+            let used = r2.used as usize;
+            let cur = unsafe { read_summary_from_page(r2.data.cast(), used) };
             let update = cur.is_some_and(|s| (s.flags & SIFT_WBUF_SUMMARY_SEALED) == 0);
             let append = cur.is_none() && used == SIFT_WBUF_HEADER_SIZE;
             if update || append {
@@ -275,18 +275,12 @@ pub(crate) fn wbuf_stamp_summary(
                     ndocs,
                     sum_dl,
                 };
-                pg_op(
-                    2,
-                    2,
-                    pg_args([index, (&raw const sum).cast_mut().cast()])
-                        .ints([r2.i[2]])
-                        .flags([append]),
-                )?;
+                host::write_summary(index, (&raw const sum).cast_mut().cast(), r2.buffer, append)?;
             }
         }
         Ok(())
     })();
-    let _ = pg_op(2, 1, pg_args([]).ints([r2.i[2]]));
+    let _ = write_buffer_ops::unlock(r2.buffer);
     write_res?;
     wbuf_open_clear(&loc, entry.seg_gen)
 }
@@ -295,14 +289,10 @@ pub(crate) fn wbuf_summary(
     index: *mut c_void,
     entry: &SiftSegEntry,
 ) -> Result<(u64, u64, u64), SiftError> {
-    let r = pg_op(
-        2,
-        3,
-        pg_args([index]).uints([u64::from(entry.header_blk), entry.seg_gen]),
-    )?;
-    let npages = r.u[2];
-    let have = unsafe { read_summary_from_page(r.p[1].cast(), r.u[3] as usize) };
-    let _ = pg_op(2, 1, pg_args([]).ints([r.i[2]]))?;
+    let r = host::read_header(index, u64::from(entry.header_blk), entry.seg_gen)?;
+    let npages = r.pages;
+    let have = unsafe { read_summary_from_page(r.data.cast(), r.used as usize) };
+    write_buffer_ops::unlock(r.buffer)?;
     if entry.kind == SIFT_SEG_WBUF_OPEN {
         let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
         if let Some((ond, odl)) = wbuf_open_totals(&loc, entry.seg_gen)? {

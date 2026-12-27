@@ -1,7 +1,7 @@
 //! BM25 planner INCLUDE attribute tests, semi-join pushdown tests, and bitmap
 //! filter pushdown costing (migrated from `src/host_pg/bm25_plan_attr.c`).
 
-use super::pg_args;
+use super::{hook_dispatch, host, planner_costs, planner_ops};
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::sys::pg_layout;
@@ -28,7 +28,6 @@ use super::plan_ast::{
     strip_relabel,
 };
 use super::plan_match::rinfo_pushable;
-use super::{Bm25PgCall, pg_op};
 use crate::guard::opt_slice;
 use crate::host_ops::r3_host_pfree;
 
@@ -43,25 +42,25 @@ pub(crate) fn scan_include_col(
     expr: *mut c_void,
 ) -> Result<(i32, u32), SiftError> {
     let base = strip_relabel(expr)?;
-    let vi = node_inspect(base)?;
-    if vi.i[1] != NT_VAR {
+    let vi = node_inspect(base);
+    if vi.tag != NT_VAR {
         return Ok((-1, 0));
     }
-    let varno = vi.i[2] as u32;
-    let varattno = vi.i[3] as i32;
-    let vartype = vi.u[0] as u32;
-    let varlevelsup = vi.i[4];
+    let varno = vi.kind as u32;
+    let varattno = vi.number as i32;
+    let vartype = vi.oid as u32;
+    let varlevelsup = vi.level;
     if varlevelsup != 0 || !attr_is_int_type(vartype) {
         return Ok((-1, 0));
     }
-    let idx = super::plan_ast::idx_info(ii)?;
-    let relid = idx.u[1] as u32;
+    let idx = super::plan_ast::idx_info(ii);
+    let relid = idx.relid as u32;
     if varno != relid {
         return Ok((-1, 0));
     }
-    let nkey = idx.i[2] as usize;
-    let ncols = idx.i[3] as usize;
-    let keys = unsafe { opt_slice(idx.p[1].cast::<i32>(), ncols) };
+    let nkey = idx.nkeys as usize;
+    let ncols = idx.columns as usize;
+    let keys = unsafe { opt_slice(idx.keys.cast::<i32>(), ncols) };
     let end = ncols.min(nkey + SIFT_ATTR_MAXCOLS);
     for (j, &k) in keys[nkey..end].iter().enumerate() {
         if k == varattno {
@@ -72,18 +71,12 @@ pub(crate) fn scan_include_col(
 }
 
 fn cmp_op(opno: u32, coltype: u32) -> Result<i32, SiftError> {
-    let r = pg_op(
-        20,
-        4,
-        pg_args([])
-            .ints([3])
-            .uints([u64::from(opno), u64::from(coltype)]),
-    )?;
-    if !r.b[0] {
+    let r = planner_ops::strategy(u64::from(opno), u64::from(coltype))?;
+    if !r.valid {
         return Ok(-1);
     }
-    let strat = r.i[2] as i32;
-    if strat == 0 && r.b[1] {
+    let strat = r.strategy as i32;
+    if strat == 0 && r.negated {
         return Ok(SIFT_AT_NE);
     }
     Ok(attr_op_from_btree_strat(strat))
@@ -107,18 +100,18 @@ fn add_test(
 
 fn attr_param_node(n: *mut c_void, coltype: u32, array: bool) -> Result<*mut c_void, SiftError> {
     let base = strip_relabel(n)?;
-    let pi = node_inspect(base)?;
-    if pi.i[1] != NT_PARAM {
+    let pi = node_inspect(base);
+    if pi.tag != NT_PARAM {
         return Ok(ptr::null_mut());
     }
-    if pi.i[2] != i64::from(pg_layout().param_extern)
-        && pi.i[2] != i64::from(pg_layout().param_exec)
+    if pi.kind != i64::from(pg_layout().param_extern)
+        && pi.kind != i64::from(pg_layout().param_exec)
     {
         return Ok(ptr::null_mut());
     }
-    let ptype = pi.u[0] as u32;
+    let ptype = pi.oid as u32;
     let t = if array {
-        pg_op(20, 4, pg_args([]).ints([4]).uints([u64::from(ptype)]))?.u[1] as u32
+        planner_ops::element_type(u64::from(ptype))? as u32
     } else {
         ptype
     };
@@ -135,8 +128,8 @@ fn qual_test(
     tests: &mut *mut c_void,
     params: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    let ci = node_inspect(clause)?;
-    match ci.i[1] {
+    let ci = node_inspect(clause);
+    match ci.tag {
         NT_VAR => {
             let (col, ty) = scan_include_col(ii, clause)?;
             if col >= 0 && ty == BOOLOID {
@@ -144,9 +137,9 @@ fn qual_test(
                 return Ok(true);
             }
         }
-        NT_BOOLEXPR if ci.i[2] == NOT_EXPR => {
-            let arg = list_nth(ci.p[1], 0)?;
-            if node_inspect(arg)?.i[1] == NT_VAR {
+        NT_BOOLEXPR if ci.kind == NOT_EXPR => {
+            let arg = list_nth(ci.child, 0);
+            if node_inspect(arg).tag == NT_VAR {
                 let (col, ty) = scan_include_col(ii, arg)?;
                 if col >= 0 && ty == BOOLOID {
                     *tests = add_test(*tests, col, SIFT_AT_EQ, 0, &[], -1)?;
@@ -155,12 +148,12 @@ fn qual_test(
             }
         }
         NT_NULLTEST => {
-            if ci.b[0] {
+            if ci.row_test {
                 return Ok(false);
             }
-            let (col, _) = scan_include_col(ii, ci.p[1])?;
+            let (col, _) = scan_include_col(ii, ci.child)?;
             if col >= 0 {
-                let op = if ci.i[2] == IS_NULL as i64 {
+                let op = if ci.kind == IS_NULL as i64 {
                     SIFT_AT_ISNULL
                 } else {
                     SIFT_AT_NOTNULL
@@ -169,10 +162,10 @@ fn qual_test(
                 return Ok(true);
             }
         }
-        NT_OPEXPR if list_len(ci.p[1])? == 2 => {
-            let l = list_nth(ci.p[1], 0)?;
-            let r = list_nth(ci.p[1], 1)?;
-            let opno = ci.u[0] as u32;
+        NT_OPEXPR if list_len(ci.child) == 2 => {
+            let l = list_nth(ci.child, 0);
+            let r = list_nth(ci.child, 1);
+            let opno = ci.oid as u32;
             let (col, ty, val, code) = {
                 let (lc, lt) = scan_include_col(ii, l)?;
                 if lc >= 0 {
@@ -189,18 +182,13 @@ fn qual_test(
             if code < 0 {
                 return Ok(false);
             }
-            let vi = node_inspect(val)?;
-            if vi.i[1] == NT_CONST {
-                let ctype = vi.u[0] as u32;
-                if vi.b[0] || !attr_type_compat(ty, ctype) {
+            let vi = node_inspect(val);
+            if vi.tag == NT_CONST {
+                let ctype = vi.oid as u32;
+                if vi.is_null || !attr_type_compat(ty, ctype) {
                     return Ok(false);
                 }
-                let dv = pg_op(
-                    20,
-                    4,
-                    pg_args([]).ints([5]).uints([u64::from(ctype), vi.u[1]]),
-                )?
-                .i[2];
+                let dv = planner_ops::attr_value(u64::from(ctype), vi.value)?;
                 *tests = add_test(*tests, col, code, dv, &[], -1)?;
                 return Ok(true);
             }
@@ -208,34 +196,34 @@ fn qual_test(
             if p.is_null() {
                 return Ok(false);
             }
-            let pidx = list_len(*params)? as i32;
+            let pidx = list_len(*params) as i32;
             *tests = add_test(*tests, col, code, 0, &[], pidx)?;
             *params = list_append(*params, copy_object(p)?)?;
             return Ok(true);
         }
-        NT_SAOP if list_len(ci.p[1])? == 2 => {
-            let (col, ty) = scan_include_col(ii, list_nth(ci.p[1], 0)?)?;
+        NT_SAOP if list_len(ci.child) == 2 => {
+            let (col, ty) = scan_include_col(ii, list_nth(ci.child, 0))?;
             if col < 0 {
                 return Ok(false);
             }
-            let op = attr_saop_op(ci.b[0], cmp_op(ci.u[0] as u32, ty)?);
+            let op = attr_saop_op(ci.use_or, cmp_op(ci.oid as u32, ty)?);
             if op < 0 {
                 return Ok(false);
             }
-            let rhs = list_nth(ci.p[1], 1)?;
-            let ri = node_inspect(rhs)?;
-            if ri.i[1] == NT_CONST {
-                if ri.b[0] {
+            let rhs = list_nth(ci.child, 1);
+            let ri = node_inspect(rhs);
+            if ri.tag == NT_CONST {
+                if ri.is_null {
                     return Ok(false);
                 }
-                let elem_ty = pg_op(20, 4, pg_args([]).ints([4]).uints([ri.u[0]]))?.u[1] as u32;
+                let elem_ty = planner_ops::element_type(ri.oid)? as u32;
                 if !attr_type_compat(ty, elem_ty) {
                     return Ok(false);
                 }
-                let arr = pg_op(20, 4, pg_args([]).ints([6]).uints([ri.u[1]]))?;
-                let m = arr.i[2] as i32;
-                let set_ptr = arr.p[0].cast::<i64>();
-                let any_null = arr.b[0];
+                let arr = planner_ops::attr_set(ri.value)?;
+                let m = arr.count as i32;
+                let set_ptr = arr.values.cast::<i64>();
+                let any_null = arr.has_null;
                 if m < 0 {
                     return Ok(false);
                 }
@@ -259,7 +247,7 @@ fn qual_test(
             if p.is_null() {
                 return Ok(false);
             }
-            let pidx = list_len(*params)? as i32;
+            let pidx = list_len(*params) as i32;
             *tests = add_test(*tests, col, op, 0, &[], pidx)?;
             *params = list_append(*params, copy_object(p)?)?;
             return Ok(true);
@@ -275,20 +263,20 @@ pub(crate) fn scan_attr_tests(
     ii: *mut c_void,
     residual: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void, f64, bool), SiftError> {
-    let idx = super::plan_ast::idx_info(ii)?;
-    if idx.i[3] <= idx.i[2] {
+    let idx = super::plan_ast::idx_info(ii);
+    if idx.columns <= idx.nkeys {
         return Ok((ptr::null_mut(), ptr::null_mut(), 1.0, false));
     }
     let mut tests = ptr::null_mut();
     let mut params = ptr::null_mut();
     let mut tested = ptr::null_mut();
-    let nres = list_len(residual)?;
+    let nres = list_len(residual);
     for i in 0..nres {
-        let rinfo = list_nth(residual, i)?;
-        let clause = node_inspect(rinfo)?.p[1];
+        let rinfo = list_nth(residual, i);
+        let clause = node_inspect(rinfo).child;
         let before = tests;
-        let pbefore = list_len(params)?;
-        let volatile = pg_op(20, 4, pg_args([clause]).ints([7]))?.b[0];
+        let pbefore = list_len(params);
+        let volatile = planner_ops::volatile(clause)?;
         if volatile || !qual_test(ii, clause, &mut tests, &mut params)? {
             tests = before;
             params = list_truncate(params, pbefore)?;
@@ -296,18 +284,13 @@ pub(crate) fn scan_attr_tests(
             tested = list_append(tested, rinfo)?;
         }
     }
-    let relid = super::plan_ast::rel_info(rel, 0)?.u[0] as u32;
+    let relid = host::rel_info(rel).relid as u32;
     let sel = if !tested.is_null() {
-        pg_op(
-            21,
-            2,
-            pg_args([root, tested]).ints([0]).uints([u64::from(relid)]),
-        )?
-        .f[0]
+        planner_ops::selectivity(root, tested, u64::from(relid))?
     } else {
         1.0
     };
-    let all = !tested.is_null() && list_len(tested)? == nres;
+    let all = !tested.is_null() && list_len(tested) == nres;
     Ok((tests, params, sel, all))
 }
 
@@ -326,51 +309,51 @@ fn add_semi(
     if col < 0 || key_side.is_null() || cmp_op(opno, ty)? != SIFT_AT_EQ {
         return Ok(false);
     }
-    let kv = node_inspect(key_side)?;
-    if kv.i[1] != NT_VAR {
+    let kv = node_inspect(key_side);
+    if kv.tag != NT_VAR {
         return Ok(false);
     }
-    let kvarno = kv.i[2] as u32;
-    let kvarattno = kv.i[3];
-    let kvartype = kv.u[0] as u32;
-    if kv.i[4] != 0
+    let kvarno = kv.kind as u32;
+    let kvarattno = kv.number;
+    let kvartype = kv.oid as u32;
+    if kv.level != 0
         || kvarno == relid
         || !attr_type_compat(ty, kvartype)
         || bms_is_member(kvarno as i32, *rels)?
     {
         return Ok(false);
     }
-    let dim_info = pg_op(21, 1, pg_args([root]).ints([3]).uints([u64::from(kvarno)]))?;
-    if dim_info.p[1].is_null()
-        || dim_info.i[2] != i64::from(pg_layout().relopt_baserel)
-        || dim_info.i[3] != i64::from(pg_layout().rte_relation)
-        || dim_info.b[0]
-        || dim_info.i[4] != i64::from(RELKIND_RELATION)
-        || dim_info.p[2].is_null()
+    let dim_info = host::range_info(root, u64::from(kvarno));
+    if dim_info.rel.is_null()
+        || dim_info.kind != i64::from(pg_layout().relopt_baserel)
+        || dim_info.rtekind != i64::from(pg_layout().rte_relation)
+        || dim_info.inherit
+        || dim_info.relkind != i64::from(RELKIND_RELATION)
+        || dim_info.restricts.is_null()
     {
         return Ok(false);
     }
-    let max_set = dim_info.i[5];
-    if !attr_semi_worthwhile(dim_info.f[0], dim_info.u[2] as u32, max_set, PG_BLCKSZ) {
+    let max_set = dim_info.max_set;
+    if !attr_semi_worthwhile(dim_info.tuples, dim_info.pages as u32, max_set, PG_BLCKSZ) {
         return Ok(false);
     }
     let mut quals = ptr::null_mut();
-    let nri = list_len(dim_info.p[2])?;
+    let nri = list_len(dim_info.restricts);
     for i in 0..nri {
-        let ri = list_nth(dim_info.p[2], i)?;
-        let clause = node_inspect(ri)?.p[1];
-        let bad = pg_op(20, 4, pg_args([clause]).ints([8]))?.b[0];
+        let ri = list_nth(dim_info.restricts, i);
+        let clause = node_inspect(ri).child;
+        let bad = host::semi_bad(clause)?;
         if bad || !rinfo_pushable(ri)? {
             return Ok(false);
         }
         quals = list_append(quals, copy_object(clause)?)?;
     }
-    *semi = list_append(*semi, make_oid_const(dim_info.u[1] as u32)?)?;
+    *semi = list_append(*semi, make_oid_const(dim_info.oid as u32)?)?;
     *semi = list_append(*semi, make_int8_const(i64::from(col))?)?;
     *semi = list_append(*semi, make_int8_const(kvarattno)?)?;
     *semi = list_append(*semi, quals)?;
     *rels = bms_add_member(*rels, kvarno as i32)?;
-    *sel *= (dim_info.f[1] / dim_info.f[0]).min(1.0);
+    *sel *= (dim_info.rows / dim_info.tuples).min(1.0);
     Ok(true)
 }
 
@@ -382,13 +365,13 @@ fn semi_var_pair(
 ) -> Result<Option<(*mut c_void, *mut c_void, bool)>, SiftError> {
     let a = strip_implicit(a)?;
     let b = strip_implicit(b)?;
-    let va = node_inspect(a)?;
-    let vb = node_inspect(b)?;
-    if va.i[1] != NT_VAR || vb.i[1] != NT_VAR || !va.p[1].is_null() || !vb.p[1].is_null() {
+    let va = node_inspect(a);
+    let vb = node_inspect(b);
+    if va.tag != NT_VAR || vb.tag != NT_VAR || !va.child.is_null() || !vb.child.is_null() {
         return Ok(None);
     }
-    let ano = va.i[2] as u32;
-    let bno = vb.i[2] as u32;
+    let ano = va.kind as u32;
+    let bno = vb.kind as u32;
     if ano == relid && (dim_relid == 0 || bno == dim_relid) && bno != relid {
         return Ok(Some((a, b, false)));
     }
@@ -399,26 +382,22 @@ fn semi_var_pair(
 }
 
 fn semi_pair_safe(root: *mut c_void, relid: u32, dim_relid: u32) -> Result<bool, SiftError> {
-    let join_info = root_info(root)?.p[2];
-    let n = list_len(join_info)?;
+    let join_info = root_info(root).joins;
+    let n = list_len(join_info);
     for i in 0..n {
-        let sj = pg_op(
-            21,
-            1,
-            pg_args([list_nth(join_info, i).unwrap_or(ptr::null_mut())]).ints([4]),
-        )?;
-        let dim_only =
-            bms_is_singleton(sj.p[3])? && bms_singleton_member(sj.p[3])? as u32 == dim_relid;
+        let sj = host::join_info(list_nth(join_info, i));
+        let dim_only = bms_is_singleton(sj.min_right)?
+            && bms_singleton_member(sj.min_right)? as u32 == dim_relid;
         let ok = attr_semi_sj_safe(
-            sj.i[2] as i32,
-            bms_is_member(relid as i32, sj.p[1])?,
-            bms_is_member(relid as i32, sj.p[2])?,
-            bms_is_member(relid as i32, sj.p[3])?,
-            bms_is_member(relid as i32, sj.p[4])?,
-            bms_is_member(dim_relid as i32, sj.p[1])?,
-            bms_is_member(dim_relid as i32, sj.p[2])?,
-            bms_is_member(dim_relid as i32, sj.p[3])?,
-            bms_is_member(dim_relid as i32, sj.p[4])?,
+            sj.kind as i32,
+            bms_is_member(relid as i32, sj.min_left)?,
+            bms_is_member(relid as i32, sj.left)?,
+            bms_is_member(relid as i32, sj.min_right)?,
+            bms_is_member(relid as i32, sj.right)?,
+            bms_is_member(dim_relid as i32, sj.min_left)?,
+            bms_is_member(dim_relid as i32, sj.left)?,
+            bms_is_member(dim_relid as i32, sj.min_right)?,
+            bms_is_member(dim_relid as i32, sj.right)?,
             dim_only,
         );
         if !ok {
@@ -433,95 +412,79 @@ pub(crate) fn scan_semi_tests(
     rel: *mut c_void,
     ii: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void, f64), SiftError> {
-    let ri = super::plan_ast::root_info(root)?;
-    if bms_is_singleton(ri.p[1])? {
+    let ri = super::plan_ast::root_info(root);
+    if bms_is_singleton(ri.baserels)? {
         return Ok((ptr::null_mut(), ptr::null_mut(), 1.0));
     }
-    let rel_info = super::plan_ast::rel_info(rel, 0)?;
-    let relid = rel_info.u[0] as u32;
+    let rel_info = host::rel_info(rel);
+    let relid = rel_info.relid as u32;
     let mut semi = ptr::null_mut();
     let mut rels = ptr::null_mut();
     let mut sel = 1.0f64;
     let mut idx = -1i32;
     loop {
-        idx = bms_next_member(rel_info.p[4], idx)?;
+        idx = bms_next_member(rel_info.eclasses, idx)?;
         if idx < 0 {
             break;
         }
-        let ec = list_nth(ri.p[3], idx as usize)?;
-        let eci = pg_op(21, 1, pg_args([ec]).ints([5]))?;
-        if eci.b[0] || eci.b[1] || list_len(eci.p[1])? != 2 {
+        let ec = list_nth(ri.classes, idx as usize);
+        let eci = host::class_info(ec);
+        if eci.has_const || eci.broken || list_len(eci.members) != 2 {
             continue;
         }
-        let em1 = pg_op(
-            21,
-            1,
-            pg_args([list_nth(eci.p[1], 0).unwrap_or(ptr::null_mut())]).ints([6]),
-        )?;
-        let em2 = pg_op(
-            21,
-            1,
-            pg_args([list_nth(eci.p[1], 1).unwrap_or(ptr::null_mut())]).ints([6]),
-        )?;
-        if em1.b[0] || em2.b[0] {
+        let em1 = host::member_info(list_nth(eci.members, 0));
+        let em2 = host::member_info(list_nth(eci.members, 1));
+        if em1.child || em2.child {
             continue;
         }
-        let Some((mine, other, _)) = semi_var_pair(em1.p[1], em2.p[1], relid, 0)? else {
+        let Some((mine, other, _)) = semi_var_pair(em1.expr, em2.expr, relid, 0)? else {
             continue;
         };
-        let ovar = node_inspect(other)?;
-        let mvar = node_inspect(mine)?;
-        if !semi_pair_safe(root, relid, ovar.i[2] as u32)? {
+        let ovar = node_inspect(other);
+        let mvar = node_inspect(mine);
+        if !semi_pair_safe(root, relid, ovar.kind as u32)? {
             continue;
         }
-        let opfam = list_nth_oid(eci.p[2], 0)?;
-        let opno = pg_op(
-            20,
-            4,
-            pg_args([]).ints([9, i64::from(BTEQUAL_STRAT)]).uints([
-                u64::from(opfam),
-                mvar.u[0],
-                ovar.u[0],
-            ]),
-        )?
-        .u[3] as u32;
+        let opfam = list_nth_oid(eci.families, 0);
+        let opno = planner_ops::family_member(
+            u64::from(opfam),
+            mvar.oid,
+            ovar.oid,
+            i64::from(BTEQUAL_STRAT),
+        )? as u32;
         if opno != 0 {
-            let _ = add_semi(
+            add_semi(
                 root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel,
             )?;
         }
     }
-    let nj = list_len(ri.p[2])?;
+    let nj = list_len(ri.joins);
     for i in 0..nj {
-        let sj = pg_op(
-            21,
-            1,
-            pg_args([list_nth(ri.p[2], i).unwrap_or(ptr::null_mut())]).ints([4]),
-        )?;
-        if sj.i[2] != i64::from(pg_layout().join_semi)
-            || !bms_is_singleton(sj.p[3])?
-            || !bms_is_member(relid as i32, sj.p[1])?
+        let sj = host::join_info(list_nth(ri.joins, i));
+        if sj.kind != i64::from(pg_layout().join_semi)
+            || !bms_is_singleton(sj.min_right)?
+            || !bms_is_member(relid as i32, sj.min_left)?
         {
             continue;
         }
-        let dim_relid = bms_singleton_member(sj.p[3])? as u32;
+        let dim_relid = bms_singleton_member(sj.min_right)? as u32;
         if !semi_pair_safe(root, relid, dim_relid)? {
             continue;
         }
-        let nji = list_len(rel_info.p[3])?;
+        let nji = list_len(rel_info.joins);
         for j in 0..nji {
-            let rinfo = list_nth(rel_info.p[3], j)?;
-            let rni = node_inspect(rinfo)?;
-            if rni.p[2].is_null() {
+            let rinfo = list_nth(rel_info.joins, j);
+            let rni = node_inspect(rinfo);
+            if rni.detail.is_null() {
                 continue;
             }
-            let op = node_inspect(rni.p[1])?;
-            if op.i[1] != NT_OPEXPR || list_len(op.p[1])? != 2 {
+            let op = node_inspect(rni.child);
+            if op.tag != NT_OPEXPR || list_len(op.child) != 2 {
                 continue;
             }
             let Some((mine, other, swapped)) = semi_var_pair(
-                list_nth(op.p[1], 0)?,
-                list_nth(op.p[1], 1)?,
+                list_nth(op.child, 0),
+                list_nth(op.child, 1),
                 relid,
                 dim_relid,
             )?
@@ -529,24 +492,20 @@ pub(crate) fn scan_semi_tests(
                 continue;
             };
             let opno = if swapped {
-                pg_op(20, 4, pg_args([]).ints([10]).uints([op.u[0]]))?.u[1] as u32
+                planner_ops::commutator(op.oid)? as u32
             } else {
-                op.u[0] as u32
+                op.oid as u32
             };
-            let mvar = node_inspect(mine)?;
-            let ovar = node_inspect(other)?;
-            let eq_opno = pg_op(
-                20,
-                4,
-                pg_args([]).ints([9, i64::from(BTEQUAL_STRAT)]).uints([
-                    u64::from(list_nth_oid(rni.p[2], 0).unwrap_or(0)),
-                    mvar.u[0],
-                    ovar.u[0],
-                ]),
-            )?
-            .u[3] as u32;
+            let mvar = node_inspect(mine);
+            let ovar = node_inspect(other);
+            let eq_opno = planner_ops::family_member(
+                u64::from(list_nth_oid(rni.detail, 0)),
+                mvar.oid,
+                ovar.oid,
+                i64::from(BTEQUAL_STRAT),
+            )? as u32;
             if opno != 0 && opno == eq_opno {
-                let _ = add_semi(
+                add_semi(
                     root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel,
                 )?;
             }
@@ -561,40 +520,40 @@ pub(crate) fn filter_bitmap_path(
     root: *mut c_void,
     rel: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let g = planner_globals()?;
+    let g = planner_globals();
     if g.filter_pushdown == SIFT_PUSHDOWN_OFF || !g.enable_bitmapscan {
         return Ok(ptr::null_mut());
     }
-    let rel_info = super::plan_ast::rel_info(rel, 0)?;
-    if !rel_info.p[6].is_null() {
+    let rel_info = host::rel_info(rel);
+    if !rel_info.lateral.is_null() {
         return Ok(ptr::null_mut());
     }
     let cat = super::plan_ast::catalog_oids()?;
     let mut usable = ptr::null_mut();
-    let ni = list_len(rel_info.p[2])?;
+    let ni = list_len(rel_info.indexes);
     for i in 0..ni {
-        let ii = list_nth(rel_info.p[2], i)?;
-        let info = super::plan_ast::idx_info(ii)?;
-        if info.u[2] as u32 != cat.am && info.b[1] {
+        let ii = list_nth(rel_info.indexes, i);
+        let info = super::plan_ast::idx_info(ii);
+        if info.am as u32 != cat.am && info.bitmap {
             usable = list_append(usable, ii)?;
         }
     }
     if usable.is_null() {
         return Ok(ptr::null_mut());
     }
-    let paths = pg_op(21, 2, pg_args([root, rel, usable]).ints([1]))?.p[3];
+    let paths = host::index_paths(root, rel, usable)?;
     let mut best: *mut c_void = ptr::null_mut();
     let mut best_cost = f64::INFINITY;
-    let np = list_len(paths)?;
+    let np = list_len(paths);
     for i in 0..np {
-        let p = list_nth(paths, i)?;
-        let pi = node_inspect(p)?;
-        if pi.i[1] == NT_BITMAPHEAPPATH
-            && pi.p[2].is_null()
-            && (best.is_null() || pi.f[1] < best_cost)
+        let p = list_nth(paths, i);
+        let pi = node_inspect(p);
+        if pi.tag == NT_BITMAPHEAPPATH
+            && pi.detail.is_null()
+            && (best.is_null() || pi.startup < best_cost)
         {
             best = p;
-            best_cost = pi.f[1];
+            best_cost = pi.startup;
         }
     }
     Ok(best)
@@ -605,7 +564,7 @@ fn index_correlation(
     rel: *mut c_void,
     ii: *mut c_void,
 ) -> Result<f64, SiftError> {
-    Ok(pg_op(21, 2, pg_args([root, rel, ii]).ints([2]))?.f[0])
+    Ok(hook_dispatch::index_correlation(root, rel, ii)?)
 }
 
 fn qual_span(
@@ -614,35 +573,35 @@ fn qual_span(
     ii: *mut c_void,
     qual: *mut c_void,
 ) -> Result<PushdownSpan, SiftError> {
-    let qb = pg_op(21, 2, pg_args([ii, qual]).ints([3]))?;
-    if !qb.b[0] {
+    let qb = hook_dispatch::qual_range(ii, qual)?;
+    if !qb.valid {
         return Ok(WHOLE_HEAP);
     }
-    let strat = qb.i[2] as i32;
-    let valtype = qb.u[0] as u32;
-    let min_v = qb.u[1];
-    let max_v = qb.u[2];
+    let strat = qb.strategy as i32;
+    let valtype = qb.datatype as u32;
+    let min_v = qb.min;
+    let max_v = qb.max;
     let mut span = WHOLE_HEAP;
     if strat == BTEQUAL_STRAT || strat == BTGREATER_STRAT || strat == BTGREATEREQUAL_STRAT {
-        span.lo = pg_op(
-            21,
-            2,
-            pg_args([root, rel, ii])
-                .ints([4, i64::from(BTLESS_STRAT)])
-                .uints([u64::from(valtype), min_v]),
-        )?
-        .f[0];
+        span.lo = planner_costs::opclause_sel(
+            root,
+            rel,
+            ii,
+            u64::from(valtype),
+            min_v,
+            i64::from(BTLESS_STRAT),
+        )?;
     }
     if strat == BTEQUAL_STRAT || strat == BTLESS_STRAT || strat == BTLESSEQUAL_STRAT {
         span.hi = 1.0
-            - pg_op(
-                21,
-                2,
-                pg_args([root, rel, ii])
-                    .ints([4, i64::from(BTGREATER_STRAT)])
-                    .uints([u64::from(valtype), max_v]),
-            )?
-            .f[0];
+            - planner_costs::opclause_sel(
+                root,
+                rel,
+                ii,
+                u64::from(valtype),
+                max_v,
+                i64::from(BTGREATER_STRAT),
+            )?;
     }
     Ok(span)
 }
@@ -652,46 +611,44 @@ fn path_span(
     rel: *mut c_void,
     path: *mut c_void,
 ) -> Result<PushdownSpan, SiftError> {
-    let pi = node_inspect(path)?;
-    match pi.i[1] {
+    let pi = node_inspect(path);
+    match pi.tag {
         NT_BITMAPANDPATH => {
             let mut span = WHOLE_HEAP;
-            let n = list_len(pi.p[1])?;
+            let n = list_len(pi.child);
             for i in 0..n {
-                span = span_intersect(span, path_span(root, rel, list_nth(pi.p[1], i)?)?);
+                span = span_intersect(span, path_span(root, rel, list_nth(pi.child, i))?);
             }
             Ok(span)
         }
         NT_BITMAPORPATH => {
             let mut span = PushdownSpan { lo: 1.0, hi: 0.0 };
-            let n = list_len(pi.p[1])?;
+            let n = list_len(pi.child);
             for i in 0..n {
-                span = span_union(span, path_span(root, rel, list_nth(pi.p[1], i)?)?);
+                span = span_union(span, path_span(root, rel, list_nth(pi.child, i))?);
             }
             Ok(span)
         }
         NT_INDEXPATH => {
-            let ii = pi.p[1];
-            let idx = super::plan_ast::idx_info(ii)?;
-            let key0 = if idx.i[3] > 0 {
-                unsafe { *idx.p[1].cast::<i32>() }
+            let ii = pi.child;
+            let idx = super::plan_ast::idx_info(ii);
+            let key0 = if idx.columns > 0 {
+                unsafe { *idx.keys.cast::<i32>() }
             } else {
                 0
             };
-            if idx.u[2] as u32 != BTREE_AM_OID || key0 == 0 {
+            if idx.am as u32 != BTREE_AM_OID || key0 == 0 {
                 return Ok(WHOLE_HEAP);
             }
             let rho = index_correlation(root, rel, ii)?;
             let mut span = WHOLE_HEAP;
-            let nic = list_len(pi.p[2])?;
+            let nic = list_len(pi.detail);
             for i in 0..nic {
-                let ic = super::plan_ast::index_clause_info(
-                    list_nth(pi.p[2], i).unwrap_or(ptr::null_mut()),
-                )?;
-                if ic.i[2] == 0 {
-                    let nq = list_len(ic.p[1])?;
+                let ic = super::plan_ast::index_clause_info(list_nth(pi.detail, i));
+                if ic.column == 0 {
+                    let nq = list_len(ic.quals);
                     for j in 0..nq {
-                        let clause = node_inspect(list_nth(ic.p[1], j)?)?.p[1];
+                        let clause = node_inspect(list_nth(ic.quals, j)).child;
                         span = span_intersect(span, qual_span(root, rel, ii, clause)?);
                     }
                 }
@@ -707,43 +664,38 @@ fn saop_saving_calc(
     rel: *mut c_void,
     path: *mut c_void,
 ) -> Result<f64, SiftError> {
-    let pi = node_inspect(path)?;
-    if pi.i[1] == NT_BITMAPANDPATH || pi.i[1] == NT_BITMAPORPATH {
+    let pi = node_inspect(path);
+    if pi.tag == NT_BITMAPANDPATH || pi.tag == NT_BITMAPORPATH {
         let mut sum = 0.0;
-        let n = list_len(pi.p[1])?;
+        let n = list_len(pi.child);
         for i in 0..n {
-            sum += saop_saving_calc(root, rel, list_nth(pi.p[1], i)?)?;
+            sum += saop_saving_calc(root, rel, list_nth(pi.child, i))?;
         }
         return Ok(sum);
     }
-    if pi.i[1] != NT_INDEXPATH {
+    if pi.tag != NT_INDEXPATH {
         return Ok(0.0);
     }
-    let ii = pi.p[1];
-    let idx = super::plan_ast::idx_info(ii)?;
-    if idx.u[2] as u32 != BTREE_AM_OID {
+    let ii = pi.child;
+    let idx = super::plan_ast::idx_info(ii);
+    if idx.am as u32 != BTREE_AM_OID {
         return Ok(0.0);
     }
-    let key0 = if idx.i[3] > 0 {
-        unsafe { *idx.p[1].cast::<i32>() }
+    let key0 = if idx.columns > 0 {
+        unsafe { *idx.keys.cast::<i32>() }
     } else {
         0
     };
     let mut scans = 1.0f64;
     let mut range = 1.0f64;
-    for i in 0..list_len(pi.p[2])? {
-        let ic = index_clause_info(list_nth(pi.p[2], i)?)?;
-        for j in 0..list_len(ic.p[1])? {
-            let clause = node_inspect(list_nth(ic.p[1], j)?)?.p[1];
-            let ci = node_inspect(clause)?;
-            if ci.i[1] == NT_SAOP {
-                scans *= pg_op(
-                    21,
-                    2,
-                    pg_args([root, list_nth(ci.p[1], 1).unwrap_or(ptr::null_mut())]).ints([5]),
-                )?
-                .f[0];
-                if ic.i[2] == 0 && key0 != 0 {
+    for i in 0..list_len(pi.detail) {
+        let ic = index_clause_info(list_nth(pi.detail, i));
+        for j in 0..list_len(ic.quals) {
+            let clause = node_inspect(list_nth(ic.quals, j)).child;
+            let ci = node_inspect(clause);
+            if ci.tag == NT_SAOP {
+                scans *= planner_ops::array_length(root, list_nth(ci.child, 1))?;
+                if ic.column == 0 && key0 != 0 {
                     let vals = qual_span(root, rel, ii, clause)?;
                     range = range.min((vals.hi - vals.lo).max(0.0));
                 }
@@ -753,14 +705,14 @@ fn saop_saving_calc(
     if scans <= 1.0 {
         return Ok(0.0);
     }
-    let est = pg_op(21, 2, pg_args([root, path]).ints([6]))?;
-    let g = planner_globals()?;
-    let descents = rs_saop_descents(idx.u[3] as f64, range, scans);
-    let dcost = btree_descent_cost(idx.f[0], idx.i[4] as i32, g.cpu_operator_cost);
+    let est = host::index_cost(root, path)?;
+    let g = planner_globals();
+    let descents = rs_saop_descents(idx.pages as f64, range, scans);
+    let dcost = btree_descent_cost(idx.tuples, idx.height as i32, g.cpu_operator_cost);
     Ok(rs_saop_saving(
-        pi.f[0],
-        est.f[0],
-        est.f[1],
+        pi.rows,
+        est.total,
+        est.pages,
         descents,
         dcost,
         g.random_page_cost,
@@ -781,22 +733,22 @@ pub(crate) fn filter_estimate(
     rel: *mut c_void,
     bp: *mut c_void,
 ) -> Result<FilterEst, SiftError> {
-    let bm = pg_op(21, 2, pg_args([root, rel, bp]).ints([7]))?;
-    let bitmapqual = bm.p[3];
-    let pages = bm.f[0];
-    let mut index_cost = bm.f[1];
-    let bitmap_sel = bm.f[2];
-    let tuples = bm.f[3];
-    let rel_tuples = bm.u[0] as f64;
-    let rel_pages = bm.u[1] as f64;
-    let maxentries = bm.u[2] as f64;
+    let bm = hook_dispatch::bitmap_cost(root, rel, bp)?;
+    let bitmapqual = bm.qual;
+    let pages = bm.pages;
+    let mut index_cost = bm.cost;
+    let bitmap_sel = bm.selectivity;
+    let tuples = bm.rows;
+    let rel_tuples = bm.tuples as f64;
+    let rel_pages = bm.rel_pages as f64;
+    let maxentries = bm.entries as f64;
     index_cost -= saop_saving_calc(root, rel, bitmapqual)?;
-    let corr = if node_inspect(bitmapqual)?.i[1] == NT_INDEXPATH {
-        index_correlation(root, rel, node_inspect(bitmapqual)?.p[1])?
+    let corr = if node_inspect(bitmapqual).tag == NT_INDEXPATH {
+        index_correlation(root, rel, node_inspect(bitmapqual).child)?
     } else {
         0.0
     };
-    let g = planner_globals()?;
+    let g = planner_globals();
     let span = path_span(root, rel, bitmapqual)?;
     let (sel, cost, start, sp) = filter_estimate_finish(
         tuples,
@@ -819,40 +771,18 @@ pub(crate) fn filter_estimate(
 }
 
 pub(crate) fn filter_plan_deps(root: *mut c_void, bitmap: *mut c_void) -> Result<(), SiftError> {
-    let bi = node_inspect(bitmap)?;
-    match bi.i[1] {
+    let bi = node_inspect(bitmap);
+    match bi.tag {
         NT_BITMAPINDEXSCAN => {
-            let _ = pg_op(21, 2, pg_args([root]).ints([8]).uints([bi.u[0]]))?;
+            host::depend_on(root, bi.oid)?;
         }
         NT_BITMAPAND | NT_BITMAPOR => {
-            let n = list_len(bi.p[1])?;
+            let n = list_len(bi.child);
             for i in 0..n {
-                filter_plan_deps(root, list_nth(bi.p[1], i)?)?;
+                filter_plan_deps(root, list_nth(bi.child, i))?;
             }
         }
         _ => {}
-    }
-    Ok(())
-}
-
-pub(crate) fn dispatch_entry(id: i32, c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    match id {
-        70 => {
-            c.p[2] = filter_bitmap_path(c.p[0], c.p[1])?;
-        }
-        71 => {
-            let est = filter_estimate(c.p[0], c.p[1], c.p[2])?;
-            c.f[0] = est.cost;
-            c.f[1] = est.sel;
-            c.f[2] = est.start;
-            c.f[3] = est.span;
-        }
-        72 => filter_plan_deps(c.p[0], c.p[1])?,
-        _ => {
-            return Err(SiftError::Invariant {
-                msg: format!("unknown plan_attr entry id {id}"),
-            });
-        }
     }
     Ok(())
 }

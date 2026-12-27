@@ -11,7 +11,7 @@ use crate::c_host::sift_host_limit_get;
 use crate::dict_driver::{
     RsDictIter, RsDictReader, RsDictWriter, RsTermMatcher, SiftDictReadOps, SiftDictWriteOps,
     sift_rs_di_drop, sift_rs_dr_drop, sift_rs_dw_add, sift_rs_dw_drop, sift_rs_dw_finish,
-    sift_rs_dw_new, sift_rs_dw_nslots, sift_rs_dw_nterms, sift_rs_tm_drop,
+    sift_rs_dw_new, sift_rs_dw_nterms, sift_rs_tm_drop,
 };
 use crate::fst_api::{
     CSiftFstBuilder, CSiftFstHeader, fst_builder_add_status, sift_fst_builder_abort,
@@ -294,15 +294,6 @@ pub(crate) unsafe fn dict_add_status(
     }
 }
 
-/// Returns count of non-inline slots written so far (`sift_dict_writer_nslots`).
-///
-/// # Safety
-/// `w` must be valid.
-pub(crate) unsafe fn sift_dict_writer_nslots(w: *const CSiftDictWriter) -> u32 {
-    // SAFETY: `w` and `(*w).rs` are valid.
-    unsafe { sift_rs_dw_nslots((*w).rs) }
-}
-
 /// Disables internal FST builder when an external FST spool will be adopted (`sift_dict_writer_external_fst`).
 ///
 /// # Safety
@@ -346,6 +337,7 @@ pub(crate) unsafe fn sift_dict_writer_adopt_fst(
 pub(crate) unsafe fn dict_writer_finish_status(
     w: *mut CSiftDictWriter,
     hdr: *mut CSiftSegHeaderData,
+    nslots: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nterms: u64 = 0;
@@ -361,6 +353,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
             &DW_OPS,
             dict_block_bytes_limit(),
             &mut nterms,
+            nslots,
             &mut dict_len,
             &mut idx_len,
             &mut root_ptr,

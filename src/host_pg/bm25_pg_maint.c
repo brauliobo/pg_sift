@@ -49,13 +49,6 @@
 #include "core/sql/sql.h"
 #include "core/subxact.h"
 
-typedef struct Bm25PgCall {
-	void *p[8];
-	int64 i[8];
-	uint64 u[8];
-	double f[4];
-	bool b[4];
-} Bm25PgCall;
 typedef struct Bm25VerifyWrap {
 	Relation index;
 	SiftDirSnapshot *snap;
@@ -71,9 +64,13 @@ typedef struct FailureNoteCb {
 	TimestampTz next_retry;
 } FailureNoteCb;
 
-extern SiftStatus sift_rs_bm25_pg_entry(int32 id, Bm25PgCall *c, SiftErrBuf *err);
+extern void bm25_stamp_failure(uint32 *flags, uint32 *total);
+extern void bm25_flush_stages(void);
+extern void bm25_stage_subxact(bool commit, bool aborting, uint32 mine, uint32 parent);
+extern int32 bm25_run_step(Relation index, bool propagate, StepFn fn, const void *arg, ErrorData **rethrow);
+extern void bm25_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
+extern void bm25_join_paths(PlannerInfo *root, RelOptInfo *join, RelOptInfo *outer, RelOptInfo *inner, JoinType kind, JoinPathExtraData *extra);
 extern SiftStatus sift_rs_bm25_sql_entry(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err);
-extern SiftStatus sift_bm25_pg_op(int32 op, Bm25PgCall *c, SiftErrBuf *err);
 extern void sift_rs_bm25_merge_worker(dsm_segment *seg, shm_toc *toc);
 extern void sift_rs_bm25_upper_paths(PlannerInfo *r, int st, RelOptInfo *in, RelOptInfo *out, void *ex, int qlevel, bool is_base_rel);
 extern void sift_rs_bm25_score_planner_prep(Query *parse, bool enable_scan, bool has_am);
@@ -119,7 +116,6 @@ static create_upper_paths_hook_type prev_upper_hook;
 static planner_hook_type prev_planner_hook;
 
 extern void bm25_pg_start_xact_cmd(void);
-static void pg_b_call(int32 id, Bm25PgCall *c) { SIFT_RS_CALL(NULL, sift_rs_bm25_pg_entry(id, c, &_sift_eb)); }
 void bm25_pg_start_xact_cmd(void) {
 	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
@@ -150,13 +146,9 @@ static void wbuf_dsm_init_cb(SIFT_DSM_INIT_ARGS) { bm25_wbuf_dsm_init_cb((void *
 static void run_step_tramp(void *arg) { ((StepFn) ((void **) arg)[2]) (((void **) arg)[0], ((void **) arg)[1], ((void **) arg)[3]); }
 static bool stamp_failure_tramp(SiftMetaPageData *meta, void *arg) {
 	FailureNoteCb *fn = arg;
-	Bm25PgCall c = {.p = {(void *) fn->err->message}, .i = {0, GetCurrentTimestamp(), fn->err->sqlerrcode, meta->maint_failed_at, meta->maint_requested_at}, .u = {meta->flags, meta->failures_total}, .b = {fn->p0_drain}};
-	pg_b_call(46, &c);
-	meta->flags = (uint32) c.u[1];
-	meta->failures_total = c.u[2];
-	meta->maint_failed_at = c.i[1];
-	meta->maint_requested_at = c.i[2];
-	meta->maint_errcode = (int32) c.i[3];
+	bm25_stamp_failure(&meta->flags, &meta->failures_total);
+	meta->maint_failed_at = GetCurrentTimestamp();
+	meta->maint_errcode = fn->err->sqlerrcode;
 	strlcpy(meta->maint_errmsg, fn->err->message ? fn->err->message : "", sizeof(meta->maint_errmsg));
 	fn->next_retry = meta->maint_requested_at + sift_maint_kind_backoff_ms(meta, fn->p0_drain) * INT64CONST(1000);
 	return true;
@@ -198,650 +190,627 @@ static Node *returning_mut_cb(Node *node, void **rs) {
 		return r;
 	return expression_tree_mutator(node, returning_mut_cb, rs);
 }
-static Bm25PgCall plan_node_info(Node *n) {
+#define BM25_TRY(name, args) \
+ extern SiftStatus name args; \
+ SiftStatus name args { SiftStatus status; SIFT_HOST_TRY(err, status)
+#define BM25_END SIFT_HOST_CATCH(); return status; }
+#define BM25_LEAF(type, name, args) extern type name args; type name args
+typedef struct { void *child; void *detail; void *extra; void *lists; void *right; int64 tag; int64 kind; int64 number; int64 level; uint64 oid; uint64 value; uint64 collation; bool is_null; bool float_cast; bool row_test; bool use_or; bool simple_agg; bool junk; bool parallel_safe; bool constant_qual; bool parallel_aware; bool count_all; bool count_any; double rows; double startup; double total; } NodeInfo;
+BM25_LEAF(NodeInfo, bm25_pg_node_info, (Node *n)) {
+	if (!n) return (NodeInfo) {0};
 	switch (nodeTag(n)) {
-		case T_Var: return (Bm25PgCall) {.p = {n, ((Var *) n)->varnullingrels}, .i = {0, 1, ((Var *) n)->varno, ((Var *) n)->varattno, ((Var *) n)->varlevelsup}, .u = {((Var *) n)->vartype}};
-		case T_Const: return (Bm25PgCall) {.p = {n}, .i = {0, 2}, .u = {((Const *) n)->consttype, (uint64) ((Const *) n)->constvalue, ((Const *) n)->constcollid}, .b = {((Const *) n)->constisnull}};
-		case T_Param: return (Bm25PgCall) {.p = {n}, .i = {0, 3, ((Param *) n)->paramkind}, .u = {((Param *) n)->paramtype}};
-		case T_OpExpr: return (Bm25PgCall) {.p = {n, ((OpExpr *) n)->args}, .i = {0, 4}, .u = {((OpExpr *) n)->opno}};
-		case T_FuncExpr: return (Bm25PgCall) {.p = {n, ((FuncExpr *) n)->args}, .i = {0, 5}, .u = {((FuncExpr *) n)->funcid}, .b = {((FuncExpr *) n)->funcid == F_FLOAT8_FLOAT4}};
-		case T_BoolExpr: return (Bm25PgCall) {.p = {n, ((BoolExpr *) n)->args}, .i = {0, 6, ((BoolExpr *) n)->boolop}};
-		case T_NullTest: return (Bm25PgCall) {.p = {n, ((NullTest *) n)->arg}, .i = {0, 7, ((NullTest *) n)->nulltesttype}, .b = {((NullTest *) n)->argisrow}};
-		case T_ScalarArrayOpExpr: return (Bm25PgCall) {.p = {n, ((ScalarArrayOpExpr *) n)->args}, .i = {0, 8}, .u = {((ScalarArrayOpExpr *) n)->opno}, .b = {((ScalarArrayOpExpr *) n)->useOr}};
-		case T_RelabelType: return (Bm25PgCall) {.p = {n, ((RelabelType *) n)->arg}, .i = {0, 9}};
-		case T_RestrictInfo: return (Bm25PgCall) {.p = {n, ((RestrictInfo *) n)->clause, ((RestrictInfo *) n)->mergeopfamilies}, .i = {0, 10}, .u = {((RestrictInfo *) n)->security_level}};
-		case T_ArrayExpr: return (Bm25PgCall) {.p = {n, ((ArrayExpr *) n)->elements}, .i = {0, 11}};
-		case T_Aggref: return (Bm25PgCall) {.p = {n, ((Aggref *) n)->args}, .i = {0, 12}, .b = {((Aggref *) n)->aggdistinct == NIL && ((Aggref *) n)->aggorder == NIL && ((Aggref *) n)->aggfilter == NULL && ((Aggref *) n)->aggkind == AGGKIND_NORMAL && ((Aggref *) n)->agglevelsup == 0 && ((Aggref *) n)->aggsplit == AGGSPLIT_SIMPLE, ((Aggref *) n)->aggfnoid == F_COUNT_, ((Aggref *) n)->aggfnoid == F_COUNT_ANY}};
-		case T_TargetEntry: return (Bm25PgCall) {.p = {n, ((TargetEntry *) n)->expr, ((TargetEntry *) n)->resname}, .i = {0, 13, ((TargetEntry *) n)->resno}, .b = {((TargetEntry *) n)->resjunk}};
-		case T_Limit: return (Bm25PgCall) {.p = {n, ((Limit *) n)->plan.lefttree, ((Limit *) n)->plan.qual, ((Limit *) n)->limitCount, ((Limit *) n)->limitOffset, ((Limit *) n)->plan.righttree}, .i = {0, 14, ((Limit *) n)->limitOption}};
-		case T_CustomScan: return (Bm25PgCall) {.p = {n, ((CustomScan *) n)->scan.plan.lefttree, ((CustomScan *) n)->scan.plan.qual, ((CustomScan *) n)->custom_private, ((CustomScan *) n)->custom_plans, ((CustomScan *) n)->scan.plan.righttree}, .i = {0, 15, ((CustomScan *) n)->methods == &sift_scan_plan_methods ? 1 : (((CustomScan *) n)->methods == &sift_count_plan_methods ? 2 : (((CustomScan *) n)->methods == &sift_hybrid_plan_methods ? 3 : 0))}};
-		case T_CustomPath: return (Bm25PgCall) {.p = {n, ((CustomPath *) n)->path.pathkeys, ((CustomPath *) n)->custom_private}, .i = {0, 16, ((CustomPath *) n)->methods == &sift_scan_path_methods ? 1 : (((CustomPath *) n)->methods == &sift_count_path_methods ? 2 : (((CustomPath *) n)->methods == &sift_fallback_path_methods ? 4 : 0)), ((CustomPath *) n)->path.parallel_workers}, .u = {((CustomPath *) n)->flags}, .f = {((CustomPath *) n)->path.rows, ((CustomPath *) n)->path.startup_cost, ((CustomPath *) n)->path.total_cost}, .b = {((CustomPath *) n)->path.parallel_safe, ((CustomPath *) n)->path.parallel_aware}};
-		case T_ProjectionPath: return (Bm25PgCall) {.p = {n, ((ProjectionPath *) n)->subpath}, .i = {0, 17}};
-		case T_AppendPath: return (Bm25PgCall) {.p = {n, ((AppendPath *) n)->subpaths}, .i = {0, 18}};
-		case T_MergeAppendPath: return (Bm25PgCall) {.p = {n, ((MergeAppendPath *) n)->subpaths}, .i = {0, 19}};
-		case T_SortPath: return (Bm25PgCall) {.p = {n, ((SortPath *) n)->subpath}, .i = {0, 20}};
-		case T_GatherPath: return (Bm25PgCall) {.p = {n, ((GatherPath *) n)->subpath}, .i = {0, 21}};
-		case T_BitmapHeapPath: return (Bm25PgCall) {.p = {n, ((BitmapHeapPath *) n)->bitmapqual, ((BitmapHeapPath *) n)->path.param_info}, .i = {0, 22}, .f = {0, ((BitmapHeapPath *) n)->path.total_cost}, .b = {((BitmapHeapPath *) n)->path.parallel_safe}};
-		case T_BitmapAndPath: return (Bm25PgCall) {.p = {n, ((BitmapAndPath *) n)->bitmapquals}, .i = {0, 23}};
-		case T_BitmapOrPath: return (Bm25PgCall) {.p = {n, ((BitmapOrPath *) n)->bitmapquals}, .i = {0, 24}};
-		case T_IndexPath: return (Bm25PgCall) {.p = {n, ((IndexPath *) n)->indexinfo, ((IndexPath *) n)->indexclauses}, .i = {0, 25}, .f = {((IndexPath *) n)->indextotalcost}};
-		case T_Result: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 26}, .b = {((Result *) n)->resconstantqual != NULL}};
-		case T_Gather: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 27}};
-		case T_GatherMerge: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 28}};
-		case T_IncrementalSort: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 29}};
-		case T_MergeAppend: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, ((MergeAppend *) n)->mergeplans, 0, ((Plan *) n)->righttree}, .i = {0, 30}};
-		case T_Append: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, ((Append *) n)->appendplans, 0, ((Plan *) n)->righttree}, .i = {0, 31}};
-		case T_SubqueryScan: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, ((SubqueryScan *) n)->subplan, 0, ((Plan *) n)->righttree}, .i = {0, 32}};
-		case T_ModifyTable: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, 0, ((ModifyTable *) n)->returningLists, ((Plan *) n)->righttree}, .i = {0, 33}};
-		case T_BitmapHeapScan: return (Bm25PgCall) {.p = {n, ((Plan *) n)->lefttree, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 34}};
-		case T_BitmapIndexScan: return (Bm25PgCall) {.p = {n, ((BitmapIndexScan *) n)->indexqualorig, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 35}, .u = {((BitmapIndexScan *) n)->indexid}};
-		case T_BitmapAnd: return (Bm25PgCall) {.p = {n, ((BitmapAnd *) n)->bitmapplans, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 36}};
-		case T_BitmapOr: return (Bm25PgCall) {.p = {n, ((BitmapOr *) n)->bitmapplans, ((Plan *) n)->qual, 0, 0, ((Plan *) n)->righttree}, .i = {0, 37}};
-		default: return (Bm25PgCall) {.p = {n}};
+		case T_Var: return (NodeInfo) {.child = ((Var *) n)->varnullingrels, .tag = 1, .kind = ((Var *) n)->varno, .number = ((Var *) n)->varattno, .level = ((Var *) n)->varlevelsup, .oid = ((Var *) n)->vartype};
+		case T_Const: return (NodeInfo) {.tag = 2, .oid = ((Const *) n)->consttype, .value = (uint64) ((Const *) n)->constvalue, .collation = ((Const *) n)->constcollid, .is_null = ((Const *) n)->constisnull};
+		case T_Param: return (NodeInfo) {.tag = 3, .kind = ((Param *) n)->paramkind, .oid = ((Param *) n)->paramtype};
+		case T_OpExpr: return (NodeInfo) {.child = ((OpExpr *) n)->args, .tag = 4, .oid = ((OpExpr *) n)->opno};
+		case T_FuncExpr: return (NodeInfo) {.child = ((FuncExpr *) n)->args, .tag = 5, .oid = ((FuncExpr *) n)->funcid, .float_cast = ((FuncExpr *) n)->funcid == F_FLOAT8_FLOAT4};
+		case T_BoolExpr: return (NodeInfo) {.child = ((BoolExpr *) n)->args, .tag = 6, .kind = ((BoolExpr *) n)->boolop};
+		case T_NullTest: return (NodeInfo) {.child = ((NullTest *) n)->arg, .tag = 7, .kind = ((NullTest *) n)->nulltesttype, .row_test = ((NullTest *) n)->argisrow};
+		case T_ScalarArrayOpExpr: return (NodeInfo) {.child = ((ScalarArrayOpExpr *) n)->args, .tag = 8, .oid = ((ScalarArrayOpExpr *) n)->opno, .use_or = ((ScalarArrayOpExpr *) n)->useOr};
+		case T_RelabelType: return (NodeInfo) {.child = ((RelabelType *) n)->arg, .tag = 9};
+		case T_RestrictInfo: return (NodeInfo) {.child = ((RestrictInfo *) n)->clause, .detail = ((RestrictInfo *) n)->mergeopfamilies, .tag = 10, .oid = ((RestrictInfo *) n)->security_level};
+		case T_ArrayExpr: return (NodeInfo) {.child = ((ArrayExpr *) n)->elements, .tag = 11};
+		case T_Aggref: return (NodeInfo) {.child = ((Aggref *) n)->args, .tag = 12, .simple_agg = ((Aggref *) n)->aggdistinct == NIL && ((Aggref *) n)->aggorder == NIL && ((Aggref *) n)->aggfilter == NULL && ((Aggref *) n)->aggkind == AGGKIND_NORMAL && ((Aggref *) n)->agglevelsup == 0 && ((Aggref *) n)->aggsplit == AGGSPLIT_SIMPLE, .count_all = ((Aggref *) n)->aggfnoid == F_COUNT_, .count_any = ((Aggref *) n)->aggfnoid == F_COUNT_ANY};
+		case T_TargetEntry: return (NodeInfo) {.child = ((TargetEntry *) n)->expr, .detail = ((TargetEntry *) n)->resname, .tag = 13, .kind = ((TargetEntry *) n)->resno, .junk = ((TargetEntry *) n)->resjunk};
+		case T_Limit: return (NodeInfo) {.child = ((Limit *) n)->plan.lefttree, .detail = ((Limit *) n)->plan.qual, .extra = ((Limit *) n)->limitCount, .lists = ((Limit *) n)->limitOffset, .right = ((Limit *) n)->plan.righttree, .tag = 14, .kind = ((Limit *) n)->limitOption};
+		case T_CustomScan: return (NodeInfo) {.child = ((CustomScan *) n)->scan.plan.lefttree, .detail = ((CustomScan *) n)->scan.plan.qual, .extra = ((CustomScan *) n)->custom_private, .lists = ((CustomScan *) n)->custom_plans, .right = ((CustomScan *) n)->scan.plan.righttree, .tag = 15, .kind = ((CustomScan *) n)->methods == &sift_scan_plan_methods ? 1 : (((CustomScan *) n)->methods == &sift_count_plan_methods ? 2 : (((CustomScan *) n)->methods == &sift_hybrid_plan_methods ? 3 : 0))};
+		case T_CustomPath: return (NodeInfo) {.child = ((CustomPath *) n)->path.pathkeys, .detail = ((CustomPath *) n)->custom_private, .tag = 16, .kind = ((CustomPath *) n)->methods == &sift_scan_path_methods ? 1 : (((CustomPath *) n)->methods == &sift_count_path_methods ? 2 : (((CustomPath *) n)->methods == &sift_fallback_path_methods ? 4 : 0)), .number = ((CustomPath *) n)->path.parallel_workers, .oid = ((CustomPath *) n)->flags, .rows = ((CustomPath *) n)->path.rows, .startup = ((CustomPath *) n)->path.startup_cost, .total = ((CustomPath *) n)->path.total_cost, .parallel_safe = ((CustomPath *) n)->path.parallel_safe, .parallel_aware = ((CustomPath *) n)->path.parallel_aware};
+		case T_ProjectionPath: return (NodeInfo) {.child = ((ProjectionPath *) n)->subpath, .tag = 17};
+		case T_AppendPath: return (NodeInfo) {.child = ((AppendPath *) n)->subpaths, .tag = 18};
+		case T_MergeAppendPath: return (NodeInfo) {.child = ((MergeAppendPath *) n)->subpaths, .tag = 19};
+		case T_SortPath: return (NodeInfo) {.child = ((SortPath *) n)->subpath, .tag = 20};
+		case T_GatherPath: return (NodeInfo) {.child = ((GatherPath *) n)->subpath, .tag = 21};
+		case T_BitmapHeapPath: return (NodeInfo) {.child = ((BitmapHeapPath *) n)->bitmapqual, .detail = ((BitmapHeapPath *) n)->path.param_info, .tag = 22, .startup = ((BitmapHeapPath *) n)->path.total_cost, .parallel_safe = ((BitmapHeapPath *) n)->path.parallel_safe};
+		case T_BitmapAndPath: return (NodeInfo) {.child = ((BitmapAndPath *) n)->bitmapquals, .tag = 23};
+		case T_BitmapOrPath: return (NodeInfo) {.child = ((BitmapOrPath *) n)->bitmapquals, .tag = 24};
+		case T_IndexPath: return (NodeInfo) {.child = ((IndexPath *) n)->indexinfo, .detail = ((IndexPath *) n)->indexclauses, .tag = 25, .rows = ((IndexPath *) n)->indextotalcost};
+		case T_Result: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 26, .constant_qual = ((Result *) n)->resconstantqual != NULL};
+		case T_Gather: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 27};
+		case T_GatherMerge: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 28};
+		case T_IncrementalSort: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 29};
+		case T_MergeAppend: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .extra = ((MergeAppend *) n)->mergeplans, .right = ((Plan *) n)->righttree, .tag = 30};
+		case T_Append: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .extra = ((Append *) n)->appendplans, .right = ((Plan *) n)->righttree, .tag = 31};
+		case T_SubqueryScan: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .extra = ((SubqueryScan *) n)->subplan, .right = ((Plan *) n)->righttree, .tag = 32};
+		case T_ModifyTable: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .lists = ((ModifyTable *) n)->returningLists, .right = ((Plan *) n)->righttree, .tag = 33};
+		case T_BitmapHeapScan: return (NodeInfo) {.child = ((Plan *) n)->lefttree, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 34};
+		case T_BitmapIndexScan: return (NodeInfo) {.child = ((BitmapIndexScan *) n)->indexqualorig, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 35, .oid = ((BitmapIndexScan *) n)->indexid};
+		case T_BitmapAnd: return (NodeInfo) {.child = ((BitmapAnd *) n)->bitmapplans, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 36};
+		case T_BitmapOr: return (NodeInfo) {.child = ((BitmapOr *) n)->bitmapplans, .detail = ((Plan *) n)->qual, .right = ((Plan *) n)->righttree, .tag = 37};
+		default: return (NodeInfo) {0};
 	}
 }
-static void exec_wbuf_d(int32 op, Bm25PgCall *c) {
-	int sub = (int) c->i[0];
-	if (op == 1)
-		*c = (Bm25PgCall) {.p = {(void *) TYPEALIGN(PG_CACHE_LINE_SIZE, sift_dsm_join("sift_bm25_wbuf_open", 257 * PG_CACHE_LINE_SIZE, wbuf_dsm_init_cb))}, .u = {PG_CACHE_LINE_SIZE}};
-	else if (op == 2 && (sub == 0 || sub == 3)) {
-		Buffer hb = sift_lane_read_locked(c->p[0], (BlockNumber) c->u[0], sub == 3 ? SIFT_BUF_LOCK_SHARE : (int) c->i[1]);
-		Page hp = BufferGetPage(hb);
-		bool ok = sift_page_layout_ok(hp);
-		if (sub == 3)
-			sift_store_check_page(c->p[0], hb, SIFT_PT_WBUFHEADER, c->u[1]);
-		*c = (Bm25PgCall) {.p = {c->p[0], SiftPageGetData(hp)}, .i = {0, 0, hb}, .u = {0, ok ? SiftPageGetOpaque(hp)->type : 0, sub == 3 ? 1 + sift_lane_npages(SiftLaneHdr(hp)) : (ok ? SiftPageGetOpaque(hp)->gen : 0), SiftPageGetUsed(hp)}, .b = {ok}};
-	} else if (op == 2 && sub == 2) {
-		SiftXlog st = sift_xlog_start(c->p[0]);
-		Page hp = sift_xlog_register(&st, (Buffer) c->i[1], 0);
-		memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, c->p[1], sizeof(SiftWbufSummaryData));
-		if (c->b[0])
-			SiftPageSetUsed(hp, SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData));
-		sift_xlog_finish(&st);
-	} else if (op == 3) {
-		if (sub == 0) {
-			SiftLaneIter *it = MemoryContextAllocZero(c->p[0], sizeof(*it));
-			sift_lane_iter_init(it, c->p[1], c->p[2]);
-			it->skip = bm25_wbuf_page_skip_cb;
-			it->skip_arg = c->p[3];
-			c->p[4] = it;
-		} else if (sub == 1) {
-			SiftLaneIter *it = c->p[0];
-			bool ok = sift_lane_iter_next(it, c->p[1], (Size) c->u[0]);
-			*c = (Bm25PgCall) {.p = {it, c->p[1], ok ? SiftPageGetData(c->p[1]) : NULL}, .u = {0, ok ? SiftPageGetUsed(c->p[1]) : 0}, .b = {ok, ok && it->skipped, ok && BlockNumberIsValid(it->nextblk)}};
-		} else if (sub == 2)
-			c->i[1] = sift_lane_bulkdelete(c->p[0], c->p[1], (Size) c->u[0], sizeof(SiftWbufDocData), c->p[2], bm25_wbuf_collect_docs_cb, bm25_wbuf_flag_doc_cb, c->p[3], (IndexBulkDeleteCallback) c->p[4], c->p[5], c->p[6]);
-		else if (sub == 4)
-			c->b[0] = DatumGetBool(((FunctionCallInfo) c->p[0])->args[0].value);
-		else if (sub == 5)
-			c->b[0] = ((SiftWbufPageFilter) c->p[0]) (c->p[1], c->p[2], (int) c->i[1]);
-	} else if (op == 4) {
-		Relation idx = c->p[0];
-		if (sub == 8) {
-			const SiftOptions *o = sift_index_options(idx);
-			*c = (Bm25PgCall) {.p = {idx, (void *) o}, .b = {sift_test_wbuf_narrow, o->positions && !TEST_KNOB(sift_test_no_heap_positions, 0), IndexRelationGetNumberOfKeyAttributes(idx) > 1 || *sift_options_fields(o)}};
-		} else if (sub == 1)
-			*c = (Bm25PgCall) {.u = {sift_index_options(idx)->write_buffer_limit}, .b = {idx->rd_index->indisunique}};
-		else if (sub == 5) {
-			if (idx->rd_amcache == NULL)
-				idx->rd_amcache = MemoryContextAllocZero(idx->rd_indexcxt, (Size) c->u[0]);
-			c->p[1] = idx->rd_amcache;
-		}
-	} else if (op == 5) {
-		if (sub == 0)
-			*c = (Bm25PgCall) {.p = {BufferGetPage((Buffer) c->i[1]), SiftPageGetData(BufferGetPage((Buffer) c->i[1]))}, .u = {SiftPageGetUsed(BufferGetPage((Buffer) c->i[1]))}};
-		else if (sub == 1)
-			SiftPageSetUsed(c->p[0], (Size) c->u[0]);
-		else if (sub == 2) {
-			sift_page_edit_begin(&pg_b_ed, (Buffer) c->i[1], SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufPageHeaderData));
-			if (c->u[0] >= SIFT_WBUF_FORMAT_FIELDS)
-				sift_page_edit_extra(&pg_b_ed, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufWideHeaderData), sizeof(SiftWbufFieldHeaderData) - sizeof(SiftWbufWideHeaderData));
-			*c = (Bm25PgCall) {.p = {&pg_b_ed, pg_b_ed.page, SiftPageGetData(pg_b_ed.page)}, .u = {SiftPageGetUsed(pg_b_ed.page)}};
-		} else if (sub == 6)
-			*c = (Bm25PgCall) {.p = {c->p[0], SiftPageGetData(c->p[0])}, .u = {SiftPageGetUsed(c->p[0])}};
-	} else if (op == 6 && sub == 9) {
-		int k = (int) c->i[1];
-		if (k == 0) {
-			Relation idx = c->p[0];
-			IndexInfo *ii = c->p[1];
-			*c = (Bm25PgCall) {.p = {idx, ii, ii->ii_AmCache, ii->ii_Context, idx->rd_amcache, idx->rd_indexcxt}, .u = {RelationGetRelid(idx)}, .b = {idx->rd_index->indisunique, sift_index_options(idx)->positions, sift_test_wbuf_narrow || TEST_KNOB(sift_test_no_heap_positions, 0), pg_b_speculating > 0}};
-		} else if (k == 1)
-			((IndexInfo *) c->p[0])->ii_AmCache = c->p[1];
-		else if (k == 2)
-			((Relation) c->p[0])->rd_amcache = c->p[1];
-		else if (k == 3) {
-			Relation heap = c->p[0];
-			if (heap->rd_rel->relam != HEAP_TABLE_AM_OID)
-				c->b[0] = false;
-			else {
-				Buffer b = ReadBuffer(heap, ItemPointerGetBlockNumber((ItemPointer) c->p[1]));
-				LockBuffer(b, BUFFER_LOCK_SHARE);
-				c->b[0] = !HeapTupleHeaderIsSpeculative((HeapTupleHeader) PageGetItem(BufferGetPage(b), PageGetItemId(BufferGetPage(b), ItemPointerGetOffsetNumber((ItemPointer) c->p[1]))));
-				UnlockReleaseBuffer(b);
-			}
-		} else if (k == 4)
-			c->p[1] = MemoryContextAllocZero(c->p[0], sizeof(SiftDocKeys));
-		else if (k == 5)
-			c->p[2] = ((IndexInfo *) c->p[1])->ii_AmCache;
-	}
+typedef struct { void *base; uint64 stride; } JoinWbuf;
+BM25_TRY(bm25_pg_join_wbuf, (JoinWbuf *result, SiftErrBuf *err)) { *result = (JoinWbuf) {.base = (void *) TYPEALIGN(PG_CACHE_LINE_SIZE, sift_dsm_join("sift_bm25_wbuf_open", 257 * PG_CACHE_LINE_SIZE, wbuf_dsm_init_cb)), .stride = PG_CACHE_LINE_SIZE}; } BM25_END
+typedef struct { void *data; int64 buffer; uint64 page_type; uint64 generation; uint64 used; bool valid; } ReadLane;
+BM25_TRY(bm25_pg_read_lane, (Relation index, uint64 block, int64 mode, ReadLane *result, SiftErrBuf *err)) {
+	Buffer hb = sift_lane_read_locked(index, (BlockNumber) block, (int) mode);
+	Page hp = BufferGetPage(hb);
+	bool ok = sift_page_layout_ok(hp);
+	*result = (ReadLane) {.data = SiftPageGetData(hp), .buffer = hb, .page_type = ok ? SiftPageGetOpaque(hp)->type : 0, .generation = (ok ? SiftPageGetOpaque(hp)->gen : 0), .used = SiftPageGetUsed(hp), .valid = ok};
+} BM25_END
+typedef struct { void *data; int64 buffer; uint64 page_type; uint64 pages; uint64 used; bool valid; } ReadHeader;
+BM25_TRY(bm25_pg_read_header, (Relation index, uint64 block, uint64 generation, ReadHeader *result, SiftErrBuf *err)) {
+	Buffer hb = sift_lane_read_locked(index, (BlockNumber) block, SIFT_BUF_LOCK_SHARE);
+	Page hp = BufferGetPage(hb);
+	bool ok = sift_page_layout_ok(hp);
+	sift_store_check_page(index, hb, SIFT_PT_WBUFHEADER, generation);
+	*result = (ReadHeader) {.data = SiftPageGetData(hp), .buffer = hb, .page_type = ok ? SiftPageGetOpaque(hp)->type : 0, .pages = 1 + sift_lane_npages(SiftLaneHdr(hp)), .used = SiftPageGetUsed(hp), .valid = ok};
+} BM25_END
+BM25_TRY(bm25_pg_write_summary, (Relation index, void *summary, int64 buffer, bool extend, SiftErrBuf *err)) {
+	SiftXlog st = sift_xlog_start(index);
+	Page hp = sift_xlog_register(&st, (Buffer) buffer, 0);
+	memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, summary, sizeof(SiftWbufSummaryData));
+	if (extend)
+		SiftPageSetUsed(hp, SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData));
+	sift_xlog_finish(&st);
+} BM25_END
+BM25_TRY(bm25_pg_lane_iter, (MemoryContext context, Relation index, const SiftSegEntry *entry, void *reader, void **result, SiftErrBuf *err)) {
+	SiftLaneIter *it = MemoryContextAllocZero(context, sizeof(*it));
+	sift_lane_iter_init(it, index, entry);
+	it->skip = bm25_wbuf_page_skip_cb;
+	it->skip_arg = reader;
+	*result = it;
+} BM25_END
+typedef struct { void *data; uint64 used; bool valid; bool skipped; bool more; } LaneNext;
+BM25_TRY(bm25_pg_lane_next, (SiftLaneIter *iter, Page page, uint64 size, LaneNext *result, SiftErrBuf *err)) {
+	SiftLaneIter *it = iter;
+	bool ok = sift_lane_iter_next(it, page, (Size) size);
+	*result = (LaneNext) {.data = ok ? SiftPageGetData(page) : NULL, .used = ok ? SiftPageGetUsed(page) : 0, .valid = ok, .skipped = ok && it->skipped, .more = ok && BlockNumberIsValid(it->nextblk)};
+} BM25_END
+BM25_TRY(bm25_pg_lane_delete, (Relation index, const SiftSegEntry *entry, void *reader, void *state, void *callback, void *arg, void *stats, uint64 size, int64 *result, SiftErrBuf *err)) { *result = sift_lane_bulkdelete(index, entry, (Size) size, sizeof(SiftWbufDocData), reader, bm25_wbuf_collect_docs_cb, bm25_wbuf_flag_doc_cb, state, (IndexBulkDeleteCallback) callback, arg, stats); } BM25_END
+BM25_LEAF(bool, bm25_pg_bool_arg, (FunctionCallInfo fcinfo)) { return DatumGetBool(fcinfo->args[0].value); }
+BM25_TRY(bm25_pg_filter_page, (void *filter, void *arg, void *data, int64 count, bool *result, SiftErrBuf *err)) { *result = ((SiftWbufPageFilter) filter) (arg, data, (int) count); } BM25_END
+typedef struct { void *options; bool narrow; bool positions; bool fields; } WbufOptions;
+BM25_LEAF(WbufOptions, bm25_pg_wbuf_options, (Relation index)) {
+	Relation idx = index;
+		const SiftOptions *o = sift_index_options(idx);
+		return (WbufOptions) {.options = (void *) o, .narrow = sift_test_wbuf_narrow, .positions = o->positions && !TEST_KNOB(sift_test_no_heap_positions, 0), .fields = IndexRelationGetNumberOfKeyAttributes(idx) > 1 || *sift_options_fields(o)};
 }
-static void exec_maint_d(int32 op, Bm25PgCall *c) {
-	int sub = (int) c->i[0];
-	if (op == 10 && sub == 4)
-		c->u[1] = sift_cwbuf_decoded(c->p[0], &((const SiftDirSnapshot *) c->p[1])->meta, c->u[0]);
-	else if (op == 10 && sub == 5) {
-		Relation idx = c->p[0];
-		sift_cwbuf_decoded_note(idx, c->u[0], c->u[1]);
-		*c = (Bm25PgCall) {.i = {0, GetCurrentTimestamp(), sift_maintenance_naptime}, .u = {0, 0, RelationGetRelid(idx)}, .b = {sift_async_maintenance && IsUnderPostmaster && !IsParallelWorker() && !RecoveryInProgress() && idx->rd_rel->relpersistence != RELPERSISTENCE_TEMP}};
-	} else if (op == 11 && sub == 5) {
-		static ErrorContextCallback errctx;
-		Oid oid = sift_maint_worker_connect((Datum) c->u[0], &errctx);
-		*c = (Bm25PgCall) {.i = {0, 0, GetCurrentTimestamp()}, .u = {0, oid}, .b = {sift_maint_stay_begin(oid, (SiftWorkerKind) c->i[1])}};
-	} else if (op == 11 && sub == 9) {
-		sift_mem_init_sub(&pg_b_mt, "maint_worker_step", c->p[0], false, (Size) c->u[0]);
-		c->p[1] = &pg_b_mt;
-	} else if (op == 12) {
-		if (sub == 0) {
-			FailureNoteCb fn = {.err = c->p[1], .p0_drain = sift_maint_f1_has_sealed(c->p[0])};
-			sift_meta_update(c->p[0], stamp_failure_tramp, &fn);
-			if (((const ErrorData *) c->p[1])->sqlerrcode != ERRCODE_CONFIGURATION_LIMIT_EXCEEDED)
-				sift_maint_schedule_f1_retry(c->p[0], fn.next_retry);
-		} else if (sub == 6)
-			warn_failure_msg("sift", RelationGetRelationName((Relation) c->p[0]), c->p[0], c->p[1]);
-		else if (sub == 7) {
-			if (c->b[0])
-				ereport(WARNING, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("%s index \"%s\" is quarantined; maintenance stopped", (const char *) c->p[0], (const char *) c->p[1]), c->p[2] ? errhint("Queries and maintenance run without it. Rebuild online: REINDEX INDEX CONCURRENTLY %s;", sift_index_ident(c->p[2])) : 0));
-			else
-				warn_failure_msg(c->p[0], c->p[1], c->p[2], c->p[3]);
-		} else if (sub == 8)
-			c->p[4] = sift_run_in_subxact(run_step_tramp, c->p, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
-	} else if (op == 13) {
-		if (sub == 0)
-			*c = (Bm25PgCall) {.i = {0, max_parallel_maintenance_workers}, .b = {sift_in_vacuum() || sift_xid_unassignable()}};
-		else if (sub == 7)
-			c->i[1] = TEST_KNOB(sift_test_range_bytes, 0);
-		else if (sub == 13)
+typedef struct { uint64 limit; bool unique; } WbufLimit;
+BM25_LEAF(WbufLimit, bm25_pg_wbuf_limit, (Relation index)) { Relation idx = index; return (WbufLimit) {.limit = sift_index_options(idx)->write_buffer_limit, .unique = idx->rd_index->indisunique}; }
+BM25_TRY(bm25_pg_wbuf_cache, (Relation index, uint64 size, void **result, SiftErrBuf *err)) {
+	Relation idx = index;
+		if (idx->rd_amcache == NULL)
+			idx->rd_amcache = MemoryContextAllocZero(idx->rd_indexcxt, (Size) size);
+		*result = idx->rd_amcache;
+} BM25_END
+typedef struct { void *page; void *data; uint64 used; } BufferPage;
+BM25_LEAF(BufferPage, bm25_pg_buffer_page, (int64 buffer)) { return (BufferPage) {.page = BufferGetPage((Buffer) buffer), .data = SiftPageGetData(BufferGetPage((Buffer) buffer)), .used = SiftPageGetUsed(BufferGetPage((Buffer) buffer))}; }
+BM25_LEAF(void, bm25_pg_set_used, (Page page, uint64 used)) { SiftPageSetUsed(page, (Size) used); }
+typedef struct { void *edit; void *page; void *data; uint64 used; } EditPage;
+BM25_TRY(bm25_pg_edit_page, (uint64 format, int64 buffer, EditPage *result, SiftErrBuf *err)) {
+	sift_page_edit_begin(&pg_b_ed, (Buffer) buffer, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufPageHeaderData));
+	if (format >= SIFT_WBUF_FORMAT_FIELDS)
+		sift_page_edit_extra(&pg_b_ed, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufWideHeaderData), sizeof(SiftWbufFieldHeaderData) - sizeof(SiftWbufWideHeaderData));
+	*result = (EditPage) {.edit = &pg_b_ed, .page = pg_b_ed.page, .data = SiftPageGetData(pg_b_ed.page), .used = SiftPageGetUsed(pg_b_ed.page)};
+} BM25_END
+typedef struct { void *data; uint64 used; } PageView;
+BM25_LEAF(PageView, bm25_pg_page_view, (Page page)) { return (PageView) {.data = SiftPageGetData(page), .used = SiftPageGetUsed(page)}; }
+typedef struct { void *cache; void *context; void *amcache; void *index_context; uint64 relid; bool unique; bool positions; bool narrow; bool speculating; } InsertInfo;
+BM25_LEAF(InsertInfo, bm25_pg_insert_info, (Relation index, IndexInfo *info)) {
+	Relation idx = index;
+	IndexInfo *ii = info;
+	return (InsertInfo) {.cache = ii->ii_AmCache, .context = ii->ii_Context, .amcache = idx->rd_amcache, .index_context = idx->rd_indexcxt, .relid = RelationGetRelid(idx), .unique = idx->rd_index->indisunique, .positions = sift_index_options(idx)->positions, .narrow = sift_test_wbuf_narrow || TEST_KNOB(sift_test_no_heap_positions, 0), .speculating = pg_b_speculating > 0};
+}
+BM25_LEAF(void, bm25_pg_set_insert_cache, (IndexInfo *info, void *cache)) { info->ii_AmCache = cache; }
+BM25_LEAF(void, bm25_pg_set_index_cache, (Relation index, void *cache)) { index->rd_amcache = cache; }
+BM25_TRY(bm25_pg_heap_committed, (Relation relation, ItemPointer tid, bool *result, SiftErrBuf *err)) {
+	Relation heap = relation;
+	if (heap->rd_rel->relam != HEAP_TABLE_AM_OID)
+		*result = false;
+	else {
+		Buffer b = ReadBuffer(heap, ItemPointerGetBlockNumber((ItemPointer) tid));
+		LockBuffer(b, BUFFER_LOCK_SHARE);
+		*result = !HeapTupleHeaderIsSpeculative((HeapTupleHeader) PageGetItem(BufferGetPage(b), PageGetItemId(BufferGetPage(b), ItemPointerGetOffsetNumber((ItemPointer) tid))));
+		UnlockReleaseBuffer(b);
+	}
+} BM25_END
+BM25_TRY(bm25_pg_alloc_doc_keys, (MemoryContext context, void **result, SiftErrBuf *err)) { *result = MemoryContextAllocZero(context, sizeof(SiftDocKeys)); } BM25_END
+BM25_LEAF(void *, bm25_pg_insert_cache, (IndexInfo *info)) { return info->ii_AmCache; }
+BM25_LEAF(uint64, bm25_pg_decoded, (Relation index, SiftDirSnapshot *snap, uint64 generation)) { return sift_cwbuf_decoded(index, &((const SiftDirSnapshot *) snap)->meta, generation); }
+typedef struct { int64 now; int64 naptime; uint64 oid; bool enabled; } NoteDecoded;
+BM25_TRY(bm25_pg_note_decoded, (Relation index, uint64 generation, uint64 docs, NoteDecoded *result, SiftErrBuf *err)) {
+	Relation idx = index;
+	sift_cwbuf_decoded_note(idx, generation, docs);
+	*result = (NoteDecoded) {.now = GetCurrentTimestamp(), .naptime = sift_maintenance_naptime, .oid = RelationGetRelid(idx), .enabled = sift_async_maintenance && IsUnderPostmaster && !IsParallelWorker() && !RecoveryInProgress() && idx->rd_rel->relpersistence != RELPERSISTENCE_TEMP};
+} BM25_END
+typedef struct { int64 start; uint64 relid; bool stay; } WorkerConnect;
+BM25_TRY(bm25_pg_worker_connect, (uint64 arg, int64 kind, WorkerConnect *result, SiftErrBuf *err)) {
+	static ErrorContextCallback errctx;
+	Oid oid = sift_maint_worker_connect((Datum) arg, &errctx);
+	*result = (WorkerConnect) {.start = GetCurrentTimestamp(), .relid = oid, .stay = sift_maint_stay_begin(oid, (SiftWorkerKind) kind)};
+} BM25_END
+BM25_TRY(bm25_pg_worker_tracker, (MemoryContext context, uint64 budget, void **result, SiftErrBuf *err)) { sift_mem_init_sub(&pg_b_mt, "maint_worker_step", context, false, (Size) budget); *result = &pg_b_mt; } BM25_END
+BM25_TRY(bm25_pg_record_failure, (Relation index, ErrorData *error, SiftErrBuf *err)) {
+	FailureNoteCb fn = {.err = error, .p0_drain = sift_maint_f1_has_sealed(index)};
+	sift_meta_update(index, stamp_failure_tramp, &fn);
+	if (((const ErrorData *) error)->sqlerrcode != ERRCODE_CONFIGURATION_LIMIT_EXCEEDED)
+		sift_maint_schedule_f1_retry(index, fn.next_retry);
+} BM25_END
+BM25_TRY(bm25_pg_warn_index, (Relation index, ErrorData *error, SiftErrBuf *err)) { warn_failure_msg("sift", RelationGetRelationName(index), index, error); } BM25_END
+BM25_TRY(bm25_pg_warn_failure, (const char *kind, const char *name, Relation index, ErrorData *error, bool damaged, SiftErrBuf *err)) {
+	if (damaged)
+		ereport(WARNING, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("%s index \"%s\" is quarantined; maintenance stopped", (const char *) kind, (const char *) name), index ? errhint("Queries and maintenance run without it. Rebuild online: REINDEX INDEX CONCURRENTLY %s;", sift_index_ident(index)) : 0));
+	else
+		warn_failure_msg(kind, name, index, error);
+} BM25_END
+BM25_TRY(bm25_pg_run_subxact, (Relation index, SiftWriteTarget *writer, void *callback, void *arg, void **result, SiftErrBuf *err)) { void *step[] = {index, writer, callback, arg}; *result = sift_run_in_subxact(run_step_tramp, step, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL); } BM25_END
+typedef struct { int64 workers; bool restricted; } WorkerLimits;
+BM25_LEAF(WorkerLimits, bm25_pg_worker_limits, (void)) { return (WorkerLimits) {.workers = max_parallel_maintenance_workers, .restricted = sift_in_vacuum() || sift_xid_unassignable()}; }
+BM25_LEAF(int64, bm25_pg_range_bytes, (void)) { return TEST_KNOB(sift_test_range_bytes, 0); }
 #ifdef SIFT_TESTING
-			mem_watch(c->p[0]);
-#else
-			(void) 0;
+BM25_TRY(bm25_pg_watch_memory, (MemoryContext context, SiftErrBuf *err)) { mem_watch(context); } BM25_END
 #endif
-		else if (sub == 14) {
-			sift_mem_init_sub(&pg_b_mt_inner, "bm25_merge", c->p[0], false, (Size) c->u[0]);
+BM25_TRY(bm25_pg_inner_tracker, (MemoryContext context, uint64 budget, void **result, SiftErrBuf *err)) {
+	sift_mem_init_sub(&pg_b_mt_inner, "bm25_merge", context, false, (Size) budget);
 #ifdef SIFT_TESTING
-			mem_watch_tracker(&pg_b_mt_inner);
+	mem_watch_tracker(&pg_b_mt_inner);
 #endif
-			c->p[1] = &pg_b_mt_inner;
-		} else if (sub == 15) {
-			SiftParWorker *w = c->p[0];
-			sift_par_worker_begin(w, c->p[1]);
-			SharedFileSetAttach(&((SiftBuildShared *) w->shared)->fileset, c->p[2]);
-			c->p[3] = w->shared;
-			c->p[4] = w->index;
-		} else if (sub == 16)
-			c->u[0] = sizeof(SiftBuildShared);
-		else if (sub == 17) {
-			SiftParLeader *ldr = c->p[0];
-			SiftBuildShared *sh = ldr->shared;
-			*sh = (SiftBuildShared) {.common = {InvalidOid, RelationGetRelid((Relation) c->p[1]), false}, .nparticipants = (int) c->i[3] + 1, .budget = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, (int) c->i[3] + 1, 1), .f21 = sift_wt_bm25_f21(c->p[2]), .ranges = {.nsegs = (int) c->i[1]}};
-			ConditionVariableInit(&sh->ranges.cv);
-			SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
-			SpinLockInit(&sh->mutex);
-			memcpy(sh->ranges.seg, c->p[3], (Size) c->i[1] * sizeof(SiftSegEntry));
-			memcpy(sh->ranges.cut, c->p[4], (Size) c->i[2] * sizeof(SiftTermCut));
-			c->p[5] = sh;
+	*result = &pg_b_mt_inner;
+} BM25_END
+typedef struct { void *shared; void *index; } WorkerBegin;
+BM25_TRY(bm25_pg_worker_begin, (SiftParWorker *worker, shm_toc *toc, dsm_segment *segment, WorkerBegin *result, SiftErrBuf *err)) {
+	SiftParWorker *w = worker;
+	sift_par_worker_begin(w, toc);
+	SharedFileSetAttach(&((SiftBuildShared *) w->shared)->fileset, segment);
+	result->shared = w->shared;
+	result->index = w->index;
+} BM25_END
+BM25_LEAF(uint64, bm25_pg_shared_size, (void)) { return sizeof(SiftBuildShared); }
+BM25_TRY(bm25_pg_init_shared, (SiftParLeader *leader, Relation index, SiftWriteTarget *writer, void *entries, void *cuts, int64 nsegs, int64 ncuts, int64 workers, void **result, SiftErrBuf *err)) {
+	SiftParLeader *ldr = leader;
+	SiftBuildShared *sh = ldr->shared;
+	*sh = (SiftBuildShared) {.common = {InvalidOid, RelationGetRelid(index), false}, .nparticipants = (int) workers + 1, .budget = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, (int) workers + 1, 1), .f21 = sift_wt_bm25_f21(writer), .ranges = {.nsegs = (int) nsegs}};
+	ConditionVariableInit(&sh->ranges.cv);
+	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
+	SpinLockInit(&sh->mutex);
+	memcpy(sh->ranges.seg, entries, (Size) nsegs * sizeof(SiftSegEntry));
+	memcpy(sh->ranges.cut, cuts, (Size) ncuts * sizeof(SiftTermCut));
+	*result = sh;
+} BM25_END
+BM25_TRY(bm25_pg_claim_segment, (Relation index, uint64 generation, bool wait, bool *result, SiftErrBuf *err)) {
+	LOCKTAG tag;
+	SET_LOCKTAG_OBJECT(tag, MyDatabaseId, RelationGetRelid(index), (uint32) generation, (uint16) (generation >> 32));
+	*result = LockAcquire(&tag, ExclusiveLock, false, !wait) != LOCKACQUIRE_NOT_AVAIL;
+} BM25_END
+BM25_TRY(bm25_pg_release_segment, (Relation index, uint64 generation, SiftErrBuf *err)) {
+	LOCKTAG tag;
+	SET_LOCKTAG_OBJECT(tag, MyDatabaseId, RelationGetRelid(index), (uint32) generation, (uint16) (generation >> 32));
+	LockRelease(&tag, ExclusiveLock, false);
+} BM25_END
+typedef struct { void *tracker; int64 temp_limit; bool positions; } PromoteTracker;
+BM25_TRY(bm25_pg_promote_tracker, (MemoryContext context, uint64 budget, PromoteTracker *result, SiftErrBuf *err)) { sift_mem_init_sub(&pg_b_mt_promote, "bm25_promote", context, false, (Size) budget); *result = (PromoteTracker) {.tracker = &pg_b_mt_promote, .temp_limit = temp_file_limit, .positions = !TEST_KNOB(sift_test_no_heap_positions, 0)}; } BM25_END
+typedef struct { int64 temp_limit; uint64 max_bytes; bool wide; } MergeLimits;
+BM25_TRY(bm25_pg_merge_limits, (Relation index, MergeLimits *result, SiftErrBuf *err)) { *result = (MergeLimits) {.temp_limit = temp_file_limit, .max_bytes = merge_max_bytes(), .wide = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT)}; } BM25_END
+typedef struct { int64 fanin; int64 rewrite_pct; int64 vacuum_segments; int64 input_limit; uint64 buffer_limit; uint64 budget; } MergeOptions;
+BM25_LEAF(MergeOptions, bm25_pg_merge_options, (Relation index, int64 goal)) { const SiftOptions *o = sift_index_options(index); return (MergeOptions) {.fanin = o->merge_fanin, .rewrite_pct = o->dead_rewrite_pct, .vacuum_segments = o->vacuum_segments, .input_limit = (int64) sift_phase_inputs().lim_bm25_merge_inputs.value, .buffer_limit = o->write_buffer_limit, .budget = (SiftMergeGoal) goal == SIFT_GOAL_VACUUM ? sift_vacuum_rewrite_budget(false) : PG_UINT64_MAX}; }
+BM25_LEAF(int64, bm25_pg_merge_bound, (int64 fanin, int64 readers)) {
+	SiftPhaseInputs inp = sift_phase_inputs();
+	inp.fanin = sift_bound_value((int) fanin);
+	inp.feasible_readers = sift_bound_value((int) readers);
+	return (int64) sift_resource_bound(sift_resource_id(bm25_merge_step_select, inputs_segments, segments), &inp).value;
+}
+BM25_LEAF(void, bm25_pg_advance_version, (SiftDirSnapshot *snap)) { snap->version++; }
+BM25_LEAF(void, bm25_pg_visit_merge_phase, (bool claim)) { sift_phase_visit(claim ? sift_resource_id(bm25_merge_choose, claim_all_visits, count) : sift_resource_id(bm25_merge_choose, merge_locked_visits, count)); }
+typedef struct { void *tracker; void *inputs; double k1; double b; } MergeTracker;
+BM25_TRY(bm25_pg_merge_tracker, (Relation index, MemoryContext context, uint64 budget, MergeTracker *result, SiftErrBuf *err)) {
+	const SiftOptions *o = sift_index_options(index);
+	sift_mem_init_sub(&pg_b_mt_merge, "bm25_merge", context, false, (Size) budget);
+	SIFT_TEST_GATE(sift_test_merge_gate && MyBackendType == B_BG_WORKER, 4);
+	*result = (MergeTracker) {.tracker = &pg_b_mt_merge, .inputs = &pg_b_mi, .k1 = (double) (float4) o->k1, .b = (double) (float4) o->b};
+} BM25_END
+typedef struct { int64 hits; int64 reads; int64 dirtied; int64 written; int64 temp_reads; int64 allocated; uint64 temp_writes; uint64 wal; } IoUsage;
+BM25_LEAF(IoUsage, bm25_pg_io_usage, (MemoryContext context)) { return (IoUsage) {.hits = pgBufferUsage.shared_blks_hit, .reads = pgBufferUsage.shared_blks_read, .dirtied = pgBufferUsage.shared_blks_dirtied, .written = pgBufferUsage.shared_blks_written, .temp_reads = pgBufferUsage.temp_blks_read, .allocated = context != NULL ? (int64) (MemoryContextMemAllocated(context, false) + sizeof(SiftMergeQueue) + sizeof(SiftSegReadPlan) + sizeof(SiftPhaseInputs) + sizeof(BufferUsage) + sizeof(WalUsage) + 128) : 0, .temp_writes = (uint64) pgBufferUsage.temp_blks_written, .wal = (uint64) pgWalUsage.wal_bytes}; }
+typedef struct { int64 entries; int64 irreducible; } QueueLimits;
+BM25_LEAF(QueueLimits, bm25_pg_queue_limits, (Relation index, SiftMergeQueue *queue)) { return (QueueLimits) {.entries = SIFT_MERGE_ENTRIES(sift_index_options(index)->merge_fanin), .irreducible = queue ? queue->irreducible : 0}; }
+BM25_TRY(bm25_pg_warn_exhausted, (Relation index, uint64 bytes, int64 count, int64 total, SiftErrBuf *err)) { ereport(WARNING, (errmsg("sift index \"%s\" merge exhausted: %d/%d segments irreducible under the merge size cap (%llu B)", RelationGetRelationName(index), (int) count, (int) total, (unsigned long long) bytes), errdetail("Remaining directory entries exceed the merge pressure threshold, but no pair fits within the merge size cap."), errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index."))); } BM25_END
+typedef struct { void *index; uint64 generation; } OpenClaim;
+BM25_TRY(bm25_pg_open_claim, (FunctionCallInfo fcinfo, OpenClaim *result, SiftErrBuf *err)) { *result = (OpenClaim) {.index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock), .generation = (uint64) PG_GETARG_INT64(1)}; } BM25_END
+BM25_LEAF(Size, bm25_pg_list_len, (List *list)) { return list_length(list); }
+BM25_LEAF(void *, bm25_pg_list_nth, (List *list, Size pos)) { return list_nth(list, (int) pos); }
+BM25_LEAF(int32, bm25_pg_list_nth_int, (List *list, Size pos)) { return list_nth_int(list, (int) pos); }
+BM25_LEAF(Oid, bm25_pg_list_nth_oid, (List *list, Size pos)) { return list_nth_oid(list, (int) pos); }
+BM25_LEAF(void, bm25_pg_list_set_nth, (List *list, Size pos, void *value)) { lfirst(list_nth_cell(list, (int) pos)) = value; }
+BM25_LEAF(void, bm25_pg_list_set_nth_int, (List *list, Size pos, int32 value)) { lfirst_int(list_nth_cell(list, (int) pos)) = (int) value; }
+BM25_TRY(bm25_pg_make_set, (void *data, int64 count, void **result, SiftErrBuf *err)) { *result = makeConst(BYTEAOID, -1, InvalidOid, -1, count ? PointerGetDatum(mk_bytea(data, (Size) count * sizeof(int64))) : (Datum) 0, count == 0, false); } BM25_END
+typedef struct { Oid am; Oid match_op; Oid match_func; Oid match_idx_func; Oid score_func; Oid max_score_func; } Catalog;
+BM25_TRY(bm25_pg_catalog, (Catalog *result, SiftErrBuf *err)) { const SiftCatalog *cat = sift_catalog(); *result = (Catalog) {.am = cat->am, .match_op = cat->match_op, .match_func = cat->match_func, .match_idx_func = cat->match_idx_func, .score_func = cat->score_func, .max_score_func = cat->max_score_func}; } BM25_END
+typedef struct { int32 filter_pushdown; int32 work_mem; int32 max_parallel_workers_per_gather; double cpu_operator_cost; double cpu_tuple_cost; double random_page_cost; double seq_page_cost; double parallel_setup_cost; bool enable_scan; bool parallel_scan; bool rls_scores; bool enable_bitmapscan; } Settings;
+BM25_LEAF(Settings, bm25_pg_settings, (void)) { return (Settings) {.filter_pushdown = sift_filter_pushdown, .work_mem = work_mem, .max_parallel_workers_per_gather = max_parallel_workers_per_gather, .cpu_operator_cost = cpu_operator_cost, .cpu_tuple_cost = cpu_tuple_cost, .random_page_cost = random_page_cost, .seq_page_cost = seq_page_cost, .parallel_setup_cost = parallel_setup_cost, .enable_scan = sift_enable_scan, .parallel_scan = sift_parallel_scan, .rls_scores = sift_rls_scores, .enable_bitmapscan = enable_bitmapscan}; }
+BM25_TRY(bm25_pg_semi_bad, (Node *node, bool *result, SiftErrBuf *err)) { *result = contain_volatile_functions(node) || semi_bad_walker(node, NULL); } BM25_END
+typedef struct { void *restricts; void *indexes; void *joins; void *eclasses; void *parents; void *lateral; void *relids; int64 kind; uint64 relid; } RelInfo;
+BM25_LEAF(RelInfo, bm25_pg_rel_info, (RelOptInfo *rel)) { RelOptInfo *r = rel; return (RelInfo) {.restricts = r->baserestrictinfo, .indexes = r->indexlist, .joins = r->joininfo, .eclasses = r->eclass_indexes, .parents = r->top_parent_relids, .lateral = r->lateral_relids, .relids = r->relids, .kind = r->reloptkind, .relid = r->relid}; }
+typedef struct { void *parent; int64 kind; int64 workers; uint64 pages; double tuples; double visible; double rows; bool parallel; } RelStats;
+BM25_LEAF(RelStats, bm25_pg_rel_stats, (RelOptInfo *rel)) { RelOptInfo *r = rel; return (RelStats) {.parent = r->top_parent, .kind = r->reloptkind, .workers = r->rel_parallel_workers, .pages = r->pages, .tuples = r->tuples, .visible = r->allvisfrac, .rows = r->rows, .parallel = r->consider_parallel}; }
+typedef struct { void *paths; void *partial; } RelPaths;
+BM25_LEAF(RelPaths, bm25_pg_rel_paths, (RelOptInfo *rel)) { RelOptInfo *r = rel; return (RelPaths) {.paths = r->pathlist, .partial = r->partial_pathlist}; }
+typedef struct { void *baserels; void *joins; void *classes; void *targets; void *having; void *pathkeys; uint64 security; double limit; double fraction; } RootInfo;
+BM25_LEAF(RootInfo, bm25_pg_root_info, (PlannerInfo *root)) { return (RootInfo) {.baserels = root->all_baserels, .joins = root->join_info_list, .classes = root->eq_classes, .targets = root->processed_tlist, .having = root->parse->havingQual, .pathkeys = root->query_pathkeys, .security = root->qual_security_level, .limit = root->limit_tuples, .fraction = root->tuple_fraction}; }
+typedef struct { void *keys; void *expressions; void *rel; void *predicate; int64 nkeys; int64 columns; int64 height; uint64 oid; uint64 relid; uint64 am; uint64 pages; uint64 tablespace; double tuples; bool hypothetical; bool bitmap; bool pred_ok; } IdxInfo;
+BM25_LEAF(IdxInfo, bm25_pg_idx_info, (IndexOptInfo *index)) { IndexOptInfo *ii = index; return (IdxInfo) {.keys = ii->indexkeys, .expressions = ii->indexprs, .rel = ii->rel, .predicate = ii->indpred, .nkeys = ii->nkeycolumns, .columns = ii->ncolumns, .height = ii->tree_height, .oid = ii->indexoid, .relid = ii->rel->relid, .am = ii->relam, .pages = ii->pages, .tablespace = ii->reltablespace, .tuples = ii->tuples, .hypothetical = ii->hypothetical, .bitmap = ii->amhasgetbitmap, .pred_ok = ii->predOK}; }
+typedef struct { void *rel; void *restricts; int64 kind; int64 rtekind; int64 relkind; int64 max_set; uint64 oid; uint64 pages; double tuples; double rows; bool inherit; } RangeInfo;
+BM25_LEAF(RangeInfo, bm25_pg_range_info, (PlannerInfo *root, uint64 rti)) {
+	PlannerInfo *rt = root;
+	Index x = (Index) rti;
+	RelOptInfo *d = rt->simple_rel_array[x];
+	RangeTblEntry *rte = planner_rt_fetch(x, rt);
+	return (RangeInfo) {.rel = d, .restricts = d ? d->baserestrictinfo : NIL, .kind = d ? d->reloptkind : 0, .rtekind = rte->rtekind, .relkind = rte->relkind, .max_set = sift_limit(semi_set, SIFT_SEMI_MAX_SET), .oid = rte->relid, .pages = d ? d->pages : 0, .tuples = d ? d->tuples : 0, .rows = d ? d->rows : 0, .inherit = rte->inh};
+}
+typedef struct { void *min_left; void *left; void *min_right; void *right; int64 kind; } JoinInfo;
+BM25_LEAF(JoinInfo, bm25_pg_join_info, (SpecialJoinInfo *join)) { return (JoinInfo) {.min_left = ((SpecialJoinInfo *) join)->min_lefthand, .left = ((SpecialJoinInfo *) join)->syn_lefthand, .min_right = ((SpecialJoinInfo *) join)->min_righthand, .right = ((SpecialJoinInfo *) join)->syn_righthand, .kind = ((SpecialJoinInfo *) join)->jointype}; }
+typedef struct { void *members; void *families; bool has_const; bool broken; } ClassInfo;
+BM25_LEAF(ClassInfo, bm25_pg_class_info, (EquivalenceClass *class)) { return (ClassInfo) {.members = class->ec_members, .families = class->ec_opfamilies, .has_const = class->ec_has_const, .broken = class->ec_broken}; }
+typedef struct { void *expr; uint64 datatype; bool child; } MemberInfo;
+BM25_LEAF(MemberInfo, bm25_pg_member_info, (EquivalenceMember *member)) { return (MemberInfo) {.expr = member->em_expr, .datatype = member->em_datatype, .child = member->em_is_child}; }
+typedef struct { void *quals; int64 column; } IndexClauseInfo;
+BM25_LEAF(IndexClauseInfo, bm25_pg_index_clause_info, (IndexClause *clause)) { return (IndexClauseInfo) {.quals = clause->indexquals, .column = clause->indexcol}; }
+typedef struct { int64 key; uint64 relid; uint64 oid; uint64 family; } IndexKey;
+BM25_LEAF(IndexKey, bm25_pg_index_key, (PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *index)) { return (IndexKey) {.key = ((IndexOptInfo *) index)->indexkeys[0], .relid = rel->relid, .oid = planner_rt_fetch(rel->relid, (PlannerInfo *) root)->relid, .family = ((IndexOptInfo *) index)->opfamily[0]}; }
+typedef struct { void *array; uint64 operator; uint64 family; uint64 collation; uint64 datatype; uint64 value; bool valid; bool scalar_array; } QualInfo;
+BM25_TRY(bm25_pg_qual_info, (IndexOptInfo *index, Expr *qual, QualInfo *result, SiftErrBuf *err)) {
+	IndexOptInfo *ii = index;
+	Expr *q = qual;
+	bool is_op = IsA(q, OpExpr) && list_length(((OpExpr *) q)->args) == 2, is_sa = !is_op && IsA(q, ScalarArrayOpExpr) && ((ScalarArrayOpExpr *) q)->useOr;
+	Node *arg = (is_op || is_sa) ? sift_strip_relabel(lsecond(is_op ? ((OpExpr *) q)->args : ((ScalarArrayOpExpr *) q)->args)) : NULL;
+	ArrayType *arr = (is_sa && arg && IsA(arg, Const) && !((Const *) arg)->constisnull) ? DatumGetArrayTypeP(((Const *) arg)->constvalue) : NULL;
+	*result = (arg && IsA(arg, Const) && !((Const *) arg)->constisnull) ? (QualInfo) {.array = arr, .operator = is_op ? ((OpExpr *) q)->opno : ((ScalarArrayOpExpr *) q)->opno, .family = ii->opfamily[0], .collation = ii->indexcollations[0], .datatype = is_sa ? ARR_ELEMTYPE(arr) : ((Const *) arg)->consttype, .value = (uint64) ((Const *) arg)->constvalue, .valid = true, .scalar_array = is_sa} : (QualInfo) {.valid = false};
+} BM25_END
+BM25_TRY(bm25_pg_compare_values, (FmgrInfo *func, uint64 collation, uint64 lhs, uint64 rhs, int64 *result, SiftErrBuf *err)) { *result = DatumGetInt32(FunctionCall2Coll((FmgrInfo *) func, (Oid) collation, (Datum) lhs, (Datum) rhs)); } BM25_END
+typedef struct { int64 cache; double value; } Correlation;
+BM25_TRY(bm25_pg_correlation, (HeapTuple tuple, Correlation *result, SiftErrBuf *err)) {
+	*result = (Correlation) {0};
+	if (tuple == NULL)
+		result->cache = STATRELATTINH;
+	else {
+		AttStatsSlot s = {0};
+		if (get_attstatsslot(&s, tuple, STATISTIC_KIND_CORRELATION, InvalidOid, ATTSTATSSLOT_NUMBERS)) {
+			result->value = s.numbers[0];
+			free_attstatsslot(&s);
 		}
-	} else if (op == 14) {
-		if (sub == 0 || sub == 1) {
-			LOCKTAG tag;
-			SET_LOCKTAG_OBJECT(tag, MyDatabaseId, RelationGetRelid((Relation) c->p[0]), (uint32) c->u[0], (uint16) (c->u[0] >> 32));
-			if (sub == 0)
-				c->b[0] = LockAcquire(&tag, ExclusiveLock, false, !c->b[0]) != LOCKACQUIRE_NOT_AVAIL;
-			else
-				LockRelease(&tag, ExclusiveLock, false);
-		} else if (sub == 9)
-			c->p[1] = ((DocText *) c->p[0])->an;
-		else if (sub == 10) {
-			const SiftOptions *opts = sift_index_options(c->p[0]);
-			TuplesortInstrumentation tst;
-			tuplesort_get_stats(c->p[1], &tst);
-			*c = (Bm25PgCall) {.u = {(uint64) tst.spaceUsed}, .f = {(double) (float4) opts->k1, (double) (float4) opts->b}, .b = {tst.sortMethod == SORT_TYPE_QUICKSORT}};
-		} else if (sub == 11) {
-			sift_mem_init_sub(&pg_b_mt_promote, "bm25_promote", c->p[0], false, (Size) c->u[0]);
-			*c = (Bm25PgCall) {.p = {0, &pg_b_mt_promote}, .i = {0, temp_file_limit}, .b = {!TEST_KNOB(sift_test_no_heap_positions, 0)}};
-		}
-	} else if (op == 15) {
-		if (sub == 1)
-			*c = (Bm25PgCall) {.i = {0, temp_file_limit}, .u = {merge_max_bytes()}, .b = {sift_store_meta_has_flag(c->p[0], SIFT_META_BM25_64BIT)}};
-		else if (sub == 3) {
-			const SiftOptions *o = sift_index_options(c->p[0]);
-			*c = (Bm25PgCall) {.i = {0, o->merge_fanin, o->dead_rewrite_pct, o->vacuum_segments, (int64) sift_phase_inputs().lim_bm25_merge_inputs.value}, .u = {o->write_buffer_limit, (SiftMergeGoal) c->i[1] == SIFT_GOAL_VACUUM ? sift_vacuum_rewrite_budget(false) : PG_UINT64_MAX}};
-		} else if (sub == 5) {
-			SiftPhaseInputs inp = sift_phase_inputs();
-			inp.fanin = sift_bound_value((int) c->i[1]);
-			inp.feasible_readers = sift_bound_value((int) c->i[2]);
-			c->i[3] = (int64) sift_resource_bound(sift_resource_id(bm25_merge_step_select, inputs_segments, segments), &inp).value;
-		} else if (sub == 10)
-			((SiftDirSnapshot *) c->p[0])->version++;
-		else if (sub == 11)
-			sift_phase_visit(c->i[1] == 0 ? sift_resource_id(bm25_merge_choose, claim_all_visits, count) : sift_resource_id(bm25_merge_choose, merge_locked_visits, count));
-		else if (sub == 13) {
-			const SiftOptions *o = sift_index_options(c->p[0]);
-			sift_mem_init_sub(&pg_b_mt_merge, "bm25_merge", c->p[1], false, (Size) c->u[0]);
-			SIFT_TEST_GATE(sift_test_merge_gate && MyBackendType == B_BG_WORKER, 4);
-			*c = (Bm25PgCall) {.p = {0, &pg_b_mt_merge, &pg_b_mi}, .f = {(double) (float4) o->k1, (double) (float4) o->b}};
-		}
-	} else if (op == 16) {
-		if (sub == 0 || sub == 2)
-			*c = (Bm25PgCall) {.i = {0, pgBufferUsage.shared_blks_hit, pgBufferUsage.shared_blks_read, pgBufferUsage.shared_blks_dirtied, pgBufferUsage.shared_blks_written, pgBufferUsage.temp_blks_read, sub == 2 ? (int64) (MemoryContextMemAllocated(c->p[0], false) + sizeof(SiftMergeQueue) + sizeof(SiftSegReadPlan) + sizeof(SiftPhaseInputs) + sizeof(BufferUsage) + sizeof(WalUsage) + 128) : 0}, .u = {(uint64) pgBufferUsage.temp_blks_written, (uint64) pgWalUsage.wal_bytes}};
-		else if (sub == 9)
-			*c = (Bm25PgCall) {.i = {0, SIFT_MERGE_ENTRIES(sift_index_options(c->p[0])->merge_fanin), c->p[2] ? ((SiftMergeQueue *) c->p[2])->irreducible : 0}};
-		else if (sub == 10)
-			ereport(WARNING, (errmsg("sift index \"%s\" merge exhausted: %d/%d segments irreducible under the merge size cap (%llu B)", RelationGetRelationName((Relation) c->p[0]), (int) c->i[1], (int) c->i[2], (unsigned long long) c->u[0]), errdetail("Remaining directory entries exceed the merge pressure threshold, but no pair fits within the merge size cap."), errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.")));
-		else if (sub == 8) {
-			FunctionCallInfo fcinfo = c->p[0];
-			*c = (Bm25PgCall) {.p = {fcinfo, index_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock)}, .u = {(uint64) PG_GETARG_INT64(1)}};
-		}
+	}
+} BM25_END
+BM25_TRY(bm25_pg_index_paths, (PlannerInfo *root, RelOptInfo *relation, List *indexes, void **result, SiftErrBuf *err)) {
+	RelOptInfo *rel = relation;
+	List *paths = rel->pathlist, *partial = rel->partial_pathlist, *idxlist = rel->indexlist, *jinfo = rel->joininfo, *volatile out = NIL;
+	bool ej = rel->has_eclass_joins;
+	uint64 saved = sift_plain_index_scans_off(rel);
+	rel->pathlist = rel->partial_pathlist = rel->joininfo = NIL;
+	rel->indexlist = indexes;
+	rel->has_eclass_joins = false;
+	PG_TRY(); {
+		create_index_paths(root, rel);
+		out = rel->pathlist;
+	} PG_FINALLY(); {
+		sift_plain_index_scans_restore(rel, saved);
+		rel->pathlist = paths;
+		rel->partial_pathlist = partial;
+		rel->indexlist = idxlist;
+		rel->joininfo = jinfo;
+		rel->has_eclass_joins = ej;
+	} PG_END_TRY();
+	*result = out;
+} BM25_END
+typedef struct { double total; double pages; } IndexCost;
+BM25_TRY(bm25_pg_index_cost, (PlannerInfo *root, IndexPath *path, IndexCost *result, SiftErrBuf *err)) {
+	Cost st, tot;
+	Selectivity sel;
+	double cor, pg;
+	((IndexPath *) path)->indexinfo->amcostestimate(root, path, 1.0, &st, &tot, &sel, &cor, &pg);
+	*result = (IndexCost) {.total = tot, .pages = pg};
+} BM25_END
+BM25_TRY(bm25_pg_depend_on, (PlannerInfo *root, uint64 oid, SiftErrBuf *err)) { root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) oid); } BM25_END
+BM25_LEAF(void *, bm25_pg_or_args, (Node *node)) { return is_orclause(node) ? ((BoolExpr *) node)->args : NIL; }
+BM25_TRY(bm25_pg_score_refs, (Node *node, void *found, uint64 relid, void **result, SiftErrBuf *err)) {
+	ScoreRefs refs = {(Index) relid, found};
+	score_node_walker(node, &refs);
+	*result = refs.found;
+} BM25_END
+BM25_TRY(bm25_pg_path_members, (PathKey *key, RelOptInfo *rel, void **result, SiftErrBuf *err)) {
+	EquivalenceMemberIterator it;
+	EquivalenceMember *em;
+	List *m = NIL;
+	setup_eclass_member_iterator(&it, key->pk_eclass, rel->relids);
+	while ((em = eclass_member_iterator_next(&it)) != NULL)
+		m = lappend(m, em);
+	*result = m;
+} BM25_END
+BM25_LEAF(bool, bm25_pg_descending, (PathKey *key)) { return sift_pathkey_descending(key); }
+typedef struct { void *count; void *offset; bool simple; } QueryLimit;
+BM25_LEAF(QueryLimit, bm25_pg_query_limit, (PlannerInfo *root)) { Query *q = root->parse; return (QueryLimit) {.count = q->limitCount, .offset = q->limitOffset, .simple = q->limitCount != NULL && q->limitOption == LIMIT_OPTION_COUNT && !q->groupClause && !q->groupingSets && !q->distinctClause && !q->hasAggs && !q->hasWindowFuncs && !q->havingQual && !q->hasTargetSRFs}; }
+typedef struct { uint64 operator; uint64 family; uint64 collation; bool nulls_first; } SortKey;
+BM25_TRY(bm25_pg_sort_key, (PathKey *key, uint64 datatype, SortKey *result, SiftErrBuf *err)) { *result = (SortKey) {.operator = sift_pathkey_sortop((PathKey *) key, (Oid) datatype), .family = key->pk_opfamily, .collation = key->pk_eclass->ec_collation, .nulls_first = key->pk_nulls_first}; } BM25_END
+BM25_TRY(bm25_pg_add_param, (PlannedStmt *stmt, uint64 datatype, int64 *result, SiftErrBuf *err)) {
+	PlannedStmt *s = stmt;
+	s->paramExecTypes = lappend_oid(s->paramExecTypes, (Oid) datatype);
+	*result = list_length(s->paramExecTypes);
+} BM25_END
+BM25_LEAF(int64, bm25_pg_limit_hint, (void)) { return sift_limit_or(cscan_limit_hint, 1048576); }
+BM25_TRY(bm25_pg_array_expr, (List *elements, uint64 collation, void **result, SiftErrBuf *err)) {
+	ArrayExpr *ae = makeNode(ArrayExpr);
+	*ae = (ArrayExpr) {.xpr = {.type = T_ArrayExpr}, .array_typeid = TEXTARRAYOID, .array_collid = (Oid) collation, .element_typeid = TEXTOID, .elements = elements, .location = -1};
+	*result = ae;
+} BM25_END
+typedef struct { double per_tuple; double tuples; double rows; double selectivity; } ClauseCost;
+BM25_TRY(bm25_pg_clause_cost, (PlannerInfo *root, RelOptInfo *relation, List *clauses, ClauseCost *result, SiftErrBuf *err)) {
+	QualCost q;
+	RelOptInfo *rel = relation;
+	cost_qual_eval(&q, clauses, root);
+	*result = (ClauseCost) {.per_tuple = q.per_tuple, .tuples = rel->tuples, .rows = rel->rows, .selectivity = clauselist_selectivity(root, clauses, rel->relid, JOIN_INNER, NULL)};
+} BM25_END
+BM25_LEAF(int64, bm25_pg_any_rows, (void)) { return sift_limit_or(any_list_rows, 100000); }
+BM25_TRY(bm25_pg_custom_path, (RelOptInfo *rel, List *private_data, uint64 flags, bool count, void **result, SiftErrBuf *err)) {
+	CustomPath *cp = makeNode(CustomPath);
+		*cp = (CustomPath) {.path = {.type = T_CustomPath, .pathtype = T_CustomScan, .parent = rel, .pathtarget = rel->reltarget}, .flags = (uint32) flags, .methods = count ? &sift_count_path_methods : &sift_scan_path_methods, .custom_private = private_data};
+		*result = cp;
+} BM25_END
+BM25_LEAF(void, bm25_pg_set_path_cost, (CustomPath *path, List *keys, List *children, int64 workers, double rows, double startup, double total, bool safe, bool aware)) {
+	CustomPath *cp = path;
+			cp->path.pathkeys = keys;
+			cp->custom_paths = children;
+		cp->path.rows = rows;
+		cp->path.startup_cost = startup;
+		cp->path.total_cost = total;
+		cp->path.parallel_safe = safe;
+		cp->path.parallel_aware = aware;
+		cp->path.parallel_workers = (int) workers;
+}
+BM25_LEAF(void, bm25_pg_set_private_cost, (CustomPath *path, List *private_data, int64 workers, double rows, double startup, double total, bool safe, bool aware)) {
+	CustomPath *cp = path;
+			cp->custom_private = private_data;
+		cp->path.rows = rows;
+		cp->path.startup_cost = startup;
+		cp->path.total_cost = total;
+		cp->path.parallel_safe = safe;
+		cp->path.parallel_aware = aware;
+		cp->path.parallel_workers = (int) workers;
+}
+BM25_LEAF(uint64, bm25_pg_relation_oid, (PlannerInfo *root, RelOptInfo *rel)) { return planner_rt_fetch(rel->relid, (PlannerInfo *) root)->relid; }
+BM25_TRY(bm25_pg_attach_child, (CustomPath *path, void *child, void *first, void *second, double startup, double total, SiftErrBuf *err)) {
+	((CustomPath *) path)->custom_paths = list_make1(child);
+	((Const *) first)->constvalue = Float8GetDatum(startup);
+	((Const *) second)->constvalue = Float8GetDatum(total);
+} BM25_END
+typedef struct { double startup; double total; double selectivity; double pages; } GenericCost;
+BM25_TRY(bm25_pg_generic_cost, (PlannerInfo *root, IndexPath *path, double loops, GenericCost *result, SiftErrBuf *err)) {
+	GenericCosts gc = {0};
+	genericcostestimate(root, path, loops, &gc);
+	*result = (GenericCost) {.startup = gc.indexStartupCost, .total = gc.indexTotalCost, .selectivity = gc.indexSelectivity, .pages = gc.numIndexPages};
+} BM25_END
+typedef struct { uint64 pages; uint64 oid; uint64 tablespace; uint64 index_pages; double rows; double tuples; double total_pages; } TableStats;
+BM25_LEAF(TableStats, bm25_pg_table_stats, (PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *index)) { return (TableStats) {.pages = rel->pages, .oid = planner_rt_fetch(rel->relid, (PlannerInfo *) root)->relid, .tablespace = rel->reltablespace, .index_pages = ((IndexOptInfo *) index)->pages, .rows = rel->rows, .tuples = rel->tuples, .total_pages = root->total_table_pages}; }
+BM25_TRY(bm25_pg_add_agg, (PlannerInfo *root, RelOptInfo *rel, CustomPath *path, PathTarget *target, double estimate, SiftErrBuf *err)) {
+	AggClauseCosts fc = {0};
+	double rows = estimate;
+	((CustomPath *) path)->path.pathtarget = target;
+	get_agg_clause_costs(root, AGGSPLIT_FINAL_DESERIAL, &fc);
+	add_path(rel, (Path *) create_agg_path(root, rel, (Path *) create_gather_path(root, rel, &path->path, target, NULL, &rows), rel->reltarget, AGG_PLAIN, AGGSPLIT_FINAL_DESERIAL, NIL, NIL, &fc, 1));
+} BM25_END
+BM25_TRY(bm25_pg_custom_scan, (PlannerInfo *root, List *targets, List *scan_targets, List *private_data, List *exprs, List *plans, uint64 rti, uint64 oid, uint64 flags, bool count, void **result, SiftErrBuf *err)) {
+	CustomScan *cs = makeNode(CustomScan);
+	*cs = (CustomScan) {.scan = {.plan = {.type = T_CustomScan, .targetlist = targets}, .scanrelid = (Index) rti}, .flags = (uint32) flags, .custom_scan_tlist = scan_targets, .custom_private = private_data, .custom_exprs = exprs, .methods = count ? &sift_count_plan_methods : &sift_scan_plan_methods, .custom_plans = (!count && plans != NIL) ? list_make1(outerPlan(linitial(plans))) : NIL};
+	root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) oid);
+	*result = cs;
+} BM25_END
+typedef struct { void *exprs; uint64 relid; } RelTarget;
+BM25_LEAF(RelTarget, bm25_pg_rel_target, (RelOptInfo *rel)) { return (RelTarget) {.exprs = rel->reltarget->exprs, .relid = rel->relid}; }
+BM25_TRY(bm25_pg_replace_paths, (RelOptInfo *relation, void *best, void *keyed, void *partial, SiftErrBuf *err)) {
+	RelOptInfo *rel = relation;
+	rel->pathlist = keyed ? list_make2(best, keyed) : list_make1(best);
+	rel->partial_pathlist = partial ? list_make1(partial) : NIL;
+} BM25_END
+BM25_LEAF(void, bm25_pg_set_paths, (RelOptInfo *rel, List *paths)) { rel->pathlist = paths; }
+BM25_TRY(bm25_pg_move_bitmap_qual, (BitmapHeapScan *scan, Expr *qual, SiftErrBuf *err)) {
+	BitmapHeapScan *s = scan;
+	s->scan.plan.qual = list_delete_ptr(s->scan.plan.qual, qual);
+	s->bitmapqualorig = lappend(s->bitmapqualorig, qual);
+} BM25_END
+BM25_LEAF(void *, bm25_pg_modify_targets, (ModifyTable *plan)) { return ((ModifyTable *) plan)->plan.lefttree->targetlist; }
+BM25_TRY(bm25_pg_mutate_returning, (ModifyTable *plan, void *expr, void **result, SiftErrBuf *err)) { void *rs[2] = {plan, NIL}; *result = expression_tree_mutator(expr, returning_mut_cb, rs); } BM25_END
+BM25_LEAF(void, bm25_pg_set_returning, (ModifyTable *plan, List *lists)) { ((ModifyTable *) plan)->returningLists = lists; }
+typedef struct { void *tree; void *subplans; bool installed; } Statement;
+BM25_TRY(bm25_pg_statement, (PlannedStmt *stmt, Statement *result, SiftErrBuf *err)) { *result = (Statement) {.tree = stmt->planTree, .subplans = stmt->subplans, .installed = sift_db_has_extension()}; } BM25_END
+typedef struct { void *left; void *right; } Children;
+BM25_LEAF(Children, bm25_pg_children, (Plan *plan)) { return (Children) {.left = ((Plan *) plan)->lefttree, .right = ((Plan *) plan)->righttree}; }
+typedef struct { void *relids; void *outer_lateral; void *inner_lateral; void *outer_path; void *inner_path; int64 kind; } JoinPaths;
+BM25_LEAF(JoinPaths, bm25_pg_join_paths, (RelOptInfo *join, RelOptInfo *outer, RelOptInfo *inner)) { return (JoinPaths) {.relids = ((RelOptInfo *) join)->relids, .outer_lateral = outer->lateral_relids, .inner_lateral = inner->lateral_relids, .outer_path = outer->cheapest_total_path, .inner_path = inner->cheapest_total_path, .kind = inner->reloptkind}; }
+typedef struct { void *returning; void *relids; int64 rtekind; int64 relkind; int64 kind; int64 command; uint64 sample; uint64 oid; uint64 lateral; bool inherit; bool dummy; bool has_returning; bool rowmarks; } RelQuery;
+BM25_LEAF(RelQuery, bm25_pg_rel_query, (PlannerInfo *root, RelOptInfo *relation, RangeTblEntry *entry)) {
+	PlannerInfo *rt = root;
+	RelOptInfo *rel = relation;
+	RangeTblEntry *rte = entry;
+	return (RelQuery) {.returning = rt->parse->returningList, .relids = rel->relids, .rtekind = rte->rtekind, .relkind = rte->relkind, .kind = rel->reloptkind, .command = rt->parse->commandType, .sample = rte->tablesample != NULL ? 1 : 0, .oid = rte->relid, .lateral = rte->lateral ? 1 : 0, .inherit = rte->inh, .dummy = IS_DUMMY_REL(rel), .has_returning = rt->parse->returningList != NIL, .rowmarks = rt->rowMarks != NIL};
+}
+typedef struct { void *context; void *baserels; int64 size; } RootRels;
+BM25_LEAF(RootRels, bm25_pg_root_rels, (PlannerInfo *root)) { return (RootRels) {.context = root->planner_cxt, .baserels = root->all_baserels, .size = root->simple_rel_array_size}; }
+typedef struct { void *rel; void *paths; void *cheapest; int64 kind; } SimpleRel;
+BM25_LEAF(SimpleRel, bm25_pg_simple_rel, (PlannerInfo *root, int64 pos)) { RelOptInfo *r = root->simple_rel_array[pos]; return (SimpleRel) {.rel = r, .paths = r ? r->pathlist : NIL, .cheapest = r ? r->cheapest_total_path : NULL, .kind = r ? r->reloptkind : -1}; }
+BM25_TRY(bm25_pg_semi_paths, (PlannerInfo *root, RelOptInfo *join, RelOptInfo *outer, RelOptInfo *inner, JoinPathExtraData *extra, int64 kind, SiftErrBuf *err)) { sift_agg_union_semi_probe_paths(root, join, outer, inner, (JoinType) kind, extra); } BM25_END
+typedef struct { void *group; void *targets; void *exprs; void *relids; uint64 oid; bool eligible; } AggQuery;
+BM25_LEAF(AggQuery, bm25_pg_agg_query, (PlannerInfo *root, RelOptInfo *input, RelOptInfo *output)) {
+	PlannerInfo *rt = root;
+	Query *p = rt->parse;
+	RelOptInfo *in = input, *out = output;
+	RangeTblEntry *rte = in->reloptkind == RELOPT_BASEREL ? planner_rt_fetch(in->relid, rt) : NULL;
+	bool ok = p->hasAggs && p->groupingSets == NIL && !p->hasWindowFuncs && !p->hasTargetSRFs && p->havingQual == NULL && p->commandType == CMD_SELECT && rt->rowMarks == NIL && in->reloptkind == RELOPT_BASEREL && !(p->groupClause != NIL && p->distinctClause != NIL) && rte != NULL && rte->rtekind == RTE_RELATION && (rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW) && !rte->tablesample && !rte->inh;
+	return (AggQuery) {.group = p->groupClause, .targets = p->targetList, .exprs = out->reltarget->exprs, .relids = in->relids, .oid = rte ? rte->relid : InvalidOid, .eligible = ok};
+}
+typedef struct { int64 kind; bool inherit; } Inherited;
+BM25_LEAF(Inherited, bm25_pg_inherited, (PlannerInfo *root, RelOptInfo *rel)) { return (Inherited) {.kind = rel->reloptkind, .inherit = rel->reloptkind == RELOPT_BASEREL && planner_rt_fetch(rel->relid, (PlannerInfo *) root)->inh}; }
+typedef struct { void *rtable; void *ctes; void *actions; void *targets; void *returning; int64 command; bool rowmarks; } QueryInfo;
+BM25_LEAF(QueryInfo, bm25_pg_query_info, (Query *query)) { Query *q = query; return (QueryInfo) {.rtable = q->rtable, .ctes = q->cteList, .actions = q->mergeActionList, .targets = q->targetList, .returning = q->returningList, .command = q->commandType, .rowmarks = q->rowMarks != NIL}; }
+typedef struct { bool found; void *query; } ScoreSubquery;
+BM25_TRY(bm25_pg_score_subquery, (RangeTblEntry *entry, ScoreSubquery *result, SiftErrBuf *err)) {
+	RangeTblEntry *rte = entry;
+	result->found = rte->rtekind == RTE_SUBQUERY && rte->subquery->limitOffset == NULL && rte->subquery->limitCount == NULL && score_func_walker((Node *) rte->subquery, NULL);
+	result->query = result->found ? rte->subquery : NULL;
+} BM25_END
+BM25_LEAF(void, bm25_pg_set_offset, (Query *query, void *offset)) { query->limitOffset = offset; }
+BM25_TRY(bm25_pg_materialize_score, (CommonTableExpr *cte, SiftErrBuf *err)) {
+	if (cte->ctematerialized == CTEMaterializeDefault && score_func_walker(cte->ctequery, NULL))
+		cte->ctematerialized = CTEMaterializeAlways;
+} BM25_END
+BM25_TRY(bm25_pg_find_scores, (Node *node, void **result, SiftErrBuf *err)) {
+	List *found = NIL;
+	score_func_walker(node, &found);
+	*result = found;
+} BM25_END
+BM25_LEAF(void, bm25_pg_set_targets, (Query *query, List *targets)) { query->targetList = targets; }
+BM25_LEAF(void *, bm25_pg_cte_query, (CommonTableExpr *cte)) { return IsA(cte->ctequery, Query) ? cte->ctequery : NULL; }
+typedef struct { void *target; void *exprs; bool shared; } InspectTarget;
+BM25_TRY(bm25_pg_inspect_target, (Path *path, bool copy, InspectTarget *result, SiftErrBuf *err)) {
+	Path *p = path;
+	if (copy)
+		p->pathtarget = copy_pathtarget(p->pathtarget);
+	*result = (InspectTarget) {.target = p->pathtarget, .exprs = p->pathtarget->exprs, .shared = p->pathtarget == p->parent->reltarget};
+} BM25_END
+typedef struct { uint64 result; uint64 oid; bool columnar; bool heap; } VerifyArgs;
+BM25_TRY(bm25_pg_verify_args, (FunctionCallInfo fcinfo, VerifyArgs *result, SiftErrBuf *err)) {
+	Oid oid = PG_GETARG_OID(0);
+	bool is_col = sift_col_is_index_oid(oid);
+	*result = (VerifyArgs) {.result = is_col ? (uint64) sift_col_verify(fcinfo) : 0, .oid = oid, .columnar = is_col, .heap = PG_GETARG_BOOL(1)};
+} BM25_END
+typedef struct { uint64 docs; uint64 length; } Corpus;
+BM25_LEAF(Corpus, bm25_pg_corpus, (SiftDirSnapshot *snap)) { return (Corpus) {.docs = ((const SiftDirSnapshot *) snap)->meta.ndocs, .length = ((const SiftDirSnapshot *) snap)->meta.sum_dl}; }
+BM25_LEAF(uint64, bm25_pg_first_arg, (FunctionCallInfo fcinfo)) { return fcinfo->args[0].value; }
+typedef struct { uint64 minor; uint64 high_water; uint64 docs; uint64 length; } Metadata;
+BM25_LEAF(Metadata, bm25_pg_metadata, (SiftDirSnapshot *snap)) { return (Metadata) {.minor = ((const SiftDirSnapshot *) snap)->meta.format_minor, .high_water = ((const SiftDirSnapshot *) snap)->meta.high_water, .docs = ((const SiftDirSnapshot *) snap)->meta.ndocs, .length = ((const SiftDirSnapshot *) snap)->meta.sum_dl}; }
+BM25_TRY(bm25_pg_verify, (void *check, Relation index, MemoryContext context, bool heap, SiftErrBuf *err)) {
+	Bm25VerifyWrap *bv = palloc0(sizeof(*bv));
+	*bv = (Bm25VerifyWrap) {.index = index, .rs_vctx = context};
+	sift_f1_verify_run(check, index, heap, &bm25_vops, bv, &bv->snap, &bv->seg, &bv->cxt, &bv->snapshot, &bv->errctx);
+} BM25_END
+BM25_TRY(bm25_pg_heap_check, (Relation index, void *heap, IndexInfo *info, void *snapshot, void *row_context, void *state, MemoryContext context, SiftErrBuf *err)) {
+	SiftDocKeys keys;
+	void *st[3] = {&keys, row_context, state};
+	IndexInfo *ii = info;
+	sift_bm25_doc_keys(index, &keys, context);
+	ii->ii_Concurrent = true;
+	table_index_build_scan(heap, index, ii, true, false, bm25_heap_check_tramp_rs, st, table_beginscan_strat(heap, snapshot, 0, NULL, true, false));
+} BM25_END
+BM25_TRY(bm25_pg_check_options, (Relation index, void *snapshot, void *config, uint64 layout, SiftErrBuf *err)) {
+	const SiftOptions *opts = sift_index_options(index);
+	const SiftDirSnapshot *snap = snapshot;
+	const char *ts = config;
+	if (snap->meta.k1 != (float4) opts->k1 || snap->meta.b != (float4) opts->b || sift_dir_layout_differs(snap, (uint32) layout))
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\" was built with other options", RelationGetRelationName(index)), snap->meta.analyzer_config[0] || ts[0] ? errdetail("The index was built with text search configuration \"%s\", the stemmer option names \"%s\".", snap->meta.analyzer_config[0] ? snap->meta.analyzer_config : "(none)", ts[0] ? ts : "(none)") : 0, errhint("REINDEX the index after changing k1, b or analyzer options.")));
+} BM25_END
+typedef struct { int64 code; int64 timestamp; int64 retry; uint64 failures; void *message; } WorkerHistory;
+BM25_LEAF(WorkerHistory, bm25_pg_worker_history, (void *snapshot, bool success)) {
+	const SiftDirSnapshot *s = snapshot;
+	if (success)
+		return (WorkerHistory) {.code = s->meta.maint_ok_at, .timestamp = s->meta.maint_ok_ms, .retry = s->meta.maint_ok_job, .failures = s->meta.failures_total};
+	else {
+		static char msg[SIFT_MAINT_ERRMSG_LEN];
+		uint32 fails = s->meta.flags & SIFT_META_FAILURES_MASK;
+		memcpy(msg, s->meta.maint_errmsg, sizeof(msg));
+		msg[sizeof(msg) - 1] = '\0';
+		return (WorkerHistory) {.message = msg, .code = s->meta.maint_errcode, .timestamp = s->meta.maint_failed_at, .retry = fails ? s->meta.maint_requested_at + backoff_ms(&s->meta) * INT64CONST(1000) : 0, .failures = fails};
 	}
 }
-static void exec_plan_d(int32 op, Bm25PgCall *c) {
-	int sub = (int) c->i[0], k = (int) c->i[1];
-	if (op == 20) {
-		if (sub == 0)
-			*c = plan_node_info(c->p[0]);
-		else if (sub == 1) {
-			if (k == 0)
-				c->i[2] = list_length(c->p[0]);
-			else if (k == 1)
-				c->p[1] = list_nth(c->p[0], (int) c->i[2]);
-			else if (k == 2)
-				c->i[3] = list_nth_int(c->p[0], (int) c->i[2]);
-			else if (k == 3)
-				c->u[0] = list_nth_oid(c->p[0], (int) c->i[2]);
-			else if (k == 16)
-				lfirst(list_nth_cell(c->p[0], (int) c->i[2])) = c->p[1];
-			else if (k == 17)
-				lfirst_int(list_nth_cell(c->p[0], (int) c->i[2])) = (int) c->i[3];
-		} else if (sub == 3 && k == 5)
-			c->p[0] = makeConst(BYTEAOID, -1, InvalidOid, -1, c->i[2] ? PointerGetDatum(mk_bytea(c->p[0], (Size) c->i[2] * sizeof(int64))) : (Datum) 0, c->i[2] == 0, false);
-		else if (sub == 4) {
-			if (k == 0) {
-				const SiftCatalog *cat = sift_catalog();
-				*c = (Bm25PgCall) {.u = {cat->am, cat->match_op, cat->match_func, cat->match_idx_func, cat->score_func, cat->max_score_func}};
-			} else if (k == 1)
-				*c = (Bm25PgCall) {.i = {0, 0, sift_filter_pushdown, work_mem, max_parallel_workers_per_gather}, .f = {cpu_operator_cost, cpu_tuple_cost, random_page_cost, seq_page_cost}, .b = {sift_enable_scan, sift_parallel_scan, sift_rls_scores, enable_bitmapscan}};
-			else if (k == 2)
-				c->f[0] = parallel_setup_cost;
-			else if (k == 8)
-				c->b[0] = contain_volatile_functions(c->p[0]) || semi_bad_walker(c->p[0], NULL);
-		}
-	} else if (op == 21) {
-		if (sub == 0) {
-			RelOptInfo *r = c->p[0];
-			*c = k == 0 ? (Bm25PgCall) {.p = {r, r->baserestrictinfo, r->indexlist, r->joininfo, r->eclass_indexes, r->top_parent_relids, r->lateral_relids, r->relids}, .i = {0, 0, r->reloptkind}, .u = {r->relid}} : k == 1 ? (Bm25PgCall) {.p = {r, r->top_parent}, .i = {0, 0, r->reloptkind, r->rel_parallel_workers}, .u = {r->pages}, .f = {r->tuples, r->allvisfrac, r->rows}, .b = {r->consider_parallel}} : (Bm25PgCall) {.p = {r, r->pathlist, r->partial_pathlist}};
-		} else if (sub == 1) {
-			if (k == 0)
-				*c = (Bm25PgCall) {.p = {c->p[0], ((PlannerInfo *) c->p[0])->all_baserels, ((PlannerInfo *) c->p[0])->join_info_list, ((PlannerInfo *) c->p[0])->eq_classes, ((PlannerInfo *) c->p[0])->processed_tlist, ((PlannerInfo *) c->p[0])->parse->havingQual, ((PlannerInfo *) c->p[0])->query_pathkeys}, .u = {((PlannerInfo *) c->p[0])->qual_security_level}, .f = {((PlannerInfo *) c->p[0])->limit_tuples, ((PlannerInfo *) c->p[0])->tuple_fraction}};
-			else if (k == 2) {
-				IndexOptInfo *ii = c->p[0];
-				*c = (Bm25PgCall) {.p = {ii, ii->indexkeys, ii->indexprs, ii->rel, ii->indpred}, .i = {0, 0, ii->nkeycolumns, ii->ncolumns, ii->tree_height}, .u = {ii->indexoid, ii->rel->relid, ii->relam, ii->pages, ii->reltablespace}, .f = {ii->tuples}, .b = {ii->hypothetical, ii->amhasgetbitmap, ii->predOK}};
-			} else if (k == 3) {
-				PlannerInfo *rt = c->p[0];
-				Index x = (Index) c->u[0];
-				RelOptInfo *d = rt->simple_rel_array[x];
-				RangeTblEntry *rte = planner_rt_fetch(x, rt);
-				*c = (Bm25PgCall) {.p = {rt, d, d ? d->baserestrictinfo : NIL}, .i = {0, 0, d ? d->reloptkind : 0, rte->rtekind, rte->relkind, sift_limit(semi_set, SIFT_SEMI_MAX_SET)}, .u = {x, rte->relid, d ? d->pages : 0}, .f = {d ? d->tuples : 0, d ? d->rows : 0}, .b = {rte->inh}};
-			} else if (k == 4)
-				*c = (Bm25PgCall) {.p = {c->p[0], ((SpecialJoinInfo *) c->p[0])->min_lefthand, ((SpecialJoinInfo *) c->p[0])->syn_lefthand, ((SpecialJoinInfo *) c->p[0])->min_righthand, ((SpecialJoinInfo *) c->p[0])->syn_righthand}, .i = {0, 0, ((SpecialJoinInfo *) c->p[0])->jointype}};
-			else if (k == 5)
-				*c = (Bm25PgCall) {.p = {c->p[0], ((EquivalenceClass *) c->p[0])->ec_members, ((EquivalenceClass *) c->p[0])->ec_opfamilies}, .b = {((EquivalenceClass *) c->p[0])->ec_has_const, ((EquivalenceClass *) c->p[0])->ec_broken}};
-			else if (k == 6)
-				*c = (Bm25PgCall) {.p = {c->p[0], ((EquivalenceMember *) c->p[0])->em_expr}, .u = {((EquivalenceMember *) c->p[0])->em_datatype}, .b = {((EquivalenceMember *) c->p[0])->em_is_child}};
-			else if (k == 7)
-				*c = (Bm25PgCall) {.p = {c->p[0], ((IndexClause *) c->p[0])->indexquals}, .i = {0, 0, ((IndexClause *) c->p[0])->indexcol}};
-		} else if (sub == 3)
-			*c = (Bm25PgCall) {.i = {0, ((IndexOptInfo *) c->p[2])->indexkeys[0]}, .u = {((RelOptInfo *) c->p[1])->relid, planner_rt_fetch(((RelOptInfo *) c->p[1])->relid, (PlannerInfo *) c->p[0])->relid, ((IndexOptInfo *) c->p[2])->opfamily[0]}};
-		else if (sub == 4) {
-			IndexOptInfo *ii = c->p[0];
-			Expr *q = c->p[1];
-			bool is_op = IsA(q, OpExpr) && list_length(((OpExpr *) q)->args) == 2, is_sa = !is_op && IsA(q, ScalarArrayOpExpr) && ((ScalarArrayOpExpr *) q)->useOr;
-			Node *arg = (is_op || is_sa) ? sift_strip_relabel(lsecond(is_op ? ((OpExpr *) q)->args : ((ScalarArrayOpExpr *) q)->args)) : NULL;
-			ArrayType *arr = (is_sa && arg && IsA(arg, Const) && !((Const *) arg)->constisnull) ? DatumGetArrayTypeP(((Const *) arg)->constvalue) : NULL;
-			*c = (arg && IsA(arg, Const) && !((Const *) arg)->constisnull) ? (Bm25PgCall) {.p = {0, 0, arr}, .u = {is_op ? ((OpExpr *) q)->opno : ((ScalarArrayOpExpr *) q)->opno, ii->opfamily[0], ii->indexcollations[0], is_sa ? ARR_ELEMTYPE(arr) : ((Const *) arg)->consttype, (uint64) ((Const *) arg)->constvalue}, .b = {true, is_sa}} : (Bm25PgCall) {.b = {false}};
-		} else if (sub == 5)
-			c->i[1] = DatumGetInt32(FunctionCall2Coll((FmgrInfo *) c->p[0], (Oid) c->u[0], (Datum) c->u[1], (Datum) c->u[2]));
-		else if (sub == 6) {
-			if (c->p[0] == NULL)
-				c->i[1] = STATRELATTINH;
-			else {
-				AttStatsSlot s = {0};
-				if (get_attstatsslot(&s, c->p[0], STATISTIC_KIND_CORRELATION, InvalidOid, ATTSTATSSLOT_NUMBERS)) {
-					c->f[0] = s.numbers[0];
-					free_attstatsslot(&s);
-				}
-			}
-		} else if (sub == 2) {
-			if (k == 1) {
-				RelOptInfo *rel = c->p[1];
-				List *paths = rel->pathlist, *partial = rel->partial_pathlist, *idxlist = rel->indexlist, *jinfo = rel->joininfo, *volatile out = NIL;
-				bool ej = rel->has_eclass_joins;
-				uint64 saved = sift_plain_index_scans_off(rel);
-				rel->pathlist = rel->partial_pathlist = rel->joininfo = NIL;
-				rel->indexlist = c->p[2];
-				rel->has_eclass_joins = false;
-				PG_TRY(); {
-					create_index_paths(c->p[0], rel);
-					out = rel->pathlist;
-				} PG_FINALLY(); {
-					sift_plain_index_scans_restore(rel, saved);
-					rel->pathlist = paths;
-					rel->partial_pathlist = partial;
-					rel->indexlist = idxlist;
-					rel->joininfo = jinfo;
-					rel->has_eclass_joins = ej;
-				} PG_END_TRY();
-				c->p[3] = out;
-			} else if (k == 6) {
-				Cost st, tot;
-				Selectivity sel;
-				double cor, pg;
-				((IndexPath *) c->p[1])->indexinfo->amcostestimate(c->p[0], c->p[1], 1.0, &st, &tot, &sel, &cor, &pg);
-				*c = (Bm25PgCall) {.f = {tot, pg}};
-			} else if (k == 8)
-				((PlannerInfo *) c->p[0])->glob->relationOids = lappend_oid(((PlannerInfo *) c->p[0])->glob->relationOids, (Oid) c->u[0]);
-		}
-	} else if (op == 22) {
-		if (sub == 4)
-			c->p[1] = is_orclause(c->p[0]) ? ((BoolExpr *) c->p[0])->args : NIL;
-		else if (sub == 8) {
-			ScoreRefs refs = {(Index) c->u[0], c->p[1]};
-			score_node_walker(c->p[0], &refs);
-			c->p[1] = refs.found;
-		} else if (sub == 10) {
-			EquivalenceMemberIterator it;
-			EquivalenceMember *em;
-			List *m = NIL;
-			setup_eclass_member_iterator(&it, ((PathKey *) c->p[0])->pk_eclass, ((RelOptInfo *) c->p[1])->relids);
-			while ((em = eclass_member_iterator_next(&it)) != NULL)
-				m = lappend(m, em);
-			c->p[2] = m;
-		} else if (sub == 12)
-			c->b[0] = sift_pathkey_descending((PathKey *) c->p[0]);
-		else if (sub == 13) {
-			Query *q = ((PlannerInfo *) c->p[0])->parse;
-			*c = (Bm25PgCall) {.p = {c->p[0], q->limitCount, q->limitOffset}, .b = {q->limitCount != NULL && q->limitOption == LIMIT_OPTION_COUNT && !q->groupClause && !q->groupingSets && !q->distinctClause && !q->hasAggs && !q->hasWindowFuncs && !q->havingQual && !q->hasTargetSRFs}};
-		} else if (sub == 16)
-			*c = (Bm25PgCall) {.u = {0, sift_pathkey_sortop((PathKey *) c->p[0], (Oid) c->u[0]), ((PathKey *) c->p[0])->pk_opfamily, ((PathKey *) c->p[0])->pk_eclass->ec_collation}, .b = {((PathKey *) c->p[0])->pk_nulls_first}};
-		else if (sub == 17) {
-			PlannedStmt *s = c->p[0];
-			s->paramExecTypes = lappend_oid(s->paramExecTypes, (Oid) c->u[0]);
-			c->i[1] = list_length(s->paramExecTypes);
-		} else if (sub == 18)
-			c->i[1] = sift_limit_or(cscan_limit_hint, 1048576);
-		else if (sub == 19) {
-			ArrayExpr *ae = makeNode(ArrayExpr);
-			*ae = (ArrayExpr) {.xpr = {.type = T_ArrayExpr}, .array_typeid = TEXTARRAYOID, .array_collid = (Oid) c->u[0], .element_typeid = TEXTOID, .elements = c->p[0], .location = -1};
-			c->p[1] = ae;
-		}
-	} else if (op == 23) {
-		if (sub == 4) {
-			QualCost q;
-			RelOptInfo *rel = c->p[1];
-			cost_qual_eval(&q, c->p[2], c->p[0]);
-			*c = (Bm25PgCall) {.f = {q.per_tuple, rel->tuples, rel->rows, clauselist_selectivity(c->p[0], c->p[2], rel->relid, JOIN_INNER, NULL)}};
-		} else if (sub == 6)
-			c->i[1] = sift_limit_or(any_list_rows, 100000);
-		else if (sub == 7 || sub == 11 || sub == 17) {
-			CustomPath *cp = sub == 7 ? makeNode(CustomPath) : (CustomPath *) c->p[0];
-			if (sub == 7) {
-				*cp = (CustomPath) {.path = {.type = T_CustomPath, .pathtype = T_CustomScan, .parent = c->p[0], .pathtarget = ((RelOptInfo *) c->p[0])->reltarget}, .flags = (uint32) c->u[0], .methods = c->b[0] ? &sift_count_path_methods : &sift_scan_path_methods, .custom_private = c->p[1]};
-				c->p[2] = cp;
-			} else {
-				if (sub == 11) {
-					cp->path.pathkeys = c->p[1];
-					cp->custom_paths = c->p[2];
-				} else
-					cp->custom_private = c->p[1];
-				cp->path.rows = c->f[0];
-				cp->path.startup_cost = c->f[1];
-				cp->path.total_cost = c->f[2];
-				cp->path.parallel_safe = c->b[0];
-				cp->path.parallel_aware = c->b[1];
-				cp->path.parallel_workers = (int) c->i[1];
-			}
-		} else if (sub == 10)
-			c->u[0] = planner_rt_fetch(((RelOptInfo *) c->p[1])->relid, (PlannerInfo *) c->p[0])->relid;
-		else if (sub == 13) {
-			((CustomPath *) c->p[0])->custom_paths = list_make1(c->p[1]);
-			((Const *) c->p[2])->constvalue = Float8GetDatum(c->f[0]);
-			((Const *) c->p[3])->constvalue = Float8GetDatum(c->f[1]);
-		} else if (sub == 19) {
-			GenericCosts gc = {0};
-			genericcostestimate(c->p[0], c->p[1], c->f[0], &gc);
-			*c = (Bm25PgCall) {.f = {gc.indexStartupCost, gc.indexTotalCost, gc.indexSelectivity, gc.numIndexPages}};
-		} else if (sub == 20)
-			*c = (Bm25PgCall) {.u = {((RelOptInfo *) c->p[1])->pages, planner_rt_fetch(((RelOptInfo *) c->p[1])->relid, (PlannerInfo *) c->p[0])->relid, ((RelOptInfo *) c->p[1])->reltablespace, ((IndexOptInfo *) c->p[2])->pages}, .f = {((RelOptInfo *) c->p[1])->rows, ((RelOptInfo *) c->p[1])->tuples, ((PlannerInfo *) c->p[0])->total_table_pages}};
-		else if (sub == 21) {
-			AggClauseCosts fc = {0};
-			double rows = c->f[0];
-			((CustomPath *) c->p[2])->path.pathtarget = c->p[3];
-			get_agg_clause_costs(c->p[0], AGGSPLIT_FINAL_DESERIAL, &fc);
-			add_path(c->p[1], (Path *) create_agg_path(c->p[0], c->p[1], (Path *) create_gather_path(c->p[0], c->p[1], c->p[2], c->p[3], NULL, &rows), ((RelOptInfo *) c->p[1])->reltarget, AGG_PLAIN, AGGSPLIT_FINAL_DESERIAL, NIL, NIL, &fc, 1));
-		}
-	} else if (op == 24) {
-		if (sub == 2) {
-			CustomScan *cs = makeNode(CustomScan);
-			*cs = (CustomScan) {.scan = {.plan = {.type = T_CustomScan, .targetlist = c->p[1]}, .scanrelid = (Index) c->u[0]}, .flags = (uint32) c->u[2], .custom_scan_tlist = c->p[2], .custom_private = c->p[3], .custom_exprs = c->p[4], .methods = c->b[0] ? &sift_count_plan_methods : &sift_scan_plan_methods, .custom_plans = (!c->b[0] && c->p[5] != NIL) ? list_make1(outerPlan(linitial(c->p[5]))) : NIL};
-			((PlannerInfo *) c->p[0])->glob->relationOids = lappend_oid(((PlannerInfo *) c->p[0])->glob->relationOids, (Oid) c->u[1]);
-			c->p[6] = cs;
-		} else if (sub == 3)
-			*c = (Bm25PgCall) {.p = {c->p[0], ((RelOptInfo *) c->p[0])->reltarget->exprs}, .u = {((RelOptInfo *) c->p[0])->relid}};
-	} else if (op == 25) {
-		if (sub == 6) {
-			RelOptInfo *rel = c->p[0];
-			rel->pathlist = c->p[2] ? list_make2(c->p[1], c->p[2]) : list_make1(c->p[1]);
-			rel->partial_pathlist = c->p[3] ? list_make1(c->p[3]) : NIL;
-		} else if (sub == 10)
-			((RelOptInfo *) c->p[0])->pathlist = c->p[1];
-		else if (sub == 11) {
-			BitmapHeapScan *s = c->p[0];
-			s->scan.plan.qual = list_delete_ptr(s->scan.plan.qual, c->p[1]);
-			s->bitmapqualorig = lappend(s->bitmapqualorig, c->p[1]);
-		} else if (sub == 12)
-			c->p[1] = ((ModifyTable *) c->p[0])->plan.lefttree->targetlist;
-		else if (sub == 28) {
-			void *rs[2] = {c->p[0], NIL};
-			c->p[2] = expression_tree_mutator(c->p[1], returning_mut_cb, rs);
-		} else if (sub == 29)
-			((ModifyTable *) c->p[0])->returningLists = c->p[1];
-		else if (sub == 15)
-			*c = (Bm25PgCall) {.p = {c->p[0], ((PlannedStmt *) c->p[0])->planTree, ((PlannedStmt *) c->p[0])->subplans}, .b = {sift_db_has_extension()}};
-		else if (sub == 16)
-			*c = (Bm25PgCall) {.p = {c->p[0], ((Plan *) c->p[0])->lefttree, 0, 0, 0, ((Plan *) c->p[0])->righttree}};
-		else if (sub == 17)
-			*c = (Bm25PgCall) {.p = {c->p[0], c->p[1], c->p[2], ((RelOptInfo *) c->p[0])->relids, ((RelOptInfo *) c->p[1])->lateral_relids, ((RelOptInfo *) c->p[2])->lateral_relids, ((RelOptInfo *) c->p[1])->cheapest_total_path, ((RelOptInfo *) c->p[2])->cheapest_total_path}, .i = {0, ((RelOptInfo *) c->p[2])->reloptkind}};
-		else if (sub == 18) {
-			PlannerInfo *rt = c->p[0];
-			RelOptInfo *rel = c->p[1];
-			RangeTblEntry *rte = c->p[2];
-			*c = (Bm25PgCall) {.p = {rt, rel, rte, rt->parse->returningList, rel->relids}, .i = {0, rte->rtekind, rte->relkind, rel->reloptkind, rt->parse->commandType}, .u = {rte->tablesample != NULL ? 1 : 0, rte->relid, rte->lateral ? 1 : 0}, .b = {rte->inh, IS_DUMMY_REL(rel), rt->parse->returningList != NIL, rt->rowMarks != NIL}};
-		} else if (sub == 19)
-			*c = (Bm25PgCall) {.p = {c->p[0], ((PlannerInfo *) c->p[0])->planner_cxt, ((PlannerInfo *) c->p[0])->all_baserels}, .i = {0, ((PlannerInfo *) c->p[0])->simple_rel_array_size}};
-		else if (sub == 20) {
-			RelOptInfo *r = ((PlannerInfo *) c->p[0])->simple_rel_array[c->i[1]];
-			*c = (Bm25PgCall) {.p = {c->p[0], r, r ? r->pathlist : NIL, r ? r->cheapest_total_path : NULL}, .i = {0, 0, r ? r->reloptkind : -1}};
-		} else if (sub == 21)
-			sift_agg_union_semi_probe_paths(c->p[0], c->p[1], c->p[2], c->p[3], (JoinType) c->i[1], c->p[4]);
-		else if (sub == 22) {
-			PlannerInfo *rt = c->p[0];
-			Query *p = rt->parse;
-			RelOptInfo *in = c->p[1], *out = c->p[2];
-			RangeTblEntry *rte = in->reloptkind == RELOPT_BASEREL ? planner_rt_fetch(in->relid, rt) : NULL;
-			bool ok = p->hasAggs && p->groupingSets == NIL && !p->hasWindowFuncs && !p->hasTargetSRFs && p->havingQual == NULL && p->commandType == CMD_SELECT && rt->rowMarks == NIL && in->reloptkind == RELOPT_BASEREL && !(p->groupClause != NIL && p->distinctClause != NIL) && rte != NULL && rte->rtekind == RTE_RELATION && (rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW) && !rte->tablesample && !rte->inh;
-			*c = (Bm25PgCall) {.p = {rt, in, out, p->groupClause, p->targetList, out->reltarget->exprs, in->relids}, .u = {rte ? rte->relid : InvalidOid}, .b = {ok}};
-		} else if (sub == 23)
-			*c = (Bm25PgCall) {.i = {0, ((RelOptInfo *) c->p[1])->reloptkind}, .b = {((RelOptInfo *) c->p[1])->reloptkind == RELOPT_BASEREL && planner_rt_fetch(((RelOptInfo *) c->p[1])->relid, (PlannerInfo *) c->p[0])->inh}};
-		else if (sub == 24) {
-			Query *q = c->p[0];
-			*c = (Bm25PgCall) {.p = {q, q->rtable, q->cteList, q->mergeActionList, q->targetList, q->returningList}, .i = {0, q->commandType}, .b = {q->rowMarks != NIL}};
-		} else if (sub == 25) {
-			if (k == 0) {
-				RangeTblEntry *rte = c->p[0];
-				c->b[0] = rte->rtekind == RTE_SUBQUERY && rte->subquery->limitOffset == NULL && rte->subquery->limitCount == NULL && score_func_walker((Node *) rte->subquery, NULL);
-				c->p[1] = c->b[0] ? rte->subquery : NULL;
-			} else if (k == 1)
-				((Query *) c->p[0])->limitOffset = c->p[1];
-			else if (k == 2 && ((CommonTableExpr *) c->p[0])->ctematerialized == CTEMaterializeDefault && score_func_walker(((CommonTableExpr *) c->p[0])->ctequery, NULL))
-				((CommonTableExpr *) c->p[0])->ctematerialized = CTEMaterializeAlways;
-			else if (k == 3) {
-				List *found = NIL;
-				score_func_walker(c->p[0], &found);
-				c->p[1] = found;
-			} else if (k == 4)
-				((Query *) c->p[0])->targetList = c->p[1];
-			else if (k == 5)
-				c->p[1] = IsA(((CommonTableExpr *) c->p[0])->ctequery, Query) ? ((CommonTableExpr *) c->p[0])->ctequery : NULL;
-		} else if (sub == 27) {
-			Path *p = c->p[0];
-			if (c->b[0])
-				p->pathtarget = copy_pathtarget(p->pathtarget);
-			*c = (Bm25PgCall) {.p = {p, p->pathtarget, p->pathtarget->exprs}, .b = {p->pathtarget == p->parent->reltarget}};
-		}
-	}
-}
-static void exec_sql_d(int32 op, Bm25PgCall *c) {
-	int sub = (int) c->i[0];
-	if (op == 30) {
-		if (sub == 1 || sub == 2) {
-			Datum v[20];
-			const uint8 *kd = c->p[1];
-			const uint64 *rw = c->p[2];
-			const bool *nl = c->p[3];
-			for (int i = 0; i < (int) c->i[1]; i++)
-				v[i] = nl[i] ? 0 : kd[i] == 0 ? Int64GetDatum((int64) rw[i]) : kd[i] == 1 ? Int32GetDatum((int32) rw[i]) : kd[i] == 2 ? BoolGetDatum(rw[i] != 0) : kd[i] == 3 ? Float8GetDatum(*(const double *) &rw[i]) : kd[i] == 4 ? CStringGetTextDatum((const char *) (uintptr_t) rw[i]) : kd[i] == 5 ? TimestampTzGetDatum((TimestampTz) rw[i]) : kd[i] == 6 ? (Datum) rw[i] : sift_f4_datum(*(const float4 *) &rw[i]);
-			if (sub == 1)
-				tuplestore_putvalues(((ReturnSetInfo *) ((FunctionCallInfo) c->p[0])->resultinfo)->setResult, ((ReturnSetInfo *) ((FunctionCallInfo) c->p[0])->resultinfo)->setDesc, v, (bool *) nl);
-			else
-				c->u[0] = (uint64) sift_result_row(c->p[0], v, (bool *) nl);
-		} else if (sub == 15)
-			sift_seg_walk(c->p[0], c->p[1], c->b[0], c->p[2], (SiftWalkVisit) c->p[3], c->p[4]);
-		else if (sub == 7) {
-			FunctionCallInfo fcinfo = c->p[0];
-			Oid oid = PG_GETARG_OID(0);
-			bool is_col = sift_col_is_index_oid(oid);
-			*c = (Bm25PgCall) {.u = {is_col ? (uint64) sift_col_verify(fcinfo) : 0, oid}, .b = {is_col, PG_GETARG_BOOL(1)}};
-		} else if (sub == 9)
-			*c = (Bm25PgCall) {.u = {((const SiftDirSnapshot *) c->p[0])->meta.ndocs, ((const SiftDirSnapshot *) c->p[0])->meta.sum_dl}};
-		else if (sub == 10)
-			c->u[0] = ((FunctionCallInfo) c->p[0])->args[0].value;
-		else if (sub == 11)
-			*c = (Bm25PgCall) {.u = {((const SiftDirSnapshot *) c->p[0])->meta.format_minor, ((const SiftDirSnapshot *) c->p[0])->meta.high_water, ((const SiftDirSnapshot *) c->p[0])->meta.ndocs, ((const SiftDirSnapshot *) c->p[0])->meta.sum_dl}};
-		else if (sub == 12) {
-			Bm25VerifyWrap *bv = palloc0(sizeof(*bv));
-			*bv = (Bm25VerifyWrap) {.index = c->p[1], .rs_vctx = c->p[2]};
-			sift_f1_verify_run(c->p[0], c->p[1], c->b[0], &bm25_vops, bv, &bv->snap, &bv->seg, &bv->cxt, &bv->snapshot, &bv->errctx);
-		} else if (sub == 13) {
-			SiftDocKeys keys;
-			void *st[3] = {&keys, c->p[4], c->p[5]};
-			IndexInfo *ii = c->p[2];
-			sift_bm25_doc_keys(c->p[0], &keys, c->p[6]);
-			ii->ii_Concurrent = true;
-			table_index_build_scan(c->p[1], c->p[0], ii, true, false, bm25_heap_check_tramp_rs, st, table_beginscan_strat(c->p[1], c->p[3], 0, NULL, true, false));
-		} else if (sub == 16) {
-			const SiftOptions *opts = sift_index_options(c->p[0]);
-			const SiftDirSnapshot *snap = c->p[1];
-			const char *ts = c->p[2];
-			if (snap->meta.k1 != (float4) opts->k1 || snap->meta.b != (float4) opts->b || sift_dir_layout_differs(snap, (uint32) c->u[0]))
-				ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\" was built with other options", RelationGetRelationName((Relation) c->p[0])), snap->meta.analyzer_config[0] || ts[0] ? errdetail("The index was built with text search configuration \"%s\", the stemmer option names \"%s\".", snap->meta.analyzer_config[0] ? snap->meta.analyzer_config : "(none)", ts[0] ? ts : "(none)") : 0, errhint("REINDEX the index after changing k1, b or analyzer options.")));
-		} else if (sub == 14) {
-			const SiftDirSnapshot *s = c->p[0];
-			if (c->b[0])
-				*c = (Bm25PgCall) {.i = {0, s->meta.maint_ok_at, s->meta.maint_ok_ms, s->meta.maint_ok_job}, .u = {s->meta.failures_total}};
-			else {
-				static char msg[SIFT_MAINT_ERRMSG_LEN];
-				uint32 fails = s->meta.flags & SIFT_META_FAILURES_MASK;
-				memcpy(msg, s->meta.maint_errmsg, sizeof(msg));
-				msg[sizeof(msg) - 1] = '\0';
-				*c = (Bm25PgCall) {.p = {0, msg}, .i = {0, s->meta.maint_errcode, s->meta.maint_failed_at, fails ? s->meta.maint_requested_at + backoff_ms(&s->meta) * INT64CONST(1000) : 0}, .u = {fails}};
-			}
-		}
-	}
 #ifdef SIFT_TESTING
-	else if (op == 32) {
-		FunctionCallInfo fcinfo = c->p[0];
-		if (sub == 0) {
-			int k = (int) c->i[1];
-			if (k == 0)
-				c->p[1] = sift_test_open_index_am(PG_GETARG_OID(0), c->b[0] ? RowExclusiveLock : AccessShareLock, "sift");
-			else if (k == 2 || k == 3) {
-				struct varlena *v = k == 2 ? PG_GETARG_BYTEA_PP(0) : PG_GETARG_TEXT_PP(1);
-				*c = (Bm25PgCall) {.p = {fcinfo, VARDATA_ANY(v)}, .u = {VARSIZE_ANY_EXHDR(v)}};
-			} else if (k == 4)
-				*c = (Bm25PgCall) {.i = {0, 0, PG_GETARG_INT32(1)}, .u = {(uint64) PG_GETARG_INT64(0)}};
-			else if (k == 7)
-				c->u[0] = (uint64) PointerGetDatum(mk_bytea(c->p[0], (Size) c->u[0]));
-			else if (k == 8) {
-				bytea *b = PG_GETARG_BYTEA_PP(0);
-				*c = (Bm25PgCall) {.p = {fcinfo, VARDATA_ANY(b)}, .i = {0, 0, PG_GETARG_INT32(1), PG_GETARG_INT32(2), PG_GETARG_INT32(3), PG_GETARG_INT32(4)}, .u = {VARSIZE_ANY_EXHDR(b)}};
-			}
-		} else if (sub == 4) {
-			text *q = PG_GETARG_TEXT_PP(1);
-			*c = (Bm25PgCall) {.p = {fcinfo, VARDATA_ANY(q), PG_GETARG_ARRAYTYPE_P(2)}, .i = {0, PG_GETARG_INT64(3)}, .u = {PG_GETARG_OID(0), VARSIZE_ANY_EXHDR(q), (uint64) PG_GETARG_INT32(4)}};
-		} else if (sub == 5) {
-			uint64 *o = c->p[1];
-			const uint64 mid[] = {sift_facet_f2_hits, sift_facet_f2_fallbacks, 0, 0, sift_docdir_stats.loads, sift_docdir_stats.hits, sift_docdir_stats.bytes_read, sift_semi_cache_hits, 0, 0, sift_segcache_stats.evicted, sift_segcache_stats.refused};
-			memcpy(o, &sift_facet_stats, sizeof(sift_facet_stats));
-			memcpy(o + 23, mid, sizeof(mid));
-			memcpy(o + 35, &sift_preagg_read_stats, sizeof(sift_preagg_read_stats));
-			if (c->b[0]) {
-				sift_semi_cache_hits = sift_facet_f2_hits = sift_facet_f2_fallbacks = 0;
-				memset(&sift_facet_stats, 0, sizeof(sift_facet_stats));
-				memset(&sift_docdir_stats, 0, sizeof(sift_docdir_stats));
-				memset(&sift_segcache_stats, 0, sizeof(sift_segcache_stats));
-				memset(&sift_preagg_read_stats, 0, sizeof(sift_preagg_read_stats));
-			}
-		} else if (sub == 6) {
-			SiftBuildShared *sh = c->p[2];
-			if (sh == NULL)
-				sift_test_build_peak = Max(sift_test_build_peak, (int) c->u[1]);
-			else {
-				Size *parts = (Size *) ((char *) sh + sh->part_live_offset), local = (Size) c->u[0];
-				SpinLockAcquire(&sh->mutex);
-				sh->parts_live = sh->parts_live - parts[c->i[2]] + local;
-				parts[c->i[2]] = local;
-				local = sh->parts_live + sift_spool_arena_used(sift_build_spool_arena(sh)) + sh->spool_offset + sift_spool_arena_size(0) + (sh->nparticipants - 1) * (sizeof(SiftBuildPart) + RANGE_QUEUE_BYTES);
-				sh->peak_kb = Max(sh->peak_kb, (int) Min((local + 1023) / 1024, INT_MAX));
-				sift_test_build_peak = Max(sift_test_build_peak, sh->peak_kb);
-				SpinLockRelease(&sh->mutex);
-			}
-		} else if (sub == 3) {
-			if (c->i[1] == 1)
-				*c = (Bm25PgCall) {.i = {0, 0, sift_test_fail_merge}, .b = {sift_test_merge_participant()}};
-			else if (c->i[1] == 2) {
-				sift_test_merge_term = bm25_test_merge_term_cb;
-				mem_watch_cb = (MemoryContextCallback) {.func = mem_watch_gone, .arg = c->p[0]};
-				MemoryContextRegisterResetCallback(c->p[0], &mem_watch_cb);
-			} else
-				ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("canceling statement due to sift.test_fail_merge")));
-		}
+BM25_TRY(bm25_pg_test_index, (FunctionCallInfo fcinfo, bool exclusive, void **result, SiftErrBuf *err)) { *result = sift_test_open_index_am(PG_GETARG_OID(0), exclusive ? RowExclusiveLock : AccessShareLock, "sift"); } BM25_END
+typedef struct { void *data; uint64 len; } BlobArg;
+BM25_TRY(bm25_pg_blob_arg, (FunctionCallInfo fcinfo, BlobArg *result, SiftErrBuf *err)) {
+	struct varlena *v = PG_GETARG_BYTEA_PP(0);
+	*result = (BlobArg) {.data = VARDATA_ANY(v), .len = VARSIZE_ANY_EXHDR(v)};
+} BM25_END
+typedef struct { void *data; uint64 len; } TextArg;
+BM25_TRY(bm25_pg_text_arg, (FunctionCallInfo fcinfo, TextArg *result, SiftErrBuf *err)) {
+	struct varlena *v = PG_GETARG_TEXT_PP(1);
+	*result = (TextArg) {.data = VARDATA_ANY(v), .len = VARSIZE_ANY_EXHDR(v)};
+} BM25_END
+typedef struct { int64 count; uint64 value; } PositionArgs;
+BM25_LEAF(PositionArgs, bm25_pg_position_args, (FunctionCallInfo fcinfo)) { return (PositionArgs) {.count = PG_GETARG_INT32(1), .value = (uint64) PG_GETARG_INT64(0)}; }
+BM25_TRY(bm25_pg_bytea, (void *data, uint64 len, uint64 *result, SiftErrBuf *err)) { *result = (uint64) PointerGetDatum(mk_bytea(data, (Size) len)); } BM25_END
+typedef struct { void *data; int64 a; int64 b; int64 c; int64 d; uint64 len; } WalkArgs;
+BM25_TRY(bm25_pg_walk_args, (FunctionCallInfo fcinfo, WalkArgs *result, SiftErrBuf *err)) {
+	bytea *b = PG_GETARG_BYTEA_PP(0);
+	*result = (WalkArgs) {.data = VARDATA_ANY(b), .a = PG_GETARG_INT32(1), .b = PG_GETARG_INT32(2), .c = PG_GETARG_INT32(3), .d = PG_GETARG_INT32(4), .len = VARSIZE_ANY_EXHDR(b)};
+} BM25_END
+typedef struct { void *query; void *array; int64 limit; uint64 oid; uint64 len; uint64 flags; } BridgeArgs;
+BM25_TRY(bm25_pg_bridge_args, (FunctionCallInfo fcinfo, BridgeArgs *result, SiftErrBuf *err)) {
+	text *q = PG_GETARG_TEXT_PP(1);
+	*result = (BridgeArgs) {.query = VARDATA_ANY(q), .array = PG_GETARG_ARRAYTYPE_P(2), .limit = PG_GETARG_INT64(3), .oid = PG_GETARG_OID(0), .len = VARSIZE_ANY_EXHDR(q), .flags = (uint64) PG_GETARG_INT32(4)};
+} BM25_END
+BM25_LEAF(void, bm25_pg_read_stats, (uint64 *output, bool reset)) {
+	uint64 *o = output;
+	const uint64 mid[] = {sift_facet_f2_hits, sift_facet_f2_fallbacks, 0, 0, sift_docdir_stats.loads, sift_docdir_stats.hits, sift_docdir_stats.bytes_read, sift_semi_cache_hits, 0, 0, sift_segcache_stats.evicted, sift_segcache_stats.refused};
+	memcpy(o, &sift_facet_stats, sizeof(sift_facet_stats));
+	memcpy(o + 23, mid, sizeof(mid));
+	memcpy(o + 35, &sift_preagg_read_stats, sizeof(sift_preagg_read_stats));
+	if (reset) {
+		sift_semi_cache_hits = sift_facet_f2_hits = sift_facet_f2_fallbacks = 0;
+		memset(&sift_facet_stats, 0, sizeof(sift_facet_stats));
+		memset(&sift_docdir_stats, 0, sizeof(sift_docdir_stats));
+		memset(&sift_segcache_stats, 0, sizeof(sift_segcache_stats));
+		memset(&sift_preagg_read_stats, 0, sizeof(sift_preagg_read_stats));
 	}
+}
+BM25_LEAF(void, bm25_pg_build_peak, (void *shared, uint64 bytes, uint64 peak, int64 part)) {
+	SiftBuildShared *sh = shared;
+	if (sh == NULL)
+		sift_test_build_peak = Max(sift_test_build_peak, (int) peak);
+	else {
+		Size *parts = (Size *) ((char *) sh + sh->part_live_offset), local = (Size) bytes;
+		SpinLockAcquire(&sh->mutex);
+		sh->parts_live = sh->parts_live - parts[part] + local;
+		parts[part] = local;
+		local = sh->parts_live + sift_spool_arena_used(sift_build_spool_arena(sh)) + sh->spool_offset + sift_spool_arena_size(0) + (sh->nparticipants - 1) * (sizeof(SiftBuildPart) + RANGE_QUEUE_BYTES);
+		sh->peak_kb = Max(sh->peak_kb, (int) Min((local + 1023) / 1024, INT_MAX));
+		sift_test_build_peak = Max(sift_test_build_peak, sh->peak_kb);
+		SpinLockRelease(&sh->mutex);
+	}
+}
+typedef struct { int64 fail; bool participant; } TestMerge;
+BM25_LEAF(TestMerge, bm25_pg_test_merge, (void)) { return (TestMerge) {.fail = sift_test_fail_merge, .participant = sift_test_merge_participant()}; }
+BM25_LEAF(void, bm25_pg_watch_merge, (MemoryContext context)) {
+	sift_test_merge_term = bm25_test_merge_term_cb;
+	mem_watch_cb = (MemoryContextCallback) {.func = mem_watch_gone, .arg = context};
+	MemoryContextRegisterResetCallback(context, &mem_watch_cb);
+}
+BM25_TRY(bm25_pg_cancel_merge, (SiftErrBuf *err)) { ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("canceling statement due to sift.test_fail_merge"))); } BM25_END
 #endif
+BM25_LEAF(void *, bm25_pg_analyzer, (void *doc)) { return ((DocText *) doc)->an; }
+typedef struct { uint64 space; double k1; double b; bool quick; } SortStats;
+BM25_LEAF(SortStats, bm25_pg_sort_stats, (Relation index, Tuplesortstate *sort)) {
+	const SiftOptions *opts = sift_index_options(index);
+	TuplesortInstrumentation tst;
+	tuplesort_get_stats(sort, &tst);
+	return (SortStats) {.space = (uint64) tst.spaceUsed, .k1 = (double) (float4) opts->k1, .b = (double) (float4) opts->b, .quick = tst.sortMethod == SORT_TYPE_QUICKSORT};
 }
-SiftStatus sift_bm25_pg_op(int32 op, Bm25PgCall *c, SiftErrBuf *err) {
-	SiftStatus st = SIFT_STATUS_OK;
-	SIFT_HOST_TRY(err, st) {
-		if (op < 10)
-			exec_wbuf_d(op, c);
-		else if (op < 20)
-			exec_maint_d(op, c);
-		else if (op < 30)
-			exec_plan_d(op, c);
-		else
-			exec_sql_d(op, c);
-	} SIFT_HOST_CATCH();
-	return st;
-}
-static void stage_flush_all(void) { pg_b_call(25, &(Bm25PgCall) {0}); }
+
+BM25_TRY(bm25_pg_row, (FunctionCallInfo fcinfo, const uint8 *kd, const uint64 *rw, const bool *nl, int count, uint64 *result, SiftErrBuf *err)) {
+ Datum v[20];
+ for (int i = 0; i < count; i++)
+  v[i] = nl[i] ? 0 : kd[i] == 0 ? Int64GetDatum((int64) rw[i]) : kd[i] == 1 ? Int32GetDatum((int32) rw[i]) : kd[i] == 2 ? BoolGetDatum(rw[i] != 0) : kd[i] == 3 ? Float8GetDatum(*(const double *) &rw[i]) : kd[i] == 4 ? CStringGetTextDatum((const char *) (uintptr_t) rw[i]) : kd[i] == 5 ? TimestampTzGetDatum((TimestampTz) rw[i]) : kd[i] == 6 ? (Datum) rw[i] : sift_f4_datum(*(const float4 *) &rw[i]);
+ if (result)
+  *result = (uint64) sift_result_row(fcinfo, v, (bool *) nl);
+ else {
+  ReturnSetInfo *rs = (ReturnSetInfo *) fcinfo->resultinfo;
+  tuplestore_putvalues(rs->setResult, rs->setDesc, v, (bool *) nl);
+ }
+} BM25_END
+static void stage_flush_all(void) { bm25_flush_stages(); }
 static bool plan_on_conflict(const Plan *p) { return p != NULL && IsA(p, ModifyTable) && ((const ModifyTable *) p)->onConflictAction != ONCONFLICT_NONE; }
 static bool stmt_speculates(const PlannedStmt *ps) {
 	if (plan_on_conflict(ps->planTree))
@@ -870,7 +839,7 @@ static void stage_utility(PlannedStmt *ps, const char *q, bool ro, ProcessUtilit
 static void stage_xact(XactEvent ev, void *arg) { sift_rs_bm25_stage_xact((ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE) ? 1 : (ev == XACT_EVENT_COMMIT || ev == XACT_EVENT_PREPARE || ev == XACT_EVENT_ABORT) ? 2 : 0, &pg_b_speculating); }
 static void stage_subxact(SubXactEvent ev, SubTransactionId mine, SubTransactionId parent, void *arg) {
 	if (ev == SUBXACT_EVENT_COMMIT_SUB || ev == SUBXACT_EVENT_ABORT_SUB)
-		pg_b_call(28, &(Bm25PgCall) {.u = {mine, parent}, .b = {ev == SUBXACT_EVENT_COMMIT_SUB, ev == SUBXACT_EVENT_ABORT_SUB}});
+		bm25_stage_subxact(ev == SUBXACT_EVENT_COMMIT_SUB, ev == SUBXACT_EVENT_ABORT_SUB, mine, parent);
 }
 void sift_wbuf_stage_init(void) {
 	prev_run = ExecutorRun_hook;
@@ -903,11 +872,11 @@ void sift_bm25_maint_init(void) {
 	sift_wbuf_stage_init();
 }
 SiftStepResult run_step(Relation i, bool prop, StepFn fn, const void *arg) {
-	Bm25PgCall c = {.p = {i, (void *) fn, (void *) arg}, .b = {prop}};
-	pg_b_call(48, &c);
-	if (c.p[3] != NULL)
-		sift_subxact_rethrow(c.p[3]);
-	return (SiftStepResult) c.i[0];
+	ErrorData *rethrow = NULL;
+	int32 result = bm25_run_step(i, prop, fn, arg, &rethrow);
+	if (rethrow)
+		sift_subxact_rethrow(rethrow);
+	return (SiftStepResult) result;
 }
 PGDLLEXPORT void sift_merge_worker(dsm_segment *seg, shm_toc *toc);
 void sift_merge_worker(dsm_segment *seg, shm_toc *toc) { sift_rs_bm25_merge_worker(seg, toc); }
@@ -929,12 +898,12 @@ const CustomScanMethods sift_count_plan_methods = {.CustomName = "Sift BM25 Coun
 static void sift_set_rel_pathlist_cb(PlannerInfo *r, RelOptInfo *rel, Index rti, RangeTblEntry *rte) {
 	if (prev_pathlist_hook)
 		prev_pathlist_hook(r, rel, rti, rte);
-	pg_b_call(93, &(Bm25PgCall) {.p = {r, rel, rte}, .u = {rti}});
+	bm25_rel_paths(r, rel, rti, rte);
 }
 static void sift_set_join_pathlist_cb(PlannerInfo *r, RelOptInfo *jr, RelOptInfo *o, RelOptInfo *i, JoinType jt, JoinPathExtraData *ex) {
 	if (prev_join_hook)
 		prev_join_hook(r, jr, o, i, jt, ex);
-	pg_b_call(94, &(Bm25PgCall) {.p = {r, jr, o, i, ex}, .i = {0, jt}});
+	bm25_join_paths(r, jr, o, i, jt, ex);
 }
 static void sift_upper_paths_cb(PlannerInfo *r, UpperRelationKind st, RelOptInfo *in, RelOptInfo *out, void *ex) {
 	if (prev_upper_hook)

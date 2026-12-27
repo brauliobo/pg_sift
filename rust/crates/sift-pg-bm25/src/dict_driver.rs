@@ -256,6 +256,7 @@ pub unsafe extern "C" fn sift_rs_dw_finish(
     ops: *const SiftDictWriteOps,
     max_block_bytes: u32,
     nterms_out: *mut u64,
+    nslots_out: *mut u32,
     dict_len_out: *mut u64,
     idx_len_out: *mut u64,
     root_ptr_out: *mut *const u64,
@@ -270,6 +271,7 @@ pub unsafe extern "C" fn sift_rs_dw_finish(
         // SAFETY: output pointers are writable.
         unsafe {
             *nterms_out = wr.nterms;
+            *nslots_out = wr.nslots;
             *dict_len_out = wr.dict_len;
             *idx_len_out = wr.idx_bytes();
             *root_ptr_out = wr.root.as_ptr();
@@ -277,15 +279,6 @@ pub unsafe extern "C" fn sift_rs_dw_finish(
         }
         Ok(())
     })
-}
-
-/// Returns `nslots` of `RsDictWriter`.
-///
-/// # Safety
-/// `w` must be valid.
-pub unsafe extern "C" fn sift_rs_dw_nslots(w: *const RsDictWriter) -> u32 {
-    // SAFETY: `w` is valid.
-    unsafe { (*w).0.nslots }
 }
 
 /// Returns `nterms` of `RsDictWriter`.

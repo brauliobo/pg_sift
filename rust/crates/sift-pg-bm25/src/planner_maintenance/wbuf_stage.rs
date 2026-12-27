@@ -1,6 +1,6 @@
 //! Statement-level write-buffer staging and `sift_aminsert`.
 
-use super::pg_args;
+use super::{hook_dispatch, host, write_buffer_ops};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -17,23 +17,18 @@ use super::wbuf::{
 };
 use super::wbuf_open::wbuf_open_add;
 use super::wread::hdr_size;
-use super::{Bm25PgCall, pg_op};
 use crate::SiftTermFreq;
 use crate::guard::opt_slice;
 
 /* ---- Statement-level page staging ---- */
 
 fn stage_info(page: &mut StagePageBuf) -> Result<(usize, *mut u8), SiftError> {
-    let r = pg_op(5, 6, pg_args([page.0.as_mut_ptr().cast()]))?;
-    Ok((r.u[0] as usize, r.p[1].cast()))
+    let r = host::page_view(page.0.as_mut_ptr().cast());
+    Ok((r.used as usize, r.data.cast()))
 }
 
 fn stage_clear(page: &mut StagePageBuf) -> Result<(), SiftError> {
-    let _ = pg_op(
-        5,
-        7,
-        pg_args([page.0.as_mut_ptr().cast()]).uints([STAGE_HDR as u64]),
-    )?;
+    write_buffer_ops::init_page(page.0.as_mut_ptr().cast(), STAGE_HDR as u64)?;
     Ok(())
 }
 
@@ -43,16 +38,16 @@ fn flush_stage_slot(index: *mut c_void, s: &mut WbufStageSlot) -> Result<bool, S
     if total == 0 {
         return Ok(false);
     }
-    let q = pg_op(6, 0, pg_args([index]))?;
-    if q.b[0] {
+    let q = write_buffer_ops::quarantined(index)?;
+    if q {
         stage_clear(&mut s.page)?;
         return Ok(false);
     }
     let mut hint = unsafe { *get_hint(index)? };
     let (mut buf, lane) = lock_open_tail(index, &mut hint)?;
     let mut crossed = false;
-    let binfo = pg_op(5, 0, pg_args([]).ints([i64::from(buf)]))?;
-    let broom = SIFT_PAGE_PAYLOAD.saturating_sub(binfo.u[0] as usize);
+    let binfo = host::buffer_page(i64::from(buf));
+    let broom = SIFT_PAGE_PAYLOAD.saturating_sub(binfo.used as usize);
     let recs_ptr = unsafe { pdata.add(STAGE_HDR) };
     let rslice = unsafe { opt_slice(recs_ptr, total) };
     let (take_bytes, take_docs, take_dl) = wbuf_stage_take(rslice, broom);
@@ -60,24 +55,18 @@ fn flush_stage_slot(index: *mut c_void, s: &mut WbufStageSlot) -> Result<bool, S
     let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
     if take_bytes > 0 {
         let rem = total - take_bytes;
-        let ed = pg_op(
-            5,
-            2,
-            pg_args([index])
-                .ints([i64::from(buf)])
-                .uints([u64::from(hint.format)]),
-        )?;
+        let ed = host::edit_page(u64::from(hint.format), i64::from(buf))?;
         append_recs(
-            ed.p[1],
-            ed.p[2].cast(),
-            ed.u[0] as usize,
+            ed.page,
+            ed.data.cast(),
+            ed.used as usize,
             hint.format,
             &rslice[..take_bytes],
             take_docs,
             take_dl,
             &sh_bloom,
         )?;
-        let _ = pg_op(5, 3, pg_args([index, ed.p[0]]))?;
+        write_buffer_ops::end_edit(index, ed.edit)?;
         wbuf_open_add(&loc, hint.seg_gen, u64::from(take_docs), u64::from(take_dl))?;
         if rem > 0 {
             unsafe {
@@ -86,11 +75,7 @@ fn flush_stage_slot(index: *mut c_void, s: &mut WbufStageSlot) -> Result<bool, S
                 sh.ndocs -= take_docs as u16;
                 sh.sum_dl -= take_dl;
             }
-            let _ = pg_op(
-                5,
-                1,
-                pg_args([s.page.0.as_mut_ptr().cast()]).uints([(STAGE_HDR + rem) as u64]),
-            )?;
+            host::set_used(s.page.0.as_mut_ptr().cast(), (STAGE_HDR + rem) as u64);
         } else {
             stage_clear(&mut s.page)?;
         }
@@ -109,11 +94,11 @@ fn flush_stage_slot(index: *mut c_void, s: &mut WbufStageSlot) -> Result<bool, S
             wide: [0u64; SIFT_WBUF_WIDE_WORDS],
         };
         if hint.format >= SIFT_WBUF_FORMAT_WIDE {
-            let binfo2 = pg_op(5, 0, pg_args([]).ints([i64::from(buf)]))?;
+            let binfo2 = host::buffer_page(i64::from(buf));
             unsafe {
                 compute_wide_bloom(
-                    binfo2.p[1].cast(),
-                    binfo2.u[0] as usize,
+                    binfo2.data.cast(),
+                    binfo2.used as usize,
                     hint.format,
                     &[],
                     &mut f.wide,
@@ -121,33 +106,28 @@ fn flush_stage_slot(index: *mut c_void, s: &mut WbufStageSlot) -> Result<bool, S
             }
         }
         let lim = limit_pages(index)?;
-        let lr = pg_op(
-            5,
-            4,
-            pg_args([index, (&raw mut f).cast()])
-                .uints([
-                    hint.seg_gen,
-                    u64::from(hint.hdr),
-                    hdr_size(hint.format) as u64,
-                    u64::from(lim),
-                ])
-                .ints([i64::from(lane), i64::from(buf)])
-                .flags([true, crossed]),
+        let lr = write_buffer_ops::link_lane(
+            index,
+            (&raw mut f).cast(),
+            hint.seg_gen,
+            u64::from(hint.hdr),
+            hdr_size(hint.format) as u64,
+            u64::from(lim),
+            i64::from(lane),
+            i64::from(buf),
+            true,
+            crossed,
         )?;
-        buf = lr.i[3] as i32;
-        crossed = lr.b[1];
+        buf = lr.buffer as i32;
+        crossed = lr.crossed;
         wbuf_open_add(&loc, hint.seg_gen, u64::from(f.ndocs), u64::from(f.sum_dl))?;
         stage_clear(&mut s.page)?;
     }
-    let fin = pg_op(5, 5, pg_args([]).ints([i64::from(buf)]))?;
-    hint.tail[lane as usize] = fin.u[0] as u32;
+    let fin = hook_dispatch::release_block(i64::from(buf))?;
+    hint.tail[lane as usize] = fin as u32;
     unsafe { *get_hint(index)? = hint };
     if crossed {
-        let _ = pg_op(
-            6,
-            1,
-            pg_args([index]).flags([s.stmt_docs >= SELF_PROMOTE_MIN_DOCS]),
-        )?;
+        write_buffer_ops::after_seal(index, s.stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
     }
     Ok(crossed)
 }
@@ -178,18 +158,18 @@ fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
     let Some(ref mut s) = slot else {
         return Ok(());
     };
-    let open = pg_op(6, 2, pg_args([]).uints([u64::from(s.relid)]))?;
-    if !open.p[0].is_null() {
-        let cur_loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(open.p[0]) };
+    let open = write_buffer_ops::open_relation(u64::from(s.relid))?;
+    if !open.is_null() {
+        let cur_loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(open) };
         let res = if cur_loc.spc_oid == s.locator.spc_oid
             && cur_loc.db_oid == s.locator.db_oid
             && cur_loc.rel_number == s.locator.rel_number
         {
-            flush_stage_slot(open.p[0], s).map(|_| ())
+            flush_stage_slot(open, s).map(|_| ())
         } else {
             Ok(())
         };
-        let _ = pg_op(6, 3, pg_args([open.p[0]]));
+        let _ = write_buffer_ops::close_relation(open);
         res?;
     }
     Ok(())
@@ -239,7 +219,7 @@ fn stage_append(
     stmt_docs: u32,
     deferred_seals: &mut u8,
 ) -> Result<bool, SiftError> {
-    let _ = pg_op(6, 4, pg_args([]))?;
+    write_buffer_ops::touch()?;
     let mut slot = {
         let found = STAGES.with(|st| {
             let mut st = st.borrow_mut();
@@ -367,36 +347,45 @@ fn stage_append(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn aminsert(c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    let index = c.p[0];
-    let values = c.p[1];
-    let isnull = c.p[2];
-    let heap_tid = c.p[3];
-    let heap = c.p[4];
-    let index_info = c.p[5];
-    let check_unique = c.i[1];
-    let prep = pg_op(
-        6,
-        5,
-        pg_args([index, values, isnull, heap_tid, heap, index_info]).ints([check_unique]),
+pub(crate) fn aminsert(
+    index: *mut c_void,
+    values: *mut c_void,
+    isnull: *mut c_void,
+    heap_tid: *mut c_void,
+    heap: *mut c_void,
+    index_info: *mut c_void,
+    check_unique: i64,
+) -> Result<bool, SiftError> {
+    let prep = write_buffer_ops::prepare_insert(
+        index,
+        values,
+        isnull,
+        heap_tid,
+        heap,
+        index_info,
+        check_unique,
     )?;
-    if prep.b[0] {
-        c.b[0] = prep.b[1];
-        return Ok(());
+    if prep.done {
+        return Ok(prep.keyed);
     }
     let tid = unsafe { *heap_tid.cast::<[u16; 3]>() };
-    let terms = unsafe { opt_slice(prep.p[0].cast::<SiftTermFreq>(), prep.i[1].max(0) as usize) };
-    let dl = prep.u[0] as u32;
-    let nfields = prep.i[2].max(0) as usize;
-    let fdl = unsafe { opt_slice(prep.p[1].cast::<u16>(), nfields) };
-    let keyed = prep.b[1];
-    let stage_ok = prep.b[2];
-    let use_pos = prep.b[3];
-    let relid = prep.u[1] as u32;
-    let subid = prep.u[2] as u32;
-    let stmt_docs = prep.u[3] as u32;
-    let mut deferred_seals = prep.u[4] as u8;
-    let unique_ret = prep.i[3] != 0;
+    let terms = unsafe {
+        opt_slice(
+            prep.terms.cast::<SiftTermFreq>(),
+            prep.terms_count.max(0) as usize,
+        )
+    };
+    let dl = prep.length as u32;
+    let nfields = prep.fields.max(0) as usize;
+    let fdl = unsafe { opt_slice(prep.lengths.cast::<u16>(), nfields) };
+    let keyed = prep.keyed;
+    let stage_ok = prep.stage;
+    let use_pos = prep.positions;
+    let relid = prep.relid as u32;
+    let subid = prep.subid as u32;
+    let stmt_docs = prep.docs as u32;
+    let mut deferred_seals = prep.seals as u8;
+    let unique_ret = prep.unique != 0;
     let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
     let crossed = if keyed || !stage_ok {
         wbuf_append(index, tid, terms, dl, fdl)?
@@ -416,20 +405,9 @@ pub(crate) fn aminsert(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         )?
     };
     let mut defer = deferred_seals;
-    let _ = pg_op(
-        6,
-        6,
-        pg_args([index, prep.p[2]])
-            .flags([keyed])
-            .ints([check_unique])
-            .uints([prep.u[5]]),
-    )?;
+    write_buffer_ops::finish_insert(index, prep.analyzer, prep.key, check_unique, keyed)?;
     if crossed {
-        let _ = pg_op(
-            6,
-            1,
-            pg_args([index]).flags([stmt_docs >= SELF_PROMOTE_MIN_DOCS]),
-        )?;
+        write_buffer_ops::after_seal(index, stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
         if stmt_docs < SELF_PROMOTE_MIN_DOCS && defer < SELF_PROMOTE_SEALED {
             defer += 1;
         }
@@ -437,10 +415,9 @@ pub(crate) fn aminsert(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     if defer > 0 && stmt_docs >= SELF_PROMOTE_MIN_DOCS {
         while defer > 0 {
             defer -= 1;
-            let _ = pg_op(6, 7, pg_args([index]))?;
+            write_buffer_ops::promote(index)?;
         }
     }
-    let _ = pg_op(6, 8, pg_args([index_info]).uints([u64::from(defer)]))?;
-    c.b[0] = unique_ret;
-    Ok(())
+    write_buffer_ops::set_deferred(index_info, u64::from(defer))?;
+    Ok(unique_ret)
 }

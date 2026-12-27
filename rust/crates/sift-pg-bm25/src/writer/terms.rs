@@ -19,10 +19,9 @@ use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_SEC_POSTINGS,
     SIFT_SEG_POSITIONS, SIFT_SEGFMT_FIELDLIVE, SIFT_TERM_INLINE, SIFT_TERM_POS,
     r3_seg_call_attr_close, r3_seg_call_read_term, r3_seg_dictw_add, r3_seg_dictw_adopt_fst,
-    r3_seg_dictw_finish, r3_seg_dictw_nslots, r3_seg_live_write, r3_seg_live2_write,
-    r3_seg_postw_emit_term, r3_seg_postw_end_term, r3_seg_postw_field, r3_seg_sw_finish,
-    r3_seg_sw_tell, r3_seg_sw_write, r3_seg_sw_write_spool, r3_seg_wt_write_seghdr,
-    sift_field_term,
+    r3_seg_dictw_finish, r3_seg_live_write, r3_seg_live2_write, r3_seg_postw_emit_term,
+    r3_seg_postw_end_term, r3_seg_postw_field, r3_seg_sw_finish, r3_seg_sw_tell, r3_seg_sw_write,
+    r3_seg_sw_write_spool, r3_seg_wt_write_seghdr, sift_field_term,
 };
 
 use super::CSiftSegmentWriter;
@@ -389,7 +388,8 @@ pub unsafe extern "C" fn sift_rs_r3_segw_finish(
         if let Err(st) = report_write(w, err) {
             return st;
         }
-        let st = r3_seg_dictw_finish(w.dw, &raw mut w.hdr, err);
+        let mut nslots = 0;
+        let st = r3_seg_dictw_finish(w.dw, &mut nslots, &raw mut w.hdr, err);
         crate::try_status!(st);
         if let Err(st) = report_write(w, err) {
             return st;
@@ -399,7 +399,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_finish(
         crate::try_status!(r3_seg_sw_finish(w.sw, &raw mut ext, &raw mut n, err));
         let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;
         if !w.liverows.is_null() {
-            let nslots = r3_seg_dictw_nslots(w.dw);
             let fields = w.fmt >= SIFT_SEGFMT_FIELDLIVE && w.nf > 0;
             crate::try_status!(r3_seg_live2_write(
                 w.wt,

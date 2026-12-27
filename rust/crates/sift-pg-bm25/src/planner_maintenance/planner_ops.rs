@@ -1,6 +1,3 @@
-//! Rust interception for BM25 planner leaf ops (`op 20..=25`), calling verified
-//! PostgreSQL server symbols and Rust `sift-ffi` functions directly under `SIFT_HOST_TRY`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -11,7 +8,6 @@ use sift_host::SiftError;
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::index_access::host_system::bm25a_ereport_try;
 use crate::pg_misc_api::sift_estimate_cached_src;
-use crate::planner_maintenance::Bm25PgCall;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, GetDefaultOpClass, add_partial_path, add_path, clamp_row_est,
     clauselist_selectivity, contain_leaked_vars, contain_subplans, contain_var_clause,
@@ -26,192 +22,111 @@ use crate::planner_maintenance::plan_ast::{
     BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_len, list_nth, node_inspect,
 };
 
-pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), SiftError>> {
-    let sub = c.i[0];
-    let k = c.i[1];
-    match (op, sub) {
-        (20, 4) if matches!(k, 3..=7 | 9..=12) => Some(pg_try(|| unsafe {
-            match k {
-                3 => {
-                    let oc = GetDefaultOpClass(c.u[1] as u32, BTREE_AM_OID);
-                    c.b[0] = oc != 0;
-                    if c.b[0] {
-                        let fam = get_opclass_family(oc);
-                        let st = get_op_opfamily_strategy(c.u[0] as u32, fam);
-                        let neg = if st == 0 {
-                            get_negator(c.u[0] as u32)
-                        } else {
-                            0
-                        };
-                        c.i[2] = i64::from(st);
-                        c.b[1] = neg != 0 && get_op_opfamily_strategy(neg, fam) == BTEQUAL_STRAT;
-                    }
-                }
-                4 => c.u[1] = u64::from(get_element_type(c.u[0] as u32)),
-                5 => c.i[2] = sift_attr_datum(c.u[0] as u32, c.u[1] as usize),
-                6 => {
-                    let mut set: *mut i64 = ptr::null_mut();
-                    let mut any_null = false;
-                    c.i[2] = i64::from(crate::index_access::doc::sift_attr_array_set(
-                        c.u[0],
-                        65536,
-                        &mut set,
-                        &mut any_null,
-                    ));
-                    c.p[0] = set.cast();
-                    c.b[0] = any_null;
-                }
-                7 => c.b[0] = contain_volatile_functions(c.p[0]),
-                9 => {
-                    c.u[3] = u64::from(get_opfamily_member(
-                        c.u[0] as u32,
-                        c.u[1] as u32,
-                        c.u[2] as u32,
-                        c.i[2] as i16,
-                    ))
-                }
-                10 => c.u[1] = u64::from(get_commutator(c.u[0] as u32)),
-                11 => {
-                    c.u[2] = u64::from(get_opclass_family(GetDefaultOpClass(
-                        c.u[0] as u32,
-                        c.u[1] as u32,
-                    )))
-                }
-                12 => c.i[2] = i64::from(get_op_opfamily_strategy(c.u[0] as u32, c.u[1] as u32)),
-                _ => {}
-            }
-        })),
-        (21, 2) if k == 0 || k == 5 => Some(pg_try(|| unsafe {
-            if k == 0 {
-                c.f[0] = clauselist_selectivity(
-                    c.p[0],
-                    c.p[1],
-                    c.u[0] as c_int,
-                    pg_layout().join_inner,
-                    ptr::null_mut(),
-                );
+#[derive(Default)]
+pub(super) struct Strategy {
+    pub valid: bool,
+    pub negated: bool,
+    pub strategy: i64,
+}
+pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
+    let mut result: Strategy = Default::default();
+    pg_try(|| unsafe {
+        let oc = GetDefaultOpClass(datatype as u32, BTREE_AM_OID);
+        result.valid = oc != 0;
+        if result.valid {
+            let fam = get_opclass_family(oc);
+            let st = get_op_opfamily_strategy(operator as u32, fam);
+            let neg = if st == 0 {
+                get_negator(operator as u32)
             } else {
-                c.f[0] = estimate_array_length(c.p[0], c.p[1]);
-            }
-        })),
-        (22, 1 | 2 | 3 | 5 | 7 | 9 | 14 | 15) => Some(pg_try(|| unsafe {
-            match sub {
-                1 => c.b[0] = restriction_is_securely_promotable(c.p[0], c.p[1]),
-                2 => {
-                    c.b[0] =
-                        crate::index_access::funcs::sift_index_serves(c.u[0] as u32, c.u[1] as u32)
-                }
-                3 => c.b[0] = contain_var_clause(c.p[0]) || contain_volatile_functions(c.p[0]),
-                5 => c.u[0] = u64::from(exprType(c.p[0])),
-                7 => c.b[0] = contain_leaked_vars(c.p[0]),
-                9 => {
-                    c.b[0] = contain_var_clause(c.p[0])
-                        || contain_volatile_functions(c.p[0])
-                        || contain_subplans(c.p[0])
-                }
-                14 => c.p[2] = pull_varnos(c.p[0], c.p[1]),
-                15 => c.b[0] = contain_volatile_functions(c.p[0]) || contain_subplans(c.p[0]),
-                _ => {}
-            }
-        })),
-        (23, 0) => Some(exec_estimate_src(c)),
-        (23, 5) => Some(exec_any_query_list(c)),
-        (23, 2 | 9 | 12 | 14 | 15 | 16) => Some(pg_try(|| unsafe {
-            match sub {
-                2 => {
-                    let idx = index_open(c.u[0] as u32, ACCESS_SHARE_LOCK);
-                    let (mut nd, mut dl, mut sb) = (0u64, 0u64, 0u64);
-                    let ok =
-                        crate::bm25_host::sift_dir_corpus_stats(idx, &mut nd, &mut dl, &mut sb);
-                    index_close(idx, ACCESS_SHARE_LOCK);
-                    c.u[1] = nd;
-                    c.u[2] = dl;
-                    c.u[3] = sb;
-                    c.b[0] = ok;
-                }
-                9 => c.f[0] = crate::bm25_host::sift_par_divisor(c.i[1] as c_int),
-                12 => {
-                    if c.b[0] {
-                        add_partial_path(c.p[0], c.p[1]);
-                    } else {
-                        add_path(c.p[0], c.p[1]);
-                    }
-                }
-                14 => {
-                    c.f[0] = clamp_row_est(estimate_num_groups(
-                        c.p[0],
-                        c.p[1],
-                        c.f[0],
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    ))
-                }
-                15 => c.p[1] = extract_actual_clauses(c.p[0], false),
-                16 => c.b[0] = sift_relid_is_sift_table(c.u[0] as u32),
-                _ => {}
-            }
-        })),
-        (24, 0) => {
-            let len = match crate::planner_maintenance::plan_ast::list_len(c.p[0]) {
-                Ok(n) => n,
-                Err(e) => return Some(Err(e)),
+                0
             };
-            Some(pg_try(|| unsafe {
-                let tl = c.p[0];
-                if tlist_member(c.p[1], tl).is_null() {
-                    c.p[0] = lappend(
-                        list_copy(tl),
-                        makeTargetEntry(c.p[1], (len + 1) as i16, ptr::null_mut(), true),
-                    );
-                }
-            }))
+            result.strategy = i64::from(st);
+            result.negated = neg != 0 && get_op_opfamily_strategy(neg, fam) == BTEQUAL_STRAT;
         }
-        (25, 4) => Some(exec_score_err(c)),
-        (25, 5 | 7 | 13) => Some(pg_try(|| unsafe {
-            match sub {
-                5 => c.b[0] = crate::bm25_host::sift_query_touches_sift(c.p[0]),
-                7 => crate::index_access::fallback::sift_fallback_publish(c.p[0], c.p[1]),
-                13 => crate::bm25_host::sift_agg_window_finish_tlist(c.p[0]),
-                _ => {}
-            }
-        })),
-        _ => None,
-    }
+    })?;
+    Ok(result)
 }
+pg_function!(element_type(oid: u64) -> u64 => u64::from(get_element_type(oid as u32)));
+pg_function!(attr_value(oid: u64, datum: u64) -> i64 => sift_attr_datum(oid as u32, datum as usize));
 
-fn exec_any_query_list(c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    let qs = c.p[0];
-    let n = list_len(qs)?;
-    let mut any = false;
-    for i in 0..n {
-        let q = list_nth(qs, i)?;
-        let elem = pg_try(|| unsafe { get_element_type(exprType(q)) })?;
-        if elem != 0 {
-            any = true;
-            break;
+pub(super) struct AttrSet {
+    pub has_null: bool,
+    pub count: i64,
+    pub values: *mut c_void,
+}
+pub(super) fn attr_set(datum: u64) -> Result<AttrSet, SiftError> {
+    pg_try(|| unsafe {
+        let mut set: *mut i64 = ptr::null_mut();
+        let mut any_null = false;
+        AttrSet {
+            count: i64::from(crate::index_access::doc::sift_attr_array_set(
+                datum,
+                65536,
+                &mut set,
+                &mut any_null,
+            )),
+            values: set.cast(),
+            has_null: any_null,
         }
-    }
-    c.b[0] = any;
-    Ok(())
+    })
 }
+pg_function!(volatile(node: *mut c_void) -> bool => contain_volatile_functions(node));
+pg_function!(family_member(family: u64, lhs: u64, rhs: u64, strategy: i64) -> u64 =>
+    u64::from(get_opfamily_member(family as u32, lhs as u32, rhs as u32, strategy as i16)));
+pg_function!(commutator(oid: u64) -> u64 => u64::from(get_commutator(oid as u32)));
+pg_function!(opfamily(datatype: u64, am: u64) -> u64 =>
+    u64::from(get_opclass_family(GetDefaultOpClass(datatype as u32, am as u32))));
+pg_function!(op_strategy(oid: u64, family: u64) -> i64 =>
+    i64::from(get_op_opfamily_strategy(oid as u32, family as u32)));
+pg_function!(selectivity(root: *mut c_void, clauses: *mut c_void, relid: u64) -> f64 =>
+    clauselist_selectivity(root, clauses, relid as c_int, pg_layout().join_inner, ptr::null_mut()));
+pg_function!(array_length(root: *mut c_void, expr: *mut c_void) -> f64 => estimate_array_length(root, expr));
+pg_function!(promotable(clause: *mut c_void, rel: *mut c_void) -> bool =>
+    restriction_is_securely_promotable(clause, rel));
+pg_function!(serves(index: u64, oid: u64) -> bool =>
+    crate::index_access::funcs::sift_index_serves(index as u32, oid as u32));
+pg_function!(has_vars(node: *mut c_void) -> bool => contain_var_clause(node) || contain_volatile_functions(node));
+pg_function!(expr_type(node: *mut c_void) -> u64 => u64::from(exprType(node)));
+pg_function!(leaked_vars(node: *mut c_void) -> bool => contain_leaked_vars(node));
+pg_function!(unsafe_clause(node: *mut c_void) -> bool =>
+    contain_var_clause(node) || contain_volatile_functions(node) || contain_subplans(node));
+pg_function!(varnos(root: *mut c_void, node: *mut c_void) -> *mut c_void => pull_varnos(root, node));
+pg_function!(volatile_or_subplan(node: *mut c_void) -> bool =>
+    contain_volatile_functions(node) || contain_subplans(node));
 
-fn exec_estimate_src(c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    let qs = c.p[0];
-    let nq = list_len(qs)?;
-    let idx_oid = c.u[0] as u32;
-    let spc_oid = c.u[1] as u32;
+#[derive(Default)]
+pub(super) struct EstimateSrc {
+    pub valid: bool,
+    pub terms: f64,
+    pub range_terms: f64,
+    pub postings: f64,
+    pub random_cost: f64,
+    pub seq_cost: u64,
+    pub docs: u64,
+}
+pub(super) fn estimate_src(
+    queries: *mut c_void,
+    index: u64,
+    tablespace: u64,
+) -> Result<EstimateSrc, SiftError> {
+    let mut result: EstimateSrc = Default::default();
+
+    let nq = list_len(queries);
+    let idx_oid = index as u32;
+    let spc_oid = tablespace as u32;
     let srcs: *mut CSiftQuerySrc =
         pg_try(|| unsafe { palloc0(nq.max(1) * size_of::<CSiftQuerySrc>()).cast() })?;
     let mut ok = true;
     for i in 0..nq {
-        let raw = list_nth(qs, i)?;
+        let raw = list_nth(queries, i);
         let arg = pg_try(|| unsafe { crate::bm25_host::sift_strip_relabel(raw) })?;
-        let ni = node_inspect(arg)?;
-        if ni.i[1] != NT_CONST || ni.b[0] {
+        let ni = node_inspect(arg);
+        if ni.tag != NT_CONST || ni.is_null {
             ok = false;
             break;
         }
-        let val = ni.u[1] as usize;
+        let val = ni.value as usize;
         let is_arr = pg_try(|| unsafe { get_element_type(exprType(arg)) != 0 })?;
         if is_arr {
             let cnt = pg_try(|| unsafe {
@@ -253,7 +168,7 @@ fn exec_estimate_src(c: &mut Bm25PgCall) -> Result<(), SiftError> {
             })?;
         }
     }
-    c.b[0] = ok;
+    result.valid = ok;
     if ok {
         pg_try(|| unsafe {
             let mut est = CSiftEstimate::default();
@@ -262,57 +177,126 @@ fn exec_estimate_src(c: &mut Bm25PgCall) -> Result<(), SiftError> {
             sift_estimate_cached_src(idx, srcs, nq as c_int, &mut est);
             index_close(idx, ACCESS_SHARE_LOCK);
             get_tablespace_page_costs(spc_oid, &mut rc, &mut sc);
-            *c = Bm25PgCall::zeroed();
-            c.u[2] = (sc * 1e6) as u64;
-            c.u[3] = (est.docs * 1e6) as u64;
-            c.f[0] = est.terms;
-            c.f[1] = est.range_terms;
-            c.f[2] = est.postings;
-            c.f[3] = rc;
-            c.b[0] = true;
+
+            result.seq_cost = (sc * 1e6) as u64;
+            result.docs = (est.docs * 1e6) as u64;
+            result.terms = est.terms;
+            result.range_terms = est.range_terms;
+            result.postings = est.postings;
+            result.random_cost = rc;
+            result.valid = true;
         })?;
     }
-    Ok(())
+    Ok(result)
 }
 
-fn exec_score_err(c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    let kind = c.i[1];
-    if kind == 0 {
-        return crate::guard::host_try(|eb| unsafe {
-            bm25a_ereport_try(
-                1,
-                c"sift.score() is not available in the RETURNING of MERGE".as_ptr(),
-                ptr::null(),
-                c"Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.".as_ptr(),
-                eb,
-            )
-        });
-    } else if kind == 1 {
-        return crate::guard::host_try(|eb| unsafe {
-            bm25a_ereport_try(
-                1,
-                c"sift.max_score() is not available through a partitioned table".as_ptr(),
-                ptr::null(),
-                c"Call it on one partition, or use sift.score().".as_ptr(),
-                eb,
-            )
-        });
+pub(super) fn any_array(queries: *mut c_void) -> Result<bool, SiftError> {
+    let n = list_len(queries);
+    let mut any = false;
+    for i in 0..n {
+        let q = list_nth(queries, i);
+        let elem = pg_try(|| unsafe { get_element_type(exprType(q)) })?;
+        if elem != 0 {
+            any = true;
+            break;
+        }
     }
-    let relid = c.u[0] as u32;
+    Ok(any)
+}
+
+pub(super) struct CorpusStats {
+    pub valid: bool,
+    pub docs: u64,
+    pub length: u64,
+    pub bytes: u64,
+}
+pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
+    pg_try(|| unsafe {
+        let idx = index_open(oid as u32, ACCESS_SHARE_LOCK);
+        let (mut nd, mut dl, mut sb) = (0u64, 0u64, 0u64);
+        let ok = crate::bm25_host::sift_dir_corpus_stats(idx, &mut nd, &mut dl, &mut sb);
+        index_close(idx, ACCESS_SHARE_LOCK);
+        CorpusStats {
+            docs: nd,
+            length: dl,
+            bytes: sb,
+            valid: ok,
+        }
+    })
+}
+
+pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {
+    pg_try(|| crate::bm25_host::sift_par_divisor(workers as c_int))
+}
+
+pub(super) fn add_plan(
+    rel: *mut c_void,
+    path: *mut c_void,
+    partial: bool,
+) -> Result<(), SiftError> {
+    pg_try(|| unsafe {
+        if partial {
+            add_partial_path(rel, path);
+        } else {
+            add_path(rel, path);
+        }
+    })
+}
+pg_function!(groups(root: *mut c_void, exprs: *mut c_void, rows: f64) -> f64 =>
+    clamp_row_est(estimate_num_groups(root, exprs, rows, ptr::null_mut(), ptr::null_mut())));
+pg_function!(actual_clauses(clauses: *mut c_void) -> *mut c_void => extract_actual_clauses(clauses, false));
+pg_function!(sift_table(oid: u64) -> bool => sift_relid_is_sift_table(oid as u32));
+
+pub(super) fn append_target(
+    targets: *mut c_void,
+    expr: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    pg_try(|| unsafe {
+        let len = list_len(targets);
+
+        if tlist_member(expr, targets).is_null() {
+            lappend(
+                list_copy(targets),
+                makeTargetEntry(expr, (len + 1) as i16, ptr::null_mut(), true),
+            )
+        } else {
+            targets
+        }
+    })
+}
+
+pub(super) fn score_error(relid: u64, kind: i64) -> Result<(), SiftError> {
+    if kind == 0 {
+        return host_status!(bm25a_ereport_try, 1, c"sift.score() is not available in the RETURNING of MERGE".as_ptr(), ptr::null(), c"Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.".as_ptr());
+    } else if kind == 1 {
+        return host_status!(
+            bm25a_ereport_try,
+            1,
+            c"sift.max_score() is not available through a partitioned table".as_ptr(),
+            ptr::null(),
+            c"Call it on one partition, or use sift.score().".as_ptr()
+        );
+    }
+    let relid = relid as u32;
     let rname = pg_try(|| unsafe { get_rel_name(relid) })?;
     let name_s = crate::planner_maintenance::sql_workers::rel_name_or(rname, "(unknown)");
     let msg = std::ffi::CString::new(format!(
         "sift.max_score() is not available on \"{name_s}\" while row-level security or a security barrier view applies"
     ))
     .unwrap_or_default();
-    crate::guard::host_try(|eb| unsafe {
-        bm25a_ereport_try(
-            1,
-            msg.as_ptr(),
-            c"It is the best score of all the matches, the rows that the policy hides included."
-                .as_ptr(),
-            c"Use sift.score(), which is that of a row the role may see.".as_ptr(),
-            eb,
-        )
-    })
+    host_status!(
+        bm25a_ereport_try,
+        1,
+        msg.as_ptr(),
+        c"It is the best score of all the matches, the rows that the policy hides included."
+            .as_ptr(),
+        c"Use sift.score(), which is that of a row the role may see.".as_ptr()
+    )
 }
+
+pub(super) fn touches_sift(root: *mut c_void) -> Result<bool, SiftError> {
+    pg_try(|| crate::bm25_host::sift_query_touches_sift(root))
+}
+pg_function!(publish_fallback(root: *mut c_void, rel: *mut c_void) -> () =>
+    crate::index_access::fallback::sift_fallback_publish(root, rel));
+pg_function!(finish_tlist(plan: *mut c_void) -> () => crate::bm25_host::sift_agg_window_finish_tlist(plan));

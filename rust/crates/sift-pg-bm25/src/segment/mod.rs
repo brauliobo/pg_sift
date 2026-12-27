@@ -35,6 +35,7 @@ pub use api::{
     sift_rs_r3_seg_nfields, sift_rs_r3_seg_page, sift_rs_r3_seg_sb_dirty,
 };
 #[cfg(feature = "host-pg")]
+#[cfg(feature = "testing")]
 pub(crate) use attrs::attr_block_get;
 pub use attrs::{
     sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,

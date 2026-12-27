@@ -18,7 +18,7 @@ use crate::pos_phrase::{
     sift_rs_posblk_bits_preamble, sift_rs_posblk_bits_take, sift_rs_posblk_stream_plan,
 };
 use crate::posblk::{sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_vec_u8_free};
-#[cfg(feature = "host-pg")]
+#[cfg(all(feature = "host-pg", feature = "testing"))]
 use crate::query_api::check_bm25;
 use crate::query_api::check_r3;
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBuf, SiftPosBytes};
@@ -113,6 +113,7 @@ unsafe fn append_vec_to_posbytes(
 /// # Safety
 /// `p[..len]` and `out` must be valid.
 #[cfg(feature = "host-pg")]
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut SiftPosBytes) {
     let mut vec: *mut u8 = ptr::null_mut();
     let mut vlen: usize = 0;
@@ -154,6 +155,7 @@ pub unsafe fn sift_posblk_record(bk: *mut SiftPosBlk, i: u32, out: *mut SiftPosB
 /// # Safety
 /// `b[..len]`, `out`, and `lend[..k]` must be valid.
 #[cfg(feature = "host-pg")]
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_posblk_leb(
     b: *const u8,
     len: u32,

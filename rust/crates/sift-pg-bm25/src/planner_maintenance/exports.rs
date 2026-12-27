@@ -11,7 +11,7 @@ use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
 use super::wread::{self, RsPgWbufReader, SiftWbufPageFilter};
-use super::{Bm25PgCall, maint, step, wbuf, wbuf_open};
+use super::{maint, step, wbuf, wbuf_open};
 use crate::SiftSegEntry;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::{opt_slice, run_ffi};
@@ -101,16 +101,15 @@ pub unsafe extern "C" fn sift_aminsert(
 ) -> bool {
     unsafe {
         call_val(index, false, || {
-            let mut c = Bm25PgCall::zeroed();
-            c.p[0] = index;
-            c.p[1] = values.cast();
-            c.p[2] = isnull.cast();
-            c.p[3] = ht_ctid.cast();
-            c.p[4] = heap;
-            c.p[5] = index_info;
-            c.i[1] = i64::from(check_unique);
-            wbuf::aminsert(&mut c)?;
-            Ok(c.b[0])
+            wbuf::aminsert(
+                index,
+                values.cast(),
+                isnull.cast(),
+                ht_ctid.cast(),
+                heap,
+                index_info,
+                i64::from(check_unique),
+            )
         })
     }
 }
@@ -222,19 +221,13 @@ pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usiz
 /// Called by `sift_lane_link` during piece append.
 pub(crate) unsafe extern "C" fn bm25_wbuf_fill_piece_cb(
     cp: *mut c_void,
-    np: *mut c_void,
+    _np: *mut c_void,
     arg: *mut c_void,
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
             let (cp_data, cp_used) = page_data_used(cp);
-            let mut c = Bm25PgCall::zeroed();
-            c.p[0] = cp;
-            c.p[1] = np;
-            c.p[2] = cp_data.cast();
-            c.p[3] = arg;
-            c.u[0] = cp_used as u64;
-            wbuf::fill_piece_cb(&mut c)
+            wbuf::fill_piece_cb(cp, cp_data.cast(), arg, cp_used as u64)
         });
     }
 }
@@ -248,17 +241,9 @@ pub(crate) unsafe extern "C" fn bm25_wbuf_fill_stage_cb(
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            let (cp_data, cp_used) = page_data_used(cp);
+            let (cp_data, _) = page_data_used(cp);
             let (np_data, np_used) = page_data_used(np);
-            let mut c = Bm25PgCall::zeroed();
-            c.p[0] = cp;
-            c.p[1] = np;
-            c.p[2] = cp_data.cast();
-            c.p[3] = arg;
-            c.p[4] = np_data.cast();
-            c.u[0] = cp_used as u64;
-            c.u[1] = np_used as u64;
-            wbuf::fill_stage_cb(&mut c)
+            wbuf::fill_stage_cb(np, cp_data.cast(), arg, np_data.cast(), np_used as u64)
         });
     }
 }
@@ -270,13 +255,8 @@ pub unsafe extern "C" fn bm25_wbuf_page_skip_cb(arg: *mut c_void, page: *mut c_v
     unsafe {
         let rel = (*arg.cast::<RsPgWbufReader>()).st.index;
         call_val(rel, false, || {
-            let (data, used) = page_data_used(page);
-            let mut c = Bm25PgCall::zeroed();
-            c.p[0] = arg;
-            c.p[1] = data.cast();
-            c.u[0] = used as u64;
-            wread::page_ruled_out_cb(&mut c)?;
-            Ok(c.b[0])
+            let (data, _) = page_data_used(page);
+            wread::page_ruled_out_cb(arg, data.cast())
         })
     }
 }
@@ -294,14 +274,7 @@ pub unsafe extern "C" fn bm25_wbuf_collect_docs_cb(
         let rel = (*arg.cast::<RsPgWbufReader>()).st.index;
         call_val(rel, 0, || {
             let (data, used) = page_data_used(page);
-            let mut c = Bm25PgCall::zeroed();
-            c.p[0] = arg;
-            c.p[1] = data.cast();
-            c.p[2] = offs.cast();
-            c.p[3] = tids.cast();
-            c.u[0] = used as u64;
-            wread::collect_docs_cb(&mut c)?;
-            Ok(c.i[1] as c_int)
+            wread::collect_docs_cb(arg, data.cast(), offs.cast(), tids.cast(), used as u64)
         })
     }
 }
@@ -327,17 +300,16 @@ pub(crate) unsafe extern "C" fn bm25_wbuf_verify_page_cb(
     blk: u32,
 ) {
     unsafe {
-        let va = &mut *arg.cast::<Bm25PgCall>();
-        let rel = (*va.p[0].cast::<RsPgWbufReader>()).st.index;
+        let va = &mut *arg.cast::<VerifyLane>();
+        let rel = (*va.reader.cast::<RsPgWbufReader>()).st.index;
         call_void(rel, || {
             let (data, used) = page_data_used(page);
-            let mut c = Bm25PgCall::zeroed();
-            c.p[0] = va.p[0];
-            c.p[1] = data.cast();
-            c.u[0] = used as u64;
-            c.u[1] = u64::from(blk);
-            wread::verify_page_cb(&mut c)?;
-            va.u[0] = va.u[0].wrapping_add(c.u[2]);
+            va.live = va.live.wrapping_add(wread::verify_page_cb(
+                va.reader,
+                data.cast(),
+                used as u64,
+                u64::from(blk),
+            )?);
             Ok(())
         });
     }
@@ -495,6 +467,70 @@ pub(crate) unsafe extern "C" fn bm25_merge_step_cb(oid: u32, start: i64, _last: 
     unsafe {
         call_val(ptr::null_mut(), 0, || {
             maint::worker_step(oid, start, 0xFFFF_FFFC, 2)
+        })
+    }
+}
+
+pub(super) struct VerifyLane {
+    pub reader: *mut c_void,
+    pub live: u64,
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
+    unsafe { (*flags, *total) = sift_bm25::planner_rules::step_stamp_failure_meta(*flags, *total) }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn bm25_flush_stages() {
+    unsafe { call_void(ptr::null_mut(), wbuf::flush_all_stages) }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn bm25_stage_subxact(commit: bool, abort: bool, mine: u32, parent: u32) {
+    unsafe {
+        call_void(ptr::null_mut(), || {
+            wbuf::stage_subxact(abort, commit, mine, parent);
+            Ok(())
+        })
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn bm25_run_step(
+    index: *mut c_void,
+    propagate: bool,
+    callback: *mut c_void,
+    arg: *mut c_void,
+    rethrow: *mut *mut c_void,
+) -> i32 {
+    unsafe {
+        call_val(index, 0, || {
+            maint::run_step(index, propagate, callback, arg, &mut *rethrow)
+        })
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn bm25_rel_paths(
+    root: *mut c_void,
+    rel: *mut c_void,
+    rti: u32,
+    rte: *mut c_void,
+) {
+    unsafe {
+        call_void(ptr::null_mut(), || {
+            super::plan::set_rel_pathlist(root, rel, rti, rte)
+        })
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn bm25_join_paths(
+    root: *mut c_void,
+    join: *mut c_void,
+    outer: *mut c_void,
+    inner: *mut c_void,
+    kind: i32,
+    extra: *mut c_void,
+) {
+    unsafe {
+        call_void(ptr::null_mut(), || {
+            super::plan::set_join_pathlist(root, join, outer, inner, kind, extra)
         })
     }
 }

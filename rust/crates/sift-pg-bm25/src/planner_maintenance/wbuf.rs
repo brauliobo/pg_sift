@@ -1,7 +1,7 @@
 //! Write-buffer insertion, staging, sealing, rotation, and `sift_aminsert`
 //! (migrated from `src/host_pg/bm25_wbuf.c`).
 
-use super::pg_args;
+use super::{hook_dispatch, host, write_buffer_ops};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -16,17 +16,10 @@ use sift_bm25::wbuf_read::{
 };
 use sift_host::SiftError;
 
-use super::wbuf_open::{
-    wbuf_open_add, wbuf_open_clear, wbuf_open_totals, wbuf_stamp_summary, wbuf_summary,
-};
-use super::wread::{
-    RsPgWbufReader, collect_docs_cb, hdr_size, page_ruled_out_cb, verify_page_cb, wbuf_bulkdelete,
-    wbuf_close, wbuf_has_docs, wbuf_next, wbuf_note_walked, wbuf_open, wbuf_skipped_fields,
-    wbuf_totals, wbuf_verify,
-};
-use super::{Bm25PgCall, pg_op};
+use super::wbuf_open::{wbuf_open_add, wbuf_stamp_summary};
+use super::wread::hdr_size;
 use crate::SiftSegEntry;
-use crate::eval_abi::CSiftWbufDoc;
+
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host_ops::r3_host_check_interrupts;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
@@ -164,14 +157,14 @@ fn term_pos_len(t: &SiftTermFreq) -> u16 {
 }
 
 fn new_format(index: *mut c_void) -> Result<u16, SiftError> {
-    let r = pg_op(4, 0, pg_args([index]))?;
-    if r.b[0] {
+    let r = hook_dispatch::buffer_options(index)?;
+    if r.narrow {
         return Ok(0);
     }
-    if r.b[1] {
+    if r.positions {
         return Ok(SIFT_WBUF_FORMAT_POS);
     }
-    Ok(if r.b[2] {
+    Ok(if r.fields {
         SIFT_WBUF_FORMAT_FIELDS
     } else {
         SIFT_WBUF_FORMAT_WIDE
@@ -179,11 +172,11 @@ fn new_format(index: *mut c_void) -> Result<u16, SiftError> {
 }
 
 pub(super) fn limit_pages(index: *mut c_void) -> Result<u32, SiftError> {
-    let r = pg_op(4, 1, pg_args([index]))?;
-    if r.b[0] {
+    let r = host::wbuf_limit(index);
+    if r.unique {
         return Ok((2 * SIFT_LANES) as u32);
     }
-    let lim = (r.u[0] * 1024 / BLCKSZ as u64) as u32;
+    let lim = (r.limit * 1024 / BLCKSZ as u64) as u32;
     Ok(lim.max((2 * SIFT_LANES) as u32))
 }
 
@@ -204,27 +197,30 @@ pub(crate) fn wbuf_seal(index: *mut c_void, force: bool) -> Result<u64, SiftErro
     let fmt = new_format(index)?;
     let lim = limit_pages(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = pg_op(
-        4,
-        3,
-        pg_args([index, (&raw mut sealed).cast()])
-            .flags([force])
-            .uints([hdr_size(fmt) as u64, u64::from(fmt), u64::from(lim)]),
+    let r = write_buffer_ops::seal_lane(
+        index,
+        (&raw mut sealed).cast(),
+        hdr_size(fmt) as u64,
+        u64::from(fmt),
+        u64::from(lim),
+        force,
     )?;
-    let seg_gen = r.u[3];
+    let seg_gen = r;
     stamp_sealed_summary(index, seg_gen, &sealed)?;
     Ok(seg_gen)
 }
 
+#[cfg(feature = "testing")]
 pub(crate) fn wbuf_rotate(index: *mut c_void) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = pg_op(
-        4,
-        4,
-        pg_args([index, (&raw mut sealed).cast()]).uints([hdr_size(fmt) as u64, u64::from(fmt)]),
+    let r = write_buffer_ops::rotate_lane(
+        index,
+        (&raw mut sealed).cast(),
+        hdr_size(fmt) as u64,
+        u64::from(fmt),
     )?;
-    let seg_gen = r.u[3];
+    let seg_gen = r;
     stamp_sealed_summary(index, seg_gen, &sealed)?;
     Ok(seg_gen)
 }
@@ -232,25 +228,22 @@ pub(crate) fn wbuf_rotate(index: *mut c_void) -> Result<u64, SiftError> {
 pub(crate) fn wbuf_seal_vacuum(index: *mut c_void) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = pg_op(
-        4,
-        3,
-        pg_args([index, (&raw mut sealed).cast()])
-            .flags([false])
-            .uints([
-                hdr_size(fmt) as u64,
-                u64::from(fmt),
-                u64::from(WBUF_VACUUM_SEAL_PAGES),
-            ]),
+    let r = write_buffer_ops::seal_lane(
+        index,
+        (&raw mut sealed).cast(),
+        hdr_size(fmt) as u64,
+        u64::from(fmt),
+        u64::from(WBUF_VACUUM_SEAL_PAGES),
+        false,
     )?;
-    let seg_gen = r.u[3];
+    let seg_gen = r;
     stamp_sealed_summary(index, seg_gen, &sealed)?;
     Ok(seg_gen)
 }
 
 pub(super) fn get_hint(index: *mut c_void) -> Result<*mut WbufHint, SiftError> {
-    let r = pg_op(4, 5, pg_args([index]).uints([size_of::<WbufHint>() as u64]))?;
-    Ok(r.p[1].cast())
+    let r = host::wbuf_cache(index, size_of::<WbufHint>() as u64)?;
+    Ok(r.cast())
 }
 
 pub(super) fn lock_open_tail(
@@ -258,33 +251,29 @@ pub(super) fn lock_open_tail(
     h: &mut WbufHint,
 ) -> Result<(i32, i32), SiftError> {
     loop {
-        crate::guard::host_try(|eb| unsafe { r3_host_check_interrupts(eb) })?;
+        host_status!(r3_host_check_interrupts)?;
         if h.seg_gen == 0 {
             let mut cfg = SiftAnalyzerConfig::zeroed();
-            crate::guard::host_try(|eb| unsafe {
-                crate::host_ops::io_ops::r3_host_analyzer_cfg_from_index(index, &raw mut cfg, eb)
-            })?;
-            let fmt = new_format(index)?;
-            let r = pg_op(
-                4,
-                6,
-                pg_args([index, h.tail.as_mut_ptr().cast()]).uints([
-                    u64::from(cfg.hash),
-                    hdr_size(fmt) as u64,
-                    u64::from(fmt),
-                ]),
+            host_status!(
+                crate::host_ops::io_ops::r3_host_analyzer_cfg_from_index,
+                index,
+                &raw mut cfg
             )?;
-            h.seg_gen = r.u[3];
-            h.hdr = r.u[4] as u32;
-            h.format = r.u[5] as u16;
+            let fmt = new_format(index)?;
+            let r = write_buffer_ops::open_lane(
+                index,
+                h.tail.as_mut_ptr().cast(),
+                u64::from(cfg.hash),
+                hdr_size(fmt) as u64,
+                u64::from(fmt),
+            )?;
+            h.seg_gen = r.generation;
+            h.hdr = r.header as u32;
+            h.format = r.format as u16;
         }
-        let r = pg_op(
-            4,
-            7,
-            pg_args([index, h.tail.as_mut_ptr().cast()]).uints([h.seg_gen]),
-        )?;
-        if r.i[1] != 0 {
-            return Ok((r.i[1] as i32, r.i[2] as i32));
+        let r = write_buffer_ops::lock_tail(index, h.tail.as_mut_ptr().cast(), h.seg_gen)?;
+        if r.buffer != 0 {
+            return Ok((r.buffer as i32, r.lane as i32));
         }
         h.seg_gen = 0;
     }
@@ -357,7 +346,7 @@ pub(super) unsafe fn page_put_piece(
         ph.ndocs += 1;
         ph.sum_dl += dl;
     }
-    let _ = pg_op(5, 1, pg_args([page_ptr]).uints([(used + sz) as u64]))?;
+    host::set_used(page_ptr, (used + sz) as u64);
     Ok(())
 }
 
@@ -374,11 +363,16 @@ pub(super) unsafe fn compute_wide_bloom(
     wbuf_build_wide_bloom(rslice, &hashes, wide);
 }
 
-pub(crate) fn fill_piece_cb(c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    let cp = c.p[0];
-    let pdata = c.p[2].cast::<u8>();
-    let used = c.u[0] as usize;
-    let a = unsafe { &*c.p[3].cast::<PieceFill>() };
+pub(crate) fn fill_piece_cb(
+    page: *mut c_void,
+    data: *mut c_void,
+    arg: *mut c_void,
+    size: u64,
+) -> Result<(), SiftError> {
+    let cp = page;
+    let pdata = data.cast::<u8>();
+    let used = size as usize;
+    let a = unsafe { &*arg.cast::<PieceFill>() };
     if a.place {
         let tslice = unsafe { opt_slice(a.terms, a.n) };
         unsafe {
@@ -435,20 +429,22 @@ pub(super) fn append_recs(
             ph.bloom[i] |= bloom[i];
         }
     }
-    let _ = pg_op(
-        5,
-        1,
-        pg_args([page_ptr]).uints([(used + recs.len()) as u64]),
-    )?;
+    host::set_used(page_ptr, (used + recs.len()) as u64);
     Ok(())
 }
 
-pub(crate) fn fill_stage_cb(c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    let cp_data = c.p[2].cast::<u8>();
-    let np = c.p[1];
-    let np_data = c.p[4].cast::<u8>();
-    let np_used = c.u[1] as usize;
-    let f = unsafe { &*c.p[3].cast::<StageFill>() };
+pub(crate) fn fill_stage_cb(
+    next: *mut c_void,
+    data: *mut c_void,
+    arg: *mut c_void,
+    next_data: *mut c_void,
+    size: u64,
+) -> Result<(), SiftError> {
+    let cp_data = data.cast::<u8>();
+    let np = next;
+    let np_data = next_data.cast::<u8>();
+    let np_used = size as usize;
+    let f = unsafe { &*arg.cast::<StageFill>() };
     if f.format >= SIFT_WBUF_FORMAT_WIDE {
         unsafe {
             let wh = &mut *cp_data.cast::<WbufWideHdr>();
@@ -509,10 +505,10 @@ fn write_doc(
         *dst = v;
     }
     loop {
-        let info = pg_op(5, 0, pg_args([]).ints([i64::from(cur)]))?;
-        let used = info.u[0] as usize;
+        let info = host::buffer_page(i64::from(cur));
+        let used = info.used as usize;
         let room = SIFT_PAGE_PAYLOAD.saturating_sub(used);
-        let pdata = info.p[1].cast::<u8>();
+        let pdata = info.data.cast::<u8>();
         let rem = terms.len() - i;
         let fit = wbuf_fit_piece(
             room,
@@ -521,18 +517,12 @@ fn write_doc(
             store_pos,
         );
         if fit.count == rem as i32 {
-            let ed = pg_op(
-                5,
-                2,
-                pg_args([index])
-                    .ints([i64::from(cur)])
-                    .uints([u64::from(h.format)]),
-            )?;
+            let ed = host::edit_page(u64::from(h.format), i64::from(cur))?;
             unsafe {
                 page_put_piece(
-                    ed.p[1],
-                    ed.p[2].cast(),
-                    ed.u[0] as usize,
+                    ed.page,
+                    ed.data.cast(),
+                    ed.used as usize,
                     h.format,
                     tid,
                     dl,
@@ -545,7 +535,7 @@ fn write_doc(
                     fit.has_empty,
                 )?;
             }
-            let _ = pg_op(5, 3, pg_args([index, ed.p[0]]))?;
+            write_buffer_ops::end_edit(index, ed.edit)?;
             break;
         }
         let fits_fresh = if store_pos {
@@ -585,16 +575,20 @@ fn write_doc(
                 );
             }
         }
-        let lr = pg_op(
-            5,
-            4,
-            pg_args([index, (&raw mut pa).cast()])
-                .uints([h.seg_gen, u64::from(h.hdr), hs as u64, u64::from(lim)])
-                .ints([i64::from(lane), i64::from(cur)])
-                .flags([false, crossed]),
+        let lr = write_buffer_ops::link_lane(
+            index,
+            (&raw mut pa).cast(),
+            h.seg_gen,
+            u64::from(h.hdr),
+            hs as u64,
+            u64::from(lim),
+            i64::from(lane),
+            i64::from(cur),
+            false,
+            crossed,
         )?;
-        cur = lr.i[3] as i32;
-        crossed = lr.b[1];
+        cur = lr.buffer as i32;
+        crossed = lr.crossed;
         if place {
             first = false;
             i += n_u;
@@ -602,8 +596,8 @@ fn write_doc(
     }
     let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
     wbuf_open_add(&loc, h.seg_gen, 1, u64::from(dl))?;
-    let fin = pg_op(5, 5, pg_args([]).ints([i64::from(cur)]))?;
-    Ok((crossed, fin.u[0] as u32))
+    let fin = hook_dispatch::release_block(i64::from(cur))?;
+    Ok((crossed, fin as u32))
 }
 
 pub(super) fn wbuf_append(
@@ -621,105 +615,6 @@ pub(super) fn wbuf_append(
     Ok(crossed)
 }
 
-pub(crate) use super::wbuf_stage::{
-    aminsert, flush_all_stages, free_stages, stage_subxact, staged_any,
-};
+pub(crate) use super::wbuf_stage::{aminsert, flush_all_stages, stage_subxact};
 
 use super::wread::HDR_FIELD;
-
-pub(crate) fn dispatch_entry(id: i32, c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    match id {
-        1 => {
-            c.u[0] = wbuf_seal(c.p[0], c.b[0])?;
-        }
-        2 => {
-            c.u[0] = wbuf_rotate(c.p[0])?;
-        }
-        3 => {
-            c.u[0] = wbuf_seal_vacuum(c.p[0])?;
-        }
-        4 => aminsert(c)?,
-        5 => {
-            let filter = if c.p[3].is_null() {
-                None
-            } else {
-                // SAFETY: caller passes a `SiftWbufPageFilter` function pointer.
-                Some(unsafe {
-                    core::ptr::read((&raw const c.p[3]).cast::<super::wread::SiftWbufPageFilter>())
-                })
-            };
-            let r = wbuf_open(c.p[0], unsafe { &*c.p[1].cast() }, c.p[2], filter, c.p[4])?;
-            c.p[5] = r.cast();
-        }
-        6 => unsafe { wbuf_close(c.p[0].cast()) },
-        7 => wbuf_note_walked(unsafe { &*c.p[0].cast::<RsPgWbufReader>() })?,
-        8 => {
-            let (nd, dl) = wbuf_totals(unsafe { &*c.p[0].cast::<RsPgWbufReader>() });
-            c.u[0] = nd;
-            c.u[1] = dl;
-        }
-        9 => unsafe {
-            wbuf_skipped_fields(
-                &*c.p[0].cast::<RsPgWbufReader>(),
-                c.p[1].cast(),
-                c.p[2].cast(),
-            );
-        },
-        10 => {
-            c.b[0] = wbuf_next(unsafe { &mut *c.p[0].cast::<RsPgWbufReader>() }, unsafe {
-                &mut *c.p[1].cast::<CSiftWbufDoc>()
-            })?;
-        }
-        11 => {
-            c.b[0] = wbuf_has_docs(c.p[0], unsafe { &*c.p[1].cast() })?;
-        }
-        12 => {
-            c.i[0] = wbuf_bulkdelete(c.p[0], unsafe { &*c.p[1].cast() }, c.p[2], c.p[3], c.p[4])?;
-        }
-        13 => {
-            c.u[0] = wbuf_verify(c.p[0], unsafe { &*c.p[1].cast() })?;
-        }
-        14 => {
-            wbuf_open_add(unsafe { &*c.p[0].cast() }, c.u[0], c.u[1], c.u[2])?;
-        }
-        15 => {
-            wbuf_open_clear(unsafe { &*c.p[0].cast() }, c.u[0])?;
-        }
-        16 => {
-            if let Some((nd, dl)) = wbuf_open_totals(unsafe { &*c.p[0].cast() }, c.u[0])? {
-                c.b[0] = true;
-                c.u[1] = nd;
-                c.u[2] = dl;
-            } else {
-                c.b[0] = false;
-            }
-        }
-        17 => wbuf_stamp_summary(c.p[0], unsafe { &*c.p[1].cast() })?,
-        18 => {
-            let (nd, dl, np) = wbuf_summary(c.p[0], unsafe { &*c.p[1].cast() })?;
-            c.u[0] = nd;
-            c.u[1] = dl;
-            c.u[2] = np;
-        }
-        19 => unsafe {
-            super::wbuf_open::init_open_table_raw(c.p[0].cast(), c.u[0] as usize);
-        },
-        20 => fill_piece_cb(c)?,
-        21 => fill_stage_cb(c)?,
-        22 => page_ruled_out_cb(c)?,
-        23 => collect_docs_cb(c)?,
-        24 => verify_page_cb(c)?,
-        25 => flush_all_stages()?,
-        26 => {
-            c.b[0] = staged_any();
-        }
-        27 => free_stages(),
-        28 => stage_subxact(c.b[0], c.b[1], c.u[0] as u32, c.u[1] as u32),
-        _ => {
-            return Err(SiftError::Invariant {
-                msg: format!("unknown wbuf entry id {id}"),
-            });
-        }
-    }
-    Ok(())
-}

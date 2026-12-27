@@ -1,5 +1,20 @@
 //! PostgreSQL planner hooks, write buffers and segment maintenance.
 
+macro_rules! host_status {
+    ($func:path $(, $arg:expr)* $(,)?) => {
+        crate::guard::host_try(|eb| unsafe { $func($($arg,)* eb) })
+    };
+}
+
+macro_rules! pg_function {
+    ($name:ident($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
+        #[inline]
+        pub(crate) fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
+            super::pg_syms::pg_try(|| unsafe { $expr })
+        }
+    };
+}
+
 pub mod exports;
 pub mod exports_plan;
 pub mod hook_callbacks;
@@ -16,8 +31,10 @@ pub mod plan_path;
 pub mod planner_costs;
 pub mod planner_ops;
 pub mod seg_sql;
+#[cfg(feature = "testing")]
 pub mod seg_test;
 pub mod seg_verify;
+#[cfg(feature = "testing")]
 pub mod segment_diagnostics;
 pub mod sql_workers;
 pub mod step;
@@ -34,35 +51,46 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
-use crate::guard::host_try;
 
-/// Generic column datum kind codes for `pg_emit_row` / `pg_result_row` (`op 30 sub 1/2`).
+/// Generic column datum kind codes for `pg_emit_row` / `pg_result_row`.
 pub(crate) const COL_I64: u8 = 0;
 pub(crate) const COL_I32: u8 = 1;
 pub(crate) const COL_BOOL: u8 = 2;
 pub(crate) const COL_F64: u8 = 3;
 pub(crate) const COL_CSTR: u8 = 4;
 pub(crate) const COL_TS: u8 = 5;
+#[cfg(feature = "testing")]
 pub(crate) const COL_RAW: u8 = 6;
+#[cfg(feature = "testing")]
 pub(crate) const COL_F32: u8 = 7;
 
-fn row_args(fcinfo: *mut c_void, kinds: &[u8], vals: &[u64], nulls: &[bool]) -> Bm25PgCall {
-    pg_args([
-        fcinfo,
-        kinds.as_ptr().cast_mut().cast(),
-        vals.as_ptr().cast_mut().cast(),
-        nulls.as_ptr().cast_mut().cast(),
-    ])
-    .ints([kinds.len() as i64])
+mod host;
+unsafe extern "C" {
+    fn bm25_pg_row(
+        fcinfo: *mut c_void,
+        kinds: *const u8,
+        values: *const u64,
+        nulls: *const bool,
+        count: i32,
+        result: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
-
 pub(crate) fn pg_emit_row(
     fcinfo: *mut c_void,
     kinds: &[u8],
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    pg_op(30, 1, row_args(fcinfo, kinds, vals, nulls)).map(|_| ())
+    host_status!(
+        bm25_pg_row,
+        fcinfo,
+        kinds.as_ptr(),
+        vals.as_ptr(),
+        nulls.as_ptr(),
+        kinds.len() as i32,
+        ptr::null_mut()
+    )
 }
 
 pub(crate) fn pg_result_row(
@@ -71,137 +99,17 @@ pub(crate) fn pg_result_row(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<u64, SiftError> {
-    Ok(pg_op(30, 2, row_args(fcinfo, kinds, vals, nulls))?.u[0])
-}
-
-/// C-ABI call frame matching `Bm25PgCall` in `src/host_pg/bm25_pg_maint.c`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct Bm25PgCall {
-    pub p: [*mut c_void; 8],
-    pub i: [i64; 8],
-    pub u: [u64; 8],
-    pub f: [f64; 4],
-    pub b: [bool; 4],
-}
-
-impl Bm25PgCall {
-    #[inline]
-    pub const fn zeroed() -> Self {
-        Self {
-            p: [ptr::null_mut(); 8],
-            i: [0; 8],
-            u: [0; 8],
-            f: [0.0; 4],
-            b: [false; 4],
-        }
-    }
-}
-
-unsafe extern "C" {
-    pub(crate) fn sift_bm25_pg_op(op: i32, c: *mut Bm25PgCall, err: *mut SiftErrBuf) -> SiftStatus;
-}
-
-#[inline]
-fn try_rust_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), SiftError>> {
-    if let Some(r) = hook_dispatch::try_hook_op(op, c) {
-        return Some(r);
-    }
-    if op < 10 || op >= 30 {
-        write_buffer_ops::try_wbuf_op(op, c).or_else(|| sql_workers::try_sql_worker_op(op, c))
-    } else if op < 20 {
-        maintenance_ops::try_maint_op(op, c).or_else(|| sql_workers::try_sql_worker_op(op, c))
-    } else {
-        planner_ops::try_plan_op(op, c).or_else(|| planner_costs::try_planner_cost_op(op, c))
-    }
-}
-
-#[inline]
-pub(crate) fn pg_op(op: i32, sub: i64, mut c: Bm25PgCall) -> Result<Bm25PgCall, SiftError> {
-    c.i[0] = sub;
-    if let Some(res) = try_rust_op(op, &mut c) {
-        res?;
-        return Ok(c);
-    }
-    // SAFETY: `sift_bm25_pg_op` wraps every PG call in `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_bm25_pg_op(op, &raw mut c, eb) })?;
-    Ok(c)
-}
-
-fn pg_args<const N: usize>(pointers: [*mut c_void; N]) -> Bm25PgCall {
-    const {
-        assert!(N <= 8);
-    }
-    let mut args = Bm25PgCall::zeroed();
-    args.p[..N].copy_from_slice(&pointers);
-    args
-}
-
-impl Bm25PgCall {
-    pub(crate) fn ints<const N: usize>(mut self, values: [i64; N]) -> Self {
-        const {
-            assert!(N <= 7);
-        }
-        self.i[1..1 + N].copy_from_slice(&values);
-        self
-    }
-    pub(crate) fn uints<const N: usize>(mut self, values: [u64; N]) -> Self {
-        const {
-            assert!(N <= 8);
-        }
-        self.u[..N].copy_from_slice(&values);
-        self
-    }
-    pub(crate) fn flags<const N: usize>(mut self, values: [bool; N]) -> Self {
-        const {
-            assert!(N <= 4);
-        }
-        self.b[..N].copy_from_slice(&values);
-        self
-    }
-    pub(crate) fn floats<const N: usize>(mut self, values: [f64; N]) -> Self {
-        const {
-            assert!(N <= 4);
-        }
-        self.f[..N].copy_from_slice(&values);
-        self
-    }
-}
-
-#[inline]
-unsafe fn pg_leaf(op: i32, sub: i64, mut args: Bm25PgCall) -> Bm25PgCall {
-    args.i[0] = sub;
-    unsafe { crate::query_api::checked_call(|eb| sift_bm25_pg_op(op, &raw mut args, eb)) };
-    args
-}
-
-/// Unified C -> Rust entrypoint for BM25 non-SQL trampolines.
-///
-/// # Safety
-/// `c` and `err` must be valid pointers per caller contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_bm25_pg_entry(
-    id: i32,
-    c: *mut Bm25PgCall,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a valid `Bm25PgCall` pointer.
-        let call = unsafe { &mut *c };
-        match id {
-            // Wbuf & Wread entrypoints (1..39)
-            1..=39 => wbuf::dispatch_entry(id, call),
-            // Maint & Step entrypoints (40..69)
-            40..=69 => maint::dispatch_entry(id, call),
-            // Planner entrypoints (70..99)
-            70..=99 => plan::dispatch_entry(id, call),
-            // Seg SQL & Test entrypoints (100..129)
-            100..=129 => seg_sql::dispatch_entry(id, call),
-            _ => Err(SiftError::Invariant {
-                msg: format!("unknown bm25_pg_entry id {id}"),
-            }),
-        }
-    })
+    let mut out = 0;
+    host_status!(
+        bm25_pg_row,
+        fcinfo,
+        kinds.as_ptr(),
+        vals.as_ptr(),
+        nulls.as_ptr(),
+        kinds.len() as i32,
+        &mut out
+    )?;
+    Ok(out)
 }
 
 /// Unified C -> Rust entrypoint for BM25 SQL (`PG_FUNCTION_INFO_V1`) trampolines.
@@ -232,18 +140,31 @@ pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
             8 => seg_sql::sql_sift_segment_postings(fcinfo),
             9 => seg_sql::sql_sift_verify(fcinfo, o),
             10 => seg_sql::sql_test_wbuf_legacy_summary(fcinfo, o),
+            #[cfg(feature = "testing")]
             11 => seg_test::sql_test_postings(fcinfo),
+            #[cfg(feature = "testing")]
             12 => seg_test::sql_test_segment_parts(fcinfo),
+            #[cfg(feature = "testing")]
             13 => seg_test::sql_test_attr_dump(fcinfo),
+            #[cfg(feature = "testing")]
             14 => seg_test::sql_test_segment_formats(fcinfo),
+            #[cfg(feature = "testing")]
             15 => seg_test::sql_test_bm25_upgrade_format(fcinfo, o),
+            #[cfg(feature = "testing")]
             16 => seg_test::sql_test_blob_op(0, fcinfo, o, n),
+            #[cfg(feature = "testing")]
             17 => seg_test::sql_test_blob_op(1, fcinfo, o, n),
+            #[cfg(feature = "testing")]
             18 => seg_test::sql_test_blob_op(2, fcinfo, o, n),
+            #[cfg(feature = "testing")]
             19 => seg_test::sql_test_posblk(fcinfo, o),
+            #[cfg(feature = "testing")]
             20 => seg_test::sql_test_bridge_search(fcinfo),
+            #[cfg(feature = "testing")]
             21 => seg_test::sql_test_read_stats(fcinfo),
+            #[cfg(feature = "testing")]
             22 => seg_test::sql_test_wbuf_reads(fcinfo, o),
+            #[cfg(feature = "testing")]
             23 => seg_test::sql_test_bm25_wbuf_seal(fcinfo, o),
             _ => Err(SiftError::Invariant {
                 msg: format!("unknown bm25_sql_entry id {id}"),

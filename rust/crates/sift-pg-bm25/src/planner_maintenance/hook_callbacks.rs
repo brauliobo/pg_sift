@@ -1,6 +1,6 @@
 //! PostgreSQL callbacks for planning, transaction staging and verification.
 
-use super::{pg_args, pg_leaf};
+use super::host;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::sys::pg_layout;
@@ -13,8 +13,7 @@ use crate::bm25_host::sift_query_touches_sift;
 use crate::bm25_host::{sift_agg_live_outer_paths, sift_agg_live_upper_paths};
 use crate::bm25_host::{sift_agg_refuse_enter_level, sift_agg_refuse_leave_level};
 use crate::host::r3_host_mcxt_switch;
-use crate::planner_maintenance::Bm25PgCall;
-use crate::planner_maintenance::hook_dispatch::{c_list_len, c_list_nth};
+
 use crate::planner_maintenance::pg_syms::{
     AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot,
     PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, makeConst,
@@ -37,11 +36,11 @@ fn append_score_target_entries(
     mut tl: *mut c_void,
     named: bool,
 ) -> Result<(), SiftError> {
-    let found = pg_try(|| unsafe { pg_leaf(25, 25, pg_args([src]).ints([3])).p[1] })?;
-    let nf = list_len(found)?;
-    let mut tlen = list_len(tl)? as i16;
+    let found = host::find_scores(src)?;
+    let nf = list_len(found);
+    let mut tlen = list_len(tl) as i16;
     for i in 0..nf {
-        let e = list_nth(found, i)?;
+        let e = list_nth(found, i);
         tlen += 1;
         let nm = if named {
             Some(std::ffi::CString::new(format!("sift_returning_score_{i}")).unwrap_or_default())
@@ -62,9 +61,7 @@ fn append_score_target_entries(
         })?;
     }
     if nf > 0 {
-        pg_try(|| unsafe {
-            let _ = pg_leaf(25, 25, pg_args([query, tl]).ints([4]));
-        })?;
+        host::set_targets(query, tl);
     }
     Ok(())
 }
@@ -78,12 +75,7 @@ unsafe fn run_upper_arms_rs(
 ) {
     unsafe {
         if sift_query_touches_sift(r) {
-            let mut c95 = Bm25PgCall::zeroed();
-            c95.p[0] = r;
-            c95.p[1] = in_rel;
-            c95.p[2] = out_rel;
-            c95.i[1] = i64::from(st);
-            let _ = crate::planner_maintenance::plan::dispatch_entry(95, &mut c95);
+            let _ = super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel);
             sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex);
             sift_agg_live_upper_paths(r, st, in_rel, out_rel, ex);
         }
@@ -110,12 +102,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
             AbortCurrentTransaction();
             e
         })?;
-        let mut c = Bm25PgCall::zeroed();
-        c.p[0] = kind.cast_mut().cast();
-        c.p[1] = name.cast_mut().cast();
-        c.p[2] = err;
-        c.u[0] = u64::from(oid);
-        crate::planner_maintenance::maint::dispatch_entry(47, &mut c)
+        super::maint::maint_worker_failed_after_abort(kind.cast(), oid, name.cast_mut().cast(), err)
     });
 }
 
@@ -131,11 +118,11 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
             let mut cfg = SiftAnalyzerConfig::zeroed();
             crate::pg_misc_api::sift_analyzer_config_from_index(idx, &mut cfg);
-            let _ = pg_leaf(
-                30,
-                16,
-                pg_args([idx, snap.cast(), cfg.tsconfig.as_ptr().cast_mut().cast()])
-                    .uints([u64::from(cfg.hash)]),
+            host::check_options(
+                idx,
+                snap.cast(),
+                cfg.tsconfig.as_ptr().cast_mut().cast(),
+                u64::from(cfg.hash),
             );
         })
     });
@@ -189,10 +176,10 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
 ) -> *mut c_void {
     unsafe {
         let mut seen = *seen_slot;
-        let nseen = c_list_len(seen);
+        let nseen = list_len(seen);
         let mut idx: Option<usize> = None;
         for i in 0..nseen {
-            if equal(c_list_nth(seen, i), node) {
+            if equal(list_nth(seen, i), node) {
                 idx = Some(i);
                 break;
             }
@@ -206,15 +193,15 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
             }
         };
         let want = format!("sift_returning_score_{idx}");
-        for i in 0..c_list_len(tlist) {
-            let te = c_list_nth(tlist, i);
-            let ti = pg_leaf(20, 0, pg_args([te]));
-            if ti.b[0] && !ti.p[2].is_null() {
-                let nm = core::ffi::CStr::from_ptr(ti.p[2].cast())
+        for i in 0..list_len(tlist) {
+            let te = list_nth(tlist, i);
+            let ti = host::node_info(te);
+            if ti.junk && !ti.detail.is_null() {
+                let nm = core::ffi::CStr::from_ptr(ti.detail.cast())
                     .to_str()
                     .unwrap_or("");
                 if nm == want {
-                    return makeVar(-2, ti.i[2] as i16, 700, -1, 0, 0);
+                    return makeVar(-2, ti.kind as i16, 700, -1, 0, 0);
                 }
             }
         }
@@ -254,51 +241,49 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         return;
     }
     crate::index_access::pg_call(ptr::null_mut(), || {
-        let q = pg_try(|| unsafe { pg_leaf(25, 24, pg_args([parse])) })?;
-        let cmd = q.i[1];
+        let q = host::query_info(parse);
+        let cmd = q.command;
         if enable_scan
             && (cmd == i64::from(pg_layout().cmd_update)
                 || cmd == i64::from(pg_layout().cmd_delete)
                 || cmd == i64::from(pg_layout().cmd_merge)
-                || q.b[0])
+                || q.rowmarks)
         {
-            let nrte = list_len(q.p[1])?;
+            let nrte = list_len(q.rtable);
             for i in 0..nrte {
-                let rte = list_nth(q.p[1], i)?;
+                let rte = list_nth(q.rtable, i);
                 pg_try(|| unsafe {
-                    let subq = pg_leaf(25, 25, pg_args([rte]).ints([0]));
-                    if subq.b[0] {
+                    let subq = host::score_subquery(rte);
+                    if subq.found {
                         let c0 = makeConst(INT8OID, -1, 0, 8, 0, false, true);
-                        let _ = pg_leaf(25, 25, pg_args([subq.p[1], c0]).ints([1]));
+                        host::set_offset(subq.query, c0);
                     }
                 })?;
             }
-            let ncte = list_len(q.p[2])?;
+            let ncte = list_len(q.ctes);
             for i in 0..ncte {
-                let cte = list_nth(q.p[2], i)?;
-                pg_try(|| unsafe {
-                    let _ = pg_leaf(25, 25, pg_args([cte]).ints([2]));
-                })?;
+                let cte = list_nth(q.ctes, i);
+                host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
-                append_score_target_entries(parse, q.p[3], q.p[4], false)?;
+                append_score_target_entries(parse, q.actions, q.targets, false)?;
             }
         }
         let add_ret = |qp: *mut c_void| -> Result<(), SiftError> {
-            let qi = pg_try(|| unsafe { pg_leaf(25, 24, pg_args([qp])) })?;
-            if qi.p[5].is_null()
-                || (qi.i[1] != i64::from(pg_layout().cmd_update)
-                    && qi.i[1] != i64::from(pg_layout().cmd_delete))
+            let qi = host::query_info(qp);
+            if qi.returning.is_null()
+                || (qi.command != i64::from(pg_layout().cmd_update)
+                    && qi.command != i64::from(pg_layout().cmd_delete))
             {
                 return Ok(());
             }
-            append_score_target_entries(qp, qi.p[5], qi.p[4], true)
+            append_score_target_entries(qp, qi.returning, qi.targets, true)
         };
         add_ret(parse)?;
-        let ncte = list_len(q.p[2])?;
+        let ncte = list_len(q.ctes);
         for i in 0..ncte {
-            let cte = list_nth(q.p[2], i)?;
-            let cq = pg_try(|| unsafe { pg_leaf(25, 25, pg_args([cte]).ints([5])).p[1] })?;
+            let cte = list_nth(q.ctes, i);
+            let cq = host::cte_query(cte);
             if !cq.is_null() {
                 add_ret(cq)?;
             }
@@ -371,12 +356,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
             false
         })?;
         if !done {
-            let mut c96 = Bm25PgCall::zeroed();
-            c96.p[0] = r;
-            c96.p[1] = in_rel;
-            c96.p[2] = out_rel;
-            c96.i[1] = i64::from(st);
-            crate::planner_maintenance::plan::dispatch_entry(96, &mut c96)?;
+            super::plan::upper_paths_post(r, i64::from(st), in_rel, out_rel)?;
         }
         Ok(())
     });

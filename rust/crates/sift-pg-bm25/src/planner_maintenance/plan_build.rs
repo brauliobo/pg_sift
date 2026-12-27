@@ -1,16 +1,15 @@
 //! CustomScan plan builders (`sift_plan_scan`, `sift_plan_count`, `score_outputs`).
 
-use super::pg_args;
+use super::{host, planner_costs, planner_ops};
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_bm25::planner_rules::plan_use_limit_params;
 use sift_host::SiftError;
 
-use super::pg_op;
 use super::plan_ast::{
     SIFT_MODE_RANKED, SIFT_NPRIV, SIFT_PRIV_K, SIFT_PRIV_MODE, copy_object, idx_info, list_append,
-    list_copy_head, list_len, list_nth, node_inspect, rel_info,
+    list_copy_head, list_len, list_nth, node_inspect,
 };
 use super::plan_attr::filter_plan_deps;
 use super::plan_match::{
@@ -26,10 +25,10 @@ pub(crate) fn score_outputs(
     mut tlist: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let scores = score_exprs(root, rel)?;
-    let n = list_len(scores)?;
+    let n = list_len(scores);
     for i in 0..n {
-        let e = list_nth(scores, i)?;
-        tlist = pg_op(24, 0, pg_args([tlist, e]))?.p[0];
+        let e = list_nth(scores, i);
+        tlist = planner_ops::append_target(tlist, e)?;
     }
     Ok(tlist)
 }
@@ -42,15 +41,15 @@ pub(crate) fn plan_scan(
     clauses: *mut c_void,
     custom_plans: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let bpi = node_inspect(best)?;
-    let bpriv = bpi.p[2];
-    let idx_oid = node_inspect(list_nth(bpriv, 0)?)?.u[1] as u32;
-    let ri = rel_info(rel, 0)?;
-    let relid = ri.u[0] as u32;
+    let bpi = node_inspect(best);
+    let bpriv = bpi.detail;
+    let idx_oid = node_inspect(list_nth(bpriv, 0)).value as u32;
+    let ri = host::rel_info(rel);
+    let relid = ri.relid as u32;
     let mut ii = ptr::null_mut();
-    for i in 0..list_len(ri.p[2])? {
-        let cand_ii = list_nth(ri.p[2], i)?;
-        if idx_info(cand_ii)?.u[0] as u32 == idx_oid {
+    for i in 0..list_len(ri.indexes) {
+        let cand_ii = list_nth(ri.indexes, i);
+        if idx_info(cand_ii).oid as u32 == idx_oid {
             ii = cand_ii;
             break;
         }
@@ -60,38 +59,38 @@ pub(crate) fn plan_scan(
             msg: format!("sift: index {idx_oid} is not an index of the planned relation"),
         });
     }
-    let keys = list_nth(bpriv, (SIFT_NPRIV + 1) as usize)?;
-    let mode = node_inspect(list_nth(bpriv, SIFT_PRIV_MODE as usize)?)?.u[1] as i32;
-    let k = node_inspect(list_nth(bpriv, SIFT_PRIV_K as usize)?)?.u[1] as i64;
+    let keys = list_nth(bpriv, (SIFT_NPRIV + 1) as usize);
+    let mode = node_inspect(list_nth(bpriv, SIFT_PRIV_MODE as usize)).value as i32;
+    let k = node_inspect(list_nth(bpriv, SIFT_PRIV_K as usize)).value as i64;
     let ranked = mode == SIFT_MODE_RANKED;
     let mut residual = ptr::null_mut();
     let mut cuts = ptr::null_mut();
-    let nc = list_len(clauses)?;
+    let nc = list_len(clauses);
     for i in 0..nc {
-        let rinfo = list_nth(clauses, i)?;
+        let rinfo = list_nth(clauses, i);
         if scan_match_clause(root, rinfo, ii, ranked)?.is_some() {
             continue;
         }
-        let cl = node_inspect(rinfo)?.p[1];
+        let cl = node_inspect(rinfo).child;
         if reads_score_of(cl, relid)? {
             cuts = list_append(cuts, rinfo)?;
         } else {
             residual = list_append(residual, rinfo)?;
         }
     }
-    let res_exprs = pg_op(23, 15, pg_args([residual]))?.p[1];
-    let cut_exprs = pg_op(23, 15, pg_args([cuts]))?.p[1];
+    let res_exprs = planner_ops::actual_clauses(residual)?;
+    let cut_exprs = planner_ops::actual_clauses(cuts)?;
     let out_tlist = score_outputs(root, rel, tlist)?;
     let mut sscores = score_exprs(root, rel)?;
     sscores = score_walker_collect(cut_exprs, relid, sscores)?;
-    let scan_tl = pg_op(24, 1, pg_args([rel, res_exprs, keys, cut_exprs, sscores]))?.p[5];
+    let scan_tl = planner_costs::build_scan_tlist(rel, res_exprs, keys, cut_exprs, sscores)?;
     let cpriv = list_copy_head(bpriv, SIFT_NPRIV as usize)?;
-    let qpk = super::plan_ast::root_info(root)?.p[6];
+    let qpk = super::plan_ast::root_info(root).pathkeys;
     let use_lp = plan_use_limit_params(
         cuts_from_above(cuts, relid)?,
         k,
         mode,
-        !bpi.p[1].is_null(),
+        !bpi.child.is_null(),
         !qpk.is_null(),
     );
     let lp = if use_lp {
@@ -100,30 +99,34 @@ pub(crate) fn plan_scan(
         ptr::null_mut()
     };
     let mut cexprs = ptr::null_mut();
-    cexprs = list_append(cexprs, copy_object(list_nth(bpriv, SIFT_NPRIV as usize)?)?)?;
+    cexprs = list_append(cexprs, copy_object(list_nth(bpriv, SIFT_NPRIV as usize))?)?;
     cexprs = list_append(cexprs, res_exprs)?;
     cexprs = list_append(cexprs, lp)?;
     cexprs = list_append(cexprs, copy_object(keys)?)?;
     cexprs = list_append(cexprs, cut_exprs)?;
     cexprs = list_append(
         cexprs,
-        copy_object(list_nth(bpriv, (SIFT_NPRIV + 2) as usize)?)?,
+        copy_object(list_nth(bpriv, (SIFT_NPRIV + 2) as usize))?,
     )?;
     if rel_secured(root, rel)? {
         cexprs = list_append(cexprs, ptr::null_mut())?;
     }
-    let cs = pg_op(
-        24,
-        2,
-        pg_args([root, out_tlist, scan_tl, cpriv, cexprs, custom_plans])
-            .uints([u64::from(relid), u64::from(idx_oid), bpi.u[0]])
-            .flags([false]),
-    )?
-    .p[6];
+    let cs = host::custom_scan(
+        root,
+        out_tlist,
+        scan_tl,
+        cpriv,
+        cexprs,
+        custom_plans,
+        u64::from(relid),
+        u64::from(idx_oid),
+        bpi.oid,
+        false,
+    )?;
     if !custom_plans.is_null() {
-        let child_bm = node_inspect(cs)?.p[4];
+        let child_bm = node_inspect(cs).lists;
         if !child_bm.is_null() {
-            filter_plan_deps(root, list_nth(child_bm, 0)?)?;
+            filter_plan_deps(root, list_nth(child_bm, 0))?;
         }
     }
     Ok(cs)
@@ -134,33 +137,37 @@ pub(crate) fn plan_count(
     best: *mut c_void,
     tlist: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let bpi = node_inspect(best)?;
-    let bpriv = bpi.p[2];
-    let idx_oid = node_inspect(list_nth(bpriv, 0)?)?.u[1] as u32;
+    let bpi = node_inspect(best);
+    let bpriv = bpi.detail;
+    let idx_oid = node_inspect(list_nth(bpriv, 0)).value as u32;
     let mut cpriv = list_copy_head(bpriv, SIFT_NPRIV as usize)?;
     cpriv = list_append(
         cpriv,
-        copy_object(list_nth(bpriv, (SIFT_NPRIV + 3) as usize)?)?,
+        copy_object(list_nth(bpriv, (SIFT_NPRIV + 3) as usize))?,
     )?;
     cpriv = list_append(
         cpriv,
-        copy_object(list_nth(bpriv, (SIFT_NPRIV + 4) as usize)?)?,
+        copy_object(list_nth(bpriv, (SIFT_NPRIV + 4) as usize))?,
     )?;
     let mut cexprs = ptr::null_mut();
-    cexprs = list_append(cexprs, copy_object(list_nth(bpriv, SIFT_NPRIV as usize)?)?)?;
+    cexprs = list_append(cexprs, copy_object(list_nth(bpriv, SIFT_NPRIV as usize))?)?;
     for _ in 0..4 {
         cexprs = list_append(cexprs, ptr::null_mut())?;
     }
     cexprs = list_append(
         cexprs,
-        copy_object(list_nth(bpriv, (SIFT_NPRIV + 2) as usize)?)?,
+        copy_object(list_nth(bpriv, (SIFT_NPRIV + 2) as usize))?,
     )?;
-    Ok(pg_op(
-        24,
-        2,
-        pg_args([root, tlist, tlist, cpriv, cexprs, ptr::null_mut()])
-            .uints([0, u64::from(idx_oid), bpi.u[0]])
-            .flags([true]),
-    )?
-    .p[6])
+    Ok(host::custom_scan(
+        root,
+        tlist,
+        tlist,
+        cpriv,
+        cexprs,
+        ptr::null_mut(),
+        0,
+        u64::from(idx_oid),
+        bpi.oid,
+        true,
+    )?)
 }

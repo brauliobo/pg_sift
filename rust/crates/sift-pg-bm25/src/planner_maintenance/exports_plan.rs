@@ -3,7 +3,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use super::Bm25PgCall;
 use super::exports::{call_val, call_void};
 #[cfg(feature = "testing")]
 use super::seg_test;
@@ -225,16 +224,7 @@ pub unsafe extern "C" fn sift_amcostestimate(
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            let mut c = Bm25PgCall::zeroed();
-            c.p[0] = root;
-            c.p[1] = path;
-            c.f[0] = loop_count;
-            plan_path::amcostestimate(&mut c)?;
-            *st = c.f[0];
-            *tot = c.f[1];
-            *sel = c.f[2];
-            *cor = c.f[3];
-            *pg = f64::from_bits(c.u[0]);
+            [*st, *tot, *sel, *cor, *pg] = plan_path::amcostestimate(root, path, loop_count)?;
             Ok(())
         });
     }

@@ -473,11 +473,10 @@ unsafe fn conjunct_matches_rs(
     match a.i[0] {
         1 => {
             let list = a.p[1];
-            let len = list_len(list).unwrap_or(0);
+            let len = list_len(list);
             for i in 0..len {
-                if let Ok(elem) = list_nth(list, i)
-                    && unsafe { conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) }
-                {
+                let elem = list_nth(list, i);
+                if unsafe { conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) } {
                     return true;
                 }
             }
@@ -494,20 +493,15 @@ unsafe fn conjunct_matches_rs(
             if fid != match_fn && fid != match_idx_fn {
                 return false;
             }
-            let arg0 = match list_nth(a.p[1], 0) {
-                Ok(v) => v,
-                Err(_) => return false,
-            };
+            let arg0 = list_nth(a.p[1], 0);
             let vars = unsafe { pull_vars_of_level(arg0, 0) };
-            let nv = list_len(vars).unwrap_or(0);
+            let nv = list_len(vars);
             if nv == 0 {
                 return false;
             }
             for i in 0..nv {
-                if let Ok(v) = list_nth(vars, i)
-                    && let Ok(vi) = node_inspect(v)
-                    && vi.i[2] != varno
-                {
+                let v = list_nth(vars, i);
+                if node_inspect(v).kind != varno {
                     return false;
                 }
             }
@@ -538,7 +532,7 @@ pub(crate) unsafe fn call_quiet_check_rs(
                 let mut ok = true;
                 if inh {
                     let rels = find_all_inheritors(relid, ACCESS_SHARE_LOCK, ptr::null_mut());
-                    let nr = list_len(rels).unwrap_or(0);
+                    let nr = list_len(rels);
                     if is_max && nr > 1 {
                         ok = false;
                     }

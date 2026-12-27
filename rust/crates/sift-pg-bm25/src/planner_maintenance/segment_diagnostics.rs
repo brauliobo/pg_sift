@@ -1,6 +1,6 @@
 //! BM25 SIFT_TESTING posblk fuzzer, read stats, bridge search, and build mem_watch hooks.
 
-use super::pg_args;
+use super::{hook_dispatch, host, maintenance_ops, write_buffer_ops};
 #[cfg(feature = "testing")]
 use core::cell::RefCell;
 #[cfg(feature = "testing")]
@@ -16,12 +16,12 @@ use super::COL_CSTR;
 use super::maint::open_buffer_due;
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
-use super::{COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, pg_emit_row, pg_op, pg_result_row};
+use super::{COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, pg_emit_row, pg_result_row};
 use crate::eval::{
     sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
     sift_rs_r3_state_query, sift_state_close,
 };
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::host_ops::io_ops::r3_host_dir_segs;
 use crate::host_ops::{
     r3_host_check_interrupts, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete,
@@ -69,9 +69,9 @@ fn put_varint(out: &mut Vec<u8>, mut v: u64) {
 }
 
 pub(crate) fn sql_test_posblk(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
-    let args = pg_op(32, 0, pg_args([fcinfo]).ints([4]))?;
-    let mut rng = Xoshiro::new(args.u[0]);
-    let n = args.i[2] as i32;
+    let args = host::position_args(fcinfo);
+    let mut rng = Xoshiro::new(args.value);
+    let n = args.count as i32;
     let mut bad = 0i64;
     let mcxt = unsafe { r3_host_mcxt_current() };
     for b in 0..n {
@@ -209,7 +209,7 @@ pub(crate) fn sql_test_posblk(fcinfo: *mut c_void, out: *mut u64) -> Result<(), 
                 r3_host_pfree(back.data.cast());
             }
         }
-        host_try(|eb| unsafe { r3_host_check_interrupts(eb) })?;
+        host_status!(r3_host_check_interrupts)?;
     }
     unsafe { *out = bad as u64 };
     Ok(())
@@ -218,18 +218,18 @@ pub(crate) fn sql_test_posblk(fcinfo: *mut c_void, out: *mut u64) -> Result<(), 
 /* ---- Read stats, wbuf test hooks, bridge test, build mem_sample (`bm25_test.c`) ---- */
 
 pub(crate) fn sql_test_bm25_wbuf_seal(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
-    let r = pg_op(32, 0, pg_args([fcinfo]).ints([0]).flags([true]))?;
-    let index = r.p[1];
+    let r = host::test_index(fcinfo, true)?;
+    let index = r;
     let sealed = wbuf_seal(index, true);
-    let _ = pg_op(30, 3, pg_args([index]).flags([true]));
+    let _ = write_buffer_ops::close_index(index, true);
     unsafe { *out = u64::from(sealed? != 0) };
     Ok(())
 }
 
 pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
-    let r = pg_op(32, 0, pg_args([fcinfo]).ints([0]).flags([false]))?;
-    let index = r.p[1];
-    let snap = pg_op(10, 1, pg_args([index]))?.p[1];
+    let r = host::test_index(fcinfo, false)?;
+    let index = r;
+    let snap = maintenance_ops::read_dir(index)?.snap;
     let mut nsegs: c_int = 0;
     let segs =
         unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
@@ -240,7 +240,7 @@ pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<
         for e in &segs {
             if e.kind == SIFT_SEG_WBUF_OPEN {
                 let (nd, _, _) = wbuf_summary(index, e)?;
-                decoded = pg_op(10, 4, pg_args([index, snap]).uints([e.seg_gen]))?.u[1];
+                decoded = host::decoded(index, snap, e.seg_gen);
                 ndocs_out = nd;
                 fmt = i32::from(e.format);
             }
@@ -254,7 +254,7 @@ pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<
             &[false; 4],
         )
     })();
-    let _ = pg_op(30, 3, pg_args([index]));
+    let _ = write_buffer_ops::close_index(index, false);
     unsafe { *out = res? };
     Ok(())
 }
@@ -262,7 +262,7 @@ pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<
 pub(crate) fn sql_test_read_stats(fcinfo: *mut c_void) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
     {
-        let reset = pg_op(3, 4, pg_args([fcinfo]))?.b[0];
+        let reset = host::bool_arg(fcinfo);
         let st = crate::host_ops::stats::snapshot_read_stats(reset);
         let rs_vals: [(&CStr, u64); 38] = [
             (c"dict_block_probes", st.dict_probes),
@@ -305,11 +305,7 @@ pub(crate) fn sql_test_read_stats(fcinfo: *mut c_void) -> Result<(), SiftError> 
             (c"prefix_peak_postings", st.prefix_peak),
         ];
         let mut ext = [0u64; 59];
-        let _ = pg_op(
-            32,
-            2,
-            pg_args([fcinfo, ext.as_mut_ptr().cast()]).flags([reset]),
-        )?;
+        hook_dispatch::stats(fcinfo, ext.as_mut_ptr().cast(), reset)?;
         const EXT_NAMES: [&CStr; 59] = [
             c"facet_binds",
             c"facet_chunks",
@@ -411,13 +407,13 @@ unsafe extern "C" fn bridge_vis_cb(
 }
 
 pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    let r = pg_op(32, 0, pg_args([fcinfo]).ints([5]))?;
-    let index = r.p[1];
-    let q_ptr = r.p[2].cast::<c_char>();
-    let q_len = r.u[0] as c_int;
-    let tids = unsafe { opt_slice(r.p[3].cast::<CItemPointerData>(), r.i[2].max(0) as usize) };
-    let k = r.i[3];
-    let bud = (r.u[1] as usize) * 1024;
+    let r = hook_dispatch::bridge(fcinfo)?;
+    let index = r.index;
+    let q_ptr = r.query.cast::<c_char>();
+    let q_len = r.len as c_int;
+    let tids = unsafe { opt_slice(r.tids.cast::<CItemPointerData>(), r.count.max(0) as usize) };
+    let k = r.limit;
+    let bud = (r.flags as usize) * 1024;
     let mut keys: Vec<u64> = tids
         .iter()
         .map(|t| {
@@ -427,9 +423,13 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
         .collect();
     let cur = unsafe { r3_host_mcxt_current() };
     let mut cx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        r3_host_mcxt_create(cur, c"sift bridge test".as_ptr(), false, &raw mut cx, eb)
-    })?;
+    host_status!(
+        r3_host_mcxt_create,
+        cur,
+        c"sift bridge test".as_ptr(),
+        false,
+        &raw mut cx
+    )?;
     let old = unsafe { r3_host_mcxt_switch(cx) };
     let res = (|| -> Result<(), SiftError> {
         let br = unsafe { sift_tidbridge_create(cx.cast(), bud, SIFT_TBR_EXACT) };
@@ -439,37 +439,37 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
         unsafe { sift_tidbridge_finalize(br) };
         keys.sort_unstable();
         let mut st = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_rs_r3_state_open_dir(index, cx, ptr::null(), &raw mut st, eb)
-        })?;
+        host_status!(
+            sift_rs_r3_state_open_dir,
+            index,
+            cx,
+            ptr::null(),
+            &raw mut st
+        )?;
         let mut qy = ptr::null_mut();
         let sr = (|| -> Result<(), SiftError> {
-            host_try(|eb| unsafe { sift_rs_r3_state_query(st, q_ptr, q_len, &raw mut qy, eb) })?;
+            host_status!(sift_rs_r3_state_query, st, q_ptr, q_len, &raw mut qy)?;
             let mut pl = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_rs_r3_plan_bind(
-                    st,
-                    &raw mut qy,
-                    1,
-                    SIFT_BIND_SCORE,
-                    ptr::null(),
-                    ptr::null(),
-                    &raw mut pl,
-                    eb,
-                )
-            })?;
+            host_status!(
+                sift_rs_r3_plan_bind,
+                st,
+                &raw mut qy,
+                1,
+                SIFT_BIND_SCORE,
+                ptr::null(),
+                ptr::null(),
+                &raw mut pl
+            )?;
             unsafe { sift_plan_set_tidbridge(pl, br.cast()) };
             let mut rk = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_rs_r3_rank_begin(
-                    pl,
-                    k,
-                    Some(bridge_vis_cb),
-                    (&raw const keys).cast_mut().cast(),
-                    &raw mut rk,
-                    eb,
-                )
-            })?;
+            host_status!(
+                sift_rs_r3_rank_begin,
+                pl,
+                k,
+                Some(bridge_vis_cb),
+                (&raw const keys).cast_mut().cast(),
+                &raw mut rk
+            )?;
             let rr = (|| -> Result<(), SiftError> {
                 let mut nret = 0i64;
                 let mut tid = CItemPointerData {
@@ -484,9 +484,13 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
                         break;
                     }
                     let mut ok = false;
-                    host_try(|eb| unsafe {
-                        sift_rs_r3_rank_next(rk, &raw mut tid, &raw mut sc, &raw mut ok, eb)
-                    })?;
+                    host_status!(
+                        sift_rs_r3_rank_next,
+                        rk,
+                        &raw mut tid,
+                        &raw mut sc,
+                        &raw mut ok
+                    )?;
                     if !ok {
                         break;
                     }
@@ -513,7 +517,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
         r3_host_mcxt_switch(old);
         r3_host_mcxt_delete(cx);
     }
-    let _ = pg_op(30, 3, pg_args([index]));
+    let _ = write_buffer_ops::close_index(index, false);
     res
 }
 
@@ -564,11 +568,7 @@ pub(crate) fn mem_clear_rs() {
 #[cfg(feature = "testing")]
 pub(crate) fn mem_sample_rs() -> Result<(), SiftError> {
     let st = MEM_WATCH.with(|m| *m.borrow());
-    let _ = pg_op(
-        32,
-        3,
-        pg_args([st.root, st.tracker, st.shared]).ints([0, i64::from(st.slot)]),
-    )?;
+    hook_dispatch::sample(st.root, st.tracker, st.shared, i64::from(st.slot))?;
     Ok(())
 }
 
@@ -580,7 +580,7 @@ pub(crate) fn mem_watch_rs(root: *mut c_void, tracker: *mut c_void) -> Result<()
         st.tracker = tracker;
         st.merges = 0;
     });
-    let _ = pg_op(32, 3, pg_args([root]).ints([2]))?;
+    host::watch_merge(root);
     Ok(())
 }
 
@@ -606,17 +606,17 @@ pub(crate) fn test_merge_term_rs(nterms: u32, df: u64) -> Result<(), SiftError> 
     if nterms != 3 {
         return Ok(());
     }
-    let cfg = pg_op(32, 3, pg_args([]).ints([1]))?;
-    if cfg.i[2] == 0 || !cfg.b[0] {
+    let cfg = host::test_merge();
+    if cfg.fail == 0 || !cfg.participant {
         return Ok(());
     }
     let hit = MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
         st.merges += 1;
-        i64::from(st.merges) == cfg.i[2]
+        i64::from(st.merges) == cfg.fail
     });
     if hit {
-        let _ = pg_op(32, 3, pg_args([]).ints([3]))?;
+        host::cancel_merge()?;
     }
     Ok(())
 }

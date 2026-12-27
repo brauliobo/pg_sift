@@ -86,11 +86,10 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut c_void, node: *mut c_void) {
                 );
                 crate::bm25_host::sift_mem_assert_within(tr.as_mut_ptr().cast());
             }
-            let nps = list_len(cps).unwrap_or(0);
+            let nps = list_len(cps);
             for i in 0..nps {
-                if let Ok(ch) = list_nth(cps, i) {
-                    ExecEndNode(ch);
-                }
+                let ch = list_nth(cps, i);
+                ExecEndNode(ch);
             }
             index_close(idx, 0);
             if heap_opened {
@@ -608,26 +607,23 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 ),
                 pg_layout().pvc_recurse_placeholders,
             );
-            let nv = list_len(vars).unwrap_or(0);
+            let nv = list_len(vars);
             let mut ex = ptr::null_mut();
             for i in 0..nv {
-                if let Ok(v) = list_nth(vars, i)
-                    && let Ok(vi) = node_inspect(v)
-                    && vi.i[2] == rel_id
-                {
+                let v = list_nth(vars, i);
+                if node_inspect(v).kind == rel_id {
                     ex = list_append_unique(ex, v);
                 }
             }
             ex = list_concat(ex, score_found);
-            let ne = list_len(ex).unwrap_or(0);
+            let ne = list_len(ex);
             let mut stl = ptr::null_mut();
             for i in 0..ne {
-                if let Ok(e) = list_nth(ex, i) {
-                    stl = lappend(
-                        stl,
-                        makeTargetEntry(e, (i + 1) as i16, ptr::null_mut(), false),
-                    );
-                }
+                let e = list_nth(ex, i);
+                stl = lappend(
+                    stl,
+                    makeTargetEntry(e, (i + 1) as i16, ptr::null_mut(), false),
+                );
             }
             let mut mk = Bm25aCall::new([root, rel, best, tlist, stl, any_l, ixs, ds]);
             check_st(bm25a_leaf_fb(36, &mut mk, &mut eb), &eb);

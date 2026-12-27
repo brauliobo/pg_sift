@@ -1,6 +1,6 @@
 //! BM25 segment and heap verification (`sift.verify`, `sift_bm25_check`, `sift_test_wbuf_legacy_summary`).
 
-use super::pg_args;
+use super::{host, maintenance_ops, sql_workers, write_buffer_ops};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -10,7 +10,6 @@ use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_bm25::highlight::SeenBlocks;
 use sift_host::SiftError;
 
-use super::pg_op;
 use super::seg_sql::{meta_ref_from_snap, open_seg_rs, seg_walk_op};
 use super::wread::{wbuf_close, wbuf_next, wbuf_open, wbuf_verify};
 use crate::analyze::{
@@ -20,7 +19,7 @@ use crate::analyze_doc::{
     sift_analyzer_spare_terms, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
 };
 use crate::eval_abi::CSiftWbufDoc;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::host_ops::io_ops::{r3_host_dir_segs, r3_seg_maint_budget};
 use crate::host_ops::live_ops::r3_host_analyzer_cfg_from_index;
 use crate::host_ops::{
@@ -156,16 +155,24 @@ fn verify_disjoint_pair(
     let mut db = unsafe { MaybeUninit::<CSiftDocChunk>::zeroed().assume_init() };
     while sb <= hi {
         let mut ok_a = false;
-        host_try(|eb| unsafe {
-            sift_rs_r3_seg_docs_next(seg_a, sb, &raw mut da, &raw mut ok_a, eb)
-        })?;
+        host_status!(
+            sift_rs_r3_seg_docs_next,
+            seg_a,
+            sb,
+            &raw mut da,
+            &raw mut ok_a
+        )?;
         if !ok_a || da.sb > hi {
             break;
         }
         let mut ok_b = false;
-        host_try(|eb| unsafe {
-            sift_rs_r3_seg_docs_next(seg_b, da.sb, &raw mut db, &raw mut ok_b, eb)
-        })?;
+        host_status!(
+            sift_rs_r3_seg_docs_next,
+            seg_b,
+            da.sb,
+            &raw mut db,
+            &raw mut ok_b
+        )?;
         if ok_b && db.sb == da.sb {
             for p in 0..SIFT_SB_PAGES {
                 if ((da.pagemask[p / 64] & db.pagemask[p / 64]) >> (p % 64)) & 1 == 0 {
@@ -173,12 +180,20 @@ fn verify_disjoint_pair(
                 }
                 let mut pa = [0u64; SIFT_OFFMASK_WORDS];
                 let mut pb = [0u64; SIFT_OFFMASK_WORDS];
-                host_try(|eb| unsafe {
-                    sift_rs_r3_seg_page_live(seg_a, &raw const da, p as c_int, pa.as_mut_ptr(), eb)
-                })?;
-                host_try(|eb| unsafe {
-                    sift_rs_r3_seg_page_live(seg_b, &raw const db, p as c_int, pb.as_mut_ptr(), eb)
-                })?;
+                host_status!(
+                    sift_rs_r3_seg_page_live,
+                    seg_a,
+                    &raw const da,
+                    p as c_int,
+                    pa.as_mut_ptr()
+                )?;
+                host_status!(
+                    sift_rs_r3_seg_page_live,
+                    seg_b,
+                    &raw const db,
+                    p as c_int,
+                    pb.as_mut_ptr()
+                )?;
                 for w in 0..SIFT_OFFMASK_WORDS {
                     if (pa[w] & pb[w]) != 0 {
                         return Err(SiftError::CorruptIndex {
@@ -213,9 +228,13 @@ pub(crate) fn verify_step_segment(
         let segs = unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
         vctx.shared = compute_shared_ranges(segs);
         let mut wcx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            r3_host_mcxt_create(cxt, c"sift verify walk".as_ptr(), false, &raw mut wcx, eb)
-        })?;
+        host_status!(
+            r3_host_mcxt_create,
+            cxt,
+            c"sift verify walk".as_ptr(),
+            false,
+            &raw mut wcx
+        )?;
         vctx.walk_cx = wcx;
     }
     if entry.kind != SIFT_SEG_IMMUTABLE {
@@ -225,15 +244,13 @@ pub(crate) fn verify_step_segment(
     vctx.ndocs += entry.ndocs;
     vctx.sum_dl += entry.sum_dl;
     let mut segcx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        r3_host_mcxt_create(
-            cxt,
-            c"sift verify segment".as_ptr(),
-            false,
-            &raw mut segcx,
-            eb,
-        )
-    })?;
+    host_status!(
+        r3_host_mcxt_create,
+        cxt,
+        c"sift verify segment".as_ptr(),
+        false,
+        &raw mut segcx
+    )?;
     let score_ref = meta_ref_from_snap(snap);
     let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
     let seg = match open_seg_rs(index, &entry, segcx, true) {
@@ -268,9 +285,7 @@ pub(crate) fn verify_step_segment(
             let mut sb = rlo.max(seg_sb_lo);
             while sb <= hi && !clash {
                 let mut ok = false;
-                host_try(|eb| unsafe {
-                    sift_rs_r3_seg_docs_next(seg, sb, &raw mut dc, &raw mut ok, eb)
-                })?;
+                host_status!(sift_rs_r3_seg_docs_next, seg, sb, &raw mut dc, &raw mut ok)?;
                 if !ok || dc.sb > hi {
                     break;
                 }
@@ -279,15 +294,13 @@ pub(crate) fn verify_step_segment(
                         continue;
                     }
                     let mut live = [0u64; SIFT_OFFMASK_WORDS];
-                    host_try(|eb| unsafe {
-                        sift_rs_r3_seg_page_live(
-                            seg,
-                            &raw const dc,
-                            p as c_int,
-                            live.as_mut_ptr(),
-                            eb,
-                        )
-                    })?;
+                    host_status!(
+                        sift_rs_r3_seg_page_live,
+                        seg,
+                        &raw const dc,
+                        p as c_int,
+                        live.as_mut_ptr()
+                    )?;
                     if live.iter().any(|&w| w != 0)
                         && seen.merge_block(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), &live)
                     {
@@ -306,23 +319,13 @@ pub(crate) fn verify_step_segment(
                 if e.kind != SIFT_SEG_IMMUTABLE || e.sb_hi < entry.sb_lo || entry.sb_hi < e.sb_lo {
                     continue;
                 }
-                let mut ecx = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    r3_host_mcxt_create(
-                        cxt,
-                        c"sift verify earlier".as_ptr(),
-                        false,
-                        &raw mut ecx,
-                        eb,
-                    )
-                })?;
-                let pr = open_seg_rs(index, e, ecx, true).and_then(|earlier| {
-                    let r = verify_disjoint_pair(earlier, seg);
-                    unsafe { sift_seg_close(earlier) };
-                    r
-                });
-                unsafe { r3_host_mcxt_delete(ecx) };
-                pr?;
+                super::maint::with_temp_segment(
+                    cxt,
+                    c"sift verify earlier",
+                    index,
+                    e,
+                    |earlier| verify_disjoint_pair(earlier, seg),
+                )?;
             }
         }
         Ok(())
@@ -340,12 +343,12 @@ pub(crate) fn verify_step_totals(
     vctx_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
-    let r = pg_op(30, 9, pg_args([snap.cast_mut()]))?;
-    if vctx.ndocs != r.u[0] || vctx.sum_dl != r.u[1] {
+    let r = host::corpus(snap.cast_mut());
+    if vctx.ndocs != r.docs || vctx.sum_dl != r.length {
         return Err(SiftError::CorruptIndex {
             msg: format!(
                 "Metapage totals {} docs and {} tokens, segments {} and {}.",
-                r.u[0], r.u[1], vctx.ndocs, vctx.sum_dl
+                r.docs, r.length, vctx.ndocs, vctx.sum_dl
             ),
             detail: String::new(),
         });
@@ -402,7 +405,7 @@ unsafe extern "C" fn dump_post_cb(
     }
 }
 
-/// Callback invoked from `op 30 sub 8` for each live heap tuple during `verify(heapallindexed)`.
+/// Callback invoked by the verification scan for each live heap tuple during `verify(heapallindexed)`.
 pub(crate) unsafe fn bm25_heap_check_doc_cb(
     arg: *mut c_void,
     tid: *const CItemPointerData,
@@ -430,18 +433,16 @@ pub(crate) unsafe fn bm25_heap_check_doc_cb(
     let mut terms: *mut SiftTermFreq = ptr::null_mut();
     let mut dl = 0u32;
     let mut nt = 0i32;
-    let r = host_try(|eb| unsafe {
-        sift_rs_analyze_doc(
-            d.an,
-            text_ptr,
-            text_len,
-            &raw const lim,
-            &raw mut terms,
-            &raw mut dl,
-            &raw mut nt,
-            eb,
-        )
-    });
+    let r = host_status!(
+        sift_rs_analyze_doc,
+        d.an,
+        text_ptr,
+        text_len,
+        &raw const lim,
+        &raw mut terms,
+        &raw mut dl,
+        &raw mut nt
+    );
     if let Err(e) = r {
         d.err = Some(e);
         return false;
@@ -477,13 +478,16 @@ pub(crate) fn verify_step_heap(
 ) -> Result<(), SiftError> {
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
     let mut cfg = unsafe { MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init() };
-    host_try(|eb| unsafe { r3_host_analyzer_cfg_from_index(index, &raw mut cfg, eb) })?;
+    host_status!(r3_host_analyzer_cfg_from_index, index, &raw mut cfg)?;
     let utf8 = unsafe { sift_bm25_host_is_utf8() };
     let mut ts = ptr::null_mut();
     if cfg.stemmer == 2 {
-        host_try(|eb| unsafe {
-            sift_bm25_host_ts_open(cfg.tsconfig.as_ptr(), cxt, &raw mut ts, eb)
-        })?;
+        host_status!(
+            sift_bm25_host_ts_open,
+            cfg.tsconfig.as_ptr(),
+            cxt,
+            &raw mut ts
+        )?;
     }
     let an = unsafe { sift_rs_analyzer_create(&raw const cfg, utf8, ts) };
     if an.is_null() {
@@ -518,26 +522,22 @@ pub(crate) fn verify_step_heap(
         for e in &segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let mut scx = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    r3_host_mcxt_create(
-                        cxt,
-                        c"sift verify heap seg".as_ptr(),
-                        false,
-                        &raw mut scx,
-                        eb,
-                    )
-                })?;
+                host_status!(
+                    r3_host_mcxt_create,
+                    cxt,
+                    c"sift verify heap seg".as_ptr(),
+                    false,
+                    &raw mut scx
+                )?;
                 let sr = open_seg_rs(index, e, scx, false).and_then(|seg| {
                     let old = unsafe { r3_host_mcxt_switch(scx) };
-                    let r = host_try(|eb| unsafe {
-                        sift_rs_r3_seg_stream(
-                            seg,
-                            r3_seg_maint_budget() / 2,
-                            &raw const sink,
-                            (&raw mut ctx).cast(),
-                            eb,
-                        )
-                    });
+                    let r = host_status!(
+                        sift_rs_r3_seg_stream,
+                        seg,
+                        r3_seg_maint_budget() / 2,
+                        &raw const sink,
+                        (&raw mut ctx).cast()
+                    );
                     unsafe {
                         r3_host_mcxt_switch(old);
                         sift_seg_close(seg);
@@ -583,17 +583,15 @@ pub(crate) fn verify_step_heap(
                             }
                             let mut out_t = ptr::null_mut();
                             let mut out_n = 0i32;
-                            host_try(|eb| unsafe {
-                                sift_rs_analyzer_expand_prefixes(
-                                    ctx.pfx_an,
-                                    spare,
-                                    doc.nterms as c_int,
-                                    &raw const lim,
-                                    &raw mut out_t,
-                                    &raw mut out_n,
-                                    eb,
-                                )
-                            })?;
+                            host_status!(
+                                sift_rs_analyzer_expand_prefixes,
+                                ctx.pfx_an,
+                                spare,
+                                doc.nterms as c_int,
+                                &raw const lim,
+                                &raw mut out_t,
+                                &raw mut out_n
+                            )?;
                             for tf in unsafe { opt_slice(out_t, out_n.max(0) as usize) } {
                                 let tb = unsafe {
                                     opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize)
@@ -618,11 +616,7 @@ pub(crate) fn verify_step_heap(
                 wr?;
             }
         }
-        let _ = pg_op(
-            30,
-            8,
-            pg_args([index, snapshot, cxt, (&raw mut ctx).cast()]),
-        )?;
+        sql_workers::verify_heap(index, snapshot, cxt, (&raw mut ctx).cast())?;
         if let Some(e) = ctx.err.take() {
             return Err(e);
         }
@@ -646,39 +640,36 @@ pub(crate) fn bm25_check(
         walk_cx: ptr::null_mut(),
         seg_idx: 0,
     };
-    let _ = pg_op(
-        30,
-        7,
-        pg_args([ck, (&raw mut vctx).cast()])
-            .uints([u64::from(indexoid)])
-            .flags([heapallindexed]),
+    sql_workers::verify_run(
+        ck,
+        (&raw mut vctx).cast(),
+        u64::from(indexoid),
+        heapallindexed,
     )?;
     Ok(())
 }
 
 pub(crate) fn sql_sift_verify(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
-    let r = pg_op(30, 7, pg_args([fcinfo]).flags([false, true]))?;
-    if r.b[0] {
-        unsafe { *out = r.u[0] };
+    let r = host::verify_args(fcinfo)?;
+    if r.columnar {
+        unsafe { *out = r.result };
         return Ok(());
     }
-    bm25_check(ptr::null_mut(), r.u[1] as u32, r.b[1])
+    bm25_check(ptr::null_mut(), r.oid as u32, r.heap)
 }
 
 pub(crate) fn sql_test_wbuf_legacy_summary(
     fcinfo: *mut c_void,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let beg = pg_op(
-        30,
-        0,
-        pg_args([
-            fcinfo,
-            c"test_wbuf_legacy_summary".as_ptr().cast_mut().cast(),
-        ]),
+    let beg = sql_workers::sql_open(
+        fcinfo,
+        c"test_wbuf_legacy_summary".as_ptr().cast_mut().cast(),
+        false,
+        false,
     )?;
-    let index = beg.p[1];
-    let snap = beg.p[2];
+    let index = beg.index;
+    let snap = beg.snap;
     let mut nsegs: c_int = 0;
     let segs =
         unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
@@ -688,23 +679,21 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
             if e.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
-            let r = pg_op(
-                2,
-                0,
-                pg_args([index])
-                    .uints([u64::from(e.header_blk)])
-                    .ints([i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE)]),
+            let r = host::read_lane(
+                index,
+                u64::from(e.header_blk),
+                i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE),
             )?;
-            let buf = r.i[2];
-            if r.b[0]
-                && r.u[1] == u64::from(SIFT_PT_WBUFHEADER)
-                && r.u[2] == e.seg_gen
-                && (r.u[3] as usize) >= SIFT_WBUF_SUMMARY_OFF + 32
+            let buf = r.buffer;
+            if r.valid
+                && r.page_type == u64::from(SIFT_PT_WBUFHEADER)
+                && r.generation == e.seg_gen
+                && (r.used as usize) >= SIFT_WBUF_SUMMARY_OFF + 32
             {
                 let mut raw = [0u8; 32];
                 unsafe {
                     ptr::copy_nonoverlapping(
-                        r.p[1].cast::<u8>().add(SIFT_WBUF_SUMMARY_OFF),
+                        r.data.cast::<u8>().add(SIFT_WBUF_SUMMARY_OFF),
                         raw.as_mut_ptr(),
                         32,
                     );
@@ -712,31 +701,18 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
                 let magic = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
                 if magic == SIFT_WBUF_SUMMARY_MAGIC {
                     raw[4..8].fill(0);
-                    let _ = pg_op(
-                        2,
-                        2,
-                        pg_args([index, raw.as_ptr().cast_mut().cast()])
-                            .ints([buf])
-                            .flags([false]),
-                    )?;
+                    host::write_summary(index, raw.as_ptr().cast_mut().cast(), buf, false)?;
                     rw += 1;
                 }
             }
-            let _ = pg_op(2, 1, pg_args([]).ints([buf]));
+            let _ = write_buffer_ops::unlock(buf);
             break;
         }
         Ok(())
     })();
-    let _ = pg_op(10, 2, pg_args([snap]));
-    let _ = pg_op(30, 3, pg_args([index]));
+    let _ = maintenance_ops::free_dir(snap);
+    let _ = write_buffer_ops::close_index(index, false);
     res?;
     unsafe { *out = rw as u64 };
     Ok(())
-}
-
-pub(crate) fn dispatch_entry(id: i32, c: &mut super::Bm25PgCall) -> Result<(), SiftError> {
-    let _ = (id, c);
-    Err(SiftError::Invariant {
-        msg: format!("unknown seg_sql entry id {id}"),
-    })
 }
