@@ -1,4 +1,5 @@
-//! Flat `SIFT_HOST_TRY` PG leaf bridge and Rust-owned build/refresh state for `f2a_cube_ffi`.
+mod cube_pg;
+mod cube_reads_pg;
 
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
@@ -19,8 +20,6 @@ use crate::f2::cube::{palloc, set_err};
 use crate::host::sift_mem_budget_bytes;
 use sift_pg_base::abi::engine::CMemTracker;
 
-/// Flat argument block shared with `src/host_pg/f2_cube_pg_leaf.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2aPgArgs {
     pub p: [*mut c_void; 8],
@@ -57,8 +56,6 @@ impl SiftF2aPgArgs {
 
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
-    pub fn sift_f2a_pg_op(op: u32, a: *mut SiftF2aPgArgs, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2a_pg_query(op: u32, a: *mut SiftF2aPgArgs);
     pub static temp_file_limit: core::ffi::c_int;
     pub static sift_format_version: core::ffi::c_int;
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -79,14 +76,12 @@ pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {
 
 #[inline]
 pub(crate) unsafe fn f2a_op(op: u32, a: &mut SiftF2aPgArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_f2a_pg_op` is `SIFT_HOST_TRY`-guarded in `f2_cube_pg_leaf.c`.
-    unsafe { sift_f2a_pg_op(op, a, err) }
+    unsafe { cube_pg::invoke(op, a, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn f2a_q(op: u32, a: &mut SiftF2aPgArgs) {
-    // SAFETY: `sift_f2a_pg_query` is non-throwing in `f2_cube_pg_leaf.c`.
-    unsafe { sift_f2a_pg_query(op, a) }
+    unsafe { cube_reads_pg::invoke(op, a) }
 }
 
 #[inline]

@@ -1,7 +1,5 @@
-//! Live PostgreSQL maintenance cutover (`maint_pg_ffi`) replacing all 9 maintenance C files:
-//! `maint_core_pg.c`, `maint_inspect_host.c`, `maint_pg.c`, `maint_pg_exec.c`,
-//! `maint_sched_host_pg.c`, `maint_sched_pg.c`, `maint_sched_runtime_pg.c`,
-//! `maint_step_host.c`, and `maint_vacuum_pg.c`.
+mod maintenance_pg;
+mod maintenance_reads_pg;
 
 pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
 pub mod core_ops;
@@ -82,17 +80,6 @@ pub struct CBackendActivity {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_maint_leaf_op(
-        op: u32,
-        a: *mut SiftPmLeafArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_maint_leaf_query(
-        op: u32,
-        p0: *const c_void,
-        p1: *const c_void,
-        i0: i64,
-    ) -> u64;
     pub(crate) fn sift_maint_shmem_ptrs(m: *mut c_void, ptrs: *mut *mut c_void);
     pub(crate) fn sift_maint_shmem_size() -> usize;
     pub(crate) fn sift_maint_shmem_init(
@@ -153,10 +140,7 @@ fn maint_args(p: impl sift_pg_base::frame::FramePointers, u: &[u64], i: &[i64]) 
 
 #[inline]
 pub(crate) fn leaf_op(op: u32, a: &mut SiftPmLeafArgs) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: `sift_maint_leaf_op` wraps all PG calls inside `SIFT_HOST_TRY`.
-        unsafe { sift_maint_leaf_op(op, a, eb) }
-    })
+    host_try(|eb| unsafe { leaf_op_st(op, a, eb) })
 }
 
 #[inline]
@@ -165,14 +149,12 @@ pub(crate) unsafe fn leaf_op_st(
     a: &mut SiftPmLeafArgs,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sift_maint_leaf_op` wraps all PG calls inside `SIFT_HOST_TRY`.
-    unsafe { sift_maint_leaf_op(op, a, err) }
+    unsafe { maintenance_pg::invoke(op, a, err) }
 }
 
 #[inline]
 pub(crate) fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    // SAFETY: `sift_maint_leaf_query` is strictly infallible.
-    unsafe { sift_maint_leaf_query(op, p0, p1, i0) }
+    unsafe { maintenance_reads_pg::invoke(op, p0, p1, i0) }
 }
 
 #[inline]

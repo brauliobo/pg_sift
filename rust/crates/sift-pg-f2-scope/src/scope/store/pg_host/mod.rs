@@ -1,3 +1,5 @@
+#[cfg(feature = "testing")]
+mod sql_test_pg;
 pub use sift_pg_agg_abi::externs::sift_scope_am_pairs;
 pub mod abs_ops;
 pub mod abs_ops_2;
@@ -55,12 +57,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2s_phase_visit(id: u32);
-    #[cfg(feature = "testing")]
-    pub(crate) fn sift_f2s_pg_test_op(
-        op: u32,
-        a: *mut TestArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 
 #[inline]
@@ -88,7 +84,7 @@ pub(crate) unsafe fn host_try_copy<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> S
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_f2s_pg_test_op(op, a, err) }
+    unsafe { sql_test_pg::invoke(op, a, err) }
 }
 
 #[inline]

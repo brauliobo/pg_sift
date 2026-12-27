@@ -1,8 +1,3 @@
-//! Unified phase-visit dispatch for `f2a_cube_ffi`.
-//!
-//! Maps the 23 legacy per-module `sift_f2a_phase_visit_*` callbacks onto
-//! `sift_f2a_pg_query(0, ...)` in `src/host_pg/f2_cube_pg_leaf.c`.
-
 use super::{SiftF2aPgArgs, f2a_q};
 
 #[inline]

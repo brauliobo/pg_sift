@@ -1,6 +1,3 @@
-//! Rust port of `excl_proj.c` Part 2 (`proj/sort_ios.c`, `proj/sort_limit.c`,
-//! `proj/sort_exec.c`) backed by `sift_f2as_pg_op` and the PostgreSQL leaves.
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

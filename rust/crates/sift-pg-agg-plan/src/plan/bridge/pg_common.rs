@@ -1,4 +1,5 @@
-//! Shared PostgreSQL planner C-ABI helpers and leaf dispatchers for `agg::plan`.
+mod planner_pg;
+mod planner_reads_pg;
 
 pub use crate::plan::cte::exports::{
     sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
@@ -110,8 +111,6 @@ use crate::plan::abi::star::{
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_agg_abi::vector::CSiftBytes;
 
-/// Unified argument carrier for `sift_plan_leaf_op` (`src/host_pg/plan_maint_pg.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPmLeafArgs {
     pub p: [*mut c_void; 10],
@@ -143,8 +142,6 @@ impl Default for SiftPmLeafArgs {
 }
 
 unsafe extern "C" {
-    pub fn sift_plan_leaf_op(op: u32, a: *mut SiftPmLeafArgs, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_plan_leaf_query(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
 
     /* Non-throwing exported PG helpers and C runtime queries */
     pub fn sift_pg_plan_caps() -> crate::plan::abi::ir::SiftRsPgCaps;
@@ -308,22 +305,17 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
 
 #[inline]
 pub fn leaf_op(op: u32, a: &mut SiftPmLeafArgs) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: `sift_plan_leaf_op` guards all PG calls inside `SIFT_HOST_TRY`.
-        unsafe { sift_plan_leaf_op(op, a, eb) }
-    })
+    host_try(|eb| unsafe { leaf_op_st(op, a, eb) })
 }
 
 #[inline]
 pub unsafe fn leaf_op_st(op: u32, a: &mut SiftPmLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_plan_leaf_op` guards all PG calls inside `SIFT_HOST_TRY`.
-    unsafe { sift_plan_leaf_op(op, a, err) }
+    unsafe { planner_pg::invoke(op, a, err) }
 }
 
 #[inline]
 pub fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    // SAFETY: `sift_plan_leaf_query` performs only infallible reads/stores.
-    unsafe { sift_plan_leaf_query(op, p0, p1, i0) }
+    unsafe { planner_reads_pg::invoke(op, p0, p1, i0) }
 }
 
 #[inline]

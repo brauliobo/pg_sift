@@ -38,16 +38,6 @@ extern void sift_store_deconstruct_array(ArrayType *arr, Oid elemtype, Datum **e
 extern void sift_exec_late_stats_read_all(bool reset, int64 *out);
 extern int sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out);
 extern bool sift_text_bytes_equal(Oid collid);
-typedef struct F2AggLeafArgs
-{
-	void	   *p[10];
-	uint64		u[8];
-	int64		i[4];
-	uint32		w[6];
-	int32		s[4];
-	double		f[4];
-	bool		b[6];
-} F2AggLeafArgs;
 #ifdef SIFT_TESTING
 SiftExecDictStats sift_exec_dict_stats;
 PreaggLookupPlanStats sift_preagg_lookup_plan_stats;
@@ -158,297 +148,7 @@ sift_f2agg_register_reset(MemoryContext cx, MemoryContextCallback *callback)
 	MemoryContextRegisterResetCallback(cx ? cx : CurrentMemoryContext, callback);
 }
 
-static void
-leaf_a_mem_list(uint32 op, F2AggLeafArgs *a)
-{
-	uint32		w = a->w[0];
-	if (op == 1)
-		a->p[0] = w == 0 ? sift_mem_allocset_create(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1]) : w == 1 ? sift_mem_allocset_exact_create(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1]) : w == 2 ? AllocSetContextCreateInternal(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1], ALLOCSET_SMALL_SIZES) : w == 3 ? sift_cache_create_context((const char *) a->p[1]) : sift_cache_create_context_in(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1]);
-	else if (op == 3)
-		w == 8 ? (a->p[0] = palloc0(sizeof(SiftMemTracker)), sift_mem_init((SiftMemTracker *) a->p[0], "proj_sort_rest", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 2)) :
-			w == 9 ? (sift_mem_end((SiftMemTracker *) a->p[0]), pfree(a->p[0])) :
-			w == 0 ? sift_mem_init((SiftMemTracker *) a->p[0], (const char *) a->p[1], a->p[2] ? (MemoryContext) a->p[2] : CurrentMemoryContext, a->b[0], (SiftBudgetClass) a->s[0], a->s[1], a->s[2]) :
-			w == 1 ? sift_mem_end((SiftMemTracker *) a->p[0]) : w == 2 ? (void) (a->b[0] = sift_mem_would_exceed((SiftMemTracker *) a->p[0], (Size) a->u[0])) :
-			w == 3 ? (void) (a->p[0] = sift_mem_alloc((SiftMemTracker *) a->p[0], ((SiftMemTracker *) a->p[0])->root_cx, (Size) a->u[0])) :
-			w == 4 ? (void) (a->w[0] = (uint32) sift_mem_pressure((SiftMemTracker *) a->p[0], a->b[0])) :
-			w == 5 ? (void) (a->u[0] = (uint64) sift_mem_used((SiftMemTracker *) a->p[0])) :
-			w == 6 ? (void) (a->u[0] = (uint64) sift_mem_budget_bytes((SiftBudgetClass) a->s[0], a->s[1], a->s[2])) :
-			sift_mem_init_sub((SiftMemTracker *) a->p[0], (const char *) a->p[1], (MemoryContext) a->p[2], a->b[0], (Size) a->u[0]);
-	else if (op == 10)
-		w == 0 ? (void) (a->s[0] = list_length((List *) a->p[0])) : w == 1 ? (void) (a->p[0] = list_nth((List *) a->p[0], a->s[0])) :
-			w == 2 ? (void) (a->s[0] = list_nth_int((List *) a->p[0], a->s[0])) : w == 3 ? (void) (a->w[0] = list_nth_oid((List *) a->p[0], a->s[0])) :
-			w == 4 ? list_free((List *) a->p[0]) : w == 5 ? (void) (a->p[0] = lappend((List *) a->p[0], a->p[1])) :
-			w == 6 ? (void) (a->p[0] = lappend_oid((List *) a->p[0], (Oid) a->w[1])) : w == 7 ? (void) (a->p[0] = lappend_int((List *) a->p[0], a->s[0])) :
-			w == 8 ? (void) (a->p[0] = list_append_unique_ptr((List *) a->p[0], a->p[1])) : w == 9 ? (void) (a->p[0] = list_append_unique_oid((List *) a->p[0], (Oid) a->w[1])) :
-			w == 10 ? (void) (a->p[0] = list_concat_copy((List *) a->p[0], (const List *) a->p[1])) : w == 11 ? (void) (a->b[0] = list_member((List *) a->p[0], a->p[1])) :
-			w == 12 ? (void) (a->p[0] = (OidIsValid((Oid) a->w[1]) && list_member_oid((List *) a->p[0], (Oid) a->w[1])) ? lcons_oid((Oid) a->w[1], list_delete_oid((List *) a->p[0], (Oid) a->w[1])) : a->p[0]) :
-			w == 13 ? (void) (a->p[0] = a->s[0] == 1 ? list_make1(a->p[0]) : a->s[0] == 2 ? list_make2(a->p[0], a->p[1]) : list_make5(a->p[0], a->p[1], a->p[2], a->p[3], a->p[4])) :
-			(void) (a->p[0] = lappend_int(list_make5_int(a->s[0], a->s[1], a->s[2], a->s[3], (int) a->i[0]), (int) a->i[1]));
-	else if (op == 11)
-		w == 8 ? (pull_varattnos((Node *) a->p[1], (Index) a->w[1], (Bitmapset **) &a->p[0]), (void) 0) :
-			w == 0 ? (void) (a->b[0] = bms_is_member(a->s[0], (Bitmapset *) a->p[0])) : w == 1 ? bms_free((Bitmapset *) a->p[0]) :
-			w == 2 ? (void) (a->p[0] = bms_copy((Bitmapset *) a->p[0])) : w == 3 ? (void) (a->p[0] = bms_del_member((Bitmapset *) a->p[0], a->s[0])) :
-			w == 4 ? (void) (a->b[0] = bms_equal((Bitmapset *) a->p[0], (const Bitmapset *) a->p[1])) :
-			w == 5 ? (void) (a->s[0] = bms_next_member((Bitmapset *) a->p[0], a->s[0])) :
-			w == 6 ? (void) (a->b[0] = bms_is_empty((Bitmapset *) a->p[0])) : w == 7 ? (void) (a->s[0] = bms_singleton_member((Bitmapset *) a->p[0])) :
-			(void) (a->p[0] = pull_var_clause((Node *) a->p[0], PVC_RECURSE_PLACEHOLDERS));
-	else if (op == 12)
-		w == 0 ? (void) (a->p[0] = strVal((Node *) a->p[0])) : w == 1 ? (void) (a->s[0] = intVal((Node *) a->p[0])) :
-			w == 2 ? (void) (a->p[0] = pstrdup((const char *) a->p[0])) :
-			w == 3 ? (void) (a->p[0] = makeString(a->b[0] ? pstrdup((const char *) a->p[0]) : (char *) a->p[0])) :
-			w == 4 ? (void) (a->p[0] = copyObject(a->p[0])) : w == 5 ? (void) (a->b[0] = equal(a->p[0], a->p[1])) :
-			w == 6 ? (void) (a->s[0] = pg_strcasecmp((const char *) a->p[0], (const char *) a->p[1])) :
-			w == 7 ? (void) (a->p[0] = makeBoolConst(a->b[0], a->b[1])) :
-			w == 8 ? (void) (a->p[0] = makeNullConst((Oid) a->w[1], -1, InvalidOid)) :
-			w == 9 ? (void) (a->p[0] = makeConst((Oid) a->w[1], a->s[0], (Oid) a->w[2], (int) a->s[1], (Datum) a->u[0], a->b[0], a->b[1])) :
-			w == 10 ? (void) (a->p[0] = makeFuncExpr((Oid) a->w[1], (Oid) a->w[2], (List *) a->p[0], InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL)) :
-			(void) (a->p[0] = makeRelabelType((Expr *) a->p[0], ((const RelabelType *) a->p[1])->resulttype, ((const RelabelType *) a->p[1])->resulttypmod, ((const RelabelType *) a->p[1])->resultcollid, ((const RelabelType *) a->p[1])->relabelformat));
-}
-static void
-leaf_a_rel_env(uint32 op, F2AggLeafArgs *a)
-{
-	uint32		w = a->w[0];
-	if (op == 20)
-		w == 6 ? table_close((Relation) a->p[0], (LOCKMODE) a->s[0]) : w == 7 ? index_close((Relation) a->p[0], (LOCKMODE) a->s[0]) : w == 8 ? relation_close((Relation) a->p[0], (LOCKMODE) a->s[0]) :
-			(void) (a->p[0] = w == 0 ? table_open((Oid) a->w[1], (LOCKMODE) a->s[0]) : w == 1 ? index_open((Oid) a->w[1], (LOCKMODE) a->s[0]) : w == 2 ? relation_open((Oid) a->w[1], (LOCKMODE) a->s[0]) : w == 3 ? try_relation_open((Oid) a->w[1], (LOCKMODE) a->s[0]) : w == 4 ? try_index_open((Oid) a->w[1], (LOCKMODE) a->s[0]) : sift_try_index_open_nowait((Oid) a->w[1], (LOCKMODE) a->s[0], &a->b[0]));
-	else if (op == 21)
-	{
-		Relation	r = (Relation) a->p[0];
-		if (w == 0)
-			*a = (F2AggLeafArgs) {.p = {r, RelationGetDescr(r), RelationGetRelationName(r), r->rd_index ? r->rd_index->indkey.values : NULL}, .u = {a->b[0] ? (uint64) RelationGetNumberOfBlocks(r) : 0}, .w = {RelationGetRelid(r), r->rd_rel->relam, r->rd_index ? r->rd_index->indrelid : InvalidOid, r->rd_locator.spcOid, r->rd_locator.dbOid, r->rd_locator.relNumber}, .s = {RelationGetNumberOfAttributes(r), (int32) r->rd_rel->relkind, r->rd_index ? IndexRelationGetNumberOfKeyAttributes(r) : RelationGetNumberOfAttributes(r)}, .f = {(double) r->rd_rel->reltuples}, .b = {a->b[0], r->rd_index != NULL, r->rd_index && r->rd_index->indisvalid, r->rd_index && r->rd_index->indisready, RelationUsesLocalBuffers(r)}};
-		else if (w == 1)
-		{
-			const SiftPreaggIndexOptions *opts = (r->rd_index && r->rd_rel->relam == sift_catalog()->preagg_am) ? (const SiftPreaggIndexOptions *) r->rd_options : NULL;
-			const char *un = opts ? GET_STRING_RELOPTION(opts, unnest) : NULL;
-			List	   *ip = r->rd_index ? RelationGetIndexPredicate(r) : NIL;
-			*a = (F2AggLeafArgs) {.p = {r, ip, (void *) un}, .b = {ip != NIL, opts && GET_STRING_RELOPTION(opts, list_lookup) != NULL, un && pg_strcasecmp(un, "none") != 0}};
-		}
-		else if (w == 2)
-		{
-			a->s[1] = (!r->rd_index && a->s[0] <= RelationGetDescr(r)->natts) ? a->s[0] : -1;
-			for (int i = 0; r->rd_index && i < r->rd_index->indnatts; i++)
-				a->s[1] = r->rd_index->indkey.values[i] == a->s[0] ? i + 1 : a->s[1];
-		}
-		else if (w == 8)
-			pgstat_count_index_scan(r);
-		else
-			w == 6 ? (void) (a->w[0] = a->p[0] ? (OidIsValid(get_namespace_oid((const char *) a->p[0], true)) ? get_relname_relid((const char *) a->p[1], get_namespace_oid((const char *) a->p[0], true)) : InvalidOid) : RelnameGetRelid((const char *) a->p[1])) :
-				w == 9 ? (void) (*a = (F2AggLeafArgs) {.w = {TupleDescAttr((TupleDesc) a->p[0], a->s[0] - 1)->atttypid}, .s = {a->s[0], TupleDescAttr((TupleDesc) a->p[0], a->s[0] - 1)->attlen}, .b = {TupleDescAttr((TupleDesc) a->p[0], a->s[0] - 1)->attbyval, TupleDescAttr((TupleDesc) a->p[0], a->s[0] - 1)->attnotnull, TupleDescAttr((TupleDesc) a->p[0], a->s[0] - 1)->attisdropped}}) :
-				w == 3 ? (void) (a->s[1] = r->rd_index ? r->rd_index->indkey.values[a->s[0] - 1] : a->s[0]) :
-				w == 4 ? (void) (a->p[0] = get_rel_name((Oid) a->w[1])) : w == 5 ? (void) (a->w[0] = sift_relid_relam((Oid) a->w[1])) :
-				w == 7 ? (void) (a->w[0] = get_atttype((Oid) a->w[1], (AttrNumber) a->s[0])) :
-				(void) (a->p[0] = RelationGetIndexList(r));
-	}
-	else if (op == 22)
-	{
-		Relation	r = (Relation) a->p[0];
-		if (w == 0 && a->b[0])
-		{
-			SiftF2Store *st = sift_f2_store_open(r);
-			*a = (F2AggLeafArgs) {.p = {r, (void *) st->schema, (void *) st->att_first, st, (void *) sift_f2_path_key_leaves(st)}, .w = {st->schema->hash}, .s = {st->ncols}, .b = {true, st->spec.time_cols[0] > 0, st->headerless}};
-		}
-		else if (w == 0)
-		{
-			const SiftColRel *cr = a->b[1] ? sift_col_rel_private(r, CurrentMemoryContext) : sift_col_rel(r);
-			const SiftF2Rel *fr = sift_f2_rel(r);
-			*a = (F2AggLeafArgs) {.p = {r, (void *) cr->schema, (void *) cr->first, (void *) fr, (void *) fr->key_leaf, (void *) fr->key_cols, (void *) cr}, .w = {cr->schema->hash}, .s = {fr->ncols, (int) fr->nkey}, .b = {false, fr->spec.time_cols[0] > 0, cr->stale}};
-		}
-		else
-			w == 1 ? (void) (a->b[0] = sift_f2_rel_has_embedded_preagg(r)) : w == 2 ? (void) (a->s[0] = sift_f2_store_attr_leaves((const SiftF2Store *) a->p[0], (AttrNumber) a->s[0])) : (void) (a->p[0] = sift_f2_store_open(r));
-	}
-	else if (op == 23)
-		*a = w == 0 ? (F2AggLeafArgs) {.u = {SharedInvalidMessageCounter, (uint64) work_mem * 1024, (uint64) get_hash_memory_limit(), (uint64) MaxAllocSize, am_leaf_plan}, .w = {GetCurrentCommandId(false), MyDatabaseId, sift_catalog()->preagg_am, sift_f2_granule_rows(), (uint32) sift_limit(point_values, SIFT_POINT_MAX_VALUES), (uint32) MyProcPid}, .s = {work_mem}, .b = {sift_enable_scan, sift_agg_force, sift_agg_arms_noted(), IsolationIsSerializable(), RecoveryInProgress(), sift_agg_exact_float}} : (F2AggLeafArgs) {.w = {sift_catalog()->proj_am}, .b = {zone_is_utc(session_timezone), IsolationUsesXactSnapshot()}};
-	else if (op == 24)
-	{
-		if (w == 0)
-			leaf_a_phase_visit(a->s[0]);
-		else if (w == 1)
-			SIFT_EL_ADD((SiftExecLateStatId) a->s[0], a->u[0]);
-#ifdef SIFT_TESTING
-		else if (w == 2)
-			sift_exec_dict_stats.group_batches += (a->s[0] & 1) != 0, sift_exec_dict_stats.dist_batches += (a->s[0] & 2) != 0, sift_exec_dict_stats.shared_batches += (a->s[0] & 4) != 0;
-#endif
-		else if (w == 3)
-			sift_stat_add((SiftStat) a->s[0], (int64) a->u[0]);
-		else if (w == 5)
-			SIFT_PREAGG_STAT_ADD(svec_dict32_batches, a->u[0]);
-		else if (w == 6)
-		{
-			const SiftPhaseInputs inputs = sift_phase_inputs();
-			a->w[0] = a->s[0] == 0 ? sift_resource_bound(SIFT_RESOURCE_agg_topn_f2_expand_frontier_tokens, &inputs).value : (uint32) SIFT_PHASE_agg_topn_f2_expand;
-		}
-#ifdef SIFT_TESTING
-		else if (w == 4)
-		{
-			static uint64 *const rptrs[] = {&sift_preagg_read_stats.lookup_qual_hits, &sift_preagg_read_stats.lookup_qual_parses, &sift_preagg_read_stats.rollup_priced, &sift_preagg_read_stats.rollup_priced_pages, &sift_preagg_read_stats.cell_pass_evals, &sift_preagg_read_stats.fold_scratch_allocs, &sift_preagg_read_stats.worker_reduced_cells, &sift_preagg_read_stats.worker_reduced_groups, &sift_preagg_read_stats.cell_allocs, &sift_preagg_read_stats.payload_cache_hits, &sift_preagg_read_stats.shared_pass_hits, &sift_preagg_read_stats.shared_comp_hits, &sift_preagg_read_stats.shared_dim_hits, &sift_preagg_read_stats.shared_dist_hits, &sift_preagg_read_stats.source_traversals, &sift_preagg_read_stats.spine_probe_hits, &sift_preagg_read_stats.spine_probe_misses, &sift_preagg_read_stats.stored_opens};
-			if (a->s[0] >= 1 && a->s[0] <= (int) lengthof(rptrs))
-				*rptrs[a->s[0] - 1] += a->u[0];
-		}
-		else if (w == 7)
-		{
-			int64	   *pst[] = {&sift_preagg_lookup_plan_stats.lookup_rel_nodes, &sift_preagg_lookup_plan_stats.lookup_rel_hits, &sift_preagg_lookup_plan_stats.lookup_rel_walks, &sift_preagg_lookup_plan_stats.cand_loads, &sift_preagg_lookup_plan_stats.cand_hits};
-			a->s[0] == 0 ? (void) (preagg_cost_header_reads++) : (a->s[0] >= 1 && a->s[0] <= 5) ? (void) ((*pst[a->s[0] - 1])++) : (void) 0;
-		}
-#endif
-	}
-	else if (op == 25)
-	{
-		if (w == 0)
-			CHECK_FOR_INTERRUPTS();
-		else if (w == 1)
-			float_overflow_error();
-		else if (w == 2)
-			SIFT_FAIL_CORRUPT("%s", (const char *) a->p[0]);
-		else if (w == 3)
-			sift_err_rethrow((Relation) a->p[0], (const SiftErr *) a->p[1]);
-		else if (w == 4)
-			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("column \"%s\" holds a value the stored form cannot hold", (const char *) a->p[0]), errhint("Run the statement with sift.enable_agg = off.")));
-		else if (w == 5)
-			ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-		else
-			SIFT_INVARIANT(false, "%s", (const char *) a->p[0]);
-	}
-}
-static void
-leaf_a_type_datum(uint32 op, F2AggLeafArgs *a)
-{
-	uint32		w = a->w[0];
-	if (op == 30)
-	{
-		Oid			o0 = (Oid) a->w[1], o1 = (Oid) a->w[2];
-		if (w == 3 || w == 4)
-		{
-			int16		tl = 0;
-			bool		bv = false;
-			char		al = 0;
-			w == 3 ? get_typlenbyval(o0, &tl, &bv) : get_typlenbyvalalign(o0, &tl, &bv, &al);
-			*a = (F2AggLeafArgs) {.s = {tl, (int32) al}, .b = {bv}};
-		}
-		else if (w == 5 || w == 6)
-		{
-			TypeCacheEntry *tc = lookup_type_cache(o0, w == 5 ? (TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO | TYPECACHE_EQ_OPR) : (TYPECACHE_CMP_PROC_FINFO | TYPECACHE_LT_OPR));
-			*a = w == 5 ? (F2AggLeafArgs) {.p = {&tc->eq_opr_finfo, &tc->hash_proc_finfo}, .w = {tc->eq_opr}, .b = {OidIsValid(tc->eq_opr_finfo.fn_oid) && OidIsValid(tc->hash_proc_finfo.fn_oid)}} : (F2AggLeafArgs) {.p = {&tc->cmp_proc_finfo}, .w = {tc->lt_opr}};
-		}
-		else if (w == 10 || w == 11)
-		{
-			Oid			fam = (w == 11 || a->b[0]) ? get_opclass_family(GetDefaultOpClass(o0, BTREE_AM_OID)) : o0;
-			int			st = 0;
-			Oid			lt = o0, rt = o0;
-			if (w == 10)
-				st = (!a->b[2] && OidIsValid(fam)) ? get_op_opfamily_strategy(o1, fam) : 0, a->s[0] = (st == 0 && a->b[1] && OidIsValid(fam)) ? sift_agg_qual_private_strategy(o1, fam) : st, a->w[0] = fam;
-			else
-				a->b[0] = op_in_opfamily(o1, fam) ? (get_op_opfamily_properties(o1, fam, false, &st, &lt, &rt), true) : a->b[1] ? ((st = sift_agg_qual_private_strategy(o1, fam)) != 0) : false, a->s[0] = st, a->w[0] = lt, a->w[1] = rt;
-		}
-		else if (w == 12)
-			a->p[0] = sift_op_strategies(o0);
-		else if (w == 13 || w == 14)
-			w == 13 ? (a->w[0] = a->p[1] ? ((const SiftF2Store *) a->p[1])->opfamily[a->s[0]] : ((Relation) a->p[0])->rd_opfamily[a->s[0] - 1], (void) (a->s[1] = OidIsValid((Oid) a->w[0]) ? get_op_opfamily_strategy(o0, (Oid) a->w[0]) : 0)) : (a->w[0] = ((Relation) a->p[0])->rd_opcintype[0], (void) (a->w[1] = get_opcode(get_opfamily_member(((Relation) a->p[0])->rd_opfamily[0], (Oid) a->w[0], (Oid) a->w[0], BTEqualStrategyNumber))));
-		else
-			a->w[0] = w == 0 ? getBaseType(o0) : w == 1 ? get_element_type(o0) : w == 2 ? get_array_type(o0) : w == 7 ? (a->b[0] ? sift_default_btree_opfamily(o0) : lookup_type_cache(o0, TYPECACHE_BTREE_OPFAMILY)->btree_opf) : w == 8 ? get_commutator(o0) : get_opcode(o0);
-	}
-	else if (op == 31)
-	{
-		if (w == 3 || w == 4 || w == 5 || w == 7)
-		{
-			struct varlena *t = w == 3 ? pg_detoast_datum_packed((struct varlena *) DatumGetPointer((Datum) a->u[0])) : w == 4 ? (struct varlena *) DatumGetTextPP((Datum) a->u[0]) : NULL;
-			char	   *cs = (w == 4 && a->b[0]) ? text_to_cstring((text *) t) : NULL;
-			const Interval *iv = w == 5 ? DatumGetIntervalP((Datum) a->u[0]) : NULL;
-			Jsonb	   *jb = w == 7 ? DatumGetJsonbP((Datum) a->u[0]) : NULL;
-			*a = w == 3 ? (F2AggLeafArgs) {.p = {VARDATA_ANY(t)}, .w = {(uint32) VARSIZE_ANY_EXHDR(t)}} :
-				w == 4 ? (F2AggLeafArgs) {.p = {cs ? (void *) cs : (void *) VARDATA_ANY(t)}, .w = {(uint32) VARSIZE_ANY_EXHDR(t)}, .b = {a->b[0], cs && sift_agg_json_text_unambiguous(cs)}} :
-				w == 5 ? (F2AggLeafArgs) {.i = {iv->time}, .s = {iv->month, iv->day}, .b = {!INTERVAL_NOT_FINITE(iv)}} :
-				(F2AggLeafArgs) {.p = {jb}, .w = {(uint32) VARSIZE(jb)}};
-		}
-		else
-			w == 0 ? (a->u[1] = a->b[0] ? 0 : (uint64) datumGetSize((Datum) a->u[0], false, (int16) a->s[0]) + MAXIMUM_ALIGNOF, (void) (a->u[0] = (uint64) datumCopy((Datum) a->u[0], a->b[0], (int16) a->s[0]))) :
-				w == 1 ? (void) (a->b[0] = datum_image_eq((Datum) a->u[0], (Datum) a->u[1], a->b[0], (int16) a->s[0])) :
-				w == 2 ? (void) (a->u[0] = (uint64) PointerGetDatum(a->b[0] ? cstring_to_text((const char *) a->p[0]) : cstring_to_text_with_len((const char *) a->p[0], a->s[0]))) :
-				(void) (*a = (F2AggLeafArgs) {.p = {(void *) VARDATA_ANY((const char *) a->p[0])}, .w = {(uint32) VARSIZE_ANY_EXHDR((const char *) a->p[0])}});
-	}
-	else if (op == 32)
-	{
-		if (w == 0 || w == 2)
-		{
-			ArrayType  *ar = w == 0 ? DatumGetArrayTypeP((Datum) a->u[0]) : NULL;
-			Oid			et = w == 0 ? ARR_ELEMTYPE(ar) : (Oid) a->w[1];
-			int16		tl;
-			bool		bv;
-			char		al;
-			get_typlenbyvalalign(et, &tl, &bv, &al);
-			w == 0 ? (deconstruct_array(ar, et, tl, bv, al, (Datum **) &a->p[0], (bool **) &a->p[1], &a->s[0]), (void) (a->w[0] = et)) : (void) (a->u[0] = (uint64) PointerGetDatum(construct_array((Datum *) a->p[0], a->s[0], et, tl, bv, al)));
-		}
-		else if (w == 4 || w == 5)
-		{
-			ArrayMetaState m = {.element_type = (Oid) a->w[1], .typlen = (int16) a->s[0], .typbyval = a->b[0], .typalign = (char) a->s[1]};
-			Datum		d = 0;
-			w == 4 ? (void) (a->p[0] = array_create_iterator(DatumGetArrayTypeP((Datum) a->u[0]), 0, &m)) : (a->b[0] = array_iterate((ArrayIterator) a->p[0], &d, &a->b[1]), (void) (a->u[0] = (uint64) d));
-		}
-		else
-			w == 3 ? (a->s[0] = ArrayGetNItems(ARR_NDIM(DatumGetArrayTypeP((Datum) a->u[0])), ARR_DIMS(DatumGetArrayTypeP((Datum) a->u[0]))), (void) (a->b[0] = array_contains_nulls(DatumGetArrayTypeP((Datum) a->u[0])))) :
-				sift_store_deconstruct_array(DatumGetArrayTypeP((Datum) a->u[0]), (Oid) a->w[1], (Datum **) &a->p[0], (bool **) &a->p[1], &a->s[0]);
-	}
-	else if (op == 33)
-	{
-		if (w == 3)
-		{
-			FmgrInfo	fl;
-			text	   *arg_t = cstring_to_text_with_len((const char *) a->p[0], a->s[0]);
-			LOCAL_FCINFO(fcinfo, 1);
-			Datum		res;
-			fmgr_info_cxt((Oid) a->w[1], &fl, CurrentMemoryContext);
-			InitFunctionCallInfoData(*fcinfo, &fl, 1, (Oid) a->w[2], NULL, NULL);
-			fcinfo->args[0].value = PointerGetDatum(arg_t), fcinfo->args[0].isnull = false, res = FunctionCallInvoke(fcinfo), pfree(arg_t), a->b[0] = fcinfo->isnull;
-			!fcinfo->isnull ? (a->p[0] = VARDATA_ANY(DatumGetTextPP(res)), (void) (a->u[0] = (uint64) VARSIZE_ANY_EXHDR(DatumGetTextPP(res)))) : (void) 0;
-		}
-		else if (w == 4)
-		{
-			Interval	iv = {.time = a->i[1], .day = a->s[2], .month = a->s[1]};
-			int			sub = a->s[0];
-			a->u[0] = (uint64) (sub == 0 ? DirectFunctionCall1(dtof, Float8GetDatum(a->f[0])) : sub == 1 ? sift_f4_datum(a->f[0]) : sub == 2 ? DirectFunctionCall1(float8_numeric, Float8GetDatum(a->f[0])) : sub == 3 ? DirectFunctionCall2(numeric_div, DirectFunctionCall1(float8_numeric, Float8GetDatum(a->f[0])), NumericGetDatum(int64_to_numeric(a->i[1]))) : sub == 4 ? sift_agg_scaled_numeric((SiftI128) {.lo = a->u[0], .hi = a->i[0]}, a->s[1]) : sub == 5 ? DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric((SiftI128) {.lo = a->u[0], .hi = a->i[0]}, a->s[1]), NumericGetDatum(int64_to_numeric(a->i[1]))) : sub == 8 ? DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) a->i[0])) : sub == 9 ? DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_pl_interval, TimestampTzGetDatum(a->i[0]), IntervalPGetDatum(&iv))) : sub == 10 ? DirectFunctionCall1(timestamp_date, DirectFunctionCall2(date_pl_interval, DateADTGetDatum((DateADT) a->i[0]), IntervalPGetDatum(&iv))) : sub == 11 ? DirectFunctionCall2(timestamptz_pl_interval, TimestampTzGetDatum(a->i[0]), IntervalPGetDatum(&iv)) : sub == 12 ? DirectFunctionCall2(timestamptz_pl_interval, DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) a->i[0])), IntervalPGetDatum(&iv)) : sub == 13 ? DirectFunctionCall1(int4_numeric, Int32GetDatum(0)) : DirectFunctionCall2(timestamp_pl_interval, TimestampGetDatum(a->i[0]), IntervalPGetDatum(&iv)));
-		}
-		else if (w == 5)
-		{
-			int			ovf = 0, sub = a->s[0];
-			if (sub == 5)
-			{
-				ZoneOff    *z = zone_open(CurrentMemoryContext, session_timezone);
-				zone_cover(z, a->i[0] - 2 * USECS_PER_DAY, a->i[0] + 2 * USECS_PER_DAY);
-				*a = (F2AggLeafArgs) {.i = {z->n > 1 ? z->from[1] : 0, z->off[0], z->n > 1 ? z->off[1] : z->off[0]}, .s = {(a->i[0] >= z->reach || z->n > 2) ? -1 : z->n}};
-			}
-			else
-				a->i[0] = sub == 0 ? sift_date_to_tz((DateADT) a->i[0], &ovf) : sub == 1 ? sift_date_to_ts((DateADT) a->i[0], &ovf) : sub == 2 ? sift_ts_to_tz(a->i[0], &ovf) : sub == 3 ? (int64) DatumGetDateADT(DirectFunctionCall1(timestamptz_date, TimestampTzGetDatum(a->i[0]))) : (ovf = sift_agg_shift_ts_safe(a->i[1], (Interval) {.time = a->i[0], .day = a->s[1], .month = a->s[2]}, &a->i[2]) ? 1 : 0, a->i[0]), a->s[0] = ovf;
-		}
-		else if (w == 6 && !zone_is_utc(session_timezone))
-		{
-			const Datum unit = CStringGetTextDatum(sift_calendar_unit_name(a->i[0]));
-			a->b[0] = (DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) a->s[0]))))) == (DateADT) a->s[0] && DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) a->s[1]))))) == (DateADT) a->s[0]), pfree(DatumGetPointer(unit));
-		}
-		else if (w == 7 && a->s[0] == 2)
-		{
-			JsonbValue	val;
-			bool		nerr = false;
-			a->b[0] = JB_ROOT_IS_OBJECT((Jsonb *) a->p[0]) && getKeyJsonValueFromContainer(&((Jsonb *) a->p[0])->root, (const char *) a->p[1], a->w[1], &val) != NULL && val.type == jbvNumeric && DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(val.val.numeric))) == 0 && (a->i[0] = sift_numeric_int8(val.val.numeric, &nerr), !nerr);
-		}
-		else
-			w == 6 ? (void) (a->b[0] = true) :
-				w == 7 && a->s[0] == 1 ? (a->p[0] = DatumGetJsonbP(DirectFunctionCall1(jsonb_in, CStringGetDatum(a->b[0] ? "{}" : "null"))), (void) (a->w[0] = (uint32) VARSIZE((Jsonb *) a->p[0]))) :
-				w == 0 ? (void) (a->w[0] = DatumGetUInt32(FunctionCall1Coll((FmgrInfo *) a->p[0], OidIsValid((Oid) a->w[1]) ? (Oid) a->w[1] : DEFAULT_COLLATION_OID, (Datum) a->u[0]))) :
-				w == 1 ? (void) (a->b[0] = DatumGetBool(FunctionCall2Coll((FmgrInfo *) a->p[0], OidIsValid((Oid) a->w[1]) ? (Oid) a->w[1] : DEFAULT_COLLATION_OID, (Datum) a->u[0], (Datum) a->u[1]))) :
-				w == 2 ? (void) (a->s[0] = DatumGetInt32(FunctionCall2Coll((FmgrInfo *) a->p[0], OidIsValid((Oid) a->w[1]) ? (Oid) a->w[1] : C_COLLATION_OID, (Datum) a->u[0], (Datum) a->u[1]))) :
-				(void) (a->b[0] = DatumGetBool(DirectFunctionCall2(jsonb_exists, JsonbPGetDatum((Jsonb *) a->p[0]), PointerGetDatum(a->p[1]))));
-	}
-	else if (op == 34)
-	{
-		Oid			cid = (Oid) a->w[1];
-		if (w == 4)
-		{
-			char	   *low = str_tolower((const char *) a->p[1], a->w[3], cid);
-			a->b[0] = strlen(low) >= a->w[2] && memmem(low, strlen(low), a->p[0], a->w[2]) != NULL, pfree(low);
-		}
-		else
-			a->b[0] = w == 0 ? (cid == C_COLLATION_OID || sift_collation_deterministic(cid)) : w == 1 ? (cid == C_COLLATION_OID || sift_collate_is_c(cid)) : w == 2 ? (cid == C_COLLATION_OID || sift_ctype_is_c(cid)) : w == 3 ? sift_collation_ascii_lower(cid) : sift_text_bytes_equal(cid);
-	}
-}
+#include "host_pg/f2_typed_leaves.h"
 typedef struct F2NodeView
 {
 	void * args;
@@ -549,85 +249,13 @@ sift_f2_node_view(const Node *node, bool strip, F2NodeView *out)
 	}
 }
 
-static void
-leaf_a_ast_sys(uint32 op, F2AggLeafArgs *a)
-{
-	uint32		w = a->w[0];
-	if (op == 40)
-	{
-		const Node *n = (const Node *) a->p[0];
-		return (void) (w == 2 ? (void) (a->p[0] = (void *) leaf_a_strip_relabel(n)) : w == 3 ? (void) (a->w[0] = exprType(n)) : (void) (a->b[0] = is_orclause(n), a->p[0] = a->b[0] ? ((const BoolExpr *) n)->args : NULL));
-	}
-	else if (op == 41)
-		w == 5 ? (void) (a->p[0] = get_tle_by_resno((List *) a->p[0], a->s[0]) ? (void *) (a->b[0] ? leaf_a_strip_relabel((const Node *) get_tle_by_resno((List *) a->p[0], a->s[0])->expr) : (const Node *) get_tle_by_resno((List *) a->p[0], a->s[0])->expr) : NULL) :
-			w == 0 ? (void) (a->b[0] = predicate_implied_by(a->b[0] ? list_make1(a->p[0]) : (List *) a->p[0], (List *) a->p[1], false)) :
-			w == 1 ? (void) (a->p[0] = a->b[0] ? eval_const_expressions(NULL, (Node *) make_ands_explicit((List *) a->p[0])) : (Node *) make_ands_implicit(canonicalize_qual((Expr *) eval_const_expressions(NULL, (Node *) make_ands_explicit((List *) a->p[0])), true))) :
-			w == 2 ? fix_opfuncids((Node *) a->p[0]) :
-			w == 3 ? (void) (a->b[0] = a->s[0] == 0 ? equal(a->p[0], a->p[1]) : a->s[0] == 1 ? agg_node_quiet((Node *) a->p[0]) : a->s[0] == 2 ? agg_node_may_raise((Node *) a->p[0]) : a->s[0] == 3 ? agg_node_has_exec_param((Node *) a->p[0]) : a->s[0] == 4 ? agg_node_alone((Node *) a->p[0]) : a->s[0] == 5 ? sift_agg_cells_pgexpr_ok((const Node *) a->p[0]) : a->s[0] == 6 ? contain_subplans((Node *) a->p[0]) : a->s[0] == 7 ? contain_volatile_functions((Node *) a->p[0]) : a->s[0] == 8 ? agg_coll_det((Oid) a->w[1]) : contain_var_clause((Node *) a->p[0])) :
-			w == 4 ? (void) (a->b[0] = agg_date_in_range((Node *) a->p[0], a->i[0], a->i[1], false, NULL, NIL)) :
-			(void) (a->p[0] = make_ands_implicit(canonicalize_qual((Expr *) a->p[0], true)));
-	else if (op == 42 && w == 0)
-	{
-		AttStatsSlot slot;
-		double		days = 0.0;
-		HeapTuple	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum((Oid) a->w[1]), Int16GetDatum(a->s[0]), BoolGetDatum(false));
-		if (HeapTupleIsValid(tp))
-		{
-			if (get_attstatsslot(&slot, tp, STATISTIC_KIND_HISTOGRAM, InvalidOid, ATTSTATSSLOT_VALUES))
-				days = (slot.nvalues >= 2 && slot.valuetype == DATEOID) ? (double) DatumGetDateADT(slot.values[slot.nvalues - 1]) - (double) DatumGetDateADT(slot.values[0]) + 1.0 : (slot.nvalues >= 2 && (slot.valuetype == TIMESTAMPOID || slot.valuetype == TIMESTAMPTZOID)) ? floor((double) DatumGetTimestamp(slot.values[slot.nvalues - 1]) / (double) USECS_PER_DAY) - floor((double) DatumGetTimestamp(slot.values[0]) / (double) USECS_PER_DAY) + 1.0 : 0.0, free_attstatsslot(&slot);
-			ReleaseSysCache(tp);
-		}
-		a->f[0] = days;
-	}
-	else if (op == 42)
-	{
-		if (TupleDescAttr(RelationGetDescr((Relation) a->p[0]), a->s[0] - 1)->attnotnull)
-		{
-			Oid			hoid = RelationGetRelid((Relation) a->p[0]);
-			HeapTuple	tup;
-#if PG_VERSION_NUM >= 180000
-			tup = findNotNullConstraintAttnum(hoid, (AttrNumber) a->s[0]);
-			HeapTupleIsValid(tup) ? (a->b[0] = ((Form_pg_constraint) GETSTRUCT(tup))->convalidated && TransactionIdPrecedes(HeapTupleHeaderGetXmin(tup->t_data), ((Snapshot) a->p[1])->xmin), heap_freetuple(tup)) : (void) 0;
-#else
-			tup = SearchSysCache2(ATTNUM, ObjectIdGetDatum(hoid), Int16GetDatum(a->s[0]));
-			a->b[0] = TransactionIdPrecedes(HeapTupleHeaderGetXmin(tup->t_data), ((Snapshot) a->p[1])->xmin), ReleaseSysCache(tup);
-#endif
-		}
-	}
-}
-SiftStatus
-sift_f2agg_leaf_a(uint32 op, F2AggLeafArgs *a, SiftErrBuf *err)
-{
-	SiftStatus	st;
-	uint32		w = a->w[0];
-
-	if ((op == 10 && w <= 3) ||
-		(op == 11 && ((w == 0 && a->s[0] >= 0) || w == 4 || w == 5 || w == 6)) ||
-		(op == 12 && (w <= 1 || w == 6)))
-		leaf_a_mem_list(op, a);
-	else if (op == 21 && ((w == 0 && !a->b[0]) || w == 2 || w == 3 || w == 9))
-		leaf_a_rel_env(op, a);
-	else if (op == 31 && (w == 5 || w == 6))
-		leaf_a_type_datum(op, a);
-	else if ((op == 40 && w <= 2) || (op == 41 && w == 5))
-		leaf_a_ast_sys(op, a);
-	else
-	{
-		SIFT_HOST_TRY(err, st)
-		{
-			op < 20 ? leaf_a_mem_list(op, a) : op < 30 ? leaf_a_rel_env(op, a) : op < 40 ? leaf_a_type_datum(op, a) : leaf_a_ast_sys(op, a);
-		}
-		SIFT_HOST_CATCH();
-		return st;
-	}
-	return SIFT_STATUS_OK;
-}
-/* Unit-test & sibling-shard compatibility exports (filter.mk, skip.mk, pred/, r3_f2as_ffi/). */
 void
 sift_pg_pp_note_stat_impl(int which)
 {
-	F2AggLeafArgs a = {.w = {7}, .s = {which}};
-	leaf_a_rel_env(24, &a);
+#ifdef SIFT_TESTING
+			int64	   *pst[] = {&sift_preagg_lookup_plan_stats.lookup_rel_nodes, &sift_preagg_lookup_plan_stats.lookup_rel_hits, &sift_preagg_lookup_plan_stats.lookup_rel_walks, &sift_preagg_lookup_plan_stats.cand_loads, &sift_preagg_lookup_plan_stats.cand_hits};
+			which == 0 ? (void) (preagg_cost_header_reads++) : (which >= 1 && which <= 5) ? (void) ((*pst[which - 1])++) : (void) 0;
+#endif
 }
 MemoryContext sift_f2agg_mcxt_create(MemoryContext p, const char *n, SiftErrBuf *e) { F2AGG_TRY_RET(e, MemoryContext, NULL, sift_mem_allocset_create(p ? p : CurrentMemoryContext, n)); }
 void sift_f2e_pg_totals_phase_visit(int which) { leaf_a_phase_visit(which); }
@@ -640,6 +268,628 @@ bool sift_f2e_pg_collation_ascii_lower(Oid c, SiftErrBuf *e) { F2AGG_TRY_RET(e, 
 bool
 sift_f2e_pg_icontains_utf8(Oid c, const uint8 *nd, uint32 nl, const char *s, uint32 l, SiftErrBuf *e)
 {
-	F2AggLeafArgs a = {.p = {(void *) nd, (void *) s}, .w = {4, c, nl, l}};
-	return sift_f2agg_leaf_a(34, &a, e) == SIFT_STATUS_OK && a.b[0];
+ bool found = false;
+ SiftStatus st;
+ SIFT_HOST_TRY(e, st) {
+  char *low = str_tolower(s, l, c);
+  found = strlen(low) >= nl && memmem(low, strlen(low), nd, nl) != NULL;
+  pfree(low);
+ }
+ SIFT_HOST_CATCH();
+ return st == SIFT_STATUS_OK && found;
+}
+SiftStatus sift_pg_f2agg_mem_allocset_create(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = sift_mem_allocset_create((*p_0) ? (MemoryContext) (*p_0) : CurrentMemoryContext, (const char *) p_1)); }
+SiftStatus sift_pg_f2agg_mem_allocset_exact_create(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = sift_mem_allocset_exact_create((*p_0) ? (MemoryContext) (*p_0) : CurrentMemoryContext, (const char *) p_1)); }
+SiftStatus sift_pg_f2agg_alloc_set_context_create_internal(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = AllocSetContextCreateInternal((*p_0) ? (MemoryContext) (*p_0) : CurrentMemoryContext, (const char *) p_1, ALLOCSET_SMALL_SIZES)); }
+SiftStatus sift_pg_f2agg_cache_create_context(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = sift_cache_create_context((const char *) p_1)); }
+SiftStatus sift_pg_f2agg_cache_create_context_in(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = sift_cache_create_context_in((*p_0) ? (MemoryContext) (*p_0) : CurrentMemoryContext, (const char *) p_1)); }
+SiftStatus sift_pg_f2agg_mem_init(void *p_0, void *p_1, void *p_2, int32 s_0, int32 s_1, int32 s_2, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_init((SiftMemTracker *) p_0, (const char *) p_1, p_2 ? (MemoryContext) p_2 : CurrentMemoryContext, b_0, (SiftBudgetClass) s_0, s_1, s_2)); }
+SiftStatus sift_pg_f2agg_mem_end(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_end((SiftMemTracker *) p_0)); }
+SiftStatus sift_pg_f2agg_mem_would_exceed(void *p_0, uint64 u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_mem_would_exceed((SiftMemTracker *) p_0, (Size) u_0))); }
+SiftStatus sift_pg_f2agg_mem_alloc(void **p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_mem_alloc((SiftMemTracker *) (*p_0), ((SiftMemTracker *) (*p_0))->root_cx, (Size) u_0))); }
+SiftStatus sift_pg_f2agg_mem_pressure(void *p_0, uint32 *w_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = (uint32) sift_mem_pressure((SiftMemTracker *) p_0, b_0))); }
+SiftStatus sift_pg_f2agg_mem_used(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_mem_used((SiftMemTracker *) p_0))); }
+SiftStatus sift_pg_f2agg_mem_budget_bytes(uint64 *u_0, int32 s_0, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_mem_budget_bytes((SiftBudgetClass) s_0, s_1, s_2))); }
+SiftStatus sift_pg_f2agg_mem_init_sub(void *p_0, void *p_1, void *p_2, uint64 u_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_init_sub((SiftMemTracker *) p_0, (const char *) p_1, (MemoryContext) p_2, b_0, (Size) u_0)); }
+SiftStatus sift_pg_f2agg_mem_init_3_8(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = palloc0(sizeof(SiftMemTracker)), sift_mem_init((SiftMemTracker *) (*p_0), "proj_sort_rest", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 2)); }
+SiftStatus sift_pg_f2agg_mem_end_3_9(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_end((SiftMemTracker *) p_0), pfree(p_0)); }
+SiftStatus sift_pg_f2agg_mem_init_sub_3_10(void *p_0, void *p_1, void *p_2, uint64 u_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_init_sub((SiftMemTracker *) p_0, (const char *) p_1, (MemoryContext) p_2, b_0, (Size) u_0)); }
+SiftStatus sift_pg_f2agg_list_length(void *p_0, int32 *s_0, SiftErrBuf *err) { (void) ((*s_0) = list_length((List *) p_0)); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_list_nth(void **p_0, int32 s_0, SiftErrBuf *err) { (void) ((*p_0) = list_nth((List *) (*p_0), s_0)); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_list_nth_int(void *p_0, int32 *s_0, SiftErrBuf *err) { (void) ((*s_0) = list_nth_int((List *) p_0, (*s_0))); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_list_nth_oid(void *p_0, uint32 *w_0, int32 s_0, SiftErrBuf *err) { (void) ((*w_0) = list_nth_oid((List *) p_0, s_0)); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_list_free(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(list_free((List *) p_0)); }
+SiftStatus sift_pg_f2agg_lappend(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = lappend((List *) (*p_0), p_1))); }
+SiftStatus sift_pg_f2agg_lappend_oid(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = lappend_oid((List *) (*p_0), (Oid) w_1))); }
+SiftStatus sift_pg_f2agg_lappend_int(void **p_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = lappend_int((List *) (*p_0), s_0))); }
+SiftStatus sift_pg_f2agg_list_append_unique_ptr(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = list_append_unique_ptr((List *) (*p_0), p_1))); }
+SiftStatus sift_pg_f2agg_list_append_unique_oid(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = list_append_unique_oid((List *) (*p_0), (Oid) w_1))); }
+SiftStatus sift_pg_f2agg_list_concat_copy(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = list_concat_copy((List *) (*p_0), (const List *) p_1))); }
+SiftStatus sift_pg_f2agg_list_member(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = list_member((List *) p_0, p_1))); }
+SiftStatus sift_pg_f2agg_oid_is_valid(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (OidIsValid((Oid) w_1) && list_member_oid((List *) (*p_0), (Oid) w_1)) ? lcons_oid((Oid) w_1, list_delete_oid((List *) (*p_0), (Oid) w_1)) : (*p_0))); }
+SiftStatus sift_pg_f2agg_list_make1(void **p_0, void *p_1, void *p_2, void *p_3, void *p_4, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = s_0 == 1 ? list_make1((*p_0)) : s_0 == 2 ? list_make2((*p_0), p_1) : list_make5((*p_0), p_1, p_2, p_3, p_4))); }
+SiftStatus sift_pg_f2agg_lappend_int_10_14(void **p_0, int64 i_0, int64 i_1, int32 s_0, int32 s_1, int32 s_2, int32 s_3, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = lappend_int(list_make5_int(s_0, s_1, s_2, s_3, (int) i_0), (int) i_1))); }
+SiftStatus sift_pg_f2agg_bms_is_member(void *p_0, int32 s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = bms_is_member(s_0, (Bitmapset *) p_0))); }
+SiftStatus sift_pg_f2agg_bms_free(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(bms_free((Bitmapset *) p_0)); }
+SiftStatus sift_pg_f2agg_bms_copy(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = bms_copy((Bitmapset *) (*p_0)))); }
+SiftStatus sift_pg_f2agg_bms_del_member(void **p_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = bms_del_member((Bitmapset *) (*p_0), s_0))); }
+SiftStatus sift_pg_f2agg_bms_equal(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { (void) ((*b_0) = bms_equal((Bitmapset *) p_0, (const Bitmapset *) p_1)); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_bms_next_member(void *p_0, int32 *s_0, SiftErrBuf *err) { (void) ((*s_0) = bms_next_member((Bitmapset *) p_0, (*s_0))); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_bms_is_empty(void *p_0, bool *b_0, SiftErrBuf *err) { (void) ((*b_0) = bms_is_empty((Bitmapset *) p_0)); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_bms_singleton_member(void *p_0, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_0) = bms_singleton_member((Bitmapset *) p_0))); }
+SiftStatus sift_pg_f2agg_pull_varattnos(void **p_0, void *p_1, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(pull_varattnos((Node *) p_1, (Index) w_1, (Bitmapset **) p_0), (void) 0); }
+SiftStatus sift_pg_f2agg_pull_var_clause(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = pull_var_clause((Node *) (*p_0), PVC_RECURSE_PLACEHOLDERS))); }
+SiftStatus sift_pg_f2agg_str_val(void **p_0, SiftErrBuf *err) { (void) ((*p_0) = strVal((Node *) (*p_0))); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_int_val(void *p_0, int32 *s_0, SiftErrBuf *err) { (void) ((*s_0) = intVal((Node *) p_0)); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_pstrdup(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = pstrdup((const char *) (*p_0)))); }
+SiftStatus sift_pg_f2agg_make_string(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeString(b_0 ? pstrdup((const char *) (*p_0)) : (char *) (*p_0)))); }
+SiftStatus sift_pg_f2agg_copy_object(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = copyObject((*p_0)))); }
+SiftStatus sift_pg_f2agg_equal(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = equal(p_0, p_1))); }
+SiftStatus sift_pg_f2agg_pg_strcasecmp(void *p_0, void *p_1, int32 *s_0, SiftErrBuf *err) { (void) ((*s_0) = pg_strcasecmp((const char *) p_0, (const char *) p_1)); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_make_bool_const(void **p_0, bool b_0, bool b_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeBoolConst(b_0, b_1))); }
+SiftStatus sift_pg_f2agg_make_null_const(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeNullConst((Oid) w_1, -1, InvalidOid))); }
+SiftStatus sift_pg_f2agg_make_const(void **p_0, uint64 u_0, uint32 w_1, uint32 w_2, int32 s_0, int32 s_1, bool b_0, bool b_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeConst((Oid) w_1, s_0, (Oid) w_2, (int) s_1, (Datum) u_0, b_0, b_1))); }
+SiftStatus sift_pg_f2agg_make_func_expr(void **p_0, uint32 w_1, uint32 w_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeFuncExpr((Oid) w_1, (Oid) w_2, (List *) (*p_0), InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL))); }
+SiftStatus sift_pg_f2agg_make_relabel_type(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeRelabelType((Expr *) (*p_0), ((const RelabelType *) p_1)->resulttype, ((const RelabelType *) p_1)->resulttypmod, ((const RelabelType *) p_1)->resultcollid, ((const RelabelType *) p_1)->relabelformat))); }
+SiftStatus sift_pg_f2agg_table_open(void **p_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = table_open((Oid) w_1, (LOCKMODE) s_0))); }
+SiftStatus sift_pg_f2agg_index_open(void **p_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = index_open((Oid) w_1, (LOCKMODE) s_0))); }
+SiftStatus sift_pg_f2agg_relation_open(void **p_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = relation_open((Oid) w_1, (LOCKMODE) s_0))); }
+SiftStatus sift_pg_f2agg_try_relation_open(void **p_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = try_relation_open((Oid) w_1, (LOCKMODE) s_0))); }
+SiftStatus sift_pg_f2agg_try_index_open(void **p_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = try_index_open((Oid) w_1, (LOCKMODE) s_0))); }
+SiftStatus sift_pg_f2agg_try_index_open_nowait(void **p_0, uint32 w_1, int32 s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_try_index_open_nowait((Oid) w_1, (LOCKMODE) s_0, b_0))); }
+SiftStatus sift_pg_f2agg_table_close(void *p_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(table_close((Relation) p_0, (LOCKMODE) s_0)); }
+SiftStatus sift_pg_f2agg_index_close(void *p_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(index_close((Relation) p_0, (LOCKMODE) s_0)); }
+SiftStatus sift_pg_f2agg_relation_close(void *p_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(relation_close((Relation) p_0, (LOCKMODE) s_0)); }
+SiftStatus sift_pg_f2agg_try_index_open_nowait_20_9(void **p_0, uint32 w_1, int32 s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_try_index_open_nowait((Oid) w_1, (LOCKMODE) s_0, b_0))); }
+SiftStatus sift_pg_f2agg_relation_get_descr(void **p_0, void **p_1, void **p_2, void **p_3, uint64 *u_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4, double *f_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Relation	r = (Relation) (*p_0);
+		({ void * result_p0 = r; void * result_p1 = RelationGetDescr(r); void * result_p2 = RelationGetRelationName(r); void * result_p3 = r->rd_index ? r->rd_index->indkey.values : NULL; uint64 result_u0 = (*b_0) ? (uint64) RelationGetNumberOfBlocks(r) : 0; uint32 result_w0 = RelationGetRelid(r); uint32 result_w1 = r->rd_rel->relam; uint32 result_w2 = r->rd_index ? r->rd_index->indrelid : InvalidOid; uint32 result_w3 = r->rd_locator.spcOid; uint32 result_w4 = r->rd_locator.dbOid; uint32 result_w5 = r->rd_locator.relNumber; int32 result_s0 = RelationGetNumberOfAttributes(r); int32 result_s1 = (int32) r->rd_rel->relkind; int32 result_s2 = r->rd_index ? IndexRelationGetNumberOfKeyAttributes(r) : RelationGetNumberOfAttributes(r); double result_f0 = (double) r->rd_rel->reltuples; bool result_b0 = (*b_0); bool result_b1 = r->rd_index != NULL; bool result_b2 = r->rd_index && r->rd_index->indisvalid; bool result_b3 = r->rd_index && r->rd_index->indisready; bool result_b4 = RelationUsesLocalBuffers(r); (*b_0) = result_b0; (*b_1) = result_b1; (*b_2) = result_b2; (*b_3) = result_b3; (*b_4) = result_b4; (*f_0) = result_f0; (*p_0) = result_p0; (*p_1) = result_p1; (*p_2) = result_p2; (*p_3) = result_p3; (*s_0) = result_s0; (*s_1) = result_s1; (*s_2) = result_s2; (*u_0) = result_u0; (*w_0) = result_w0; (*w_1) = result_w1; (*w_2) = result_w2; (*w_3) = result_w3; (*w_4) = result_w4; (*w_5) = result_w5; (void) 0; });
+	);
+}
+SiftStatus sift_pg_f2agg_catalog(void **p_0, void **p_1, void **p_2, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Relation	r = (Relation) (*p_0);
+		{
+			const SiftPreaggIndexOptions *opts = (r->rd_index && r->rd_rel->relam == sift_catalog()->preagg_am) ? (const SiftPreaggIndexOptions *) r->rd_options : NULL;
+			const char *un = opts ? GET_STRING_RELOPTION(opts, unnest) : NULL;
+			List	   *ip = r->rd_index ? RelationGetIndexPredicate(r) : NIL;
+			({ void * result_p0 = r; void * result_p1 = ip; void * result_p2 = (void *) un; bool result_b0 = ip != NIL; bool result_b1 = opts && GET_STRING_RELOPTION(opts, list_lookup) != NULL; bool result_b2 = un && pg_strcasecmp(un, "none") != 0; (*b_0) = result_b0; (*b_1) = result_b1; (*b_2) = result_b2; (*p_0) = result_p0; (*p_1) = result_p1; (*p_2) = result_p2; (void) 0; });
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_relation_get_descr_21_2(void *p_0, int32 s_0, int32 *s_1, SiftErrBuf *err) {
+	Relation	r = (Relation) p_0;
+	{
+		(*s_1) = (!r->rd_index && s_0 <= RelationGetDescr(r)->natts) ? s_0 : -1;
+		for (int i = 0; r->rd_index && i < r->rd_index->indnatts; i++)
+			(*s_1) = r->rd_index->indkey.values[i] == s_0 ? i + 1 : (*s_1);
+	} return SIFT_STATUS_OK;
+}
+SiftStatus sift_pg_f2agg_rd_index(void *p_0, int32 s_0, int32 *s_1, SiftErrBuf *err) {
+	Relation	r = (Relation) p_0;
+	(void) ((*s_1) = r->rd_index ? r->rd_index->indkey.values[s_0 - 1] : s_0); return SIFT_STATUS_OK;
+}
+SiftStatus sift_pg_f2agg_get_rel_name(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = get_rel_name((Oid) w_1))); }
+SiftStatus sift_pg_f2agg_relid_relam(uint32 *w_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = sift_relid_relam((Oid) w_1))); }
+SiftStatus sift_pg_f2agg_oid_is_valid_21_6(void *p_0, void *p_1, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = p_0 ? (OidIsValid(get_namespace_oid((const char *) p_0, true)) ? get_relname_relid((const char *) p_1, get_namespace_oid((const char *) p_0, true)) : InvalidOid) : RelnameGetRelid((const char *) p_1))); }
+SiftStatus sift_pg_f2agg_get_atttype(uint32 *w_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = get_atttype((Oid) w_1, (AttrNumber) s_0))); }
+SiftStatus sift_pg_f2agg_pgstat_count_index_scan(void *p_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Relation	r = (Relation) p_0;
+		pgstat_count_index_scan(r);
+	);
+}
+SiftStatus sift_pg_f2agg_tuple_desc_attr(void **p_0, uint32 *w_0, int32 *s_0, int32 *s_1, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err) { (void) (({ uint32 result_w0 = TupleDescAttr((TupleDesc) (*p_0), (*s_0) - 1)->atttypid; int32 result_s0 = (*s_0); int32 result_s1 = TupleDescAttr((TupleDesc) (*p_0), (*s_0) - 1)->attlen; bool result_b0 = TupleDescAttr((TupleDesc) (*p_0), (*s_0) - 1)->attbyval; bool result_b1 = TupleDescAttr((TupleDesc) (*p_0), (*s_0) - 1)->attnotnull; bool result_b2 = TupleDescAttr((TupleDesc) (*p_0), (*s_0) - 1)->attisdropped; (*b_0) = result_b0; (*b_1) = result_b1; (*b_2) = result_b2; (*p_0) = 0; (*s_0) = result_s0; (*s_1) = result_s1; (*w_0) = result_w0; (void) 0; })); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_relation_get_index_list(void **p_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Relation	r = (Relation) (*p_0);
+		(void) ((*p_0) = RelationGetIndexList(r));
+	);
+}
+SiftStatus sift_pg_f2agg_f2_store_open(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, uint32 *w_0, int32 *s_0, int32 *s_1, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Relation	r = (Relation) (*p_0);
+		if ((*b_0))
+		{
+			SiftF2Store *st = sift_f2_store_open(r);
+			({ void * result_p0 = r; void * result_p1 = (void *) st->schema; void * result_p2 = (void *) st->att_first; void * result_p3 = st; void * result_p4 = (void *) sift_f2_path_key_leaves(st); uint32 result_w0 = st->schema->hash; int32 result_s0 = st->ncols; bool result_b0 = true; bool result_b1 = st->spec.time_cols[0] > 0; bool result_b2 = st->headerless; (*b_0) = result_b0; (*b_1) = result_b1; (*b_2) = result_b2; (*p_0) = result_p0; (*p_1) = result_p1; (*p_2) = result_p2; (*p_3) = result_p3; (*p_4) = result_p4; (*p_5) = 0; (*p_6) = 0; (*s_0) = result_s0; (*s_1) = 0; (*w_0) = result_w0; (void) 0; });
+		}
+		else {
+			const SiftColRel *cr = (*b_1) ? sift_col_rel_private(r, CurrentMemoryContext) : sift_col_rel(r);
+			const SiftF2Rel *fr = sift_f2_rel(r);
+			({ void * result_p0 = r; void * result_p1 = (void *) cr->schema; void * result_p2 = (void *) cr->first; void * result_p3 = (void *) fr; void * result_p4 = (void *) fr->key_leaf; void * result_p5 = (void *) fr->key_cols; void * result_p6 = (void *) cr; uint32 result_w0 = cr->schema->hash; int32 result_s0 = fr->ncols; int32 result_s1 = (int) fr->nkey; bool result_b0 = false; bool result_b1 = fr->spec.time_cols[0] > 0; bool result_b2 = cr->stale; (*b_0) = result_b0; (*b_1) = result_b1; (*b_2) = result_b2; (*p_0) = result_p0; (*p_1) = result_p1; (*p_2) = result_p2; (*p_3) = result_p3; (*p_4) = result_p4; (*p_5) = result_p5; (*p_6) = result_p6; (*s_0) = result_s0; (*s_1) = result_s1; (*w_0) = result_w0; (void) 0; });
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_f2_rel_has_embedded_preagg(void *p_0, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Relation	r = (Relation) p_0;
+		(void) ((*b_0) = sift_f2_rel_has_embedded_preagg(r));
+	);
+}
+SiftStatus sift_pg_f2agg_f2_store_attr_leaves(void *p_0, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_0) = sift_f2_store_attr_leaves((const SiftF2Store *) p_0, (AttrNumber) (*s_0)))); }
+SiftStatus sift_pg_f2agg_f2_store_open_22_3(void **p_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Relation	r = (Relation) (*p_0);
+		(void) ((*p_0) = sift_f2_store_open(r));
+	);
+}
+SiftStatus sift_pg_f2agg_catalog_23_0(uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, uint64 *u_4, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4, bool *b_5, SiftErrBuf *err) { SIFT_LEAF_TRY(({ uint64 result_u0 = SharedInvalidMessageCounter; uint64 result_u1 = (uint64) work_mem * 1024; uint64 result_u2 = (uint64) get_hash_memory_limit(); uint64 result_u3 = (uint64) MaxAllocSize; uint64 result_u4 = am_leaf_plan; uint32 result_w0 = GetCurrentCommandId(false); uint32 result_w1 = MyDatabaseId; uint32 result_w2 = sift_catalog()->preagg_am; uint32 result_w3 = sift_f2_granule_rows(); uint32 result_w4 = (uint32) sift_limit(point_values, SIFT_POINT_MAX_VALUES); uint32 result_w5 = (uint32) MyProcPid; int32 result_s0 = work_mem; bool result_b0 = sift_enable_scan; bool result_b1 = sift_agg_force; bool result_b2 = sift_agg_arms_noted(); bool result_b3 = IsolationIsSerializable(); bool result_b4 = RecoveryInProgress(); bool result_b5 = sift_agg_exact_float; (*b_0) = result_b0; (*b_1) = result_b1; (*b_2) = result_b2; (*b_3) = result_b3; (*b_4) = result_b4; (*b_5) = result_b5; (*s_0) = result_s0; (*u_0) = result_u0; (*u_1) = result_u1; (*u_2) = result_u2; (*u_3) = result_u3; (*u_4) = result_u4; (*w_0) = result_w0; (*w_1) = result_w1; (*w_2) = result_w2; (*w_3) = result_w3; (*w_4) = result_w4; (*w_5) = result_w5; (void) 0; })); }
+SiftStatus sift_pg_f2agg_catalog_23_1(uint32 *w_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(({ uint32 result_w0 = sift_catalog()->proj_am; bool result_b0 = zone_is_utc(session_timezone); bool result_b1 = IsolationUsesXactSnapshot(); (*b_0) = result_b0; (*b_1) = result_b1; (*w_0) = result_w0; (void) 0; })); }
+SiftStatus sift_pg_f2agg_leaf_a_phase_visit(int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(leaf_a_phase_visit(s_0)); }
+SiftStatus sift_pg_f2agg_sift_el_add(uint64 u_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_EL_ADD((SiftExecLateStatId) s_0, u_0)); }
+SiftStatus sift_pg_f2agg_sift_testing(int32 s_0, SiftErrBuf *err) {
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+#ifdef SIFT_TESTING
+		sift_exec_dict_stats.group_batches += (s_0 & 1) != 0, sift_exec_dict_stats.dist_batches += (s_0 & 2) != 0, sift_exec_dict_stats.shared_batches += (s_0 & 4) != 0;
+#endif
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+SiftStatus sift_pg_f2agg_stat_add(uint64 u_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_stat_add((SiftStat) s_0, (int64) u_0)); }
+SiftStatus sift_pg_f2agg_lengthof(uint64 u_0, int32 s_0, SiftErrBuf *err) {
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+#ifdef SIFT_TESTING
+		static uint64 *const rptrs[] = {&sift_preagg_read_stats.lookup_qual_hits, &sift_preagg_read_stats.lookup_qual_parses, &sift_preagg_read_stats.rollup_priced, &sift_preagg_read_stats.rollup_priced_pages, &sift_preagg_read_stats.cell_pass_evals, &sift_preagg_read_stats.fold_scratch_allocs, &sift_preagg_read_stats.worker_reduced_cells, &sift_preagg_read_stats.worker_reduced_groups, &sift_preagg_read_stats.cell_allocs, &sift_preagg_read_stats.payload_cache_hits, &sift_preagg_read_stats.shared_pass_hits, &sift_preagg_read_stats.shared_comp_hits, &sift_preagg_read_stats.shared_dim_hits, &sift_preagg_read_stats.shared_dist_hits, &sift_preagg_read_stats.source_traversals, &sift_preagg_read_stats.spine_probe_hits, &sift_preagg_read_stats.spine_probe_misses, &sift_preagg_read_stats.stored_opens};
+		if (s_0 >= 1 && s_0 <= (int) lengthof(rptrs))
+			*rptrs[s_0 - 1] += u_0;
+#endif
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+SiftStatus sift_pg_f2agg_sift_preagg_stat_add(uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_PREAGG_STAT_ADD(svec_dict32_batches, u_0)); }
+SiftStatus sift_pg_f2agg_phase_inputs(uint32 *w_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		const SiftPhaseInputs inputs = sift_phase_inputs();
+		(*w_0) = sift_resource_bound(SIFT_RESOURCE_agg_topn_f2_expand_frontier_tokens, &inputs).value;
+	);
+}
+SiftStatus sift_pg_f2agg_value(uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*w_0) = (uint32) SIFT_PHASE_agg_topn_f2_expand); }
+SiftStatus sift_pg_f2agg_pg_pp_note_stat_impl(int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_pg_pp_note_stat_impl(s_0)); }
+SiftStatus sift_pg_f2agg_pg_pp_note_stat_impl_24_7(int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_pg_pp_note_stat_impl(s_0)); }
+SiftStatus sift_pg_f2agg_check_for_interrupts(SiftErrBuf *err) { SIFT_LEAF_TRY(CHECK_FOR_INTERRUPTS()); }
+SiftStatus sift_pg_f2agg_float_overflow_error(SiftErrBuf *err) { SIFT_LEAF_TRY(float_overflow_error()); }
+SiftStatus sift_pg_f2agg_sift_fail_corrupt(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_FAIL_CORRUPT("%s", (const char *) p_0)); }
+SiftStatus sift_pg_f2agg_err_rethrow(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_err_rethrow((Relation) p_0, (const SiftErr *) p_1)); }
+SiftStatus sift_pg_f2agg_ereport(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("column \"%s\" holds a value the stored form cannot hold", (const char *) p_0), errhint("Run the statement with sift.enable_agg = off.")))); }
+SiftStatus sift_pg_f2agg_ereport_25_5(SiftErrBuf *err) { SIFT_LEAF_TRY(ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")))); }
+SiftStatus sift_pg_f2agg_sift_invariant(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_INVARIANT(false, "%s", (const char *) p_0)); }
+SiftStatus sift_pg_f2agg_get_base_type(uint32 *w_0, uint32 w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*w_0) = getBaseType(o0);
+	);
+}
+SiftStatus sift_pg_f2agg_get_element_type(uint32 *w_0, uint32 w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*w_0) = get_element_type(o0);
+	);
+}
+SiftStatus sift_pg_f2agg_get_array_type(uint32 *w_0, uint32 w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*w_0) = get_array_type(o0);
+	);
+}
+SiftStatus sift_pg_f2agg_get_typlenbyval(uint32 *w_1, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) (*w_1);
+
+		{
+			int16		tl = 0;
+			bool		bv = false;
+			char		al = 0;
+			get_typlenbyval(o0, &tl, &bv);
+			({ int32 result_s0 = tl; int32 result_s1 = (int32) al; bool result_b0 = bv; (*b_0) = result_b0; (*s_0) = result_s0; (*s_1) = result_s1; (*w_1) = 0; (void) 0; });
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_get_typlenbyvalalign(uint32 *w_1, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) (*w_1);
+
+		{
+			int16		tl = 0;
+			bool		bv = false;
+			char		al = 0;
+			get_typlenbyvalalign(o0, &tl, &bv, &al);
+			({ int32 result_s0 = tl; int32 result_s1 = (int32) al; bool result_b0 = bv; (*b_0) = result_b0; (*s_0) = result_s0; (*s_1) = result_s1; (*w_1) = 0; (void) 0; });
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_lookup_type_cache(void **p_0, void **p_1, uint32 *w_0, uint32 *w_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) (*w_1);
+
+		{
+			TypeCacheEntry *tc = lookup_type_cache(o0, (TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO | TYPECACHE_EQ_OPR));
+			({ void * result_p0 = &tc->eq_opr_finfo; void * result_p1 = &tc->hash_proc_finfo; uint32 result_w0 = tc->eq_opr; bool result_b0 = OidIsValid(tc->eq_opr_finfo.fn_oid) && OidIsValid(tc->hash_proc_finfo.fn_oid); (*b_0) = result_b0; (*p_0) = result_p0; (*p_1) = result_p1; (*w_0) = result_w0; (*w_1) = 0; (void) 0; });
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_lookup_type_cache_30_6(void **p_0, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) (*w_1);
+
+		{
+			TypeCacheEntry *tc = lookup_type_cache(o0, (TYPECACHE_CMP_PROC_FINFO | TYPECACHE_LT_OPR));
+			({ void * result_p0 = &tc->cmp_proc_finfo; uint32 result_w0 = tc->lt_opr; (*p_0) = result_p0; (*w_0) = result_w0; (*w_1) = 0; (void) 0; });
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_default_btree_opfamily(uint32 *w_0, uint32 w_1, bool b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*w_0) = (b_0 ? sift_default_btree_opfamily(o0) : lookup_type_cache(o0, TYPECACHE_BTREE_OPFAMILY)->btree_opf);
+	);
+}
+SiftStatus sift_pg_f2agg_get_commutator(uint32 *w_0, uint32 w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*w_0) = get_commutator(o0);
+	);
+}
+SiftStatus sift_pg_f2agg_get_opcode(uint32 *w_0, uint32 w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*w_0) = get_opcode(o0);
+	);
+}
+SiftStatus sift_pg_f2agg_agg_qual_private_strategy(uint32 *w_0, uint32 w_1, uint32 w_2, int32 *s_0, bool b_0, bool b_1, bool b_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+		Oid o1 = (Oid) w_2;
+		{
+			Oid			fam = (b_0) ? get_opclass_family(GetDefaultOpClass(o0, BTREE_AM_OID)) : o0;
+			int			st = 0;
+
+			st = (!b_2 && OidIsValid(fam)) ? get_op_opfamily_strategy(o1, fam) : 0, (*s_0) = (st == 0 && b_1 && OidIsValid(fam)) ? sift_agg_qual_private_strategy(o1, fam) : st, (*w_0) = fam;
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_agg_qual_private_strategy_30_11(uint32 *w_0, uint32 *w_1, uint32 w_2, int32 *s_0, bool *b_0, bool b_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) (*w_1);
+		Oid o1 = (Oid) w_2;
+		{
+			Oid			fam = get_opclass_family(GetDefaultOpClass(o0, BTREE_AM_OID));
+			int			st = 0;
+			Oid			lt = o0, rt = o0;
+			(*b_0) = op_in_opfamily(o1, fam) ? (get_op_opfamily_properties(o1, fam, false, &st, &lt, &rt), true) : b_1 ? ((st = sift_agg_qual_private_strategy(o1, fam)) != 0) : false, (*s_0) = st, (*w_0) = lt, (*w_1) = rt;
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_op_strategies(void **p_0, uint32 w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*p_0) = sift_op_strategies(o0);
+	);
+}
+SiftStatus sift_pg_f2agg_oid_is_valid_30_13(void *p_0, void *p_1, uint32 *w_0, uint32 w_1, int32 s_0, int32 *s_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		((*w_0) = p_1 ? ((const SiftF2Store *) p_1)->opfamily[s_0] : ((Relation) p_0)->rd_opfamily[s_0 - 1], (void) ((*s_1) = OidIsValid((Oid) (*w_0)) ? get_op_opfamily_strategy(o0, (Oid) (*w_0)) : 0));
+	);
+}
+SiftStatus sift_pg_f2agg_get_opcode_30_14(void *p_0, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*w_0) = ((Relation) p_0)->rd_opcintype[0], (void) ((*w_1) = get_opcode(get_opfamily_member(((Relation) p_0)->rd_opfamily[0], (Oid) (*w_0), (Oid) (*w_0), BTEqualStrategyNumber)))); }
+SiftStatus sift_pg_f2agg_get_opcode_30_15(uint32 *w_0, uint32 w_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			o0 = (Oid) w_1;
+
+		(*w_0) = get_opcode(o0);
+	);
+}
+SiftStatus sift_pg_f2agg_datum_get_size(uint64 *u_0, uint64 *u_1, int32 s_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = b_0 ? 0 : (uint64) datumGetSize((Datum) (*u_0), false, (int16) s_0) + MAXIMUM_ALIGNOF, (void) ((*u_0) = (uint64) datumCopy((Datum) (*u_0), b_0, (int16) s_0))); }
+SiftStatus sift_pg_f2agg_datum_image_eq(uint64 u_0, uint64 u_1, int32 s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = datum_image_eq((Datum) u_0, (Datum) u_1, (*b_0), (int16) s_0))); }
+SiftStatus sift_pg_f2agg_cstring_to_text(void *p_0, uint64 *u_0, int32 s_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) PointerGetDatum(b_0 ? cstring_to_text((const char *) p_0) : cstring_to_text_with_len((const char *) p_0, s_0)))); }
+SiftStatus sift_pg_f2agg_pg_detoast_datum_packed(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer((Datum) (*u_0)));
+
+		({ void * result_p0 = VARDATA_ANY(t); uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR(t); (*p_0) = result_p0; (*u_0) = 0; (*w_0) = result_w0; (void) 0; });
+	);
+}
+SiftStatus sift_pg_f2agg_agg_json_text_unambiguous(void **p_0, uint64 *u_0, uint32 *w_0, bool *b_0, bool *b_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		struct varlena *t = (struct varlena *) DatumGetTextPP((Datum) (*u_0));
+		char	   *cs = ((*b_0)) ? text_to_cstring((text *) t) : NULL;
+
+		({ void * result_p0 = cs ? (void *) cs : (void *) VARDATA_ANY(t); uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR(t); bool result_b0 = (*b_0); bool result_b1 = cs && sift_agg_json_text_unambiguous(cs); (*b_0) = result_b0; (*b_1) = result_b1; (*p_0) = result_p0; (*u_0) = 0; (*w_0) = result_w0; (void) 0; });
+	);
+}
+SiftStatus sift_pg_f2agg_datum_get_interval_p(int64 *i_0, uint64 *u_0, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
+	const Interval *iv = DatumGetIntervalP((Datum) (*u_0));
+
+	({ int64 result_i0 = iv->time; int32 result_s0 = iv->month; int32 result_s1 = iv->day; bool result_b0 = !INTERVAL_NOT_FINITE(iv); (*b_0) = result_b0; (*i_0) = result_i0; (*s_0) = result_s0; (*s_1) = result_s1; (*u_0) = 0; (void) 0; }); return SIFT_STATUS_OK;
+}
+SiftStatus sift_pg_f2agg_vardata_any(void **p_0, uint32 *w_0, SiftErrBuf *err) { (void) (({ void * result_p0 = (void *) VARDATA_ANY((const char *) (*p_0)); uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR((const char *) (*p_0)); (*p_0) = result_p0; (*w_0) = result_w0; (void) 0; })); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_datum_get_jsonb_p(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Jsonb	   *jb = DatumGetJsonbP((Datum) (*u_0));
+		({ void * result_p0 = jb; uint32 result_w0 = (uint32) VARSIZE(jb); (*p_0) = result_p0; (*u_0) = 0; (*w_0) = result_w0; (void) 0; });
+	);
+}
+SiftStatus sift_pg_f2agg_vardata_any_31_8(void **p_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({ void * result_p0 = (void *) VARDATA_ANY((const char *) (*p_0)); uint32 result_w0 = (uint32) VARSIZE_ANY_EXHDR((const char *) (*p_0)); (*p_0) = result_p0; (*w_0) = result_w0; (void) 0; }))); }
+SiftStatus sift_pg_f2agg_datum_get_array_type_p(void **p_0, void **p_1, uint64 u_0, uint32 *w_0, int32 *s_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		ArrayType  *ar = DatumGetArrayTypeP((Datum) u_0);
+		Oid			et = ARR_ELEMTYPE(ar);
+		int16		tl;
+		bool		bv;
+		char		al;
+		get_typlenbyvalalign(et, &tl, &bv, &al);
+		(deconstruct_array(ar, et, tl, bv, al, (Datum **) p_0, (bool **) p_1, s_0), (void) ((*w_0) = et));
+	);
+}
+SiftStatus sift_pg_f2agg_store_deconstruct_array(void **p_0, void **p_1, uint64 u_0, uint32 w_1, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_store_deconstruct_array(DatumGetArrayTypeP((Datum) u_0), (Oid) w_1, (Datum **) p_0, (bool **) p_1, s_0)); }
+SiftStatus sift_pg_f2agg_get_typlenbyvalalign_32_2(void *p_0, uint64 *u_0, uint32 w_1, int32 s_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			et = (Oid) w_1;
+		int16		tl;
+		bool		bv;
+		char		al;
+		get_typlenbyvalalign(et, &tl, &bv, &al);
+		(void) ((*u_0) = (uint64) PointerGetDatum(construct_array((Datum *) p_0, s_0, et, tl, bv, al)));
+	);
+}
+SiftStatus sift_pg_f2agg_array_get_nitems(uint64 u_0, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*s_0) = ArrayGetNItems(ARR_NDIM(DatumGetArrayTypeP((Datum) u_0)), ARR_DIMS(DatumGetArrayTypeP((Datum) u_0))), (void) ((*b_0) = array_contains_nulls(DatumGetArrayTypeP((Datum) u_0)))); }
+SiftStatus sift_pg_f2agg_array_create_iterator(void **p_0, uint64 u_0, uint32 w_1, int32 s_0, int32 s_1, bool b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		ArrayMetaState m = {.element_type = (Oid) w_1, .typlen = (int16) s_0, .typbyval = b_0, .typalign = (char) s_1};
+
+		(void) ((*p_0) = array_create_iterator(DatumGetArrayTypeP((Datum) u_0), 0, &m));
+	);
+}
+SiftStatus sift_pg_f2agg_array_iterate(void *p_0, uint64 *u_0, bool *b_0, bool *b_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Datum		d = 0;
+		((*b_0) = array_iterate((ArrayIterator) p_0, &d, b_1), (void) ((*u_0) = (uint64) d));
+	);
+}
+SiftStatus sift_pg_f2agg_store_deconstruct_array_32_6(void **p_0, void **p_1, uint64 u_0, uint32 w_1, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_store_deconstruct_array(DatumGetArrayTypeP((Datum) u_0), (Oid) w_1, (Datum **) p_0, (bool **) p_1, s_0)); }
+SiftStatus sift_pg_f2agg_datum_get_uint32(void *p_0, uint64 u_0, uint32 *w_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = DatumGetUInt32(FunctionCall1Coll((FmgrInfo *) p_0, OidIsValid((Oid) w_1) ? (Oid) w_1 : DEFAULT_COLLATION_OID, (Datum) u_0)))); }
+SiftStatus sift_pg_f2agg_datum_get_bool(void *p_0, uint64 u_0, uint64 u_1, uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = DatumGetBool(FunctionCall2Coll((FmgrInfo *) p_0, OidIsValid((Oid) w_1) ? (Oid) w_1 : DEFAULT_COLLATION_OID, (Datum) u_0, (Datum) u_1)))); }
+SiftStatus sift_pg_f2agg_datum_get_int32(void *p_0, uint64 u_0, uint64 u_1, uint32 w_1, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_0) = DatumGetInt32(FunctionCall2Coll((FmgrInfo *) p_0, OidIsValid((Oid) w_1) ? (Oid) w_1 : C_COLLATION_OID, (Datum) u_0, (Datum) u_1)))); }
+SiftStatus sift_pg_f2agg_cstring_to_text_with_len(void **p_0, uint64 *u_0, uint32 w_1, uint32 w_2, int32 s_0, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		FmgrInfo	fl;
+		text	   *arg_t = cstring_to_text_with_len((const char *) (*p_0), s_0);
+		LOCAL_FCINFO(fcinfo, 1);
+		Datum		res;
+		fmgr_info_cxt((Oid) w_1, &fl, CurrentMemoryContext);
+		InitFunctionCallInfoData(*fcinfo, &fl, 1, (Oid) w_2, NULL, NULL);
+		fcinfo->args[0].value = PointerGetDatum(arg_t), fcinfo->args[0].isnull = false, res = FunctionCallInvoke(fcinfo), pfree(arg_t), (*b_0) = fcinfo->isnull;
+		!fcinfo->isnull ? ((*p_0) = VARDATA_ANY(DatumGetTextPP(res)), (void) ((*u_0) = (uint64) VARSIZE_ANY_EXHDR(DatumGetTextPP(res)))) : (void) 0;
+	);
+}
+SiftStatus sift_pg_f2agg_direct_function_call1(uint64 *u_0, double f_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (DirectFunctionCall1(dtof, Float8GetDatum(f_0)))); }
+SiftStatus sift_pg_f2agg_f4_datum(uint64 *u_0, double f_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (sift_f4_datum(f_0))); }
+SiftStatus sift_pg_f2agg_direct_function_call1_33_4(uint64 *u_0, double f_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (DirectFunctionCall1(float8_numeric, Float8GetDatum(f_0)))); }
+SiftStatus sift_pg_f2agg_direct_function_call2(int64 i_1, uint64 *u_0, double f_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (DirectFunctionCall2(numeric_div, DirectFunctionCall1(float8_numeric, Float8GetDatum(f_0)), NumericGetDatum(int64_to_numeric(i_1))))); }
+SiftStatus sift_pg_f2agg_agg_scaled_numeric(int64 i_0, uint64 *u_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (sift_agg_scaled_numeric((SiftI128) {.lo = (*u_0), .hi = i_0}, s_1))); }
+SiftStatus sift_pg_f2agg_agg_scaled_numeric_33_4(int64 i_0, int64 i_1, uint64 *u_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric((SiftI128) {.lo = (*u_0), .hi = i_0}, s_1), NumericGetDatum(int64_to_numeric(i_1))))); }
+SiftStatus sift_pg_f2agg_direct_function_call1_33_4_2(int64 i_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) i_0)))); }
+SiftStatus sift_pg_f2agg_direct_function_call1_33_4_3(int64 i_0, int64 i_1, uint64 *u_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Interval	iv = {.time = i_1, .day = s_2, .month = s_1};
+
+		(*u_0) = (uint64) (DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_pl_interval, TimestampTzGetDatum(i_0), IntervalPGetDatum(&iv))));
+	);
+}
+SiftStatus sift_pg_f2agg_direct_function_call1_33_4_4(int64 i_0, int64 i_1, uint64 *u_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Interval	iv = {.time = i_1, .day = s_2, .month = s_1};
+
+		(*u_0) = (uint64) (DirectFunctionCall1(timestamp_date, DirectFunctionCall2(date_pl_interval, DateADTGetDatum((DateADT) i_0), IntervalPGetDatum(&iv))));
+	);
+}
+SiftStatus sift_pg_f2agg_direct_function_call2_33_4(int64 i_0, int64 i_1, uint64 *u_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Interval	iv = {.time = i_1, .day = s_2, .month = s_1};
+
+		(*u_0) = (uint64) (DirectFunctionCall2(timestamptz_pl_interval, TimestampTzGetDatum(i_0), IntervalPGetDatum(&iv)));
+	);
+}
+SiftStatus sift_pg_f2agg_direct_function_call2_33_4_2(int64 i_0, int64 i_1, uint64 *u_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Interval	iv = {.time = i_1, .day = s_2, .month = s_1};
+
+		(*u_0) = (uint64) (DirectFunctionCall2(timestamptz_pl_interval, DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) i_0)), IntervalPGetDatum(&iv)));
+	);
+}
+SiftStatus sift_pg_f2agg_direct_function_call1_33_4_5(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (DirectFunctionCall1(int4_numeric, Int32GetDatum(0)))); }
+SiftStatus sift_pg_f2agg_direct_function_call2_33_4_3(int64 i_0, int64 i_1, uint64 *u_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Interval	iv = {.time = i_1, .day = s_2, .month = s_1};
+
+		(*u_0) = (uint64) (DirectFunctionCall2(timestamp_pl_interval, TimestampGetDatum(i_0), IntervalPGetDatum(&iv)));
+	);
+}
+SiftStatus sift_pg_f2agg_date_to_tz(int64 *i_0, int32 *s_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		int			ovf = 0;
+		(*i_0) = sift_date_to_tz((DateADT) (*i_0), &ovf), (*s_0) = ovf;
+	);
+}
+SiftStatus sift_pg_f2agg_date_to_ts(int64 *i_0, int32 *s_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		int			ovf = 0;
+		(*i_0) = sift_date_to_ts((DateADT) (*i_0), &ovf), (*s_0) = ovf;
+	);
+}
+SiftStatus sift_pg_f2agg_ts_to_tz(int64 *i_0, int32 *s_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		int			ovf = 0;
+		(*i_0) = sift_ts_to_tz((*i_0), &ovf), (*s_0) = ovf;
+	);
+}
+SiftStatus sift_pg_f2agg_datum_get_date_adt(int64 *i_0, int32 *s_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		int			ovf = 0;
+		(*i_0) = (int64) DatumGetDateADT(DirectFunctionCall1(timestamptz_date, TimestampTzGetDatum((*i_0)))), (*s_0) = ovf;
+	);
+}
+SiftStatus sift_pg_f2agg_zone_open(int64 *i_0, int64 *i_1, int64 *i_2, int32 *s_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		{
+			ZoneOff    *z = zone_open(CurrentMemoryContext, session_timezone);
+			zone_cover(z, (*i_0) - 2 * USECS_PER_DAY, (*i_0) + 2 * USECS_PER_DAY);
+			({ int64 result_i0 = z->n > 1 ? z->from[1] : 0; int64 result_i1 = z->off[0]; int64 result_i2 = z->n > 1 ? z->off[1] : z->off[0]; int32 result_s0 = ((*i_0) >= z->reach || z->n > 2) ? -1 : z->n; (*i_0) = result_i0; (*i_1) = result_i1; (*i_2) = result_i2; (*s_0) = result_s0; (void) 0; });
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_agg_shift_ts_safe(int64 *i_0, int64 i_1, int64 *i_2, int32 *s_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		int			ovf = 0;
+		(*i_0) = (ovf = sift_agg_shift_ts_safe(i_1, (Interval) {.time = (*i_0), .day = s_1, .month = s_2}, i_2) ? 1 : 0, (*i_0)), (*s_0) = ovf;
+	);
+}
+SiftStatus sift_pg_f2agg_calendar_unit_name(int64 i_0, int32 s_0, int32 s_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		if (!zone_is_utc(session_timezone))
+		{
+			const Datum unit = CStringGetTextDatum(sift_calendar_unit_name(i_0));
+			(*b_0) = (DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) s_0))))) == (DateADT) s_0 && DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) s_1))))) == (DateADT) s_0), pfree(DatumGetPointer(unit));
+		}
+		else (void) ((*b_0) = true);
+	);
+}
+SiftStatus sift_pg_f2agg_datum_get_jsonb_p_33_7(void **p_0, uint32 *w_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = DatumGetJsonbP(DirectFunctionCall1(jsonb_in, CStringGetDatum(b_0 ? "{}" : "null"))), (void) ((*w_0) = (uint32) VARSIZE((Jsonb *) (*p_0)))); }
+SiftStatus sift_pg_f2agg_numeric_int8(void *p_0, void *p_1, int64 *i_0, uint32 w_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		JsonbValue	val;
+		bool		nerr = false;
+		(*b_0) = JB_ROOT_IS_OBJECT((Jsonb *) p_0) && getKeyJsonValueFromContainer(&((Jsonb *) p_0)->root, (const char *) p_1, w_1, &val) != NULL && val.type == jbvNumeric && DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(val.val.numeric))) == 0 && ((*i_0) = sift_numeric_int8(val.val.numeric, &nerr), !nerr);
+	);
+}
+SiftStatus sift_pg_f2agg_datum_get_bool_33_7(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = DatumGetBool(DirectFunctionCall2(jsonb_exists, JsonbPGetDatum((Jsonb *) p_0), PointerGetDatum(p_1))))); }
+SiftStatus sift_pg_f2agg_datum_get_bool_33_8(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = DatumGetBool(DirectFunctionCall2(jsonb_exists, JsonbPGetDatum((Jsonb *) p_0), PointerGetDatum(p_1))))); }
+SiftStatus sift_pg_f2agg_collation_deterministic(uint32 w_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			cid = (Oid) w_1;
+		(*b_0) = (cid == C_COLLATION_OID || sift_collation_deterministic(cid));
+	);
+}
+SiftStatus sift_pg_f2agg_collate_is_c(uint32 w_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			cid = (Oid) w_1;
+		(*b_0) = (cid == C_COLLATION_OID || sift_collate_is_c(cid));
+	);
+}
+SiftStatus sift_pg_f2agg_ctype_is_c(uint32 w_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			cid = (Oid) w_1;
+		(*b_0) = (cid == C_COLLATION_OID || sift_ctype_is_c(cid));
+	);
+}
+SiftStatus sift_pg_f2agg_collation_ascii_lower(uint32 w_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			cid = (Oid) w_1;
+		(*b_0) = sift_collation_ascii_lower(cid);
+	);
+}
+SiftStatus sift_pg_f2agg_str_tolower(void *p_0, void *p_1, uint32 w_1, uint32 w_2, uint32 w_3, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			cid = (Oid) w_1;
+		{
+			char	   *low = str_tolower((const char *) p_1, w_3, cid);
+			(*b_0) = strlen(low) >= w_2 && memmem(low, strlen(low), p_0, w_2) != NULL, pfree(low);
+		}
+	);
+}
+SiftStatus sift_pg_f2agg_text_bytes_equal(uint32 w_1, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		Oid			cid = (Oid) w_1;
+		(*b_0) = sift_text_bytes_equal(cid);
+	);
+}
+SiftStatus sift_pg_f2agg_is_orclause(void **p_0, bool *b_0, SiftErrBuf *err) {
+	const Node *n = (const Node *) (*p_0);
+	(void) ((void) ((*b_0) = is_orclause(n), (*p_0) = (*b_0) ? ((const BoolExpr *) n)->args : NULL)); return SIFT_STATUS_OK;
+}
+SiftStatus sift_pg_f2agg_is_orclause_40_1(void **p_0, bool *b_0, SiftErrBuf *err) {
+	const Node *n = (const Node *) (*p_0);
+	(void) ((void) ((*b_0) = is_orclause(n), (*p_0) = (*b_0) ? ((const BoolExpr *) n)->args : NULL)); return SIFT_STATUS_OK;
+}
+SiftStatus sift_pg_f2agg_leaf_a_strip_relabel(void **p_0, SiftErrBuf *err) {
+	const Node *n = (const Node *) (*p_0);
+	(void) ((void) ((*p_0) = (void *) leaf_a_strip_relabel(n))); return SIFT_STATUS_OK;
+}
+SiftStatus sift_pg_f2agg_expr_type(void *p_0, uint32 *w_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		const Node *n = (const Node *) p_0;
+		(void) ((void) ((*w_0) = exprType(n)));
+	);
+}
+SiftStatus sift_pg_f2agg_is_orclause_40_4(void **p_0, bool *b_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		const Node *n = (const Node *) (*p_0);
+		(void) ((void) ((*b_0) = is_orclause(n), (*p_0) = (*b_0) ? ((const BoolExpr *) n)->args : NULL));
+	);
+}
+SiftStatus sift_pg_f2agg_predicate_implied_by(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = predicate_implied_by((*b_0) ? list_make1(p_0) : (List *) p_0, (List *) p_1, false))); }
+SiftStatus sift_pg_f2agg_eval_const_expressions(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = b_0 ? eval_const_expressions(NULL, (Node *) make_ands_explicit((List *) (*p_0))) : (Node *) make_ands_implicit(canonicalize_qual((Expr *) eval_const_expressions(NULL, (Node *) make_ands_explicit((List *) (*p_0))), true)))); }
+SiftStatus sift_pg_f2agg_fix_opfuncids(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(fix_opfuncids((Node *) p_0)); }
+SiftStatus sift_pg_f2agg_equal_41_3(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = equal(p_0, p_1))); }
+SiftStatus sift_pg_f2agg_agg_node_quiet(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_node_quiet((Node *) p_0))); }
+SiftStatus sift_pg_f2agg_agg_node_may_raise(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_node_may_raise((Node *) p_0))); }
+SiftStatus sift_pg_f2agg_agg_node_has_exec_param(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_node_has_exec_param((Node *) p_0))); }
+SiftStatus sift_pg_f2agg_agg_node_alone(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_node_alone((Node *) p_0))); }
+SiftStatus sift_pg_f2agg_agg_cells_pgexpr_ok(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_cells_pgexpr_ok((const Node *) p_0))); }
+SiftStatus sift_pg_f2agg_contain_subplans(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = contain_subplans((Node *) p_0))); }
+SiftStatus sift_pg_f2agg_contain_volatile_functions(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = contain_volatile_functions((Node *) p_0))); }
+SiftStatus sift_pg_f2agg_agg_coll_det(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_coll_det((Oid) w_1))); }
+SiftStatus sift_pg_f2agg_contain_var_clause(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = contain_var_clause((Node *) p_0))); }
+SiftStatus sift_pg_f2agg_agg_date_in_range(void *p_0, int64 i_0, int64 i_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_date_in_range((Node *) p_0, i_0, i_1, false, NULL, NIL))); }
+SiftStatus sift_pg_f2agg_get_tle_by_resno(void **p_0, int32 s_0, bool b_0, SiftErrBuf *err) { (void) ((*p_0) = get_tle_by_resno((List *) (*p_0), s_0) ? (void *) (b_0 ? leaf_a_strip_relabel((const Node *) get_tle_by_resno((List *) (*p_0), s_0)->expr) : (const Node *) get_tle_by_resno((List *) (*p_0), s_0)->expr) : NULL); return SIFT_STATUS_OK; }
+SiftStatus sift_pg_f2agg_make_ands_implicit(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = make_ands_implicit(canonicalize_qual((Expr *) (*p_0), true)))); }
+SiftStatus sift_pg_f2agg_search_sys_cache3(uint32 w_1, int32 s_0, double *f_0, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(
+		AttStatsSlot slot;
+		double		days = 0.0;
+		HeapTuple	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum((Oid) w_1), Int16GetDatum(s_0), BoolGetDatum(false));
+		if (HeapTupleIsValid(tp))
+		{
+			if (get_attstatsslot(&slot, tp, STATISTIC_KIND_HISTOGRAM, InvalidOid, ATTSTATSSLOT_VALUES))
+				days = (slot.nvalues >= 2 && slot.valuetype == DATEOID) ? (double) DatumGetDateADT(slot.values[slot.nvalues - 1]) - (double) DatumGetDateADT(slot.values[0]) + 1.0 : (slot.nvalues >= 2 && (slot.valuetype == TIMESTAMPOID || slot.valuetype == TIMESTAMPTZOID)) ? floor((double) DatumGetTimestamp(slot.values[slot.nvalues - 1]) / (double) USECS_PER_DAY) - floor((double) DatumGetTimestamp(slot.values[0]) / (double) USECS_PER_DAY) + 1.0 : 0.0, free_attstatsslot(&slot);
+			ReleaseSysCache(tp);
+		}
+		(*f_0) = days;
+	);
+}
+SiftStatus sift_pg_f2agg_tuple_desc_attr_42_1(void *p_0, void *p_1, int32 s_0, bool *b_0, SiftErrBuf *err) {
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		if (TupleDescAttr(RelationGetDescr((Relation) p_0), s_0 - 1)->attnotnull)
+				{
+					Oid			hoid = RelationGetRelid((Relation) p_0);
+					HeapTuple	tup;
+#if PG_VERSION_NUM >= 180000
+					tup = findNotNullConstraintAttnum(hoid, (AttrNumber) s_0);
+					HeapTupleIsValid(tup) ? ((*b_0) = ((Form_pg_constraint) GETSTRUCT(tup))->convalidated && TransactionIdPrecedes(HeapTupleHeaderGetXmin(tup->t_data), ((Snapshot) p_1)->xmin), heap_freetuple(tup)) : (void) 0;
+#else
+					tup = SearchSysCache2(ATTNUM, ObjectIdGetDatum(hoid), Int16GetDatum(s_0));
+					(*b_0) = TransactionIdPrecedes(HeapTupleHeaderGetXmin(tup->t_data), ((Snapshot) p_1)->xmin), ReleaseSysCache(tup);
+#endif
+				}
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }

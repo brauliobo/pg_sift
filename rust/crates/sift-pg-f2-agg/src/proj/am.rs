@@ -1,7 +1,3 @@
-//! Rust port of `f2_agg_pg_f2as_store.c` (store schema/hydrate, `sift_f2_store_ops`
-//! vtable methods, `proj/plan_am.c`, `sift_preagg_probe_first_granule`) backed by
-//! `sift_f2as_pg_op` and the PostgreSQL leaves.
-
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

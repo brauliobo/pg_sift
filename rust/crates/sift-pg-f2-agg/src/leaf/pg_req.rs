@@ -1,5 +1,4 @@
-//! Shared `SiftF2AsPgReq` request struct, C leaf dispatch imports (`sift_f2as_pg_op`
-//! and the PostgreSQL leaves), pointer-offset helpers, and C->Rust callback router.
+mod scan_pg;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -9,11 +8,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub use sift_pg_f2_storage::host::SiftF2AsPgReq;
 
 unsafe extern "C" {
-    pub(crate) fn sift_f2as_pg_op(
-        op: u32,
-        r: *mut SiftF2AsPgReq,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_f2as_tuple_desc(r: *mut SiftF2AsPgReq, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_f2as_tuple_entry(r: *mut SiftF2AsPgReq, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_f2as_tuple_finalize(
@@ -263,7 +257,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) unsafe fn f2_op_err(op: u32, r: &mut SiftF2AsPgReq, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_f2as_pg_op(op, r, err) }
+    unsafe { scan_pg::invoke(op, r, err) }
 }
 
 pub(crate) use crate::leaf::pg_leaf::rd_off;

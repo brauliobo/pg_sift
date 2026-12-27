@@ -1,5 +1,3 @@
-//! Core PG leaf wrappers for `f2a_cube_ffi` backed by `sift_f2a_pg_op` / `sift_f2a_pg_query`.
-
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;

@@ -1,12 +1,12 @@
-//! Unified flat PG C-API leaf bridge for Format 2 aggregate execution (non-F2AS).
+mod custom_scan_pg;
+mod preaggregate_pg;
+mod primitives_pg;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-/// Shared C-ABI argument block matching `F2AggLeafArgs` in `src/host_pg/f2_agg_pg_leaf_{a,b,c}.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2AggLeafArgs {
     pub p: [*mut c_void; 10],
@@ -255,34 +255,21 @@ pub unsafe fn pg_bind_single_pred(
     (pi.s[0] == 1).then_some(pi)
 }
 
-unsafe extern "C" {
-    pub fn sift_f2agg_leaf_a(op: u32, a: *mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2agg_leaf_b(op: u32, a: *mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2agg_leaf_c(op: u32, a: *mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus;
-}
-
-/// Calls `sift_f2agg_leaf_a` with caller-provided `err` (or a scratch buffer when null).
 #[inline]
 pub unsafe fn call_a(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_f2agg_leaf_a` wraps all throwing PG calls in `SIFT_HOST_TRY`.
-    unsafe { sift_f2agg_leaf_a(op, a, err) }
+    unsafe { primitives_pg::invoke(op, a, err) }
 }
 
-/// Calls `sift_f2agg_leaf_b` with caller-provided `err` (or null).
 #[inline]
 pub unsafe fn call_b(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_f2agg_leaf_b` wraps all throwing PG calls in `SIFT_HOST_TRY`.
-    unsafe { sift_f2agg_leaf_b(op, a, err) }
+    unsafe { preaggregate_pg::invoke(op, a, err) }
 }
 
-/// Calls `sift_f2agg_leaf_c` with caller-provided `err` (or null).
 #[inline]
 pub unsafe fn call_c(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_f2agg_leaf_c` wraps all throwing PG calls in `SIFT_HOST_TRY`.
-    unsafe { sift_f2agg_leaf_c(op, a, err) }
+    unsafe { custom_scan_pg::invoke(op, a, err) }
 }
 
-// ---- Universal PG primitive opcodes (`sift_f2agg_leaf_a`) ----
 // 0..9: MemoryContext, Allocation, SiftMemTracker
 pub const A_MCXT_CREATE: u32 = 1; // w[0]: 0=allocset, 1=exact, 2=small, 3=cache_cx, 4=cache_cx_in
 pub const A_MEM_TRACKER: u32 = 3; // w[0]: 0=init, 1=end, 2=would_exceed, 3=alloc, 4=pressure, 5=used, 6=budget_bytes, 7=init_sub, 8=topk_new, 9=topk_end

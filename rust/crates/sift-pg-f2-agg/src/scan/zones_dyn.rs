@@ -1,7 +1,3 @@
-//! Rust port of `f2_agg_pg_f2as_qual.c` (`range_qual.c`, `zones_dyn.c`,
-//! `map_preagg_dim_cell.c`, `preagg_source_pred.c`, `preagg_pred_dpred.c`)
-//! backed by `sift_f2as_pg_op` and the PostgreSQL leaves.
-
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 

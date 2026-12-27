@@ -1,6 +1,3 @@
-//! Cube/entity/build PG leaf wrappers for `f2a_cube_ffi` backed by `sift_f2a_pg_op` / `sift_f2a_pg_query`
-//! and Rust-owned `RustScopeBuild` / `RustRefreshJob` / `RustPcwPools`.
-
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
