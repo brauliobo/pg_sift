@@ -250,7 +250,7 @@ pub(crate) unsafe fn group_sets_settle_rs(
                         if target == fine {
                             continue;
                         }
-                        host_result!(crate::c_host::sift_host_check_interrupts())?;
+                        host_result!(crate::c::sift_host_check_interrupts())?;
                         sets_fold_into_rs(g, fine, ht, target, limit)?;
                         if (*g).own_recs {
                             sets_fold_spill_rs(g, target)?;

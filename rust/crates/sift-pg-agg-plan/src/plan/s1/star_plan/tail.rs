@@ -4,7 +4,7 @@ use crate::plan::host::client::list_ptr;
 use crate::plan::host::inlines::{copy_string, pack, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 fn refuse_single(message: &str) -> Result<(), SiftError> {
     let reason = crate::plan::pb::pg_pstrdup(message)?;
@@ -26,7 +26,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     match sub {
         34 => {
             if i1 == 0 {
-                let sh = pg_leaf::alloc_zero(struct_size(SZ_SIFTAGGJOINSHAPE))?;
+                let sh = pg::alloc_zero(struct_size(SZ_SIFTAGGJOINSHAPE))?;
                 fd_set_batch(
                     sh,
                     [(FD_SIFTAGGJOINSHAPE_FACT, a0), (FD_SIFTAGGJOINSHAPE_ND, a1)],
@@ -75,7 +75,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         35 => {
             if i1 == 0 {
-                let gd = pg_leaf::alloc_zero(16 * struct_size(SZ_SIFTAGGGUARDDIM))?;
+                let gd = pg::alloc_zero(16 * struct_size(SZ_SIFTAGGGUARDDIM))?;
                 Ok(p2u(gd))
             } else if i1 == 1 {
                 let dm = u2p(a0 + a1 * struct_size(SZ_SIFTAGGGUARDDIM));
@@ -195,23 +195,22 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         43 => match i1 {
             0 => {
-                let ap = pg_leaf::copy_target(u2p(fd_get(u2p(a0), FD_PATH_PATHTARGET)))?;
+                let ap = pg::copy_target(u2p(fd_get(u2p(a0), FD_PATH_PATHTARGET)))?;
                 Ok(p2u(ap))
             }
             1 => {
-                let cp = pg_leaf::ast_copy(u2p(a1))?;
-                pg_leaf::add_column(u2p(a0), cp, 0)?;
+                let cp = pg::ast_copy(u2p(a1))?;
+                pg::add_column(u2p(a0), cp, 0)?;
                 Ok(crate::plan::host::client::list_length(
                     u2p(fd_get(u2p(a0), FD_PATHTARGET_EXPRS)).cast(),
                 ))
             }
             _ => {
-                pg_leaf::cost_target(u2p(a0), u2p(a2))?;
-                let ap = pg_leaf::project_path(u2p(a0), u2p(a1), u2p(a3), u2p(a2))?;
+                pg::cost_target(u2p(a0), u2p(a2))?;
+                let ap = pg::project_path(u2p(a0), u2p(a1), u2p(a3), u2p(a2))?;
                 let proj = ap;
                 let psafe = fd_get(u2p(a3), FD_PATH_PARALLEL_SAFE) != 0 && {
-                    let ps =
-                        pg_leaf::parallel_safe(u2p(a0), u2p(fd_get(u2p(a2), FD_PATHTARGET_EXPRS)))?;
+                    let ps = pg::parallel_safe(u2p(a0), u2p(fd_get(u2p(a2), FD_PATHTARGET_EXPRS)))?;
                     ps != 0
                 };
                 fd_set(proj, FD_PATH_PARALLEL_SAFE, u64::from(psafe));
@@ -284,10 +283,10 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     pgx = FD_SIFTAGGSPEC_PGEXPR,
                     jm = FD_SIFTAGGSPEC_JMEMBERS
                 );
-                let flt2 = pg_leaf::truncate(u2p(flt), nfl as i32 as i64)?;
+                let flt2 = pg::truncate(u2p(flt), nfl as i32 as i64)?;
                 invoke::call!(sift_freg_truncate, void_ptr_u32, freg, nfr)?;
-                let pgx2 = pg_leaf::truncate(u2p(pgx), npg as i32 as i64)?;
-                let jm2 = pg_leaf::truncate(u2p(jm), njm as i32 as i64)?;
+                let pgx2 = pg::truncate(u2p(pgx), npg as i32 as i64)?;
+                let jm2 = pg::truncate(u2p(jm), njm as i32 as i64)?;
                 fd_set_batch(
                     sp,
                     [
@@ -331,7 +330,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             let sgc = u2p(list_ptr(u2p(gc).cast(), i1));
             let tl = u2p(read::query_target_list(parse));
-            let ap = pg_leaf::sort_tle(sgc, tl)?;
+            let ap = pg::sort_tle(sgc, tl)?;
             Ok(if ap.is_null() {
                 0
             } else {

@@ -14,7 +14,7 @@ use crate::abi::pg_leaves::{
     c_try, get_equality_op_for_ordering_op, get_sortgroupclause_expr, lappend, list_concat_copy,
     list_len, list_nth_ptr, make_pathkeys_for_sortclauses, node_fields, node_tag, u64_p,
 };
-use crate::shared::plan_abi_unnest::CSiftAggInCol;
+use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::vexpr::host::sift_agg_col_order_ok;
 
 use crate::win::plan_node::*;

@@ -19,7 +19,7 @@ use sift_shm::RelFileLocator;
 
 use crate::common::pg_hash_combine;
 use crate::common::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
-use sift_pg_base::c_host::sift_host_hash_bytes;
+use sift_pg_base::c::sift_host_hash_bytes;
 
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
 
@@ -135,20 +135,25 @@ pub struct DirArg {
     pub mode: c_int,
 }
 
-pub use crate::pg_leaf::lock::{
-    esc_attach_shm as sift_r3_esc_attach_shm, esc_backend_cache_kb as sift_r3_esc_backend_cache_kb,
-    esc_dir_lock as sift_r3_esc_dir_lock, esc_dir_n_ptr as sift_r3_esc_dir_n_ptr,
-    esc_dir_overflow_inc_and_log as sift_r3_esc_dir_overflow_inc_and_log,
-    esc_max_locks_per_xact as sift_r3_esc_max_locks_per_xact,
-    esc_max_prepared as sift_r3_esc_max_prepared, esc_page_lock_try as sift_r3_esc_page_lock_try,
-    esc_page_unlock as sift_r3_esc_page_unlock,
-    esc_prepared_epoch_inc as sift_r3_esc_prepared_epoch_inc,
-    esc_prepared_epoch_read as sift_r3_esc_prepared_epoch_read, esc_rel_ids as sift_r3_esc_rel_ids,
-    esc_release_cb_try as sift_r3_esc_release_cb_try, esc_reset_txn_cx as sift_r3_esc_reset_txn_cx,
-    esc_temp_file_limit as sift_r3_esc_temp_file_limit,
-    esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax, esc_xact_wait_try as sift_r3_esc_xact_wait_try,
-    lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
-};
+pub use crate::leaf::lock::esc_attach_shm as sift_r3_esc_attach_shm;
+pub use crate::leaf::lock::esc_backend_cache_kb as sift_r3_esc_backend_cache_kb;
+pub use crate::leaf::lock::esc_dir_lock as sift_r3_esc_dir_lock;
+pub use crate::leaf::lock::esc_dir_n_ptr as sift_r3_esc_dir_n_ptr;
+pub use crate::leaf::lock::esc_dir_overflow_inc_and_log as sift_r3_esc_dir_overflow_inc_and_log;
+pub use crate::leaf::lock::esc_max_locks_per_xact as sift_r3_esc_max_locks_per_xact;
+pub use crate::leaf::lock::esc_max_prepared as sift_r3_esc_max_prepared;
+pub use crate::leaf::lock::esc_page_lock_try as sift_r3_esc_page_lock_try;
+pub use crate::leaf::lock::esc_page_unlock as sift_r3_esc_page_unlock;
+pub use crate::leaf::lock::esc_prepared_epoch_inc as sift_r3_esc_prepared_epoch_inc;
+pub use crate::leaf::lock::esc_prepared_epoch_read as sift_r3_esc_prepared_epoch_read;
+pub use crate::leaf::lock::esc_rel_ids as sift_r3_esc_rel_ids;
+pub use crate::leaf::lock::esc_release_cb_try as sift_r3_esc_release_cb_try;
+pub use crate::leaf::lock::esc_reset_txn_cx as sift_r3_esc_reset_txn_cx;
+pub use crate::leaf::lock::esc_temp_file_limit as sift_r3_esc_temp_file_limit;
+pub use crate::leaf::lock::esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax;
+pub use crate::leaf::lock::esc_xact_wait_try as sift_r3_esc_xact_wait_try;
+pub use crate::leaf::lock::lock_2pc_present as sift_lock_2pc_present;
+pub use crate::leaf::lock::sift_rowlock_txn_cx;
 
 unsafe extern "C" {
     pub fn GetCurrentTransactionNestLevel() -> c_int;

@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::group_ops::{
+use sift_agg_vexpr::group::{
     Acc, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index,
     classify_acc_op, is_ext_call, is_gen_kind,
 };
@@ -287,7 +287,7 @@ unsafe fn cells_merge_chunk(
             enum FastMerge {
                 Count,
                 CountDistinct,
-                Acc(sift_agg_vexpr::group_ops::AccOp, u8),
+                Acc(sift_agg_vexpr::group::AccOp, u8),
                 Fallback,
             }
             let fast = match call.kind {

@@ -11,7 +11,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     EmOutC, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
     SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_PAR_SHARD_L1_OFF64, SIFT_PAR_SHARD_MAGIC,

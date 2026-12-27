@@ -1,4 +1,4 @@
-//! `SiftFfiFrame` (`src/host_pg/ffi_pg.h`): raise a failed Rust status as a PostgreSQL error.
+//! `SiftFfiFrame` (`host_pg/ffi_pg.h`): raise a failed Rust status as a PostgreSQL error.
 
 use core::ffi::c_void;
 use core::ptr;
@@ -7,7 +7,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::externs::sift_pg_raise_status;
 
-/// C-ABI mirror of `SiftFfiFrame` in `src/host_pg/ffi_pg.h` (32 bytes).
+/// C-ABI mirror of `SiftFfiFrame` in `host_pg/ffi_pg.h` (32 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftFfiFrame {

@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
-use sift_maint::tomb_ops::SIFT_TOMB_CAP;
+use sift_maint::tomb::SIFT_TOMB_CAP;
 
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 
@@ -24,7 +24,8 @@ use crate::root::tomblog::{
     xid_precedes,
 };
 use crate::track::{INVALID_OID, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
-use sift_maint::tomb_ops::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
+use sift_maint::tomb::SIFT_TOMB_DVEC;
+use sift_maint::tomb::SIFT_TOMB_DVEC_BODY;
 
 pub(super) struct VacDropCtx {
     pub frozen: u32,

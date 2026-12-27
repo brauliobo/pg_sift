@@ -19,12 +19,23 @@ use crate::f2::scope::common::{Datum, Oid};
 use crate::shared::CScopeSpec;
 
 use super::abi::{CPgInterval, SIFT_SCOPE_KEY_REL_MAX_KEYS, key_rel_group_at};
-use super::core_bridge::{scope_key_code, sort_dedup_key_idx};
-use super::pg_leaf::{
-    child_next, datum_copy, deconstruct_array_raw, eq2_coll, eval_expr, f2s_pg_datum_op,
-    f2s_pg_mcxt_switch, f2s_pg_tz_op, hash1_coll, list_len, list_nth, pg_alloc, slot_col, type_ops,
-    tz_is_utc,
-};
+use crate::scope::exec::run::core::scope_key_code;
+use crate::scope::exec::run::core::sort_dedup_key_idx;
+use crate::scope::exec::run::pg::child_next;
+use crate::scope::exec::run::pg::datum_copy;
+use crate::scope::exec::run::pg::deconstruct_array_raw;
+use crate::scope::exec::run::pg::eq2_coll;
+use crate::scope::exec::run::pg::eval_expr;
+use crate::scope::exec::run::pg::f2s_pg_datum_op;
+use crate::scope::exec::run::pg::f2s_pg_mcxt_switch;
+use crate::scope::exec::run::pg::f2s_pg_tz_op;
+use crate::scope::exec::run::pg::hash1_coll;
+use crate::scope::exec::run::pg::list_len;
+use crate::scope::exec::run::pg::list_nth;
+use crate::scope::exec::run::pg::pg_alloc;
+use crate::scope::exec::run::pg::slot_col;
+use crate::scope::exec::run::pg::type_ops;
+use crate::scope::exec::run::pg::tz_is_utc;
 
 use crate::abi::consts::{DT_NOBEGIN, DT_NOEND, END_TIMESTAMP, MIN_TIMESTAMP};
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND};

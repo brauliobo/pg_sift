@@ -15,14 +15,20 @@ use crate::SiftTermFreq;
 use crate::guard::opt_slice;
 use crate::index_access::facet::FacetRlsState;
 pub(crate) use crate::index_access::facet_reduce::{FacetBufferState, FacetReduceState};
-use crate::index_access::host_build::{
-    Bm25aHybridBatch, bm25a_facet_f2_fetch_tag_try, bm25a_facet_f2_find_store_try,
-    bm25a_facet_stat_inc,
-};
-use crate::index_access::host_system::{
-    bm25a_analyze_doc_try, bm25a_format_version, bm25a_index_close, bm25a_limit, bm25a_mcxt_delete,
-    bm25a_mcxt_reset, bm25a_pfree, bm25a_phase_visit, bm25a_text_slice, bm25a_work_mem_kb,
-};
+use crate::index_access::host::build::Bm25aHybridBatch;
+use crate::index_access::host::build::bm25a_facet_f2_fetch_tag_try;
+use crate::index_access::host::build::bm25a_facet_f2_find_store_try;
+use crate::index_access::host::build::bm25a_facet_stat_inc;
+use crate::index_access::host::system::bm25a_analyze_doc_try;
+use crate::index_access::host::system::bm25a_format_version;
+use crate::index_access::host::system::bm25a_index_close;
+use crate::index_access::host::system::bm25a_limit;
+use crate::index_access::host::system::bm25a_mcxt_delete;
+use crate::index_access::host::system::bm25a_mcxt_reset;
+use crate::index_access::host::system::bm25a_pfree;
+use crate::index_access::host::system::bm25a_phase_visit;
+use crate::index_access::host::system::bm25a_text_slice;
+use crate::index_access::host::system::bm25a_work_mem_kb;
 use crate::index_access::{block_sb, with_mcxt};
 
 use crate::consts::LIMIT_FACET_CHUNK_SBS;

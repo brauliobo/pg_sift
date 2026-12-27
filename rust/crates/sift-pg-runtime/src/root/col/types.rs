@@ -27,7 +27,7 @@ use sift_abi::pg::VARHDRSZ;
 
 use sift_abi::HostMemCtx;
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 
 use crate::root::col::abi::{
     PgInterval, SIFT_COL_ARR_NOIMAGE, SIFT_COL_ARRLEN_LANES, SIFT_COL_MAX_LANES,
@@ -94,7 +94,7 @@ enum NumericForm {
     Image,
 }
 
-use crate::col::types_host::{
+use crate::col::types::{
     sift_flip7_types_att_info, sift_flip7_types_classify_extra, sift_flip7_types_datum_to_values,
     sift_flip7_types_desc_att_base_oid, sift_flip7_types_desc_att_name,
     sift_flip7_types_format_type, sift_flip7_types_interval_to_lanes, sift_flip7_types_is_array,

@@ -26,8 +26,8 @@ use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED};
 use sift_f2_derived::record::{SIFT_DERIVED_PART_ID, apply_conn_stamp_cert, is_synthetic_gen};
-use sift_f2_part::lookup_cache::PlanPayloadCache;
-use sift_f2_part::lookup_decl::lookup_impact_label;
+use sift_f2_part::lookup::cache::PlanPayloadCache;
+use sift_f2_part::lookup::decl::lookup_impact_label;
 
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::structs::CSiftPart;

@@ -319,7 +319,7 @@ pub struct CAdmitLedger {
     pub admit_denials: AtomicU64,
 }
 
-/// C-ABI argument carrier matching `SiftApArgs` in `src/host_pg/agg_plan_pg.h`
+/// C-ABI argument carrier matching `SiftApArgs` in `host_pg/agg_plan_pg.h`
 /// (and layout-identical to `SiftPbLeafArgs`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

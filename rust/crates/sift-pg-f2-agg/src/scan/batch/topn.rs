@@ -31,10 +31,15 @@ use super::topn_scan::{
     top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb,
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan_host::{
-    mcxt_allocated, mcxt_switch, pg_estate_info, set_inv_err, sift_f2agg_mcxt_create,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op, sift_pg_topn_phase_and_cap,
-};
+use crate::scan::fill::pg_scan::mcxt_allocated;
+use crate::scan::fill::pg_scan::mcxt_switch;
+use crate::scan::fill::pg_scan::pg_estate_info;
+use crate::scan::fill::pg_scan::set_inv_err;
+use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
+use crate::scan::fill::pg_scan::sift_pg_topn_op;
+use crate::scan::fill::pg_scan::sift_pg_topn_phase_and_cap;
 use crate::source::store_prune::sift_store_gen_skipped;
 use crate::source::table_arms::{
     sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,

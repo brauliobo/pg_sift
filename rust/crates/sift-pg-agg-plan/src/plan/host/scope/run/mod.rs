@@ -1,0 +1,622 @@
+//! Extended Rust handlers for slimmed `agg_plan_pg_bridge.c` ops (`301, 303, 304, 305, 306`).
+
+pub use crate::hooks::sift_scope_legs_find;
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg;
+#[cfg(feature = "host-pg")]
+pub mod params_and_results;
+#[cfg(feature = "host-pg")]
+pub mod tail;
+
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+
+use sift_host::SiftError;
+
+use crate::plan::host::client::{
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, read, struct_size,
+};
+use crate::plan::host::fields::*;
+use crate::plan::host::scope::p2u;
+use crate::plan::host::scope::u2p;
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct RelRead {
+    oid: u32,
+    scannable: bool,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct CteKey {
+    owner: *const c_void,
+    cte: *const c_void,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct CteName {
+    owner: *const c_void,
+    name: [u8; 64],
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct NamedCte {
+    key: CteName,
+    cte: *const c_void,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct CteCopies {
+    read: *mut c_void,
+    copies: c_int,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SpecsMemoSlot {
+    cx: *mut c_void,
+    used: u64,
+    index: u32,
+    text: *mut c_void,
+    specs: *mut c_void,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftScopeLeg {
+    rel: u32,
+    member: i16,
+    key: i16,
+    btree: u32,
+    pred: *mut c_void,
+    via_rel: u32,
+    via_join: i16,
+    via_member: i16,
+    via_btree: u32,
+    via_pred: *mut c_void,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct LegsMemoSlot {
+    cx: *mut c_void,
+    used: u64,
+    index: u32,
+    scope: c_int,
+    gen_id: u64,
+    n: c_int,
+    legs: [SiftScopeLeg; 2],
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftAggResolver {
+    column: *mut c_void,
+    ctx: *mut c_void,
+    arith_ok: bool,
+    elem_relid: u32,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftAggLeaves {
+    schema: *const c_void,
+    first: *const c_void,
+    nleaves: *const c_void,
+    json: *const c_void,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftAggPgItemHdr {
+    expr: *mut c_void,
+    restype: u32,
+    nin: c_int,
+}
+
+use crate::hooks::cache_prog_sift_cache_adopt_in as sift_cache_adopt_in;
+use crate::hooks::cache_prog_sift_cache_commit as sift_cache_commit;
+use crate::hooks::cache_prog_sift_cache_room as sift_cache_room;
+use crate::hooks::cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes;
+use crate::hooks::cachebudget_evict_sift_cache_tick as sift_cache_tick;
+use crate::hooks::cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context;
+use crate::hooks::sift_api_check_desc;
+use crate::hooks::sift_cache_adopt;
+use crate::hooks::sift_cache_create_context_in;
+use crate::hooks::sift_col_numeric_key_fits;
+use crate::hooks::sift_store_ops_require;
+use crate::hooks::sift_store_table_col_exact;
+use crate::ile::host_spec::sift_agg_spec_of_source;
+use crate::ile::host_spec::sift_agg_spec_renames;
+use crate::plan::expr::coalesce::sift_agg_derive_vec_typed;
+use crate::plan::expr::lower::sift_agg_vec_type;
+use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
+use crate::plan::order::osa::sift_agg_osa_shippable;
+use crate::plan::pb::exports::sift_agg_agg_kind;
+use crate::plan::pb::exports::sift_agg_group_exprs_of;
+use crate::plan::qual::exports::sift_agg_rel_leaves;
+use crate::plan::qual::granule_bounds::sift_agg_param_value;
+use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
+use crate::plan::rewrites::partition::sift_agg_table_attnos;
+use crate::plan::s1::exports::sift_agg_pgexpr_derive_of;
+use crate::plan::s1::exports::sift_agg_pgexpr_item;
+use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_compile;
+use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
+use crate::plan::unnest::plan::sift_agg_unnest_match_type;
+
+use crate::hooks::sift_col_rel;
+use sift_pg_agg_abi::externs::InitMaterializedSRF;
+use sift_pg_agg_abi::externs::MemoryContextMemAllocated;
+use sift_pg_agg_abi::externs::cstring_to_text_with_len;
+use sift_pg_agg_abi::externs::get_attname;
+use sift_pg_agg_abi::externs::get_func_name;
+use sift_pg_agg_abi::externs::get_func_namespace;
+use sift_pg_agg_abi::externs::sift_rs_own;
+
+use crate::pg::externs::get_opclass_family;
+use sift_pg_agg_abi::externs::GetDefaultOpClass;
+use sift_pg_agg_abi::externs::tuplestore_putvalues;
+
+use sift_pg_agg_abi::externs::func_parallel;
+
+unsafe extern "C" {
+    pub fn hash_search(
+        htab: *mut c_void,
+        key: *const c_void,
+        action: c_int,
+        found: *mut bool,
+    ) -> *mut c_void;
+    pub fn sift_cte_scan_memo_table(
+        name: *const core::ffi::c_char,
+        ksz: usize,
+        esz: usize,
+    ) -> *mut c_void;
+    pub fn func_volatile(oid: u32) -> core::ffi::c_char;
+}
+
+#[inline]
+pub fn att_align_nom(len: usize, align: u8) -> usize {
+    let a = match align {
+        b'd' => 8,
+        b'i' => 4,
+        b's' => 2,
+        _ => 1,
+    };
+    (len + a - 1) & !(a - 1)
+}
+
+#[inline]
+pub fn varlena_len(ptr: *const u8) -> usize {
+    // SAFETY: valid PG varlena datum pointer (VARSIZE_ANY).
+    unsafe {
+        let b0 = *ptr;
+        if (b0 & 1) != 0 {
+            if b0 == 1 {
+                // VARTAG_EXTERNAL (18 bytes) or VARTAG_INDIRECT / EXPANDED
+                let tag = *ptr.add(1);
+                let sz = match tag {
+                    18 => 16,
+                    1 => 8,
+                    _ => 16,
+                };
+                2 + sz
+            } else {
+                (b0 >> 1) as usize
+            }
+        } else {
+            (u32::from_ne_bytes([*ptr, *ptr.add(1), *ptr.add(2), *ptr.add(3)]) >> 2) as usize
+        }
+    }
+}
+
+pub fn cstr_to_text(p: *mut c_void) -> Result<u64, SiftError> {
+    if p.is_null() {
+        return Ok(0);
+    }
+    let len = unsafe { CStr::from_ptr(p.cast()) }.to_bytes().len() as u64;
+    invoke::call!(cstring_to_text_with_len, ptr_ptr_int, p2u(p), len)
+}
+
+pub fn is_polymorphic(ty: u32) -> bool {
+    matches!(
+        ty,
+        2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538
+    )
+}
+
+pub fn memo_publish(sl: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError> {
+    let settings = crate::plan::host::snapshot::planner_settings();
+    let top_tx = settings.transaction_context;
+    let lim = invoke::call!(sift_cache_limit_bytes, u64)?;
+    let alloc = if lim != 0 {
+        invoke::call!(MemoryContextMemAllocated, u64_ptr_bool, p2u(cx), 1)?
+    } else {
+        0
+    };
+    if lim == 0 || invoke::call!(sift_cache_room, bool_u64, alloc)? == 0 {
+        invoke::call!(sift_cache_adopt_in, void_ptr_ptr, p2u(cx), p2u(top_tx))?;
+        let prev = fd_get(sl, FD_SIFTSCOPEMEMOSLOT_CX);
+        if prev != 0 {
+            invoke::call!(sift_cache_delete_context, void_ptr, prev)?;
+        }
+        fd_set(sl, FD_SIFTSCOPEMEMOSLOT_CX, 0);
+        return Ok(false);
+    }
+    invoke::call!(sift_cache_adopt, void_ptr, p2u(cx))?;
+    let prev = fd_get(sl, FD_SIFTSCOPEMEMOSLOT_CX);
+    if prev != 0 {
+        invoke::call!(sift_cache_delete_context, void_ptr, prev)?;
+    }
+    let tick = invoke::call!(sift_cache_tick, u64)?;
+    fd_set_batch(
+        sl,
+        [
+            (FD_SIFTSCOPEMEMOSLOT_CX, p2u(cx)),
+            (FD_SIFTSCOPEMEMOSLOT_USED, tick),
+            (FD_SIFTSCOPEMEMOSLOT_USED, tick),
+            (FD_SIFTSCOPEMEMOSLOT_USED, tick),
+        ],
+    );
+    if invoke::call!(sift_cache_commit, bool)? == 0 {
+        invoke::call!(sift_cache_adopt_in, void_ptr_ptr, p2u(cx), p2u(top_tx))?;
+        fd_set(sl, FD_SIFTSCOPEMEMOSLOT_CX, 0);
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+pub fn copy_cte_name(owner: *const c_void, s: *const c_void) -> CteName {
+    let mut k = CteName {
+        owner,
+        name: [0; 64],
+    };
+    if !s.is_null() {
+        let bytes = unsafe { CStr::from_ptr(s.cast()) }.to_bytes();
+        let n = bytes.len().min(63);
+        k.name[..n].copy_from_slice(&bytes[..n]);
+    }
+    k
+}
+
+pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+    if a.u[0] != 0 {
+        return Ok(false);
+    }
+    {
+        let p = a.p[0];
+        let fds: [u16; 28] = [
+            FD_AGGPLAN_ROOT,
+            FD_AGGPLAN_REL,
+            FD_AGGPLAN_PG_INPUT,
+            FD_AGGPLAN_OUT,
+            FD_AGGPLAN_INDEX,
+            FD_AGGPLAN_WHY_AT,
+            FD_AGGPLAN_XSEED,
+            FD_AGGPLAN_DIM_RELS,
+            FD_AGGPLAN_ELEM_REL,
+            FD_AGGPLAN_SERIES_REL,
+            FD_AGGPLAN_SUB_QUAL,
+            FD_AGGPLAN_KEY_QUALS,
+            FD_AGGPLAN_TESTS,
+            FD_AGGPLAN_TEST_DIMS,
+            FD_AGGPLAN_ELEM_MAP,
+            FD_AGGPLAN_LEAVES,
+            FD_AGGPLAN_SPEC,
+            FD_AGGPLAN_RELID,
+            FD_AGGPLAN_WHY,
+            FD_AGGPLAN_SCH_NATTS,
+            FD_AGGPLAN_ELEM_ORD_ATTNO,
+            FD_AGGPLAN_ELEM_STREAM,
+            FD_AGGPLAN_PAIR_DOC,
+            FD_AGGPLAN_IS_TABLE,
+            FD_AGGPLAN_BATCH_OK,
+            FD_AGGPLAN_CHECK_PATH_AVG,
+            FD_AGGPLAN_HEAP_ROWS,
+            FD_AGGPLAN_IN_FILTER_CASE,
+        ];
+        let dst = a.p[1].cast::<*mut c_void>();
+        for (i, &id) in fds.iter().enumerate() {
+            unsafe { *dst.add(i) = fd_addr(p, id) };
+        }
+        let ops = u2p(fd_get(p, FD_AGGPLAN_OPS));
+        let features = inspect::features(ops);
+        let jf = features.json;
+        let jb = if !ops.is_null() {
+            fd_get(ops, FD_SIFTSTOREOPS_JSONB)
+        } else {
+            0
+        };
+        let zn = if !ops.is_null() {
+            fd_get(ops, FD_SIFTSTOREOPS_ZONE)
+        } else {
+            0
+        };
+        a.u[0] = u64::from(!ops.is_null())
+            | (u64::from(jb != 0) << 1)
+            | (((jf >> 10) & 1) << 2)
+            | (((jf >> 5) & 1) << 3)
+            | ((jf & 1) << 4)
+            | (((jf >> 3) & 1) << 5)
+            | (((jf >> 11) & 1) << 6)
+            | (((jf >> 12) & 1) << 7)
+            | (u64::from(zn != 0 && ((jf >> 13) & 1) != 0) << 8);
+        Ok(true)
+    }
+}
+pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+    match a.u[0] {
+        54 => {
+            a.u[0] = u64::from(matches!(a.u[1], 6 | 7 | 10 | 11));
+            Ok(true)
+        }
+        155 => {
+            let [ops, rid, it] = fd_batch(
+                a.p[0],
+                [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
+            );
+            a.u[0] = if ops != 0 {
+                invoke::bool_u32_bool_int_int(
+                    u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_LEAF_HOLDS)),
+                    rid,
+                    it,
+                    a.i[0] as u64,
+                    a.u[1],
+                )?
+            } else {
+                0
+            };
+            Ok(true)
+        }
+        156 => {
+            let [ops, rid, it] = fd_batch(
+                a.p[0],
+                [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
+            );
+            let jb = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB));
+            a.u[0] = invoke::bool_u32_bool_int_ptr(
+                u2p(fd_get(jb, FD_SIFTJSONBOPS_PATH_DECLARED)),
+                rid,
+                it,
+                a.i[0] as u64,
+                p2u(a.p[1]),
+            )?;
+            Ok(true)
+        }
+        158 => {
+            let ops = fd_get(a.p[0], FD_AGGPLAN_OPS);
+            a.u[0] = if ops != 0 {
+                invoke::bool_u32_bool_ptr(
+                    u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA)),
+                    a.u[1],
+                    u64::from(a.u[2] != 0),
+                    p2u(fd_addr(a.p[0], FD_AGGPLAN_SCH)),
+                )?
+            } else {
+                0
+            };
+            Ok(true)
+        }
+        160 => {
+            a.u[0] = fd_get(a.p[0], FD_ATTRMAP_ATTNUMS);
+            Ok(true)
+        }
+        161 => {
+            let [rt, rl] = fd_batch(a.p[0], [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
+            let ra = pg::planner_rte(u2p(rt), read::relopt_relid(rl))?;
+            let rid = fd_get(ra, FD_RANGETBLENTRY_RELID);
+            let an = u2p(invoke::call!(
+                get_attname,
+                ptr_u32_i16_bool,
+                rid,
+                a.i[0] as u64,
+                0
+            )?);
+            let s = unsafe { CStr::from_ptr(an.cast()) }.to_str().unwrap_or("");
+            let msg = format!("the index does not hold the column \"{s}\"\0");
+            a.u[0] = p2u(pg::duplicate(msg.as_ptr().cast_mut().cast())?);
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+    match a.u[0] {
+        5 => {
+            let rid = a.u[1] as u32;
+            let mut ex = false;
+            let rels = fd_get(a.p[0], FD_SCANMEMO_RELS);
+            let rd = u2p(invoke::call!(
+                hash_search,
+                ptr_ptr_ptr_int_ptr,
+                rels,
+                p2u(&raw const rid),
+                1,
+                p2u(&raw mut ex)
+            )?)
+            .cast::<RelRead>();
+            if ex {
+                a.u[0] = u64::from(unsafe { (*rd).scannable });
+            } else {
+                let sc = crate::ile::keys_src::rel_scannable_impl(rid)?;
+                unsafe { (*rd).scannable = sc };
+                a.u[0] = u64::from(sc);
+            }
+            Ok(true)
+        }
+        6 if a.u[1] == 1 || a.u[1] == 3 => {
+            let [ctes, names] = fd_batch(a.p[0], [FD_SCANMEMO_CTES, FD_SCANMEMO_NAMES]);
+            let insert = a.u[1] == 1;
+            if !insert && names == 0 {
+                return Ok(true);
+            }
+            let nm = copy_cte_name(a.p[1], a.p[2]);
+            let en = u2p(invoke::call!(
+                hash_search,
+                ptr_ptr_ptr_int_ptr,
+                names,
+                p2u(&nm),
+                u64::from(insert),
+                0
+            )?)
+            .cast::<NamedCte>();
+            if insert {
+                unsafe { (*en).cte = a.p[3] };
+            } else if let Some(entry) = unsafe { en.as_ref() } {
+                let cte = entry.cte;
+                let rec = fd_get(cte, FD_COMMONTABLEEXPR_CTERECURSIVE);
+                let rd = if rec == 0 {
+                    let ck = CteKey {
+                        owner: nm.owner,
+                        cte,
+                    };
+                    u2p(invoke::call!(
+                        hash_search,
+                        ptr_ptr_ptr_int_ptr,
+                        ctes,
+                        p2u(&raw const ck),
+                        0,
+                        0
+                    )?)
+                } else {
+                    ptr::null_mut()
+                };
+                a.p[0] = cte.cast_mut();
+                a.u[0] = rec;
+                a.p[1] = rd;
+            } else {
+                a.p[0] = ptr::null_mut();
+                a.p[1] = ptr::null_mut();
+            }
+            Ok(true)
+        }
+        7 => {
+            let (bd, tg) = (a.p[0], a.p[1]);
+            let mut bci = fd_get(bd, FD_CTEREAD_BODY_COPY_INDEX);
+            if bci == 0 {
+                bci = invoke::call!(
+                    sift_cte_scan_memo_table,
+                    ptr_ptr_size_size,
+                    p2u(c"sift CTE body copies".as_ptr()),
+                    core::mem::size_of::<*mut c_void>() as u64,
+                    core::mem::size_of::<CteCopies>() as u64
+                )?;
+                fd_set(bd, FD_CTEREAD_BODY_COPY_INDEX, bci);
+            }
+            let mut ex = false;
+            let en = u2p(invoke::call!(
+                hash_search,
+                ptr_ptr_ptr_int_ptr,
+                bci,
+                p2u(&raw const tg),
+                1,
+                p2u(&raw mut ex)
+            )?)
+            .cast::<CteCopies>();
+            if !ex {
+                unsafe { (*en).copies = 0 };
+                let bc = pg::append(u2p(fd_get(bd, FD_CTEREAD_BODY_COPIES)), en.cast())?;
+                fd_set(bd, FD_CTEREAD_BODY_COPIES, p2u(bc));
+            }
+            // CTE_MAX_COPIES == 8
+            unsafe { (*en).copies = ((*en).copies + a.i[0] as c_int).min(9) };
+            Ok(true)
+        }
+        15 => {
+            let p = a.p[0];
+            let [xs, er, rt_p, rl] = fd_batch(
+                p,
+                [
+                    FD_AGGPLAN_XSEED,
+                    FD_AGGPLAN_ELEM_REL,
+                    FD_AGGPLAN_ROOT,
+                    FD_AGGPLAN_REL,
+                ],
+            );
+            let col_fn = if a.u[1] != 0 && er == 0 {
+                let mut ra = SiftApArgs::default();
+                ra.u[0] = 15;
+                operations::pg_cte_host(&mut ra)?;
+                ra.p[0]
+            } else {
+                u2p(invoke::column_resolver()?)
+            };
+            let un = xs != 0 && fd_get(u2p(xs), FD_SIFTAGGEXT_UNNEST) != 0;
+            let rs = SiftAggResolver {
+                column: col_fn,
+                ctx: p,
+                arith_ok: a.u[1] == 0 && un,
+                elem_relid: if a.u[1] != 0 && er != 0 {
+                    read::relopt_relid(er) as u32
+                } else {
+                    0
+                },
+            };
+            let mut rtype: u32 = 0;
+            let ok = if a.u[1] == 0 {
+                invoke::call!(
+                    sift_agg_derive_of,
+                    bool_ptr_ptr_bool_ptr_ptr,
+                    p2u(&raw const rs),
+                    p2u(a.p[2]),
+                    u64::from(a.u[2] != 0),
+                    p2u(a.p[1]),
+                    p2u(&raw mut rtype)
+                )? != 0
+                    && (xs == 0
+                        || un
+                        || invoke::call!(sift_agg_derive_vec_typed, bool_ptr, p2u(a.p[1]))? != 0)
+            } else {
+                let sp = fd_addr(p, FD_AGGPLAN_SPEC);
+                let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
+                invoke::call!(
+                    sift_agg_pgexpr_derive_of,
+                    bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr,
+                    rt_p,
+                    p2u(&raw const rs),
+                    read::relopt_relid(rl),
+                    p2u(a.p[2]),
+                    u64::from(a.u[2] != 0),
+                    p2u(a.p[1]),
+                    p2u(&raw mut rtype),
+                    p2u(pgx)
+                )? != 0
+            };
+            a.u[0] = u64::from(ok);
+            a.u[1] = u64::from(rtype);
+            Ok(true)
+        }
+        18 if a.u[1] == 1 => {
+            let lv = SiftAggLeaves {
+                schema: a.p[1],
+                first: a.p[2],
+                nleaves: a.p[3],
+                json: a.p[4],
+            };
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    &lv,
+                    fd_addr(a.p[0], FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>(),
+                    1,
+                )
+            };
+            Ok(true)
+        }
+        18 if a.u[1] == 2 => {
+            let settings = crate::plan::host::snapshot::planner_constants();
+            let sz = (settings.store_sizes & 0xFFFF) as usize;
+            let dst = unsafe { a.p[1].cast::<u8>().add(a.i[0] as usize * sz) };
+            let src = unsafe { a.p[2].cast::<u8>().add(a.i[1] as usize * sz) };
+            unsafe { ptr::copy_nonoverlapping(src, dst, sz) };
+            // SiftStoreAtt.attno is first i16 field? Better check offset -> let's keep u1==2 in C? Wait: let's check!
+            let _ = (dst, src);
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
+}

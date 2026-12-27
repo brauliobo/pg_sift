@@ -12,7 +12,7 @@ use sift_f2_part::tid::{
     tid_hash_bucket, tid_hash_fp, tid_hash_log2,
 };
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc,
     pg_free, sift_f2d_alloc_huge, sift_f2d_cache_adopt_and_commit, sift_f2d_cache_room,
@@ -44,7 +44,7 @@ pub struct CTidHashHit {
 
 pub use sift_pg_col::host::types::CTidHashBuild;
 
-pub use crate::f2::storage::l0::del_ops::delete::CTidHashProbe;
+pub use crate::f2::storage::l0::del::delete::CTidHashProbe;
 
 pub use sift_pg_table::types::CTidHashMatchFn;
 

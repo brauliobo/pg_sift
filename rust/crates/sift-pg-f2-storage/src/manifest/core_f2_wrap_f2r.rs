@@ -1,11 +1,30 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
-use crate::manifest::core_f2_leaf::{
-    Cf2AlignedBlocks, Cf2AllocateBlock, Cf2Blocks, Cf2BulkFinish, Cf2BulkStart, Cf2BulkWrite,
-    Cf2ChainPage, Cf2DeltaExtents, Cf2DiskFull, Cf2DvExtents, Cf2EmitBlock, Cf2Extend,
-    Cf2FillChain, Cf2FillPages, Cf2Ledger, Cf2LogPages, Cf2Prepare, Cf2Smgr, Cf2StoreContext,
-    Cf2StoreExtents, Cf2StoreOpen, Cf2StreamBegin, Cf2StreamNext, Cf2TestPoint, Cf2VacuumDelay,
-};
+use crate::manifest::core_f2::Cf2AlignedBlocks;
+use crate::manifest::core_f2::Cf2AllocateBlock;
+use crate::manifest::core_f2::Cf2Blocks;
+use crate::manifest::core_f2::Cf2BulkFinish;
+use crate::manifest::core_f2::Cf2BulkStart;
+use crate::manifest::core_f2::Cf2BulkWrite;
+use crate::manifest::core_f2::Cf2ChainPage;
+use crate::manifest::core_f2::Cf2DeltaExtents;
+use crate::manifest::core_f2::Cf2DiskFull;
+use crate::manifest::core_f2::Cf2DvExtents;
+use crate::manifest::core_f2::Cf2EmitBlock;
+use crate::manifest::core_f2::Cf2Extend;
+use crate::manifest::core_f2::Cf2FillChain;
+use crate::manifest::core_f2::Cf2FillPages;
+use crate::manifest::core_f2::Cf2Ledger;
+use crate::manifest::core_f2::Cf2LogPages;
+use crate::manifest::core_f2::Cf2Prepare;
+use crate::manifest::core_f2::Cf2Smgr;
+use crate::manifest::core_f2::Cf2StoreContext;
+use crate::manifest::core_f2::Cf2StoreExtents;
+use crate::manifest::core_f2::Cf2StoreOpen;
+use crate::manifest::core_f2::Cf2StreamBegin;
+use crate::manifest::core_f2::Cf2StreamNext;
+use crate::manifest::core_f2::Cf2TestPoint;
+use crate::manifest::core_f2::Cf2VacuumDelay;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg_leaf;
@@ -16,14 +35,17 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc};
 
-use super::core_f2_leaf::*;
-use super::core_f2_wrap_pg::*;
 use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
-use super::rt_bulk::{SiftBlkAllocFn, SiftChainFillFn, SiftChainPageFn, SiftPagesFillFn};
-use super::rt_io_meta::CSiftIoBufMeta;
 use super::{CSiftExtent, core_f2_dsm_rt};
 use crate::host::sift_mem_maint_kb;
 use crate::host::{sift_progress_page, sift_progress_requests};
+use crate::manifest::core_f2::*;
+use crate::manifest::core_f2_wrap::*;
+use crate::manifest::rt::bulk::SiftBlkAllocFn;
+use crate::manifest::rt::bulk::SiftChainFillFn;
+use crate::manifest::rt::bulk::SiftChainPageFn;
+use crate::manifest::rt::bulk::SiftPagesFillFn;
+use crate::manifest::rt::io_meta::CSiftIoBufMeta;
 
 use crate::f2::manifest::common::SIFT_BLK_SCOPE;
 const SIFT_BLK_PROJ_DIR: u32 = 12;

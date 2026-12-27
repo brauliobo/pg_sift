@@ -11,7 +11,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::vec::{SVEC_F64, SVEC_I32};
-use crate::c_host::{
+use crate::c::{
     sift_host_buffile_close, sift_host_check_interrupts, sift_host_free, sift_host_limit_get,
 };
 use crate::common::alloc_pg_bytes;

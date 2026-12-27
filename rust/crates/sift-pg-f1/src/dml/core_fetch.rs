@@ -15,10 +15,15 @@ use crate::dml::am_slot::{slot_store_group_rs, slot_store_tuple_rs};
 use crate::dml::c_prims::{
     UnlockReleaseBuffer, dir_off, rd_at, rel_off, scan_off, sift_key_to_tid, wr_at,
 };
-use crate::dml::core_ops::{
-    extend_wbuf_rs, find_open_wbuf, nvblocks_rs, refresh_full_rs, refresh_rs, set_wide_fmt_cb,
-    st_opts, wbuf_page_rs, wbuf_vcap_rs,
-};
+use crate::dml::core::extend_wbuf_rs;
+use crate::dml::core::find_open_wbuf;
+use crate::dml::core::nvblocks_rs;
+use crate::dml::core::refresh_full_rs;
+use crate::dml::core::refresh_rs;
+use crate::dml::core::set_wide_fmt_cb;
+use crate::dml::core::st_opts;
+use crate::dml::core::wbuf_page_rs;
+use crate::dml::core::wbuf_vcap_rs;
 use crate::dml::core_orch::{sift_tbl_ovf_piece, sift_tbl_page_rec};
 use crate::dml::gscan_exec::{group_fetch_rs, group_locate_rs};
 use crate::dml::leaf::{
@@ -29,8 +34,8 @@ use crate::dml::leaf::{
 use crate::dml::load_ring::CDirChange;
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::table::sift_rs_f1_plan_overflow;
-use crate::store::store_entry::sift_store_check_page;
-use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
+use crate::store::entry::sift_store_check_page;
+use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
     TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE,
     cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,

@@ -1,6 +1,6 @@
 //! Per-part dirty-plan evaluation & DV diffing (`dirty_plan.c` inner helpers).
 
-use crate::f2::preagg::derived_host_ops::sift_host_derived_step_budget_spent;
+use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
 use crate::host::sift_maint_step_active;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -9,29 +9,31 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_lookup_plan_part;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CLookupPartImpact;
 use crate::shared::CLookupPlanCtx;
 
-use super::super::api::am_bridge::sift_preagg_validate_lookup;
-use super::super::derived_abi::{
-    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
-};
-use super::super::derived_io_read::sift_rs_derived_full_part_dirty_rows;
 use super::super::derived_ledger_api::{
     record_granule_span, sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
-use super::super::lookup_route::{SiftPlanBudget, sift_plan_budget_charge};
 use super::dv_bits::{check_part_lineage, diff_preagg_dv_bits};
 use super::{
     CDerivedDirtyPlan, CPlanSpecMeta, MemoryContextDelete, MemoryContextSwitchTo,
     derived_records_unsettled_carry_ok, derived_source_checked, sift_f2c_current_mem_ctx,
     sift_host_derived_ops_has_merge, sift_mem_allocset_create,
 };
+use crate::preagg::api::am::sift_preagg_validate_lookup;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedPartPlan;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedResumeCursor;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::io_read::sift_rs_derived_full_part_dirty_rows;
+use crate::preagg::lookup::route::SiftPlanBudget;
+use crate::preagg::lookup::route::sift_plan_budget_charge;
 
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS,

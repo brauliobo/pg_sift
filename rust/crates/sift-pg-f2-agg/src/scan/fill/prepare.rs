@@ -11,17 +11,19 @@ use sift_f2_agg::scan::fill_engine::{
 use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
 use sift_vec::VEC_WORDS;
 
-use super::pg_scan_host::{
-    sift_host_pg_mcxt_reset, sift_pg_sf_batch_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
-};
 use super::scan::derive_columns_impl;
-use super::scan_filter::{cut_equi_filter_impl, pipe_raise_row_impl};
 use super::{
     CAggRaises, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS,
     SIFT_EL_REJECTED_GRANULES_SKIPPED, ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl,
     fill_scan_tidvec, raise_at_impl, spec_fvec,
 };
 use crate::common::{err_failed, err_status};
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
+use crate::scan::fill::pg_scan::sift_pg_sf_batch_op;
+use crate::scan::fill::pg_scan::sift_pg_sf_quals_read;
+use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
+use crate::scan::fill::scan::filter::cut_equi_filter_impl;
+use crate::scan::fill::scan::filter::pipe_raise_row_impl;
 use crate::source::pred::CColView;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_pg_agg_exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};

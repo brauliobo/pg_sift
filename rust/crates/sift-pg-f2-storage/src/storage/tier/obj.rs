@@ -16,7 +16,7 @@ use sift_f2_tier::wire::{
     SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2, TierPartRef, TierRefTail, TierRefV2, object_key,
 };
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::common::{host_palloc, host_pfree};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, write_tier_err,

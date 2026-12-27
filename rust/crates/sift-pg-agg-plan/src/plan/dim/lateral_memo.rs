@@ -4,7 +4,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 
-use sift_agg_vexpr::lateral_memo_ops::LateralMemoRegistry;
+use sift_agg_vexpr::lateral_memo::LateralMemoRegistry;
 
 thread_local! {
     static LAT_MEMO: RefCell<LateralMemoRegistry> = RefCell::new(LateralMemoRegistry::new());

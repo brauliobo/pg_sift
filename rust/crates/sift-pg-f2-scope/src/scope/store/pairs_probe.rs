@@ -40,11 +40,11 @@ const _: () = assert!(size_of::<CSiftPartGidxMap>() == 12);
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
 const _: () = assert!(size_of::<CSiftScopeMergeSrc>() == 32);
 
-use super::dims_lin_rt::sift_f2b_hook_gen_map_find;
 use super::handoff_rt::{
     sift_f2b_hook_fuse_part_missing_inv, sift_f2b_hook_gen_map_init_put,
     sift_f2b_hook_meta_nparts_part_at, sift_f2b_hook_meta_part_at,
 };
+use crate::scope::store::dims::lin_rt::sift_f2b_hook_gen_map_find;
 
 use super::pair_pages_rt::sift_f2b_hook_pair_bytes;
 #[cfg(feature = "testing")]

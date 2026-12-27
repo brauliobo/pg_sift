@@ -1,7 +1,7 @@
 //! Rust test harness replacing `src/col/f1/test/set_damage.c`.
 
 use crate::common::host_out;
-use crate::seg::seg_core::cseg_unit_impl;
+use crate::seg::core::cseg_unit_impl;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -14,11 +14,12 @@ use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::seg::SiftColSegmentC;
-use crate::seg::seg_test::{
-    sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span,
-    sift_rs_cseg_test_set_span, sift_rs_cseg_test_super_span,
-};
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_blob, sift_rs_cseg_set};
+use crate::seg::test::sift_rs_cseg_test_ktab_span;
+use crate::seg::test::sift_rs_cseg_test_point_span;
+use crate::seg::test::sift_rs_cseg_test_run_span;
+use crate::seg::test::sift_rs_cseg_test_set_span;
+use crate::seg::test::sift_rs_cseg_test_super_span;
 use crate::table::col::runs::{
     SiftCPaggColC, SiftCRunC, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_total,
 };

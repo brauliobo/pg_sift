@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shred::{ShredNode, ShredSpec, SpecLimits, parse_spec_with_limits};
 
-use crate::c_host::{sift_host_alloc, sift_host_limit_get};
+use crate::c::{sift_host_alloc, sift_host_limit_get};
 pub use sift_pg_col::host::types::{
     CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec,
 };

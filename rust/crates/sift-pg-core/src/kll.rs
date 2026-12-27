@@ -8,7 +8,7 @@ use core::slice;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_sketches::kll::{KLL_MAX_LEVELS, KLL_MIN_LEVEL_CAP, Kll, dirty_ok};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 use crate::kll_wire::sift_kll_decode;
 
 /// C-ABI mirror of `SiftKll` in `src/col/kll.h`.

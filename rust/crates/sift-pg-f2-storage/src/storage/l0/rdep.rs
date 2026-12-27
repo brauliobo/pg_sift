@@ -13,7 +13,7 @@ use sift_f2_part::rdep::{
     rdep_i64_key, varint_put,
 };
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
 
 const RDEP_MAX_CANON_KEY: usize = u16::MAX as usize;

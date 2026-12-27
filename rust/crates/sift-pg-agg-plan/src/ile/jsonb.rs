@@ -5,7 +5,7 @@ use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::ile::leaf;
 use crate::plan::host::client::bitmap;
-use crate::plan::host::pg_leaf::bms_free;
+use crate::plan::host::pg::bms_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -13,11 +13,14 @@ use sift_pg_base::abi::consts::SIFT_AGG_JVIRT_SPAN;
 use sift_pg_base::abi::consts::SIFT_AGG_JVIRT_VATT;
 
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
-use sift_agg_vexpr::jsonb_check_ops::{
-    StripCheckedCtx, expr_typeof_checked, is_numeric_cast_type, query_has_jsonb_srf,
-    resolve_var_level_rte, rte_numeric_path_checked, rte_typeof_path_checked,
-    strip_checked_srfs_query,
-};
+use sift_agg_vexpr::jsonb_check::StripCheckedCtx;
+use sift_agg_vexpr::jsonb_check::expr_typeof_checked;
+use sift_agg_vexpr::jsonb_check::is_numeric_cast_type;
+use sift_agg_vexpr::jsonb_check::query_has_jsonb_srf;
+use sift_agg_vexpr::jsonb_check::resolve_var_level_rte;
+use sift_agg_vexpr::jsonb_check::rte_numeric_path_checked;
+use sift_agg_vexpr::jsonb_check::rte_typeof_path_checked;
+use sift_agg_vexpr::jsonb_check::strip_checked_srfs_query;
 use sift_host::SiftError;
 
 use crate::guard::cstr_or_empty;
@@ -27,12 +30,23 @@ use crate::plan::bridge::ast::PgAstBridge;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-use super::pg_leaf::{
-    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append,
-    list_append_int, list_len, list_nth, node_tag, nodes_equal, ptr_u64, tree_mutate, u64_ptr,
-};
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::RTE_RELATION;
+use crate::ile::pg::MutAction;
+use crate::ile::pg::TAG_COERCE_VIA_IO;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::cstr_ref;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_append_int;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::nodes_equal;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::tree_mutate;
+use crate::ile::pg::u64_ptr;
 
 use crate::abi::consts::SIFT_AGG_JB_VATT;
 use crate::abi::consts::SIFT_AGG_JF8_VATT;
@@ -218,7 +232,7 @@ pub fn jp_const_numeric_impl(
     n: *const c_void,
     path: *const sift_abi::PgList,
 ) -> Result<bool, SiftError> {
-    if n.is_null() || node_tag(n)? != super::pg_leaf::TAG_CONST {
+    if n.is_null() || node_tag(n)? != crate::ile::pg::TAG_CONST {
         return Ok(false);
     }
     let kv = pg_op(11, ptr_u64(n), 0, 0)?;

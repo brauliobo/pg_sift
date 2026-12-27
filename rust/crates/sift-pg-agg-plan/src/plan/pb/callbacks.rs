@@ -295,27 +295,27 @@ fn planner_params(
 
 #[repr(C)]
 #[derive(Debug)]
-pub struct SiftFnTbl0C([*const core::ffi::c_void; 18]);
+pub struct SiftFnTbl0C([*const ::core::ffi::c_void; 18]);
 unsafe impl Sync for SiftFnTbl0C {}
 
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_0_callbacks: SiftFnTbl0C = SiftFnTbl0C([
-    sift_rs_ap_forget_cx as *const core::ffi::c_void,
-    sift_rs_ap_forget_arms as *const core::ffi::c_void,
-    sift_rs_ap_assign_notice as *const core::ffi::c_void,
-    sift_rs_ap_assign_count as *const core::ffi::c_void,
-    sift_rs_ap_normal_reset as *const core::ffi::c_void,
-    sift_rs_ap_mark_cte as *const core::ffi::c_void,
-    sift_rs_ap_scope_rw as *const core::ffi::c_void,
-    sift_rs_ap_agg_explain_why as *const core::ffi::c_void,
-    sift_rs_ap_agg_refusal_slugs as *const core::ffi::c_void,
-    sift_rs_ap_agg_price as *const core::ffi::c_void,
-    sift_rs_ap_may_union as *const core::ffi::c_void,
-    sift_rs_ap_star_fit as *const core::ffi::c_void,
-    sift_rs_ap_plan_query as *const core::ffi::c_void,
-    sift_rs_ap_plan_plain_in as *const core::ffi::c_void,
-    sift_rs_ap_plan_cte_alternative as *const core::ffi::c_void,
-    sift_rs_ap_plan_dimension_alternative as *const core::ffi::c_void,
-    sift_rs_ap_plan_lateral_share_alternative as *const core::ffi::c_void,
-    sift_rs_ap_plan_union_buckets_alternative as *const core::ffi::c_void,
+    sift_rs_ap_forget_cx as *const ::core::ffi::c_void,
+    sift_rs_ap_forget_arms as *const ::core::ffi::c_void,
+    sift_rs_ap_assign_notice as *const ::core::ffi::c_void,
+    sift_rs_ap_assign_count as *const ::core::ffi::c_void,
+    sift_rs_ap_normal_reset as *const ::core::ffi::c_void,
+    sift_rs_ap_mark_cte as *const ::core::ffi::c_void,
+    sift_rs_ap_scope_rw as *const ::core::ffi::c_void,
+    sift_rs_ap_agg_explain_why as *const ::core::ffi::c_void,
+    sift_rs_ap_agg_refusal_slugs as *const ::core::ffi::c_void,
+    sift_rs_ap_agg_price as *const ::core::ffi::c_void,
+    sift_rs_ap_may_union as *const ::core::ffi::c_void,
+    sift_rs_ap_star_fit as *const ::core::ffi::c_void,
+    sift_rs_ap_plan_query as *const ::core::ffi::c_void,
+    sift_rs_ap_plan_plain_in as *const ::core::ffi::c_void,
+    sift_rs_ap_plan_cte_alternative as *const ::core::ffi::c_void,
+    sift_rs_ap_plan_dimension_alternative as *const ::core::ffi::c_void,
+    sift_rs_ap_plan_lateral_share_alternative as *const ::core::ffi::c_void,
+    sift_rs_ap_plan_union_buckets_alternative as *const ::core::ffi::c_void,
 ]);

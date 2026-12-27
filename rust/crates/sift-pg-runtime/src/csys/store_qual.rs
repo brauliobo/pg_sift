@@ -5,15 +5,26 @@
 //! recheck.
 
 use crate::abi::consts::BT_EQUAL_STRATEGY;
-pub(crate) use crate::crt::host::store_host::{
-    sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
-    sift_qual_host_commute_opexpr, sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip,
-    sift_qual_host_copy_opexpr, sift_qual_host_copy_saop_strip_lhs,
-    sift_qual_host_deconstruct_datum_array, sift_qual_host_elem_type, sift_qual_host_f4_is_nan,
-    sift_qual_host_f8_is_nan, sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
-    sift_qual_host_numeric_exact, sift_qual_host_op_strategy, sift_qual_host_opexpr_opno,
-    sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var,
-};
+pub(crate) use crate::crt::host::store::sift_qual_host_bool_qual;
+pub(crate) use crate::crt::host::store::sift_qual_host_clause_kind;
+pub(crate) use crate::crt::host::store::sift_qual_host_col_info;
+pub(crate) use crate::crt::host::store::sift_qual_host_commute_opexpr;
+pub(crate) use crate::crt::host::store::sift_qual_host_const_info;
+pub(crate) use crate::crt::host::store::sift_qual_host_copy_nulltest_strip;
+pub(crate) use crate::crt::host::store::sift_qual_host_copy_opexpr;
+pub(crate) use crate::crt::host::store::sift_qual_host_copy_saop_strip_lhs;
+pub(crate) use crate::crt::host::store::sift_qual_host_deconstruct_datum_array;
+pub(crate) use crate::crt::host::store::sift_qual_host_elem_type;
+pub(crate) use crate::crt::host::store::sift_qual_host_f4_is_nan;
+pub(crate) use crate::crt::host::store::sift_qual_host_f8_is_nan;
+pub(crate) use crate::crt::host::store::sift_qual_host_node_expr_type;
+pub(crate) use crate::crt::host::store::sift_qual_host_nulltest_inspect;
+pub(crate) use crate::crt::host::store::sift_qual_host_numeric_exact;
+pub(crate) use crate::crt::host::store::sift_qual_host_op_strategy;
+pub(crate) use crate::crt::host::store::sift_qual_host_opexpr_opno;
+pub(crate) use crate::crt::host::store::sift_qual_host_opexpr_strip_lhs;
+pub(crate) use crate::crt::host::store::sift_qual_host_saop_inspect;
+pub(crate) use crate::crt::host::store::sift_qual_host_strip_var;
 use crate::try_status;
 use core::ffi::{c_int, c_void};
 use core::ptr;

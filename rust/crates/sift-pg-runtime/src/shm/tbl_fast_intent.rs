@@ -563,7 +563,7 @@ use crate::abi::consts::SIFT_ESC_PART_ALL;
 use crate::pg::externs::{
     sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
-use crate::table::pg_leaf::lock::{
+use crate::table::leaf::lock::{
     fi_coarse_conflicts as sift_fi_host_coarse_conflicts,
     fi_esc_buckets_default as sift_fi_host_esc_buckets_default,
     fi_intent_conflicts as sift_fi_host_intent_conflicts,

@@ -69,7 +69,7 @@ pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     Ok(v)
 }
 
-pub use sift_pg_agg_exec::shared::plan_s1_host::S1Io;
+pub use sift_pg_agg_exec::shared::plan::s1::S1Io;
 
 /// Calls a flat PG AST/Catalog/Planner leaf primitive through unified `ap_host`.
 #[inline]

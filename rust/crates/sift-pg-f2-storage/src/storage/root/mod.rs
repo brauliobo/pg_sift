@@ -15,7 +15,7 @@ pub mod plan;
 pub mod rel;
 pub mod scan;
 pub mod scope_api;
-pub mod stor_pg;
+pub mod stor;
 pub mod tail;
 pub mod trampolines;
 pub mod view;

@@ -28,7 +28,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::common::{
     corrupt_err, err_from_buf, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call,
 };
-use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::l0::delvec::sift_r3_dv_read_stream;
 use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
 use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
@@ -483,7 +483,7 @@ pub(crate) unsafe fn check_part_impl(
         let col_cx = create_mcxt(c"sift f2 check column")?;
 
         let mut read_wide = None;
-        if !crate::f2::manifest::core_f2_wrap_pg::sift_f2_pg_rel_is_derived(rel) {
+        if !crate::f2::manifest::core_f2_wrap::sift_f2_pg_rel_is_derived(rel) {
             let st = sift_f2s3_chk_store_info_try(rel, ptr::null_mut(), &mut read_wide, &mut eb);
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));

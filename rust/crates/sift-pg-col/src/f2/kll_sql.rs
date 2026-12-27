@@ -13,7 +13,7 @@ use sift_abi::pg::{DATEOID, INVALID_OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::{f2::kll::SIFT_KLL_K_DEFAULT, f2::kll::sift_f2_kll_type_ok};
 use sift_pg_core::kll_wire::sift_kll_quantiles;
 use sift_pg_core::{kll::SiftKll, kll::sift_kll_free, kll::sift_kll_init};

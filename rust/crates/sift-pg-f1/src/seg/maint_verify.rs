@@ -21,6 +21,9 @@ use crate::core::{
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_unit_impl;
+use crate::seg::core::sift_r3_live_ndead;
 use crate::seg::dict::cseg_dict_impl;
 use crate::seg::dict_exports::{sift_rs_cseg_dict_counted, sift_rs_cseg_dict_hashed};
 use crate::seg::dict_search::{
@@ -33,7 +36,6 @@ use crate::seg::pagg::{
 };
 use crate::seg::points::sift_rs_cseg_point_ndense;
 use crate::seg::points_stream::sift_rs_cseg_point_count;
-use crate::seg::seg_core::{cseg_close_impl, cseg_unit_impl, sift_r3_live_ndead};
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl};
 use crate::seg::sets_exports::{
     sift_rs_cseg_hll, sift_rs_cseg_hll_kinds, sift_rs_cseg_ktab, sift_rs_cseg_set_kinds,

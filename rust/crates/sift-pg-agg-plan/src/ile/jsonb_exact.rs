@@ -4,17 +4,19 @@
 use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::ile::leaf;
-use crate::plan::host::pg_leaf::bms_free;
+use crate::plan::host::pg::bms_free;
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
-use sift_agg_vexpr::ast_host::PgPtr;
-use sift_agg_vexpr::jsonb_exact_ops::{
-    ConstSnap, ExactWalkAction, JsonbExactHost, check_cte_body_query, check_exact_expr_node,
-    srf_group_path_matches,
-};
+use sift_agg_vexpr::ast::PgPtr;
+use sift_agg_vexpr::jsonb_exact::ConstSnap;
+use sift_agg_vexpr::jsonb_exact::ExactWalkAction;
+use sift_agg_vexpr::jsonb_exact::JsonbExactHost;
+use sift_agg_vexpr::jsonb_exact::check_cte_body_query;
+use sift_agg_vexpr::jsonb_exact::check_exact_expr_node;
+use sift_agg_vexpr::jsonb_exact::srf_group_path_matches;
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
@@ -24,15 +26,29 @@ use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 
 use super::call_raises::node_raises_itself_impl;
-use super::pg_leaf::{
-    TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR, copy_object, cstr_ref,
-    list_append, list_len, list_nth, node_tag, nodes_equal, ptr_u64, u64_ptr,
-};
-use super::pg_leaf::{TAG_NULLTEST, TAG_QUERY, TAG_RANGETBLREF, TAG_SUBLINK, TAG_SUBPLAN};
 use super::safety::{
     aggref_raises_impl, node_may_raise_impl, planned_expr_may_raise_impl,
     query_expr_may_raise_impl, query_qual_may_raise_impl,
 };
+use crate::ile::pg::TAG_COERCE_VIA_IO;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_NULLTEST;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::TAG_QUERY;
+use crate::ile::pg::TAG_RANGETBLREF;
+use crate::ile::pg::TAG_SUBLINK;
+use crate::ile::pg::TAG_SUBPLAN;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::cstr_ref;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::nodes_equal;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_JSONB,
@@ -255,7 +271,7 @@ fn index_exact_and_bounded(
     if !arm_q.is_null() && !arm_quals.is_null() {
         cx.stack = list_append(ptr::null_mut(), arm_q.cast_mut())?;
         exact_expr_walk(arm_quals.cast_mut().cast(), &mut cx)?;
-        crate::plan::host::pg_leaf::free_list(cx.stack.cast())?;
+        crate::plan::host::pg::free_list(cx.stack.cast())?;
         cx.stack = ptr::null_mut();
     }
     if !cx.bad && !top.is_null() {
@@ -333,7 +349,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         let stk_l = crate::hooks::pg_node_list(&w.stack, false)?;
         let mut h = IleExactBridge(PgAstBridge);
         let res = check_cte_body_query(&mut h, n, ptr_u64(w.top), stk_l)?;
-        crate::plan::host::pg_leaf::free_list(stk_l as *mut c_void)?;
+        crate::plan::host::pg::free_list(stk_l as *mut c_void)?;
         w.saw_raising |= res.saw_raising;
         if !res.ok {
             w.ok = false;
@@ -349,7 +365,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
                 for i in 0..list_len(u64_ptr(cstk))? {
                     w.stack.push(ptr_u64(list_nth(u64_ptr(cstk), i)?));
                 }
-                crate::plan::host::pg_leaf::free_list(cstk as *mut c_void)?;
+                crate::plan::host::pg::free_list(cstk as *mut c_void)?;
                 body_raising_walk(cq, w)?;
                 w.stack = saved;
             } else {
@@ -610,7 +626,7 @@ impl JsonbExactHost for IleExactBridge {
                     let aw = native::array_raw(raw)?;
                     is_empty_text_array = leaf::array_length(aw[0])? == 0;
                     if aw[1] != 0 {
-                        super::pg_leaf::pg_free(u64_ptr(aw[0]))?;
+                        crate::ile::pg::pg_free(u64_ptr(aw[0]))?;
                     }
                 }
                 _ => {}
@@ -657,7 +673,7 @@ impl JsonbExactHost for IleExactBridge {
         }
         let cs = native::text_ptr(const_node as *mut _)?;
         let s = native::string_ptr(cs as *mut _)?;
-        super::pg_leaf::pg_free(cs)?;
+        crate::ile::pg::pg_free(cs)?;
         Ok(ptr_u64(list_append(ptr::null_mut(), s)?))
     }
     fn json_build_object_catalog_oid(&mut self) -> Result<u32, SiftError> {

@@ -9,7 +9,7 @@ use sift_abi::agg::SIFT_STR_NULL;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::par::group_key::{CSiftParGroupSpec, CSiftStrRef};
 use crate::shared::exec_abi_vec::CSiftVec;
 

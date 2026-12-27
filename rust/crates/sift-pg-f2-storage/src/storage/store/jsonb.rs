@@ -4,12 +4,18 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
 use sift_f2_part::prune::SiftVariantExcSummary;
-use sift_f2_part::store_cover::{PathCoverage, PathKey, paths_covered};
-use sift_f2_part::store_scan::{
-    JpathColMeta, cd_att_bloom, col_float8_all_bounded, col_tags_all_exact, find_jsonb_leaf_at,
-    find_jsonb_map_value_leaf, float8_col_zones_bounded, is_value_leaf,
-};
-use sift_f2_part::store_state::JpathLocalCache;
+use sift_f2_part::store::cover::PathCoverage;
+use sift_f2_part::store::cover::PathKey;
+use sift_f2_part::store::cover::paths_covered;
+use sift_f2_part::store::scan::JpathColMeta;
+use sift_f2_part::store::scan::cd_att_bloom;
+use sift_f2_part::store::scan::col_float8_all_bounded;
+use sift_f2_part::store::scan::col_tags_all_exact;
+use sift_f2_part::store::scan::find_jsonb_leaf_at;
+use sift_f2_part::store::scan::find_jsonb_map_value_leaf;
+use sift_f2_part::store::scan::float8_col_zones_bounded;
+use sift_f2_part::store::scan::is_value_leaf;
+use sift_f2_part::store::state::JpathLocalCache;
 use sift_f2_scope_store::list_meas::path_tag_exact;
 use sift_host::SiftError;
 
@@ -19,7 +25,6 @@ use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRowBuf,
 };
 
-use super::pg_ops::{pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones};
 use super::scan::store_part_phys_impl;
 use super::types::{
     CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_CELL_F8, SIFT_SEC_VARIANT_EXC,
@@ -27,6 +32,11 @@ use super::types::{
     run_store,
 };
 use super::{store_from_oid_impl, store_open_impl};
+use crate::storage::store::pg::pg_part_open_desc;
+use crate::storage::store::pg::pg_pin_exc;
+use crate::storage::store::pg::pg_pin_open;
+use crate::storage::store::pg::pg_pin_release;
+use crate::storage::store::pg::pg_pin_zones;
 
 thread_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());

@@ -1,7 +1,7 @@
 //! Cell spans and decoding of one granule of a preaggregate cube.
 
 use super::{PREAGG_SPAN_BYTES, SIZEOF_SOA_GRAN, sift_r3_chunk_ctx};
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust,
@@ -18,7 +18,7 @@ use crate::host::{record_decode_blocks, record_soa_decode_phase};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_f2_preagg::soa_pack::SIFT_SOA_SLICE_ROW;
+use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_ROW;
 use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_host::SiftError;

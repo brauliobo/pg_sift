@@ -12,7 +12,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::BLCKSZ;
 
 use crate::SiftTermInfo;
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::host::{pg_mcxt_delete, pg_pfree};
 use super::seg_abi::{

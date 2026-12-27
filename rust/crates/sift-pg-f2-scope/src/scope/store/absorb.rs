@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use super::host_palloc;
-use super::over_core::CSiftMeasMask;
+use crate::scope::store::over::core::CSiftMeasMask;
 
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
 use crate::f2::consts::{SIFT_SMETA_CODED_MEM, SIFT_SMETA_DUAL_EXCL};

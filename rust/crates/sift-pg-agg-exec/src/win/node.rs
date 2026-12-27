@@ -36,7 +36,7 @@ use crate::par::win_run::{
     sift_agg_par_win_step, sift_agg_par_win_threads, sift_agg_par_win_wanted,
 };
 use crate::pg::externs::MemoryContextReset;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::datebin::CSiftWinxVal;
 use crate::win::regroup_run::sift_win_regroup_over;
 use crate::win::winx_glue::{

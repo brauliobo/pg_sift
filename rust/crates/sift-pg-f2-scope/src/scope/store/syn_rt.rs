@@ -18,18 +18,14 @@ use sift_f2_wire::synopses::{
     SiftScopePlanSynopsisHdr,
 };
 
-use crate::c_host::{sift_host_alloc, sift_host_check_interrupts};
+use crate::c::{sift_host_alloc, sift_host_check_interrupts};
 use crate::f2::cube::abi::{
     SiftScopeBaseBinsC, SiftScopeL2RootC, SiftScopeMetaC, sift_f2a_scope_root_at,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::opt_stream::sift_rs_f2a_opt_stream_verify;
-use crate::f2::preagg::derived_abi::SiftDerivedLedger;
+use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 
-use super::chunk_tree_opt::sift_rs_f2b_ctree_read;
-use super::chunk_tree_types::CScopeChunkReader;
-use super::delta_journal::sift_rs_f2b_dj_verify;
-use super::over_core::CSiftMeasMask;
 use super::pack_open::sift_rs_f2b_scope_open_part;
 use super::pg_leaf::{
     PartHdrPrefix, sift_host_pg_mcxt_delete, sift_pg_bms_add_member, sift_pg_col_meta_caps,
@@ -38,6 +34,10 @@ use super::pg_leaf::{
 };
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
+use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::delta::journal::sift_rs_f2b_dj_verify;
+use crate::scope::store::over::core::CSiftMeasMask;
 
 use crate::f2::consts::{
     SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SMETA_CLUSTERED,

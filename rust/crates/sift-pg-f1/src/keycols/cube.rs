@@ -60,10 +60,11 @@ pub struct RowsPairC {
     pub cells: u64,
 }
 
-use super::pg_ops::{
-    sift_r3_kc_arr_sample, sift_r3_kc_arrlen_has_array, sift_r3_kc_cube_sample,
-    sift_r3_kc_heap_nblocks, sift_r3_kc_rows_sample,
-};
+use crate::keycols::pg::sift_r3_kc_arr_sample;
+use crate::keycols::pg::sift_r3_kc_arrlen_has_array;
+use crate::keycols::pg::sift_r3_kc_cube_sample;
+use crate::keycols::pg::sift_r3_kc_heap_nblocks;
+use crate::keycols::pg::sift_r3_kc_rows_sample;
 
 unsafe fn cube_cands(
     index: *mut sift_abi::HostRel,
@@ -211,7 +212,7 @@ pub unsafe fn sift_rs_col_auto_cube(
         let Some(mut cands) = cube_cands(index, rel.schema) else {
             return Ok(());
         };
-        let max_dims = crate::c_host::sift_host_limit_get(c"cube_dims".as_ptr(), 16) as c_int;
+        let max_dims = crate::c::sift_host_limit_get(c"cube_dims".as_ptr(), 16) as c_int;
         let slots = max_dims - sift_cpagg_cal_count(rel.schema);
         if (cands.len() as c_int) <= slots || slots <= 0 {
             return Ok(());

@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -17,7 +17,6 @@ use sift_cost::{
 use sift_host::SiftError;
 use sift_plan_ir::PgCostParams;
 
-use super::core_bridge::snapshot_cost_params;
 use super::misc_plan::is_agg_path_rs;
 use super::{
     PB_TAG_AGG_PATH as TAG_AGG_PATH, PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH,
@@ -30,6 +29,7 @@ use super::{
     PB_TAG_SORT_PATH as TAG_SORT_PATH, TAG_GATHER_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH,
     bms_is_empty, list_len, list_nth, node_tag, pg_lappend, pg_list_free,
 };
+use crate::plan::pb::core::snapshot_cost_params;
 
 use crate::plan::consts::{
     BTREE_AM_OID, RTE_RELATION_WORD as RTE_RELATION, SIFT_SUBSELECT_RUN_OPS,
@@ -58,7 +58,7 @@ pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, Sif
     let restrict_startup = ri.startup_cost;
     let restrict_per_tuple = ri.tuple_cost;
 
-    let tc = pg_leaf::page_costs(tblspc)?;
+    let tc = pg::page_costs(tblspc)?;
     let spc_seq = tc.sequential;
     Ok(rel_read_cost(
         pages,
@@ -186,7 +186,7 @@ pub fn native_read_cost_rs(
             let mi = query::node_fields::restriction(ic);
             clauses = pg_lappend(clauses.cast(), mi)?.cast();
         }
-        let sa = pg_leaf::clauselist_selectivity(
+        let sa = pg::clauselist_selectivity(
             root.cast(),
             clauses.cast(),
             relid as i64,
@@ -197,10 +197,10 @@ pub fn native_read_cost_rs(
         pg_list_free(clauses)?;
         let rows = clamp_row_est(sel * tuples);
 
-        let ipf = pg_leaf::pages_fetched(rows, rel_pages, ix_pages, root.cast())?;
+        let ipf = pg::pages_fetched(rows, rel_pages, ix_pages, root.cast())?;
         let pages = ipf;
 
-        let tc = pg_leaf::page_costs(tblspc)?;
+        let tc = pg::page_costs(tblspc)?;
         let spc_random = tc.random;
         let extra = scan_collate_ops(p)?;
         best = native_btree_read_cost(
@@ -224,7 +224,7 @@ fn param_keyed(scan: *const c_void) -> Result<bool, SiftError> {
     for i in 0..list_len(indexclauses) {
         let ic = list_nth(indexclauses, i);
         let mi = query::node_fields::index_clause(ic);
-        let ex = backend::core_ops::param_ids(mi)?;
+        let ex = backend::run::param_ids(mi)?;
         if !bms_is_empty(ex.cast()) {
             return Ok(true);
         }
@@ -483,7 +483,7 @@ pub fn dim_price(
     } else {
         1.0
     };
-    let tc = pg_leaf::page_costs(ri.tablespace)?;
+    let tc = pg::page_costs(ri.tablespace)?;
     Ok(dim_seq_cost(
         child_total,
         child_startup,

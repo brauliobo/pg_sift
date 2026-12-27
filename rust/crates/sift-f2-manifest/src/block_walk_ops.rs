@@ -498,7 +498,7 @@ pub fn walk_allocator_blocks(
     mut read_list_page: impl FnMut(u32, u16) -> Result<[u8; BLCKSZ], SiftError>,
     mut check_interrupts: impl FnMut() -> Result<(), SiftError>,
 ) -> Result<AllocatorWalkOutput, SiftError> {
-    use sift_f2_fsm::ops_helpers::slab_free_runs;
+    use sift_f2_fsm::ops::slab_free_runs;
     use sift_f2_fsm::pages::{FsmChainPage, FsmRootPage};
     use sift_f2_fsm::repack::walk_list_pages;
     use sift_f2_fsm::struct_queue::validate_struct_queue_entries;

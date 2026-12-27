@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use crate::plan::pb::range::range_join_strip_var;
 use core::ffi::c_int;
 use core::ffi::c_void;
@@ -53,7 +53,7 @@ fn const_keys_clause(
     if tag == TAG_OPEXPR {
         let oi = query::tail::op_func_info(c);
         if list_len(oi.args) == 2
-            && pg_leaf::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
+            && pg::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
             && same_var(list_nth(oi.args, 0), vno, vatt)
             && node_tag(list_nth(oi.args, 1)) == TAG_CONST
         {
@@ -65,7 +65,7 @@ fn const_keys_clause(
     } else if tag == TAG_SAOP {
         let oi = query::tail::op_func_info(c);
         if oi.use_or != 0
-            && pg_leaf::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
+            && pg::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
             && same_var(list_nth(oi.args, 0), vno, vatt)
         {
             keys = const_array_len_rs(list_nth(oi.args, 1))? as f64;
@@ -98,7 +98,7 @@ fn cte_keys_clause(
     if !ql.set_operations.is_null() {
         return Ok(None);
     }
-    let ex = pg_leaf::ast_tle_by_resno(ql.targets.cast(), resno as i64);
+    let ex = pg::ast_tle_by_resno(ql.targets.cast(), resno as i64);
     if ex.is_null() {
         return Ok(None);
     }
@@ -198,13 +198,8 @@ pub(super) fn join_key_share_rs(
     }
     let fri = query::rel_info(fact.cast());
     if let Some((cl, keys)) = cte_keys_clause(root, dim, dvi.attno as i16, fvar)? {
-        let sa = pg_leaf::clause_selectivity(
-            root.cast(),
-            cl,
-            fri.relid as i64,
-            0,
-            core::ptr::null_mut(),
-        )?;
+        let sa =
+            pg::clause_selectivity(root.cast(), cl, fri.relid as i64, 0, core::ptr::null_mut())?;
         return Ok((sa, keys));
     }
     let dri = query::rel_info(dim.cast());
@@ -213,7 +208,7 @@ pub(super) fn join_key_share_rs(
     if lim >= 0.0 {
         keys = keys.min(lim.max(1.0));
     }
-    let sa = pg_leaf::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
+    let sa = pg::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
     Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
 }
 
@@ -225,7 +220,7 @@ fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut c
     for i in 0..list_len(rli.restrictions.cast()) {
         let r = list_nth(rli.restrictions.cast(), i);
         let rii = query::restrict_info(r);
-        let ex = pg_leaf::ast_varattnos(rii.clause, relid)?;
+        let ex = pg::ast_varattnos(rii.clause, relid)?;
         if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
             rest = pg_lappend(rest, r)?;
         }
@@ -270,13 +265,8 @@ pub(super) fn off_key_sel_rs(
             }
         }
     }
-    let sa = pg_leaf::clauselist_selectivity(
-        root.cast(),
-        rest,
-        ri.relid as i64,
-        0,
-        core::ptr::null_mut(),
-    )?;
+    let sa =
+        pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
     Ok(sa.min(cap))
 }
 
@@ -289,13 +279,8 @@ pub fn off_key_prune_rs(
     let lead = lead_heap_att_rs(ix)?;
     let rest = off_key_quals(rel, lead)?;
     let ri = query::rel_info(rel.cast());
-    let sa = pg_leaf::clauselist_selectivity(
-        root.cast(),
-        rest,
-        ri.relid as i64,
-        0,
-        core::ptr::null_mut(),
-    )?;
+    let sa =
+        pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
     let sel = sa.min(cap);
     let prune = index_prune_rs(root, rel, ix, rest.cast())?.min(cap);
     Ok((prune, sel))
@@ -306,7 +291,7 @@ pub fn stat_int_span_rs(
     v: *const c_void,
     require_unique: bool,
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
-    let stats = pg_leaf::variable_range(root.cast(), v.cast_mut(), u64::from(require_unique))?;
+    let stats = pg::variable_range(root.cast(), v.cast_mut(), u64::from(require_unique))?;
     if stats.found != 0 {
         Ok(Some((
             stats.lo,
@@ -338,7 +323,7 @@ pub(super) fn stat_int_span(
     if let Some((lo, hi, ndv, default)) = stat_int_span_rs(root, var, unique)? {
         return Ok((true, lo, hi, ndv, default));
     }
-    let stats = pg_leaf::variable_stats(root.cast(), var.cast_mut(), 0, 0.0)?;
+    let stats = pg::variable_stats(root.cast(), var.cast_mut(), 0, 0.0)?;
     Ok((
         false,
         i64::MAX,

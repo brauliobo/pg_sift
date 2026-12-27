@@ -18,8 +18,8 @@ use sift_f2_agg::two_scope::{
 use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
-use crate::f2::scope::exec::run::core_bridge::int_key_of;
-use crate::f2::scope::exec::run::pg_leaf::{
+use crate::f2::scope::exec::run::core::int_key_of;
+use crate::f2::scope::exec::run::pg::{
     deconstruct_array_raw, f2s_pg_two_op, list_len, list_nth, sift_f2e_pg_collation_deterministic,
     two_star_dim, tz_is_utc,
 };

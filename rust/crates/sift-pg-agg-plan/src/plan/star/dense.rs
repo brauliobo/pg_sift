@@ -4,18 +4,23 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_cost::star_dim_cost::{
-    STAR_DENSE_KEY_MAX, star_arena_grown_calc, star_dense_bytes_calc, star_dense_cap_slots,
-    star_dense_next_slot, star_dense_plan_reserve, star_payload_width,
-};
+use sift_cost::star::dim_cost::STAR_DENSE_KEY_MAX;
+use sift_cost::star::dim_cost::star_arena_grown_calc;
+use sift_cost::star::dim_cost::star_dense_bytes_calc;
+use sift_cost::star::dim_cost::star_dense_cap_slots;
+use sift_cost::star::dim_cost::star_dense_next_slot;
+use sift_cost::star::dim_cost::star_dense_plan_reserve;
+use sift_cost::star::dim_cost::star_payload_width;
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_bits,
     star_dense_has, star_dense_row, star_pay_width, star_period,
 };
-use crate::plan::bridge::pg_common::{host_alloc_in, host_free_ptr, host_realloc_ptr};
+use crate::plan::bridge::support::host_alloc_in;
+use crate::plan::bridge::support::host_free_ptr;
+use crate::plan::bridge::support::host_realloc_ptr;
 use crate::plan::common::c_slice;
 use crate::plan::consts::SSC_INT;
 use crate::plan::star::push::sift_star_keep_exact;

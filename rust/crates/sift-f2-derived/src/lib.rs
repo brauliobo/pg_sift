@@ -31,7 +31,7 @@ pub mod refresh;
 pub mod retention;
 pub mod schedule_exec;
 pub mod status;
-pub mod v4_leaf;
+pub mod v4;
 pub(crate) mod wire_io;
 
 pub use ledger::SIFT_DERIVED_DIAG_HAS_DIRTY;

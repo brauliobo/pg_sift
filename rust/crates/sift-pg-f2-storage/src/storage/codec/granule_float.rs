@@ -6,7 +6,7 @@ use core::{ptr, slice};
 
 use sift_codec::{AlpChunk, AlpRd, est_alp, f8_from_key};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 

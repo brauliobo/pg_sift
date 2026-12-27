@@ -1,21 +1,27 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
-use sift_pg_f2_storage::storage::leaf_bridge::node_view;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
-use crate::scan::fill::pg_scan_host::CF2ScanRelMeta;
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
 use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_FUNC_TZ_OP, A_STAT_PHASE, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth,
-    pg_mcxt_alloc, pg_mcxt_switch,
-};
+use sift_pg_f2_storage::storage::leaf::A_FUNC_TZ_OP;
+use sift_pg_f2_storage::storage::leaf::A_STAT_PHASE;
+use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
+use sift_pg_f2_storage::storage::leaf::call_a;
+use sift_pg_f2_storage::storage::leaf::call_b;
+use sift_pg_f2_storage::storage::leaf::call_c;
+use sift_pg_f2_storage::storage::leaf::pg_list_len;
+use sift_pg_f2_storage::storage::leaf::pg_list_nth;
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
 
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
 
@@ -26,11 +32,11 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(
     err: *mut SiftErrBuf,
 ) -> bool {
     *out = CF2ScanRelMeta::default();
-    let mut rm = leaf::primitives_pg::RelationGetDescr::new(rel.cast());
+    let mut rm = leaf::primitives::RelationGetDescr::new(rel.cast());
     if unsafe { rm.call(err) } != SiftStatus::Ok {
         return false;
     }
-    let mut sm = leaf::primitives_pg::F2StoreOpen::new(rel.cast(), is_table);
+    let mut sm = leaf::primitives::F2StoreOpen::new(rel.cast(), is_table);
     if unsafe { sm.call(err) } != SiftStatus::Ok {
         return false;
     }
@@ -62,7 +68,7 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(
 
 pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan, c: *const CAggCol) -> bool {
     let a = unsafe {
-        leaf::preaggregate_pg::AggMemberVatt::new(s.cast_mut().cast(), c.cast_mut().cast()).query()
+        leaf::preaggregate::AggMemberVatt::new(s.cast_mut().cast(), c.cast_mut().cast()).query()
     };
     a.flag0
 }
@@ -73,7 +79,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     err: *mut SiftErrBuf,
 ) -> bool {
     let sr = unsafe { &mut *s };
-    let mut a9 = leaf::preaggregate_pg::AggSpecNvec::new(
+    let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
         ptr::null_mut::<core::ffi::c_void>(),
         ptr::null_mut::<core::ffi::c_void>(),
@@ -89,7 +95,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     }
     sr.gate_clause = arr.cast();
     for f in 0..nflt {
-        let mut ba = leaf::preaggregate_pg::AggClauseBind::new(
+        let mut ba = leaf::preaggregate::AggClauseBind::new(
             unsafe { pg_list_nth(flt_list.cast(), f as c_int) },
             sr.spec.cast_mut().cast(),
             (unsafe { arr.cast::<u8>().add(f * cl_sz) }).cast(),
@@ -99,7 +105,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
         }
         if !ba.flag0 {
             if any_only {
-                let mut inv = leaf::primitives_pg::SiftInvariant::default();
+                let mut inv = leaf::primitives::SiftInvariant::default();
                 inv.arg0 = c"FILTER clause of aggregate scan is not compiled"
                     .as_ptr()
                     .cast_mut()
@@ -201,11 +207,8 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
             a.s[1]
         }
         3 => {
-            let mut a = leaf::custom_scan_pg::AggJsonArrayLength::new(
-                plen,
-                pay.cast_mut().cast(),
-                cx.cast(),
-            );
+            let mut a =
+                leaf::custom_scan::AggJsonArrayLength::new(plen, pay.cast_mut().cast(), cx.cast());
             if unsafe { a.call(err) } == SiftStatus::Ok && a.flag0 {
                 unsafe { *i_out = a.number0 };
                 1
@@ -214,7 +217,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
             }
         }
         4 => {
-            let mut a = leaf::custom_scan_pg::AggJsonExceptionRaise::new(
+            let mut a = leaf::custom_scan::AggJsonExceptionRaise::new(
                 typid,
                 plen,
                 jcast,
@@ -225,7 +228,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
             0
         }
         5 => {
-            let mut a = leaf::custom_scan_pg::AggJsonArrayLengthRaise::new(
+            let mut a = leaf::custom_scan::AggJsonArrayLengthRaise::new(
                 plen,
                 pay.cast_mut().cast(),
                 cx.cast(),
@@ -234,7 +237,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
             0
         }
         _ => {
-            let mut a = leaf::preaggregate_pg::AggJsonFloatIntRaise::new(typid, fval);
+            let mut a = leaf::preaggregate::AggJsonFloatIntRaise::new(typid, fval);
             unsafe { a.call(err) };
             0
         }
@@ -249,12 +252,12 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
 ) -> bool {
     let (sr, cr, mr) = unsafe { (&*s, &*c, &mut *m) };
     let mut mp =
-        leaf::preaggregate_pg::AggMemberPath::new(i32::from(cr.jmember), sr.spec.cast_mut().cast());
+        leaf::preaggregate::AggMemberPath::new(i32::from(cr.jmember), sr.spec.cast_mut().cast());
     if unsafe { mp.call(err) } != SiftStatus::Ok {
         return false;
     }
     let path = mp.arg0;
-    let mut nm = leaf::preaggregate_pg::AggMemberNumericMatch::new(
+    let mut nm = leaf::preaggregate::AggMemberNumericMatch::new(
         i32::from(cr.jmember),
         sr.spec.cast_mut().cast(),
     );
@@ -263,21 +266,20 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
     mr.doc_att = if sr.is_table {
         cr.attno as i16
     } else {
-        let mut ik = leaf::primitives_pg::RdIndex::new(i32::from(cr.attno), sr.host);
+        let mut ik = leaf::primitives::RdIndex::new(i32::from(cr.attno), sr.host);
         unsafe { ik.call(err) };
         ik.index1 as i16
     };
     if !mr.length {
         let plen = unsafe { pg_list_len(path.cast()) };
-        let mut sv =
-            leaf::primitives_pg::StrVal::new(unsafe { pg_list_nth(path.cast(), plen - 1) });
+        let mut sv = leaf::primitives::StrVal::new(unsafe { pg_list_nth(path.cast(), plen - 1) });
         unsafe { sv.call(err) };
         let name: *const c_char = sv.arg0.cast();
         mr.name = name;
         mr.len = unsafe { CStr::from_ptr(name).to_bytes().len() as u32 };
         mr.numeric_match = nm.arg0;
         if cr.typid == BOOLOID && !cr.jsonb_cast && nm.arg0.is_null() {
-            let mut ct = leaf::primitives_pg::CstringToText {
+            let mut ct = leaf::primitives::CstringToText {
                 flag0: true,
                 arg0: name.cast_mut().cast(),
                 ..Default::default()
@@ -301,12 +303,12 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     if need_fetch {
-        let mut ft = leaf::preaggregate_pg::AggVetFetch::new(tid, vet);
+        let mut ft = leaf::preaggregate::AggVetFetch::new(tid, vet);
         if unsafe { ft.call(err) } != SiftStatus::Ok {
             return ptr::null_mut();
         }
         if !ft.flag0 {
-            let mut inv = leaf::primitives_pg::SiftInvariant::default();
+            let mut inv = leaf::primitives::SiftInvariant::default();
             inv.arg0 = c"kept aggregate row missing on member read"
                 .as_ptr()
                 .cast_mut()
@@ -317,7 +319,7 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     }
     // `SiftAggVet.slot` is at offset 24 (heap:8, snap:8, fetch:8, slot:8 — read via op 201 w=2 s=7 using slot).
     let slot = unsafe { *(vet.cast::<*mut c_void>().add(3)) };
-    let mut ga = leaf::custom_scan_pg::SlotGetattr::new(i32::from(att), slot);
+    let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(att), slot);
     if unsafe { ga.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
@@ -326,7 +328,7 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
         return ptr::null_mut();
     }
     let old = unsafe { pg_mcxt_switch(batch_cx) };
-    let mut jb = leaf::primitives_pg::DatumGetJsonbP::new(7, ga.value0);
+    let mut jb = leaf::primitives::DatumGetJsonbP::new(7, ga.value0);
     let st = unsafe { jb.call(err) };
     unsafe { pg_mcxt_switch(old) };
     if st != SiftStatus::Ok {
@@ -350,7 +352,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
     err: *mut SiftErrBuf,
 ) -> bool {
     let singleton = |item| {
-        let mut list = leaf::primitives_pg::ListMake1::new(1, item, ptr::null_mut());
+        let mut list = leaf::primitives::ListMake1::new(1, item, ptr::null_mut());
         (unsafe { list.call(err) } == SiftStatus::Ok).then_some(list.arg0)
     };
     let mut a = F2AggLeafArgs::default();
@@ -392,7 +394,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             let path = if !c.is_null() {
                 unsafe { (*(*c).member).path }
             } else {
-                let mut ms = leaf::primitives_pg::MakeString {
+                let mut ms = leaf::primitives::MakeString {
                     arg0: (unsafe { *pay_out }.cast_mut()).cast(),
                     ..Default::default()
                 };
@@ -440,7 +442,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
                 return false;
             }
             unsafe { ptr::copy_nonoverlapping(pay.cast::<u8>(), cp.cast::<u8>(), plen as usize) };
-            let mut mc = leaf::primitives_pg::MakeConst {
+            let mut mc = leaf::primitives::MakeConst {
                 oid1: JSONBOID,
                 index0: -1,
                 index1: -1,
@@ -453,8 +455,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             let Some(args) = singleton(mc.arg0) else {
                 return false;
             };
-            let mut mf =
-                leaf::primitives_pg::MakeFuncExpr::new(F_JSONB_ARRAY_LENGTH, INT4OID, args);
+            let mut mf = leaf::primitives::MakeFuncExpr::new(F_JSONB_ARRAY_LENGTH, INT4OID, args);
             if unsafe { mf.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -515,7 +516,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
             let nj = unsafe { pg_list_len(jexpr.cast()) };
             for i in 0..nj {
                 let je = unsafe { pg_list_nth(jexpr.cast(), i) };
-                let mut vc = leaf::primitives_pg::PullVarClause::new(je);
+                let mut vc = leaf::primitives::PullVarClause::new(je);
                 if unsafe { vc.call(err) } != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
@@ -525,7 +526,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                     let nu = unsafe { node_view(pg_list_nth(vc.arg0.cast(), vi), false) };
                     let att = nu.attno;
                     if att > 0 {
-                        let mut chk = leaf::preaggregate_pg::LeafBLateJexprMut::new(
+                        let mut chk = leaf::preaggregate::LeafBLateJexprMut::new(
                             pp.rslot[(att - 1) as usize],
                             true,
                             ptr::null_mut::<core::ffi::c_void>(),
@@ -541,7 +542,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                 }
                 if hit {
                     let old = unsafe { pg_mcxt_switch(b0.cast()) };
-                    let mut mt = leaf::preaggregate_pg::LeafBLateJexprMut {
+                    let mut mt = leaf::preaggregate::LeafBLateJexprMut {
                         arg0: je,
                         arg1: cb_i.cast_mut(),
                         arg2: cb_e.cast_mut(),
@@ -554,7 +555,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                     if st != SiftStatus::Ok {
                         return ptr::null_mut();
                     }
-                    let mut ev = leaf::preaggregate_pg::AggPipeEvalExpr::new(p, a0, mt.arg0);
+                    let mut ev = leaf::preaggregate::AggPipeEvalExpr::new(p, a0, mt.arg0);
                     let _ = unsafe { ev.call(err) };
                 }
             }
@@ -562,7 +563,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
         }
         _ => {
             let node = if !b0.is_null() {
-                let mut m2 = leaf::primitives_pg::ListMake1::new(2, a0, b0);
+                let mut m2 = leaf::primitives::ListMake1::new(2, a0, b0);
                 if unsafe { m2.call(err) } != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
@@ -570,7 +571,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
             } else {
                 a0
             };
-            let mut vc = leaf::primitives_pg::PullVarClause::new(node);
+            let mut vc = leaf::primitives::PullVarClause::new(node);
             if unsafe { vc.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }

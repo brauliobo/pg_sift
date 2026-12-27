@@ -8,18 +8,19 @@ use sift_host::SiftError;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::bm25_host::sift_mem_allocset_create;
-use crate::bm25_host::sift_sr_release;
+use crate::bm25::sift_mem_allocset_create;
+use crate::bm25::sift_sr_release;
+use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
 use crate::eval_api::{
     sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any,
 };
 use crate::host::pg_mcxt_switch;
-use crate::host_ops::pos_text_slice;
 use crate::index_access::guarded_status;
-use crate::index_access::host_doc::bm25a_leaf_doc;
-use crate::index_access::host_scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
-use crate::index_access::host_system::Bm25aCall;
+use crate::index_access::host::doc::bm25a_leaf_doc;
+use crate::index_access::host::scan::bm25a_leaf_cscan;
+use crate::index_access::host::scan::bm25a_leaf_fb;
+use crate::index_access::host::system::Bm25aCall;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
 use crate::planner_maintenance::pg_syms::{

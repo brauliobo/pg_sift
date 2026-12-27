@@ -33,7 +33,7 @@ pub const BOOLEAN_EQUAL_OP: u32 = 91;
 pub const INT4_EQUAL_OP: u32 = 96;
 pub const OID_RANGE_ELEM_CONTAINED_OP: u32 = 3891;
 pub use crate::plan::consts::F_COUNT_ANY;
-pub use sift_agg_vexpr::ast_host::F_COUNT_STAR;
+pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 pub const F_SUM_INT2: u32 = 2109;
 pub use crate::abi::consts::F_DATE_TIMESTAMP;
 pub use crate::plan::consts::F_DATE_PL_INTERVAL;

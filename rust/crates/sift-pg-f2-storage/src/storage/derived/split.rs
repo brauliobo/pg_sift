@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 pub use crate::f2::storage::abi::CDerivedPayloadRange;
 use crate::f2::storage::abi::base::{CGranuleDesc, SIFT_PART_FLAG_DV_SETTLED};
 use crate::f2::storage::abi::{

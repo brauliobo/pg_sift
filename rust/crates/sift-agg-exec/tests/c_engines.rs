@@ -38,17 +38,39 @@ use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
 use sift_agg_exec::topn_scan::{
     TopnColData, TopnColView, datum_order_i64, f64_order_i64, lead_may_win, scan_table_batch,
 };
-use sift_agg_exec::unnest_emit::{
-    ARITH_ADD, ARITH_COL, ARITH_CONST, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_STRVIEW,
-    UnnestPairBuf, drive_unnest_chunk, eval_arith_pairs,
-};
-use sift_agg_exec::unnest_plan::{
-    COLD_ASTEXT, COLD_LOSSY, COLK_SCALAR, COLS_F8, COLS_INT, COLS_STR, COLT_BOOL, COLT_FLOAT8,
-    COLT_INT4, COLT_TEXT, CellsDimMeta, SAGG_E_EACH, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
-    SAGG_J_RANGE_SMALL, SAGG_SRC_ATTR, SAGG_SRC_ELEM, cells_agg_ok, cells_attr_col_ok,
-    cells_filter_dims_f2_ok, cells_filter_dims_ok, leaf_holds_type, leaf_stored_type,
-    two_fact_probe_ok,
-};
+use sift_agg_exec::unnest::emit::ARITH_ADD;
+use sift_agg_exec::unnest::emit::ARITH_COL;
+use sift_agg_exec::unnest::emit::ARITH_CONST;
+use sift_agg_exec::unnest::emit::ChunkStep;
+use sift_agg_exec::unnest::emit::UNNEST_GATHER_NONE;
+use sift_agg_exec::unnest::emit::UNNEST_VEC_STRVIEW;
+use sift_agg_exec::unnest::emit::UnnestPairBuf;
+use sift_agg_exec::unnest::emit::drive_unnest_chunk;
+use sift_agg_exec::unnest::emit::eval_arith_pairs;
+use sift_agg_exec::unnest::plan::COLD_ASTEXT;
+use sift_agg_exec::unnest::plan::COLD_LOSSY;
+use sift_agg_exec::unnest::plan::COLK_SCALAR;
+use sift_agg_exec::unnest::plan::COLS_F8;
+use sift_agg_exec::unnest::plan::COLS_INT;
+use sift_agg_exec::unnest::plan::COLS_STR;
+use sift_agg_exec::unnest::plan::COLT_BOOL;
+use sift_agg_exec::unnest::plan::COLT_FLOAT8;
+use sift_agg_exec::unnest::plan::COLT_INT4;
+use sift_agg_exec::unnest::plan::COLT_TEXT;
+use sift_agg_exec::unnest::plan::CellsDimMeta;
+use sift_agg_exec::unnest::plan::SAGG_E_EACH;
+use sift_agg_exec::unnest::plan::SAGG_J_INNER_EQUI;
+use sift_agg_exec::unnest::plan::SAGG_J_LEFT_EQUI;
+use sift_agg_exec::unnest::plan::SAGG_J_RANGE_SMALL;
+use sift_agg_exec::unnest::plan::SAGG_SRC_ATTR;
+use sift_agg_exec::unnest::plan::SAGG_SRC_ELEM;
+use sift_agg_exec::unnest::plan::cells_agg_ok;
+use sift_agg_exec::unnest::plan::cells_attr_col_ok;
+use sift_agg_exec::unnest::plan::cells_filter_dims_f2_ok;
+use sift_agg_exec::unnest::plan::cells_filter_dims_ok;
+use sift_agg_exec::unnest::plan::leaf_holds_type;
+use sift_agg_exec::unnest::plan::leaf_stored_type;
+use sift_agg_exec::unnest::plan::two_fact_probe_ok;
 use sift_agg_exec::win::regroup::{
     CELL_NULL, CELL_VALUE, RegroupOrdKey, VEC_F64, VEC_I64, VEC_STRVIEW, WinRegroup, regroup_fits,
     regroup_type_ok, seal_cell_states,

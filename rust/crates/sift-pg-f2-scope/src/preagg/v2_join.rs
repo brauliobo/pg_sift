@@ -1,6 +1,6 @@
 //! Live C-ABI FFI exports replacing pure helpers in `src/col/f2/preagg/v2_join.c`.
 
-use crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_limit_preagg_off_max;
+use crate::f2::preagg::pdl::preagg::sift_f2c_limit_preagg_off_max;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::slice;

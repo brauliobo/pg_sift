@@ -3,7 +3,7 @@ use super::*;
 use crate::plan::host::inlines::{read_fields, scalar_array};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn bind_marker(
     spec: *mut c_void,
@@ -37,12 +37,12 @@ pub fn bind_marker(
     );
     let [kty, kval] = fd_batch(u2p(mks), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
     let (ks, nk) = if kty != 1016 {
-        let p = pg_leaf::alloc(8)?;
+        let p = pg::alloc(8)?;
         unsafe { *p.cast::<u64>() = kval };
         (p, 1i64)
     } else {
-        let da = pg_leaf::array_info(kval)?;
-        let dc = pg_leaf::array_values(da.array, 20, 8, 1, i64::from(b'd'))?;
+        let da = pg::array_info(kval)?;
+        let dc = pg::array_values(da.array, 20, 8, 1, i64::from(b'd'))?;
         (dc.values, dc.count)
     };
     let ops = u2p(invoke::call!(
@@ -93,13 +93,13 @@ pub fn bind_marker(
         )?;
     }
     fd_set(m, FD_SIFTAGGMARKER_MEMBERS, u64::from(mm.n));
-    let tc = pg_leaf::type_cache(at_ty, 1)?;
+    let tc = pg::type_cache(at_ty, 1)?;
     let eq = tc.eq;
-    let oc = pg_leaf::operator_info(eq)?;
+    let oc = pg::operator_info(eq)?;
     let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
-    let vr = pg_leaf::make_var(idx_var, mcol as i64, at_ty, at_tm as i64, at_coll, 0)?;
-    let ti = pg_leaf::type_layout(at_ty as u32)?;
-    let ca = pg_leaf::construct_array(
+    let vr = pg::make_var(idx_var, mcol as i64, at_ty, at_tm as i64, at_coll, 0)?;
+    let ti = pg::type_layout(at_ty as u32)?;
+    let ca = pg::construct_array(
         mm.member.cast(),
         core::ptr::null_mut(),
         at_ty,
@@ -108,10 +108,10 @@ pub fn bind_marker(
         ti.len,
     )?;
     let arr_ty = invoke::call!(get_array_type, u32_u32, at_ty)?;
-    let cn = pg_leaf::make_const(arr_ty, -1, 0, -1, p2u(ca), 0, 0)?;
+    let cn = pg::make_const(arr_ty, -1, 0, -1, p2u(ca), 0, 0)?;
     let sa = scalar_array(vr, cn, eq, oc.function, at_coll)?;
     fd_set(m, FD_SIFTAGGMARKER_QUAL, p2u(sa));
-    let iq = pg_leaf::append(u2p(fd_get(s, FD_SIFTAGGSPEC_INDEXQUAL)), sa)?;
+    let iq = pg::append(u2p(fd_get(s, FD_SIFTAGGSPEC_INDEXQUAL)), sa)?;
     fd_set(s, FD_SIFTAGGSPEC_INDEXQUAL, p2u(iq));
     let rtr = fd_get(m, FD_SIFTAGGMARKER_ROUTER);
     if rtr != 0 {
@@ -182,7 +182,7 @@ pub fn star_keys(
     let nk = key_count as usize;
     let ix = index;
     let sk_sz = struct_size(SZ_SCANKEYDATA) as usize;
-    let out = pg_leaf::alloc(((nk + 3 * np).max(1) * sk_sz) as u64)?;
+    let out = pg::alloc(((nk + 3 * np).max(1) * sk_sz) as u64)?;
     if nk > 0 {
         unsafe { ptr::copy_nonoverlapping(keys.cast::<u8>(), out.cast::<u8>(), nk * sk_sz) };
     }
@@ -227,7 +227,7 @@ pub fn star_keys(
             if fm == 0 {
                 return Ok(0);
             }
-            let oa = pg_leaf::family_member(fm, ty, ty, st)?;
+            let oa = pg::family_member(fm, ty, ty, st)?;
             Ok(oa)
         };
         let (eq, ge, le) = (opf_mem(3)?, opf_mem(4)?, opf_mem(2)?);
@@ -238,7 +238,7 @@ pub fn star_keys(
         }
         let coll = arr_rw(u2p(colls), 4, (at - 1) as u64, false, 0);
         let opcode = |opno: u64| -> Result<u64, SiftError> {
-            let oa = pg_leaf::operator_info(opno)?;
+            let oa = pg::operator_info(opno)?;
             Ok(oa.function)
         };
         if bd {
@@ -260,7 +260,7 @@ pub fn star_keys(
         }
         if in_ok {
             let nks = ps[i].nkeys as usize;
-            let vl = pg_leaf::alloc((nks.max(1) * 8) as u64)?.cast::<u64>();
+            let vl = pg::alloc((nks.max(1) * 8) as u64)?.cast::<u64>();
             let nat = if !ii {
                 crate::plan::node::datum::type_native(ty as u32)?
             } else {
@@ -299,8 +299,8 @@ pub fn star_keys(
                 };
                 unsafe { *vl.add(j) = d };
             }
-            let ti = pg_leaf::type_layout(ty as u32)?;
-            let ca = pg_leaf::construct_array(
+            let ti = pg::type_layout(ty as u32)?;
+            let ca = pg::construct_array(
                 vl.cast(),
                 core::ptr::null_mut(),
                 ty,
@@ -323,7 +323,7 @@ pub fn star_keys(
             )?;
             no += 1;
         }
-        fl = pg_leaf::bms_add_member(fl, i64::from(att[i]))?;
+        fl = pg::bms_add_member(fl, i64::from(att[i]))?;
     }
     unsafe { *count.cast::<c_int>() = no as c_int };
     let nfl = crate::plan::host::client::bitmap(fl.cast()).count();

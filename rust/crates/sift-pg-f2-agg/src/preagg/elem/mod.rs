@@ -6,7 +6,7 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_bms_is_member, sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_f2e_pg_part_dict_load,
     sift_f2e_pg_part_gran_nrows,
 };
-use sift_pg_f2_scope::preagg::lookup_host_rs::sift_derived_list_dict;
+use sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_dict;
 pub mod dicts;
 pub(crate) mod preds;
 pub(crate) mod range;

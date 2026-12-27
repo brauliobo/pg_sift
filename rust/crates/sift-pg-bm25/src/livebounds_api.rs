@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::posting::tf_ops::CGroupBounds;
+use sift_bm25::posting::tf::CGroupBounds;
 
 use crate::bitmap_api::{cur_seek as sift_seek, sift_cur_peek_gid};
 use crate::bmw128::{SiftLive2BoundEntryC, sift_rs_live2_apply_bounds};
@@ -42,7 +42,7 @@ use crate::walk_driver::{
     sift_rs_lb_len, sift_rs_lb_term,
 };
 use crate::{SiftBm25, SiftCur, SiftTermInfo};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::consts::{
     SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
@@ -60,16 +60,20 @@ pub struct CSiftLive2BoundsHdr {
     pub pad: u32,
 }
 
+pub(super) use crate::dispatch::io::pg_budget_check_label;
+use crate::dispatch::io::pg_live2_bounds_header;
+use crate::dispatch::io::pg_live2_bounds_read;
+pub(super) use crate::dispatch::io::pg_live2_dead_fields;
 #[cfg(not(feature = "host-embed"))]
-pub(super) use crate::host_ops::io_ops::pg_seg_index_nfields_pg;
-pub(super) use crate::host_ops::io_ops::{
-    pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_maint_budget, segcache_get,
-    segcache_ready,
-};
-use crate::host_ops::io_ops::{
-    pg_live2_bounds_header, pg_live2_bounds_read, seg_live_copy, seg_live2_header, seg_sr_release,
-    seg_sr_unlock,
-};
+pub(super) use crate::dispatch::io::pg_seg_index_nfields_pg;
+pub(super) use crate::dispatch::io::seg_corrupt_msg;
+use crate::dispatch::io::seg_live_copy;
+use crate::dispatch::io::seg_live2_header;
+pub(super) use crate::dispatch::io::seg_maint_budget;
+use crate::dispatch::io::seg_sr_release;
+use crate::dispatch::io::seg_sr_unlock;
+pub(super) use crate::dispatch::io::segcache_get;
+pub(super) use crate::dispatch::io::segcache_ready;
 
 #[inline]
 pub(crate) unsafe fn seg_live_of(seg: *const CSiftSegment) -> CSiftLive {
@@ -717,7 +721,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             sift_rs_lb_drain(bs.sess, entries.cast());
         }
         let st_set =
-            crate::host_ops::io_ops::pg_live2_set_bounds(&l, &h, entries, nout, h.ndead, &mut eb);
+            crate::dispatch::io::pg_live2_set_bounds(&l, &h, entries, nout, h.ndead, &mut eb);
         (*l2).bounds_loaded = false;
         (*l2).rok = false;
         seg_sr_release(&raw mut (*seg).sr);

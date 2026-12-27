@@ -9,14 +9,14 @@
 //! `ChainReader`/`ChainWriter`, `ExtentReadStream`, `ManifestCache`,
 //! `UnitQueue`, `BlockWalk`, and `sift.check()` structural verification.
 
-pub mod batch_ops;
+pub mod batch;
 pub mod block_walk;
 pub mod block_walk_ops;
 pub mod bounds;
 pub mod check;
 pub mod col_delta;
-pub mod edit_ops;
-pub mod inspect_ops;
+pub mod edit;
+pub mod inspect;
 pub mod io;
 pub mod journal;
 pub mod le;
@@ -31,7 +31,7 @@ pub mod partlist_stream;
 pub mod plan_cache;
 pub mod scopedir;
 pub mod tierdir;
-pub mod tree_tail_ops;
+pub mod tree_tail;
 pub mod vm_page;
 pub mod wire;
 

@@ -69,9 +69,10 @@ use core::ptr;
 
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
-use sift_f2_part::lookup_cache::{GranuleRefDeduper, lookup_bloom_union};
-use sift_f2_part::lookup_decl::remap_derived_cube_leaves;
-use sift_f2_part::lookup_dict::LookupDictBuilder;
+use sift_f2_part::lookup::cache::GranuleRefDeduper;
+use sift_f2_part::lookup::cache::lookup_bloom_union;
+use sift_f2_part::lookup::decl::remap_derived_cube_leaves;
+use sift_f2_part::lookup::dict::LookupDictBuilder;
 
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::common::host_alloc_bytes;

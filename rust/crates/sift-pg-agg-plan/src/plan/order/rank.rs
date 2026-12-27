@@ -13,7 +13,7 @@ use sift_planner::sort_layout::{
     rank_lsd_radix_sort_128, rank_mask_byval, rank_pack64_push, rank_pack128_push,
 };
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 
 use super::bsort::{
     CSiftBlockSort, sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,

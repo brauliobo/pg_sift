@@ -596,7 +596,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_exact(
                     0
                 };
                 if guess >= nsb || cseg_unit_sb(seg, guess) != sb {
-                    guess = crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb);
+                    guess = crate::seg::core::sift_cseg_unit_of_sb(seg, sb);
                 }
                 if guess >= nsb {
                     return Ok(-2);
@@ -859,7 +859,7 @@ pub unsafe fn sift_rs_col_gorder_values(
                 if j < nseg && !is_table {
                     let seg = (*segs.add(j as usize)).seg;
                     if !cseg_keyed(seg_entry(seg)) {
-                        let u = crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb);
+                        let u = crate::seg::core::sift_cseg_unit_of_sb(seg, sb);
                         if u < seg_nsb(seg)
                             && unit_values(seg, u, col, keys, (b - a) as u32, uv, us, err)?
                         {

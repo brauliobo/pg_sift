@@ -2,7 +2,7 @@
 use super::*;
 use crate::plan::host::inlines::{new_node, read_fields};
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 #[derive(Default)]
 pub(crate) struct CombineValues {
@@ -86,7 +86,7 @@ impl RunWindow {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        a.context = pg_leaf::window_run(a.context, a.spec, a.source, a.cycle, a.emit, a.argument)?;
+        a.context = pg::window_run(a.context, a.spec, a.source, a.cycle, a.emit, a.argument)?;
 
         Ok(())
     }
@@ -117,25 +117,25 @@ impl Periods {
             );
             let mut qs = ptr::null_mut();
             for k in 0..ntd as i64 {
-                qs = pg_leaf::append(
+                qs = pg::append(
                     qs,
                     u2p(fd_get(bridge::topk_dimension(s, k), FD_SCOPETOPKDIM_QUALS)),
                 )?;
             }
             let items = if lc != 0 || (nbb as i64) > 0 {
-                pg_leaf::list5(a.extra, qs, u2p(tde), u2p(msv), u2p(bbv))?
+                pg::list5(a.extra, qs, u2p(tde), u2p(msv), u2p(bbv))?
             } else {
-                pg_leaf::list4(a.extra, qs, u2p(tde), u2p(msv))?
+                pg::list4(a.extra, qs, u2p(tde), u2p(msv))?
             };
             ex = if lc != 0 {
-                pg_leaf::append(items, u2p(lfv))?
+                pg::append(items, u2p(lfv))?
             } else {
                 items
             };
         }
         let [mm, pl] = fd_batch(s, [FD_SCOPESPEC_MAP_MEAS, FD_SCOPESPEC_PERIOD_LABELS]);
         let dp = u2p(invoke::call!(sift_agg_scope_dim_pack, ptr_ptr, p2u(s))?);
-        a.spec = pg_leaf::list5(a.keys, u2p(mm), dp, u2p(pl), ex)?;
+        a.spec = pg::list5(a.keys, u2p(mm), dp, u2p(pl), ex)?;
 
         Ok(())
     }
@@ -150,7 +150,7 @@ impl NewSpec {
         let a = self;
 
         let pk = a.keys;
-        let sp = pg_leaf::alloc_zero(672)?;
+        let sp = pg::alloc_zero(672)?;
         fd_set_batch(
             sp,
             [
@@ -238,15 +238,15 @@ impl FindIndexes {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let il = pg_leaf::relation_indexes(a.relation)?;
+        let il = pg::relation_indexes(a.relation)?;
         let mut ixs = ptr::null_mut();
         for i in 0..list_length(il.cast()) as i64 {
             let ix = crate::plan::host::client::list_oid(il.cast(), i);
-            let am = pg_leaf::relation_am(ix)?;
+            let am = pg::relation_am(ix)?;
             if am == a.first_am || am == a.second_am {
-                let sy = pg_leaf::lookup_index(ix, 0)?;
+                let sy = pg::lookup_index(ix, 0)?;
                 if sy.found != 0 && (sy.flags & 12) == 12 {
-                    ixs = pg_leaf::append_oid(ixs, ix)?;
+                    ixs = pg::append_oid(ixs, ix)?;
                 }
             }
         }
@@ -306,7 +306,7 @@ impl CheckDateBin {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        pg_leaf::datebin_check(a.stride)?;
+        pg::datebin_check(a.stride)?;
 
         Ok(())
     }
@@ -338,7 +338,7 @@ impl DateRange {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let ap = pg_leaf::range_dates(a.expression)?;
+        let ap = pg::range_dates(a.expression)?;
         *a = Self {
             valid: ap.valid,
             low: ap.lo,
@@ -360,9 +360,9 @@ impl CompareType {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let tc = pg_leaf::type_cache(a.type_id, 0x200)?;
+        let tc = pg::type_cache(a.type_id, 0x200)?;
         a.strategy = if tc.btree_family != 0 {
-            let om = pg_leaf::operator_strategy(a.operator, tc.btree_family)?;
+            let om = pg::operator_strategy(a.operator, tc.btree_family)?;
             om as i64
         } else {
             0
@@ -382,20 +382,19 @@ impl RangeRelation {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let ho = pg_leaf::relation_open(a.oid, 1, 0)?;
+        let ho = pg::relation_open(a.oid, 1, 0)?;
         let hp = ho;
         let ixs = u2p(invoke::call!(sift_scope_read_indexes, ptr_ptr, p2u(hp))?);
-        let buf = pg_leaf::alloc(192 * 8)?;
+        let buf = pg::alloc(192 * 8)?;
         let mut cnt = 0i64;
         for i in 0..list_length(ixs.cast()) as i64 {
-            let ir_a =
-                pg_leaf::relation_open(crate::plan::host::client::list_oid(ixs.cast(), i), 1, 1)?;
+            let ir_a = pg::relation_open(crate::plan::host::client::list_oid(ixs.cast(), i), 1, 1)?;
             if !ir_a.is_null() {
                 let _ = collect_legs_buf(ir_a, buf.cast(), &mut cnt)?;
-                pg_leaf::relation_close(ir_a, 1)?;
+                pg::relation_close(ir_a, 1)?;
             }
         }
-        pg_leaf::relation_close(hp, 1)?;
+        pg::relation_close(hp, 1)?;
         *a = Self {
             relation: buf,
             count: cnt,
@@ -417,7 +416,7 @@ impl WindowTarget {
 
         let [sa, te] = [a.scan, a.target];
         let [te_ex, rno] = fd_batch(te, [FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNO]);
-        let et = pg_leaf::expression_info(u2p(te_ex))?;
+        let et = pg::expression_info(u2p(te_ex))?;
         let pm = new_node(
             8,
             [
@@ -440,7 +439,7 @@ impl WindowTarget {
             coll = FD_SCALARARRAYOPEXPR_INPUTCOLLID,
             sargs = FD_SCALARARRAYOPEXPR_ARGS
         );
-        let oe = pg_leaf::make_op(
+        let oe = pg::make_op(
             opno,
             16,
             0,
@@ -450,7 +449,7 @@ impl WindowTarget {
             coll,
             1,
         )?;
-        let inn = pg_leaf::make_or_copy(19, core::ptr::null_mut())?;
+        let inn = pg::make_or_copy(19, core::ptr::null_mut())?;
         let sub2 = fd_get(u2p(list_ptr(u2p(sargs).cast(), 1)), FD_SUBLINK_SUBSELECT);
         fd_set_batch(
             inn,
@@ -492,7 +491,7 @@ impl WindowExpr {
                 (FD_SUBLINK_LOCATION, (-1i64) as u64),
             ],
         )?;
-        let cp = pg_leaf::ast_copy(lhs)?;
+        let cp = pg::ast_copy(lhs)?;
         let sa = new_node(
             18,
             [
@@ -505,7 +504,7 @@ impl WindowExpr {
         fd_set_batch(
             sa,
             [
-                (FD_SCALARARRAYOPEXPR_ARGS, p2u(pg_leaf::list2(cp, ar)?)),
+                (FD_SCALARARRAYOPEXPR_ARGS, p2u(pg::list2(cp, ar)?)),
                 (FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64),
             ],
         );
@@ -521,7 +520,7 @@ impl Overflow {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let _ = a;
-        pg_leaf::bigint_overflow()?;
+        pg::bigint_overflow()?;
 
         Ok(())
     }
@@ -539,11 +538,11 @@ impl DatumLayout {
 
         let (mut ln, mut bv) = (-1i64, 0i64);
         if a.type_id != 0 {
-            let ti = pg_leaf::type_layout(a.type_id as u32)?;
+            let ti = pg::type_layout(a.type_id as u32)?;
             ln = ti.len;
             bv = ti.byval as i64;
         }
-        let ap = pg_leaf::copy_datum(a.datum, bv, ln)?;
+        let ap = pg::copy_datum(a.datum, bv, ln)?;
         a.layout = ap;
 
         Ok(())

@@ -298,12 +298,12 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             (*excl_all).row_count > 0
         };
         // Append prefix first, then delegate days/excl directly to `out`, or capture lengths via `StringInfo`!
-        let hdr_pos = crate::c_host::sift_host_stringinfo_len(out) as usize;
+        let hdr_pos = crate::c::sift_host_stringinfo_len(out) as usize;
         crate::try_status!(si_append(out, &buf, err));
         if has_days {
-            let mark = crate::c_host::sift_host_stringinfo_len(out);
+            let mark = crate::c::sift_host_stringinfo_len(out);
             crate::try_status!(sift_rs_f2a_l1_days_write(days, out, err));
-            let end = crate::c_host::sift_host_stringinfo_len(out);
+            let end = crate::c::sift_host_stringinfo_len(out);
             hdr.days_len = (end - mark) as u32;
         }
         if has_excl {
@@ -314,7 +314,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             } else {
                 excl_days
             };
-            let mark = crate::c_host::sift_host_stringinfo_len(out);
+            let mark = crate::c::sift_host_stringinfo_len(out);
             crate::try_status!(sift_rs_f2a_l1_excl_write(
                 excl_all,
                 excl_months,
@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
                 out,
                 err
             ));
-            let end = crate::c_host::sift_host_stringinfo_len(out);
+            let end = crate::c::sift_host_stringinfo_len(out);
             hdr.excl_len = (end - mark) as u32;
         }
         // Patch `hdr` and `bounds` in place in `StringInfoData.data + hdr_pos`.

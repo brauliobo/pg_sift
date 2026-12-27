@@ -11,9 +11,10 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mem_budget;
 
 use crate::maint::fold::{sift_rs_col_dv_fold, sift_rs_col_fold_due};
-use crate::maint::merge_driver::sift_rs_maint_wbuf_read_due_idx;
-use crate::maint::merge_exec::{MergeSliceC, sift_rs_maint_merge_segments};
-use crate::maint::merge_step::sift_rs_col_merge_switch_idx;
+use crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx;
+use crate::maint::merge::exec::MergeSliceC;
+use crate::maint::merge::exec::sift_rs_maint_merge_segments;
+use crate::maint::merge::step::sift_rs_col_merge_switch_idx;
 use crate::maint::ops::{
     sift_rs_col_adopt_partitions, sift_rs_col_f1_track_step, sift_rs_col_maint_sql,
     sift_rs_col_maint_worker, sift_rs_col_stats, sift_rs_scope_stamp_concurrent,

@@ -40,8 +40,8 @@ use crate::host::{
     sift_mem_allocset_create, sift_store_ops_for_oid,
 };
 use crate::pg::externs::{get_op_opfamily_strategy, pfree, table_close};
-use crate::shared::plan_abi_unnest::CSiftAggInCol;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::abi_unnest::CSiftAggInCol;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::tourn::{sift_tourn_offer, sift_tourn_push};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 

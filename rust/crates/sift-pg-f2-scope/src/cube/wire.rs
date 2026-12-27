@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{
+use crate::c::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress,
     sift_host_lz4_decompress, sift_host_stringinfo_append,
 };

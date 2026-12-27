@@ -35,12 +35,18 @@ use crate::reader::unit::{
     f1_seg_hist_impl, f1_unit_agg_impl, f1_unit_head_impl, f1_unit_hist_impl,
     f1_unit_presence_impl, f1_unit_rollup_impl, f1_unit_rows_impl,
 };
-use crate::store_ops::sel::{
-    sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl, srcsel_filter_types_impl,
-    srcsel_leaf_buf_impl, srcsel_live_impl, srcsel_read_impl, srcsel_read_lane_impl,
-    srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
-};
-use crate::store_ops::wide::srcwide_build_impl;
+use crate::store_run::sel::sift_srcsel_init;
+use crate::store_run::sel::sift_srcsel_rows_left;
+use crate::store_run::sel::srcsel_fill_impl;
+use crate::store_run::sel::srcsel_filter_types_impl;
+use crate::store_run::sel::srcsel_leaf_buf_impl;
+use crate::store_run::sel::srcsel_live_impl;
+use crate::store_run::sel::srcsel_read_impl;
+use crate::store_run::sel::srcsel_read_lane_impl;
+use crate::store_run::sel::srcsel_unit_impl;
+use crate::store_run::sel::srcsel_vet_impl;
+use crate::store_run::sel::srcsel_vet_needed_impl;
+use crate::store_run::wide::srcwide_build_impl;
 use crate::table::col::dict::SiftColValueC;
 
 #[inline]

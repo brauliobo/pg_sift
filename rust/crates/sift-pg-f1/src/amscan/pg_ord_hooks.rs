@@ -14,11 +14,11 @@ use sift_host::SiftError;
 use crate::abi::engine::CErrCtx;
 use crate::amscan::cost_ranges::sift_rs_col_amcostestimate;
 use crate::amscan::ordered::sift_col_ordered_type;
+use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_cost_paths::{
     CostEnv, bms_next, cost_env, is_scope_journal_rel, node_inspect, pull_varattnos,
     scope_journal_managed,
 };
-use crate::amscan::pg_ops::status_from_res;
 use crate::common::check_host_st;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::keycols::sift_col_list_has;

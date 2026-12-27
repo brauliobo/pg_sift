@@ -8,20 +8,23 @@ use sift_host::SiftError;
 use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 
 use crate::analyze_api::sift_analyze_doc;
-use crate::bm25_host::sift_mem_sort_kb;
-use crate::bm25_host::sift_quarantine_require;
-use crate::bm25_host::sift_vis_end;
-use crate::bm25_host::{sift_vis_begin, sift_vis_fetch};
+use crate::bm25::sift_mem_sort_kb;
+use crate::bm25::sift_quarantine_require;
+use crate::bm25::sift_vis_begin;
+use crate::bm25::sift_vis_end;
+use crate::bm25::sift_vis_fetch;
+use crate::dispatch::pos_text_slice;
 use crate::eval_abi::CSiftIndexState;
 use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
-use crate::host_ops::pos_text_slice;
 use crate::index_access::doc::sift_bm25_slot_doc;
 use crate::index_access::guarded_status;
-use crate::index_access::host_scan::bm25a_leaf_facet;
-use crate::index_access::host_system::{
-    Bm25aCall, Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
-    bm25a_rel_name,
-};
+use crate::index_access::host::scan::bm25a_leaf_facet;
+use crate::index_access::host::system::Bm25aCall;
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::index_access::host::system::bm25a_check_interrupts_try;
+use crate::index_access::host::system::bm25a_ereport_try;
+use crate::index_access::host::system::bm25a_index_info;
+use crate::index_access::host::system::bm25a_rel_name;
 use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BuildIndexInfo, CreateExecutorState,

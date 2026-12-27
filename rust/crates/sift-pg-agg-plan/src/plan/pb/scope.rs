@@ -4,8 +4,9 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_slice_mut, pb_slice_ro};
+use crate::plan::host::pg;
+use crate::plan::pb::leaf::pb_slice_mut;
+use crate::plan::pb::leaf::pb_slice_ro;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -131,7 +132,7 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
             }
             defresult
         } else {
-            crate::plan::host::pg_leaf::null_const(casetype as u64, -1, casecollid as u64)?
+            crate::plan::host::pg::null_const(casetype as u64, -1, casecollid as u64)?
         };
         if !add_band(&mut vals, &mut masks, &mut nbands, dc, rem)? {
             return Ok(false);
@@ -242,7 +243,7 @@ pub(super) fn scope_index_usable_rs(
 
 fn refuse_scope_index(ix_oid: u32, ix_relam: u32, why: u32) -> Result<bool, SiftError> {
     if arms_noted() {
-        let rname = pg_leaf::relation_name(ix_oid as u64)?.cast::<core::ffi::c_char>();
+        let rname = pg::relation_name(ix_oid as u64)?.cast::<core::ffi::c_char>();
         // SAFETY: `get_rel_name` returns null or NUL-terminated string.
         let det = unsafe { super::cstr_opt(rname) };
         arm_candidate_refused_rs(
@@ -342,8 +343,7 @@ fn scope_float_nan_walk(
                     if !rta.is_null() {
                         let rti = query::rte_info(rta);
                         if rti.kind == RTE_RELATION {
-                            let stats =
-                                pg_leaf::lookup_column_stats(rti.relid, vi.attno, vi.typid)?;
+                            let stats = pg::lookup_column_stats(rti.relid, vi.attno, vi.typid)?;
                             if stats.found != 0 && stats.nan != 0 {
                                 *found = true;
                                 return Ok(true);

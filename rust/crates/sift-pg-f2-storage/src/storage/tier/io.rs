@@ -15,7 +15,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::store::{TierScheme, parse_uri};
 use sift_f2_tier::wire::key_ok;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_free};
+use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
     SiftTierErrC, map_tier_status, write_tier_err,

@@ -1,7 +1,7 @@
 //! Top-N planner hooks, costing, offset pushdown, and spec pack/unpack
 //! (replaces Part 1 of `src/host_pg/agg_exec_topn_plan.c`).
 
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

@@ -2,13 +2,13 @@
 
 pub mod core_runtime {
     pub use crate::runtime::arena as arena_ffi;
-    pub use crate::runtime::codec_bridge as codec_bridge_ffi;
+    pub use crate::runtime::codec as codec_bridge_ffi;
     pub use crate::runtime::cpu_api;
-    pub use crate::runtime::maint_pick;
-    pub use crate::runtime::maint_pick_aux;
-    pub use crate::runtime::maint_policy;
-    pub use crate::runtime::maint_reap;
-    pub use crate::runtime::maint_sched;
+    pub use crate::runtime::maint::pick;
+    pub use crate::runtime::maint::pick_admit;
+    pub use crate::runtime::maint::policy;
+    pub use crate::runtime::maint::reap;
+    pub use crate::runtime::maint::sched;
     pub use crate::runtime::pacer;
     pub use crate::runtime::qset;
     pub use crate::runtime::quarantine;

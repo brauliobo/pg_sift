@@ -4,7 +4,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn restriction(p0: *mut c_void) -> *mut c_void {
     u2p(fd_get(p0, FD_INDEXCLAUSE_RINFO))
@@ -459,7 +459,7 @@ pub fn agg_call_info(p0: *mut c_void) -> AggCallInfo {
     }
 }
 pub fn mem_context_info(p0: *mut sift_abi::HostRelOptInfo) -> *mut c_void {
-    pg_leaf::chunk_context(p0.cast())
+    pg::chunk_context(p0.cast())
 }
 
 pub fn set_target_expr(p: *mut c_void, expr: *mut c_void) {

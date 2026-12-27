@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_curl_open(
         let c = raw_c.cast::<CSiftCurl>();
         let lib = dlopen(name_p, DL_FLAGS);
         if lib.is_null() {
-            crate::c_host::sift_host_free(c);
+            crate::c::sift_host_free(c);
             return write_tier_err(
                 err,
                 SIFT_TIER_E_NO_CURL,
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_curl_open(
             let p = dlsym(lib, sym.as_ptr());
             if p.is_null() {
                 dlclose(lib);
-                crate::c_host::sift_host_free(c);
+                crate::c::sift_host_free(c);
 
                 return write_tier_err(
                     err,
@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_curl_open(
                     ((*c).easy_cleanup)(easy);
                 }
                 dlclose(lib);
-                crate::c_host::sift_host_free(c);
+                crate::c::sift_host_free(c);
                 return write_tier_err(
                     err,
                     SIFT_TIER_E_NO_CURL,
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_curl_close(c: *mut c_void) {
         if !(*cp).lib.is_null() {
             dlclose((*cp).lib);
         }
-        crate::c_host::sift_host_free(c);
+        crate::c::sift_host_free(c);
     }
 }
 

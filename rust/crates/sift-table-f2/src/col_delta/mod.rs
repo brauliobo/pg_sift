@@ -1,13 +1,13 @@
-pub mod chain_ops;
+pub mod chain;
 pub mod dir_cov;
-pub mod disk_ops;
+pub mod disk;
 pub mod epq;
 pub mod fold;
 pub mod fold_btree;
 pub mod fold_engine;
 pub mod fold_idx;
 pub mod foreign;
-pub mod page_ops;
+pub mod page;
 pub mod trail;
 pub mod watch;
 pub mod watch_exec;

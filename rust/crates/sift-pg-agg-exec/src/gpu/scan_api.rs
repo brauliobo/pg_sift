@@ -12,7 +12,7 @@ use sift_gpu::vk_types::{
 };
 
 use crate::abi::spec::CSiftAggSpec;
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::gpu::conn::{
     SiftGpuConn, gpu_conn_batch_bytes, gpu_conn_caps, gpu_conn_close, gpu_conn_error,
     gpu_conn_open, gpu_conn_resident, gpu_conn_run_stream, gpu_conn_shared,

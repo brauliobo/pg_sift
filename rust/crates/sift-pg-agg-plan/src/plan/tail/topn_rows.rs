@@ -37,12 +37,20 @@ use crate::plan::abi::rewrite::{
     SIFT_AGG_ARM_TOPN, SIFT_AGG_ROWS_ALL, SIFT_AGG_SCORE_ATTNO, SIFT_OPEN_PART_OPS,
     SIFT_ROWS_MORSELS, agg_refused_at, zero_spec,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_membership, bms_singleton_member, expr_type_mod_coll, lappend, list_copy_head, list_len,
-    list_nth, list_to_vec, palloc, run_pg, tag_of,
-};
-use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_membership;
+use crate::plan::bridge::pg::bms_singleton_member;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_copy_head;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::palloc;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -50,15 +58,15 @@ use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::join::plan::lookup::sift_agg_join_rows_paths;
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::cost_scan::sift_agg_scan_cost;
-use crate::plan::pb::exports::part2::{
-    sift_agg_clause_prune, sift_agg_scan_price, sift_agg_spec_ncols_read,
-};
+use crate::plan::pb::exports::card::sift_agg_clause_prune;
+use crate::plan::pb::exports::card::sift_agg_scan_price;
+use crate::plan::pb::exports::card::sift_agg_spec_ncols_read;
 use crate::plan::pb::exports::sift_agg_arm_refused_by;
 use crate::plan::qual::exports::{sift_agg_json_type_clash, sift_agg_values_exact};
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
+use crate::plan::rewrites::plan::index_owned_impl;
 use crate::plan::rewrites::plan_compile::{compile_sort_key_impl, plan_rel_impl};
-use crate::plan::rewrites::plan_core::index_owned_impl;
 use crate::plan::star::plan::sift_agg_star_rows_paths;
 use crate::plan::tail::rows_out::rows_outputs_impl;
 use crate::plan::tail::topk_hooks::{rows_count_of_impl, rows_k_of_impl};
@@ -321,7 +329,7 @@ pub fn rows_index_price_impl(
     } else {
         -1.0
     };
-    let scan_rel = crate::plan::host::pg_leaf::make_or_copy(26, rel as *mut _)? as u64;
+    let scan_rel = crate::plan::host::pg::make_or_copy(26, rel as *mut _)? as u64;
     node_set(23, scan_rel, 0, rows_scan_target(rel, ix, spec)?, 0);
     let vqual = unsafe { p2u((*spec).vqual) };
     let _ = invoke::call!(
@@ -704,7 +712,7 @@ pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let scan_rel = crate::plan::host::pg_leaf::make_or_copy(26, p2u(rel) as *mut _)? as u64;
+            let scan_rel = crate::plan::host::pg::make_or_copy(26, p2u(rel) as *mut _)? as u64;
             if (*spec).rows {
                 let ix = node_get(56, p2u(s), 0)[2];
                 node_set(23, scan_rel, 0, rows_scan_target(p2u(rel), ix, spec)?, 0);
@@ -768,7 +776,7 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
                 if b(3) {
                     return Ok(0);
                 }
-                let tmp = crate::plan::host::pg_leaf::make_or_copy(26, relu as *mut _)? as u64;
+                let tmp = crate::plan::host::pg::make_or_copy(26, relu as *mut _)? as u64;
                 node_set(23, tmp, 1, 0, 1);
                 let cut = invoke::call!(sift_agg_join_cut_rels, ptr_ptr_ptr, ru, relu)?;
                 add_star_join_rows_paths(ru, relu, tmp, SIFT_AGG_ROWS_ALL, cut)?;

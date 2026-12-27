@@ -24,10 +24,6 @@ use super::call_raises::{
     op_support_raises_with, query_derives_raising_impl, rte_raises_itself_impl,
     sublink_accumulates_arrays_impl,
 };
-use super::pg_leaf::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SCALAR_ARRAY_OP, copy_object, cstr_ref, expr_type,
-    list_append, list_len, list_nth, node_tag, ptr_u64, u64_ptr,
-};
 use super::safety::{
     aggref_raises_impl, indexed_expr_impl, initplan_of_impl, initplan_ok_impl, limit_raises_impl,
     list_to_u64s, query_one_row_impl, query_sorts_raise_impl, rte_has_rls_impl,
@@ -37,6 +33,19 @@ use crate::abi::consts::RTE_CTE;
 use crate::abi::consts::{
     BTORDER_PROC, F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, PARAM_EXTERN, RELOPT_BASEREL,
 };
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::TAG_SCALAR_ARRAY_OP;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::cstr_ref;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 const F_JSON_BUILD_ARRAY_ANY: u32 = 3198;
 const F_JSON_BUILD_OBJECT_ANY: u32 = 3200;

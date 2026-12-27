@@ -35,7 +35,7 @@ use crate::host_helpers::{
     cstr_bytes, host_alloc, host_limit, host_strdup_bytes, si_append, write_err,
 };
 pub use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::c_host::sift_host_hash_bytes;
+use sift_pg_base::c::sift_host_hash_bytes;
 
 // ============================================================================
 // 1. C-ABI mirrors of `SiftColDef`, `SiftColSchema`, `SiftArrImg`

@@ -76,19 +76,32 @@ pub struct DcBindInC {
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
 
-pub(super) use crate::engine::pg_cal_key::{
-    sift_cpg_f1_cal_key_fits, sift_cpg_f1_cal_key_put, sift_cpg_f1_cal_key_vec,
-    sift_f1_pred_cbs_ptr,
-};
-pub(super) use crate::engine::pg_cube_ops::{
-    sift_cpg_f1_agg_merge_cells, sift_cpg_f1_agg_merge_dist, sift_cpg_f1_agg_sketch_acc,
-    sift_cpg_f1_agg_takes_cells, sift_cpg_f1_cube_extract, sift_cpg_f1_dc_extract,
-    sift_cpg_f1_leaf_typid_text, sift_cpg_f1_pre_stats_ratio, sift_cpg_f1_preagg_rollups,
-    sift_cpg_f1_sink_offer, sift_cpg_f1_stats_add, sift_cpg_f1rd_seg_count, sift_cpg_f1rd_seg_hist,
-    sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_hist,
-    sift_cpg_f1rd_unit_hll, sift_cpg_f1rd_unit_keeps_except, sift_cpg_f1rd_unit_presence,
-    sift_cpg_f1rd_unit_rollup, sift_cpg_f1rd_unit_rows, sift_cpg_f1rd_unit_seg,
-};
+pub(super) use crate::engine::pg::cal_key::sift_cpg_f1_cal_key_fits;
+pub(super) use crate::engine::pg::cal_key::sift_cpg_f1_cal_key_put;
+pub(super) use crate::engine::pg::cal_key::sift_cpg_f1_cal_key_vec;
+pub(super) use crate::engine::pg::cal_key::sift_f1_pred_cbs_ptr;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_merge_cells;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_merge_dist;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_sketch_acc;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_takes_cells;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_cube_extract;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_dc_extract;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_leaf_typid_text;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_pre_stats_ratio;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_preagg_rollups;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_sink_offer;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1_stats_add;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_seg_count;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_seg_hist;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_agg;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_except;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_hist;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_hll;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_keeps_except;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_presence;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_rollup;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_rows;
+pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_seg;
 
 unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
     if !p.is_null() {

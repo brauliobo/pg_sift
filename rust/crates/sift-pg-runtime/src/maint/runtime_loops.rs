@@ -2,7 +2,8 @@
 //! DSM table attach/configure, GUC assign hooks, server host callbacks,
 //! step accounting & progress bridge, worker main loop, and launcher main loop.
 
-use super::maintenance_pg::{self, Request};
+use crate::maint::pg;
+use crate::maint::pg::Request;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
@@ -10,20 +11,30 @@ use core::sync::atomic::{AtomicU32, Ordering, fence};
 use crate::crt::worker::{
     sift_worker_queue_enter, sift_worker_queue_tier, sift_worker_should_yield,
 };
-use crate::shm::maint_db::{
-    sift_maint_db_connected, sift_maint_db_mark_tail_deferred, sift_maint_db_promote_tail_deferred,
-    sift_maint_due_soon, sift_maint_take_rescan,
-};
-use crate::shm::maint_kick::{sift_maint_dispatch, sift_maint_kick, sift_maint_worker_handoff};
-use crate::shm::maint_snapshot::{
-    sift_maint_note_skip, sift_maint_note_unsettled, sift_maint_progress,
-};
-use crate::shm::maint_types::{
-    CMaintClaim, CMaintCursor, CMaintLive, CMaintSlot, CMaintTicket, SIFT_MSTEP_BUSY,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_MORE, SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH,
-    SIFT_SLOT_CLAIMED,
-};
-use crate::shm::shm_manifest_epoch::sift_shm_manifest_invalidate_db;
+use crate::shm::maint::db::sift_maint_db_connected;
+use crate::shm::maint::db::sift_maint_db_mark_tail_deferred;
+use crate::shm::maint::db::sift_maint_db_promote_tail_deferred;
+use crate::shm::maint::db::sift_maint_due_soon;
+use crate::shm::maint::db::sift_maint_take_rescan;
+use crate::shm::maint::kick::sift_maint_dispatch;
+use crate::shm::maint::kick::sift_maint_kick;
+use crate::shm::maint::kick::sift_maint_worker_handoff;
+use crate::shm::maint::snapshot::sift_maint_note_skip;
+use crate::shm::maint::snapshot::sift_maint_note_unsettled;
+use crate::shm::maint::snapshot::sift_maint_progress;
+use crate::shm::maint::types::CMaintClaim;
+use crate::shm::maint::types::CMaintCursor;
+use crate::shm::maint::types::CMaintLive;
+use crate::shm::maint::types::CMaintSlot;
+use crate::shm::maint::types::CMaintTicket;
+use crate::shm::maint::types::SIFT_MSTEP_BUSY;
+use crate::shm::maint::types::SIFT_MSTEP_DONE;
+use crate::shm::maint::types::SIFT_MSTEP_FAILED;
+use crate::shm::maint::types::SIFT_MSTEP_MORE;
+use crate::shm::maint::types::SIFT_PHASE_SCAN;
+use crate::shm::maint::types::SIFT_PHASE_SCOPE_REFRESH;
+use crate::shm::maint::types::SIFT_SLOT_CLAIMED;
+use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use sift_pg_agg_plan::plan::maint::inspect::{
     sift_maint_history_note_step, sift_maint_rel_obs_note_run, sift_maint_worker_rss_check,
 };
@@ -130,7 +141,7 @@ pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
     let is_deriv = RT.with(|r| r.borrow().step_claim.kind == SIFT_MK_DERIVED_REFRESH);
     if done > 0 && is_deriv {
         pg_call(|| {
-            let mut a = maintenance_pg::TestPhaseWait {
+            let mut a = pg::TestPhaseWait {
                 value1: u64::from(phase == SIFT_PHASE_SCOPE_REFRESH as u32),
             };
             a.execute()
@@ -193,7 +204,7 @@ pub extern "C" fn sift_maint_step_end() {
     let was = sift_rs_maint_acct_end(&mut peak);
     if was && leaf_q(1, ptr::null(), ptr::null(), 9) != 0 {
         pg_call(|| {
-            let mut a = maintenance_pg::Elog25 {
+            let mut a = pg::Elog25 {
                 number1: i64::from(peak),
             };
             a.execute()
@@ -409,7 +420,7 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
             sift_rs_maint_acct_start_paced(start);
             sift_maint_crash_begin(worker_id, claim);
             sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
-            let mut sa = maintenance_pg::SiftMaintStepFn {
+            let mut sa = pg::SiftMaintStepFn {
                 arg0: (stepper.cast_mut()),
                 arg1: (claim.cast_mut()).cast(),
                 arg2: (arg),
@@ -526,7 +537,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
             ed,
         ) {
             pg_call(|| {
-                let mut fa = maintenance_pg::MaintStepFailed {
+                let mut fa = pg::MaintStepFailed {
                     arg0: ((&raw const claim).cast_mut()).cast(),
                     arg1: (ed.cast_mut()),
                     number1: 0,
@@ -541,7 +552,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
 fn nap_ms(ms: i64) -> bool {
     let mut timed_out = false;
     pg_call(|| {
-        let mut a = maintenance_pg::WaitEvent {
+        let mut a = pg::WaitEvent {
             number1: ms,
             value0: 0,
             ..Default::default()
@@ -570,9 +581,9 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
             return;
         }
         pg_call(|| {
-            let mut ea = maintenance_pg::ShmRegisterBeforeExit { number1: 1 };
+            let mut ea = pg::ShmRegisterBeforeExit { number1: 1 };
             ea.execute()?;
-            let mut ca = maintenance_pg::ShmExitAfterConnect {
+            let mut ca = pg::ShmExitAfterConnect {
                 value1: u64::from(db),
             };
             ca.execute()
@@ -602,7 +613,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
             let mut yielded = false;
             let mut ran: c_int = 0;
             pg_call(|| {
-                let mut ra = maintenance_pg::MaintRun {
+                let mut ra = pg::MaintRun {
                     arg0: m.cast(),
                     arg1: (&raw mut yielded).cast(),
                     value1: u64::from(db),
@@ -629,7 +640,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
                 idle = 0;
             } else if sift_maint_take_rescan(m, db) {
                 pg_call(|| {
-                    let mut ra = maintenance_pg::MaintStepFailed {
+                    let mut ra = pg::MaintStepFailed {
                         number1: 1,
                         ..Default::default()
                     };
@@ -694,7 +705,7 @@ pub fn sift_maint_launcher_register() {
     RT.with(|r| r.borrow_mut().launcher_registered = true);
     sift_rs_sched_cfg_set_launcher(true);
     pg_call(|| {
-        let mut a = maintenance_pg::DsmCodeId {
+        let mut a = pg::DsmCodeId {
             arg0: (c"sift_maint_sched_launcher_main".as_ptr().cast_mut()).cast(),
             arg1: (c"sift maintenance launcher".as_ptr().cast_mut()).cast(),
             arg2: (c"sift maintenance launcher".as_ptr().cast_mut()).cast(),
@@ -725,7 +736,7 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         pg_call(|| {
-            let mut a = maintenance_pg::Pqsignal { number1: 1 };
+            let mut a = pg::Pqsignal { number1: 1 };
             a.execute()
         });
         let m = sift_maint_table();
@@ -740,7 +751,7 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         (*p[5].cast::<AtomicU32>()).store((my_proc_num() + 1) as u32, Ordering::Relaxed);
 
         pg_call(|| {
-            let mut ea = maintenance_pg::ShmRegisterBeforeExit { number1: 2 };
+            let mut ea = pg::ShmRegisterBeforeExit { number1: 2 };
             ea.execute()
         });
         spawn_startup_rescan(m);

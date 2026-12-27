@@ -3,9 +3,9 @@
 //! `sift_plan_ir::{shape, refusal}`.
 
 use core::slice;
-pub use sift_pg_agg_exec::shared::plan_ir_shape_refuse::{
-    SiftDateBin, SiftDateBinShape, SiftInterval16,
-};
+pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::SiftDateBin;
+pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::SiftDateBinShape;
+pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::SiftInterval16;
 
 use crate::plan::common::write_opt;
 use core::ffi::{CStr, c_char, c_int, c_void};

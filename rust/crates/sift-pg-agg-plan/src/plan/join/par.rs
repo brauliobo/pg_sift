@@ -3,7 +3,10 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use sift_planner::join_exec::{jpar_buf_append, jpar_buf_cap, jpar_next_rec, jpar_worker_budget};
+use sift_planner::join::exec::jpar_buf_append;
+use sift_planner::join::exec::jpar_buf_cap;
+use sift_planner::join::exec::jpar_next_rec;
+use sift_planner::join::exec::jpar_worker_budget;
 
 use crate::plan::common::{c_slice, c_slice_mut};
 

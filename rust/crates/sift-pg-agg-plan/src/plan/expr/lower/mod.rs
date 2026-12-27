@@ -4,7 +4,7 @@
 //! All PostgreSQL-throwing calls go through the C host switch (`SIFT_HOST_TRY` in
 //! `src/agg/vexpr.c`) so zero `siglongjmp` unwinds ever cross a Rust stack frame.
 
-use sift_pg_agg_abi::pg_host::VexprHostOp;
+use sift_pg_agg_abi::host_rt::VexprHostOp;
 use sift_pg_base::host_result;
 #[cfg(feature = "host-pg")]
 pub mod conv;
@@ -29,13 +29,13 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_agg_inset_filter;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 use sift_pg_agg_abi::externs::vector_leaf;
-use sift_pg_agg_abi::pg_host::CTgvIo;
+use sift_pg_agg_abi::host_rt::CTgvIo;
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 
 pub use crate::abi::consts::INDEX_MAX_KEYS;
 pub use crate::abi::consts::SIFT_AGG_MAX_COLS;
-pub use sift_pg_agg_exec::shared::plan_expr_lower::SIFT_AGG_MAX_MASKS;
+pub use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
 
 pub use sift_abi::pg::BOOLOID as PG_BOOLOID;
 pub use sift_abi::pg::JSONBOID as PG_JSONBOID;

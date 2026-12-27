@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
 
 use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 
-use crate::f2::storage::root::stor_pg::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
+use crate::f2::storage::root::stor::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
 
 #[inline]
 fn digest_mix(h0: &mut u64, h1: &mut u64, data: *const u8, len: c_int) {

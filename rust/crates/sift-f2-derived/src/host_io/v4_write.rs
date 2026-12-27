@@ -14,7 +14,8 @@ use sift_host::SiftError;
 use crate::dir_codec::compute_tree_shape_levels;
 use crate::epoch_tree::inline_epoch_bytes;
 use crate::record::{DerivedRecord, INVALID_BLOCK_NUMBER};
-use crate::v4_leaf::{Lz4Codec, V4LeafPack};
+use crate::v4::Lz4Codec;
+use crate::v4::V4LeafPack;
 
 use super::epochs::{OldEpochTree, write_epoch_tree_io};
 use super::{

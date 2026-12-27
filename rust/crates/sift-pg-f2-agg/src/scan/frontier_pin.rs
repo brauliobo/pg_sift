@@ -6,7 +6,10 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
 
 use crate::common::{err_failed, err_status};
-use crate::leaf::pg_leaf::{rd_off, sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux, wr_off};
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_frontier_scan_span;
+use crate::leaf::pg::sift_f2as_pg_pin_aux;
+use crate::leaf::pg::wr_off;
 use crate::scan::frontier::{frontier_bound, frontier_note_pruned, zone_ordered_range};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema as SiftColSchema, CSiftF2PartPin};
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;

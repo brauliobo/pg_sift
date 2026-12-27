@@ -51,13 +51,13 @@
 	X(skip_pending, "GORD_PEND_MAX", "rust/crates/sift-pg-f1/src/amscan/ord_merge_cut_group.rs", 1048576, "entries", \
 	  "the entries an OFFSET over a global order leaves to the heap to confirm, and the entries of one group of an order read group after group that it checks at once (12 bytes each); a longer one is walked", \
 	  "the entries the skip leaves are read one by one, as without the skip (the rows are the same)", "-", 1) \
-	X(gord_seek_pct, "SIFT_CGORD_SEEK_MAX_PCT", "rust/crates/sift-pg-table/src/col/gorder_chunks.rs", 115, "percent", \
+	X(gord_seek_pct, "SIFT_CGORD_SEEK_MAX_PCT", "rust/crates/sift-pg-table/src/col/gorder/chunks.rs", 115, "percent", \
 	  "the bytes a seekable chunk of an order array (a fence key every 32 entries) may take, against the plain chunk of the same entries: the writer keeps the seekable form of a chunk up to this; 0 writes none", \
 	  "the chunk is written plain and read by the old walk (the rows are the same)", "-", 1) \
-	X(gord_pos_pct, "SIFT_CGORD_POS_MAX_PCT", "rust/crates/sift-pg-table/src/col/gorder_chunks.rs", 75, "percent", \
+	X(gord_pos_pct, "SIFT_CGORD_POS_MAX_PCT", "rust/crates/sift-pg-table/src/col/gorder/chunks.rs", 75, "percent", \
 	  "the bytes a positional chunk of a grouped order array (its entries as positions in the plain order of the leaf, read through it) may take, against the other form of the same entries: the writer keeps the positional form of a chunk up to this; 0 writes none", \
 	  "the chunk keeps the keys and addresses of its entries (the rows are the same)", "-", 1) \
-	X(gord_pos_gap, "SIFT_CGORD_POS_MAX_GAP", "rust/crates/sift-pg-table/src/col/gorder_chunks.rs", 1024, "entries", \
+	X(gord_pos_gap, "SIFT_CGORD_POS_MAX_GAP", "rust/crates/sift-pg-table/src/col/gorder/chunks.rs", 1024, "entries", \
 	  "the mean distance between the positions of a group in a chunk of a grouped order array that the writer keeps positional (as many entries as two chunks of the plain order): farther apart, each entry a scan reads is in a chunk of the plain order of its own", \
 	  "the chunk keeps the keys and addresses of its entries (the rows are the same)", "-", 1) \
 	X(gord_mem_rows, "SIFT_CGORD_MEM_MAX", "col/f1/portable.h", SIFT_CGORD_MEM_MAX, "rows", \
@@ -88,7 +88,7 @@
 	  "one segment dictionary", "the unit stores its strings inline", "-", 1) \
 	X(owner_run, "OWNER_RUN", "rust/crates/sift-f2-manifest/src/owners_ops.rs", 256, "edits", \
 	  "packed slot changes per sorted run", "merge runs from temporary files", "-", 1) \
-	X(par_build_rows, "PAR_BUILD_ROWS", "rust/crates/sift-pg-f1/src/build/pg_par_build.rs", 150000, "rows", \
+	X(par_build_rows, "PAR_BUILD_ROWS", "rust/crates/sift-pg-f1/src/build/pg/par_build.rs", 150000, "rows", \
 	  "rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table)", \
 	  "fewer workers are launched, down to the build of the leader alone: one segment", "max_parallel_maintenance_workers, the parallel_workers option of the table", 1) \
 	X(pre_census_units, "-", "rust/crates/sift-pg-f1/src/root/rel_cache.rs", 16, "units", \
@@ -232,7 +232,7 @@
 	  "leader and worker records per operation", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_summary, "-", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 65536, "bytes", \
 	  "storage for the last operation of a session", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_total, "PROGRESS_TOTAL", "rust/crates/sift-pg-runtime/src/crt/host/leaf_q.rs", 528384, "bytes", \
+	X(progress_total, "PROGRESS_TOTAL", "rust/crates/sift-pg-runtime/src/crt/host/leaf/q.rs", 528384, "bytes", \
 	  "shared progress segment including its header", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_slots, "PROGRESS_SLOTS", "postgres/rt/runtime.c", 256, "jobs", \
 	  "operations that can publish live progress at one time", \
@@ -243,7 +243,7 @@
 	X(rollup_workers, "ROLLUP_WORKERS", "rust/crates/sift-pg-f1/src/leaf/rollup_callbacks.rs", 8, "databases", \
 	  "databases with a rollup refresh worker running", \
 	  "no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session", "-", 0) \
-	X(par_build_workers, "PAR_MAX_WORKERS", "rust/crates/sift-pg-f1/src/build/pg_par_build.rs", 15, "workers", \
+	X(par_build_workers, "PAR_MAX_WORKERS", "rust/crates/sift-pg-f1/src/build/pg/par_build.rs", 15, "workers", \
 	  "workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16)", \
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
 	X(blob_keep_min, "BLOB_KEEP_MIN", "rust/crates/sift-pg-bm25/src/posting_api.rs", 8192, "bytes", \
@@ -495,7 +495,7 @@
 	  "per-partition TID location indexes cached per backend", "least recently used index is evicted (the rows are the same)", "-", 1) \
 	X(pf_budget_pages, "SIFT_PF_BUDGET_PAGES", "col/f2/portable.h", SIFT_PF_BUDGET_PAGES, "pages", \
 	  "pages scheduled ahead by one Format Major 2 scan prefetch plan", "prefetch stops adding runs; remaining pages read on demand", "-", 1) \
-	X(del_lockfree_retries, "SIFT_DEL_LOCKFREE_RETRIES", "rust/crates/sift-pg-f2-storage/src/storage/l0/del_ops/bulk_orch/mod.rs", 4, "retries", \
+	X(del_lockfree_retries, "SIFT_DEL_LOCKFREE_RETRIES", "rust/crates/sift-pg-f2-storage/src/storage/l0/del/bulk_orch/mod.rs", 4, "retries", \
 	  "lock-free delete attempts before falling back to the locked path", "falls back to locked delete with identical semantics", "-", 1) \
 	X(tbl_key_order_cols, "SIFT_TBL_KEY_MAX", "table/f1/ffi.h", SIFT_TBL_KEY_MAX, "columns", \
 	  "columns of the key_order option of a sift_table", "CREATE TABLE or ALTER TABLE rejected", "key_order option", 1) \

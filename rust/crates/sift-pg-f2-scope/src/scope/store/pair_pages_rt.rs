@@ -1,24 +1,23 @@
 //! Pure-Rust paged FileSet pair-map reader/builder & `build_pairs` runtime
 //! (split from `pairs_rt.rs`).
 
-use super::pg_host::{
-    sift_pg_build_pairs_leads, sift_pg_file_close, sift_pg_file_rw, sift_pg_fileset_init_files,
-    sift_pg_fileset_open_files,
-};
 use crate::scope::store::Phase;
+use crate::scope::store::pg::sift_pg_build_pairs_leads;
+use crate::scope::store::pg::sift_pg_file_close;
+use crate::scope::store::pg::sift_pg_file_rw;
+use crate::scope::store::pg::sift_pg_fileset_init_files;
+use crate::scope::store::pg::sift_pg_fileset_open_files;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_ordinal, sift_spm_first_multi};
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::cfg_hooks::sift_rs_f2b_pair_pages_bsearch;
-use super::delta_rt::sift_pg_mcxt_of;
 use super::hooks_exec2::{sift_rs_f2b_pair_pages_layout, sift_rs_f2b_pair_share_stats};
 use super::pairs_probe::{sift_rs_f2b_pair_attach, sift_rs_f2b_pair_share};
 #[cfg(feature = "testing")]
@@ -28,6 +27,8 @@ use super::pg_leaf::{
 };
 use super::spool::ScopeSpool;
 use super::v3_rt::sift_pg_v3_load_pairs;
+use crate::scope::store::cfg::hooks::sift_rs_f2b_pair_pages_bsearch;
+use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 
 const F2B_FAN: usize = 128;
 const F2B_LVL: usize = 5;

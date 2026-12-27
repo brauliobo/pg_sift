@@ -22,7 +22,7 @@ unsafe fn sift_dv_read(
 ) -> *const c_void {
     unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
 }
-use crate::f2::preagg::derived_host_ops::{
+use crate::f2::preagg::derived_run::{
     sift_host_derived_dv_dicts_match, sift_host_derived_dv_dicts_need_dpart,
     sift_host_derived_dv_diff_prep, sift_host_derived_dv_gran_ndead,
     sift_host_derived_dv_open_cd_part, sift_host_derived_dv_open_packed,
@@ -41,16 +41,19 @@ use crate::host::host_alloc_bytes;
 use crate::shared::CSiftCompactLineageView;
 
 use super::super::api::cd_stamp::sift_preagg_cd_dirty_granules;
-use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use super::super::derived_ledger_api::{
     record_granule_span, record_slice_offset, sift_derived_get, sift_derived_lower,
     sift_derived_next_record, sift_derived_record,
 };
-use super::super::lookup_route::{SiftPlanBudget, sift_plan_budget_charge};
 use super::{
     MemoryContextDelete, MemoryContextSwitchTo, sift_f2c_current_mem_ctx,
     sift_host_derived_base_rel, sift_mem_allocset_create,
 };
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::lookup::route::SiftPlanBudget;
+use crate::preagg::lookup::route::sift_plan_budget_charge;
 
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
 use crate::f2::preagg::common::{

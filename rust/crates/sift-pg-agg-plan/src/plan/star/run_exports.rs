@@ -14,7 +14,8 @@ use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_open};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 
-use crate::plan::join::pg_leaf::{CSiftAggFoundFact, CSiftAggFoundStats};
+use crate::plan::join::pg::CSiftAggFoundFact;
+use crate::plan::join::pg::CSiftAggFoundStats;
 use crate::plan::star::run::exec::{star_build_dim, star_open_impl, star_record_and_pair};
 use crate::plan::star::run::{
     CSiftAggStarRun, CSiftStarIntersectIn, star_budget_for, star_dim_budget_impl, star_dim_lim,

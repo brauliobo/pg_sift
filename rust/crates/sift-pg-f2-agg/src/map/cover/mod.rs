@@ -40,7 +40,7 @@ use combine::{
     sift_pg_map_stored_elem_record, sift_preagg_stored_scan, stored_is_month_for_leaf_rs,
 };
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
 
 use sift_pg_f2_storage::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;

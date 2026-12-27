@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::sys_crt_dispatch::CXactCb;
+pub use sift_pg_agg_exec::shared::sys::crt_dispatch::CXactCb;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CCacheKind;
 

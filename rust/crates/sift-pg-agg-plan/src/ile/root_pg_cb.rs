@@ -1,10 +1,11 @@
 use super::native;
 use crate::ile::leaf;
-use crate::ile::pg_leaf::remap_var;
+use crate::ile::pg::remap_var;
 use crate::plan::host::client;
 use crate::plan::host::client::{bitmap, fd_get, fd_set};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS};
-use crate::plan::host::pg_leaf::{self as pg, bms_free};
+use crate::plan::host::pg;
+use crate::plan::host::pg::bms_free;
 use core::ffi::{c_char, c_void};
 use sift_pg_agg_exec::shared::fields;
 
@@ -15,12 +16,18 @@ use crate::guard::cstr_or_empty;
 use crate::hooks::pg_op;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 
-use super::pg_leaf::TAG_QUERY;
-use super::pg_leaf::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, copy_object, list_len, list_nth, node_tag, pg_free,
-    ptr_u64, u64_ptr,
-};
 use super::safety::{node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::TAG_QUERY;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::pg_free;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 use super::lat_keys::*;
 use crate::abi::consts::RTE_CTE;

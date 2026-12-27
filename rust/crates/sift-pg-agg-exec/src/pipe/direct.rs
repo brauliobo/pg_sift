@@ -17,10 +17,10 @@ use crate::filter::eval::CSiftClause;
 use crate::group::abi::CSiftAggGroup;
 use crate::pipe::callbacks::sift_cb_raise_ed;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::f2_two_core::CSiftAggPgIn;
-use crate::shared::plan_consts::SIFT_AGG_PGX_RELID;
-use crate::shared::plan_node_misc::CSiftAggExec;
-use crate::shared::sys_crt_expr_eval::CSiftAggPgExpr;
+use crate::shared::f2::two::CSiftAggPgIn;
+use crate::shared::plan::consts::SIFT_AGG_PGX_RELID;
+use crate::shared::plan::node_exec::CSiftAggExec;
+use crate::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use crate::vexpr::expr_str::{CSiftVxOut, sift_vx_out_init};
 use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
 

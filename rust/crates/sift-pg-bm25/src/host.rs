@@ -4,15 +4,32 @@ use crate::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-pub(crate) use crate::host_ops::io_ops::{
-    pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_budget,
-    pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_seek, pg_spool_write,
-};
-pub(crate) use crate::host_ops::{
-    bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create,
-    pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_mem_sample, pg_pfree,
-    pg_raise_err, rs_register_drop, sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
-};
+pub(crate) use crate::dispatch::bm25_raise;
+pub(crate) use crate::dispatch::io::pg_lz4_bound;
+pub(crate) use crate::dispatch::io::pg_lz4_compress;
+pub(crate) use crate::dispatch::io::pg_lz4_decompress;
+pub(crate) use crate::dispatch::io::pg_lz4_supported;
+pub(crate) use crate::dispatch::io::pg_spool_budget;
+pub(crate) use crate::dispatch::io::pg_spool_close;
+pub(crate) use crate::dispatch::io::pg_spool_read;
+pub(crate) use crate::dispatch::io::pg_spool_rewind;
+pub(crate) use crate::dispatch::io::pg_spool_seek;
+pub(crate) use crate::dispatch::io::pg_spool_write;
+pub(crate) use crate::dispatch::pg_alloc;
+pub(crate) use crate::dispatch::pg_alloc_aligned;
+pub(crate) use crate::dispatch::pg_check_interrupts;
+pub(crate) use crate::dispatch::pg_check_stack;
+pub(crate) use crate::dispatch::pg_mcxt_create;
+pub(crate) use crate::dispatch::pg_mcxt_current;
+pub(crate) use crate::dispatch::pg_mcxt_delete;
+pub(crate) use crate::dispatch::pg_mcxt_reset;
+pub(crate) use crate::dispatch::pg_mcxt_switch;
+pub(crate) use crate::dispatch::pg_mem_sample;
+pub(crate) use crate::dispatch::pg_pfree;
+pub(crate) use crate::dispatch::pg_raise_err;
+pub(crate) use crate::dispatch::rs_register_drop;
+pub(crate) use crate::dispatch::sift_bm25_repalloc as pg_repalloc;
+pub(crate) use crate::dispatch::sift_codec_corrupt;
 
 /// Checks for query cancellation / interrupts using the fast atomic check first.
 #[inline]
@@ -20,7 +37,7 @@ pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     // SAFETY: `sift_host_interrupt_pending` is a lock-free volatile read;
     // `pg_check_interrupts` wraps `CHECK_FOR_INTERRUPTS()` in `PG_TRY`.
     unsafe {
-        if crate::c_host::sift_host_interrupt_pending() {
+        if crate::c::sift_host_interrupt_pending() {
             status_ok(pg_check_interrupts(err))?;
         }
     }

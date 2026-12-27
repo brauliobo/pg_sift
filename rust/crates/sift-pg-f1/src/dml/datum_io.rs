@@ -19,7 +19,7 @@ use crate::dml::c_prims::{col_off, rd_at, wr_at};
 use crate::dml::leaf::CSiftTblLayout;
 use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
 use crate::table::common::pg_alloc_in;
-use sift_pg_col::types_host::sift_flip7_types_key_numeric;
+use sift_pg_col::types::sift_flip7_types_key_numeric;
 
 use sift_pg_base::pg::float4::{narrow, wide};
 

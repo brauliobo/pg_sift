@@ -1,7 +1,7 @@
 //! Legacy F2.0 derived link chain read/write and atomic ledger publish
 //! orchestration, replacing ~310 LOC previously in `src/host_pg/f2_derived_pg.c`.
 
-use crate::f2::preagg::pdl_pg::derived_ops::{
+use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_kind, sift_host_derived_ledger_crash_and_phase,
     sift_host_derived_read_link_page_raw,
 };
@@ -14,7 +14,7 @@ unsafe fn sift_host_derived_run_with_try_post(
     ctx: *mut c_void,
 ) {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_run_with_try_post(
+        crate::f2::preagg::pdl::derived_run::sift_host_derived_run_with_try_post(
             body,
             Some(on_catch_pre),
             Some(on_catch_post),
@@ -29,7 +29,7 @@ unsafe fn sift_host_derived_meta_xlog_begin(
     horizon_out: *mut u64,
 ) -> *mut u8 {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_meta_xlog_begin(
+        crate::f2::preagg::pdl::derived_run::sift_host_derived_meta_xlog_begin(
             index,
             xlog_out.cast(),
             horizon_out,
@@ -92,7 +92,7 @@ unsafe fn sift_scope_plan_synopsis_apply(
 unsafe fn sift_xlog_done(x: *mut CXlogBuf) {
     unsafe { crate::host::sift_xlog_done(x.cast()) }
 }
-use crate::f2::preagg::part_helpers::{
+use crate::f2::preagg::part::{
     preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry,
     sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed,
     sift_host_f25_write_allowed as sift_f25_write_allowed,
@@ -111,7 +111,7 @@ use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::record::is_synthetic_gen;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 
 use super::super::api::abi::CColMetaPageData;
@@ -120,11 +120,6 @@ use super::super::api::synopsis_kll::{
     sift_preagg_cost_synopsis_decode,
 };
 use super::super::corr::SiftPreaggCostSynopsisC;
-use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
-use super::super::derived_ledger::{
-    sift_rs_derived_check_legacy_link_header, sift_rs_derived_ledger_publish_meta,
-};
-use super::super::derived_v4::sift_derived_dir_wants_v4;
 use super::dir::{
     CDerivedMetaInfo, MemoryContextSwitchTo, sift_host_derived_corrupt,
     sift_host_derived_corrupt_blk, sift_spool_rewind, sift_spool_write,
@@ -133,6 +128,12 @@ use super::epochs::{
     sift_derived_dir_write, sift_rs_derived_retire_records, sift_rs_derived_retirement_diff_build,
 };
 use super::{CDerivedOutput, sift_derived_record_cmp};
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedLinkHeader;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::ledger::sift_rs_derived_check_legacy_link_header;
+use crate::preagg::derived::ledger::sift_rs_derived_ledger_publish_meta;
+use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 
 use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
 const SIFT_PT_DERIVED_LINK: u16 = 50;

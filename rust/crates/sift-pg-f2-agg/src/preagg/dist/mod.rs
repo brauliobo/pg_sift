@@ -127,7 +127,7 @@ use crate::preagg::core::pred::{
     sift_agg_preagg_vqual_zone,
 };
 
-use crate::proj::qual_ops::sift_agg_preagg_dpred_eval_mask;
+use crate::proj::qual::sift_agg_preagg_dpred_eval_mask;
 
 unsafe extern "C" {
     // Thin PG_TRY-guarded / non-throwing C helpers in `f2e_preagg_hooks.c` / `f2e_pg_hooks.c`.

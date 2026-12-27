@@ -1,7 +1,7 @@
 //! Format 1 segment pre-aggregates reader (`seg/pagg.c` part 1: header, leaf sums,
 //! unit cubes/ecubes/xcubes/rollups, byte sizes).
 
-use crate::seg::seg_core::seg_read_impl;
+use crate::seg::core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;

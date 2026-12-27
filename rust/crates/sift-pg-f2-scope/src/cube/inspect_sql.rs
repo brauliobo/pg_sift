@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
 ) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let lo = crate::f2::cube::abi::pg_leaf::f2a_lower_bound(nruns, gidx, |m| {
+        let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, gidx, |m| {
             let r = *runs.add(m as usize);
             r.new_base + r.ngranules
         });
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
 ) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let lo = crate::f2::cube::abi::pg_leaf::f2a_lower_bound(nruns, abs_pos, |m| {
+        let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, abs_pos, |m| {
             let r = *runs.add(m as usize);
             r.new_base + r.ngranules
         });

@@ -12,7 +12,7 @@ use sift_host::SiftError;
 
 use super::{cb_call_bytes, cb_call_unit, cb_missing, cb_status_ok};
 use crate::guard::{opt_slice, opt_slice_mut};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 /// Opaque Rust handle for `KeySpoolReader`.
 #[derive(Debug)]

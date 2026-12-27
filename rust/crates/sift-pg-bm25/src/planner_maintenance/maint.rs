@@ -2,17 +2,20 @@
 //! orchestration, step failure recording, and parallel/serial range merges
 //! (migrated from `src/host_pg/bm25_maint.c`).
 
+use super::hook_dispatch;
+use super::host;
 use super::pg_syms::pg_try;
-use super::{hook_dispatch, host, maintenance_ops, sql_workers};
-use crate::bm25_host::sift_store_new_gen;
-use crate::runs::runs_api::sift_runs_write;
-use crate::runs::runs_segs_api::{
-    sift_run_from_segment, sift_seg_read_plan_admit, sift_segs_write,
-};
+use super::sql_workers;
+use crate::bm25::sift_store_new_gen;
+use crate::planner_maintenance::maintenance;
+use crate::runs::entry::sift_runs_write;
+use crate::runs::segs_api::sift_run_from_segment;
+use crate::runs::segs_api::sift_seg_read_plan_admit;
+use crate::runs::segs_api::sift_segs_write;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use maintenance_ops::merge_budget_for_cb;
+use maintenance::merge_budget_for_cb;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::build_plan::merge_range_bytes;
@@ -24,9 +27,14 @@ use super::step::{claim, merge_next, promote_next, unclaim};
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
 use crate::SiftSegEntry;
+use crate::dispatch::io::pg_bulkdelete_stats_add;
+use crate::dispatch::io::pg_dir_segs;
+use crate::dispatch::io::seg_maint_budget;
+use crate::dispatch::pg_mcxt_create;
+use crate::dispatch::pg_mcxt_current;
+use crate::dispatch::pg_mcxt_delete;
+use crate::dispatch::pg_mcxt_switch;
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::{pg_bulkdelete_stats_add, pg_dir_segs, seg_maint_budget};
-use crate::host_ops::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch};
 use crate::liveness::{sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_refresh_dead};
 use crate::livestream::sift_rs_r3_seg_live_stats;
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment};
@@ -86,7 +94,7 @@ fn with_seg_cx(
     host_status!(pg_mcxt_create, cur, name.as_ptr(), false, &raw mut cx)?;
     let old = unsafe { pg_mcxt_switch(cx) };
     let res = open_seg_rs(index, entry, cx, true).and_then(|seg| {
-        maintenance_ops::delay()?;
+        maintenance::delay()?;
         let r = f(seg);
         unsafe { sift_seg_close(seg) };
         r
@@ -126,7 +134,7 @@ pub(crate) fn bulkdelete_immutable(
 fn dir_read_entries(
     index: *mut sift_abi::HostRel,
 ) -> Result<(*mut c_void, Vec<SiftSegEntry>, f32, f32), SiftError> {
-    let r = maintenance_ops::read_dir(index)?;
+    let r = maintenance::read_dir(index)?;
     let snap = r.snap;
     let mut n: c_int = 0;
     let segs_ptr = unsafe { pg_dir_segs(snap, &mut n) };
@@ -135,7 +143,7 @@ fn dir_read_entries(
 }
 
 fn dir_free(snap: *mut c_void) -> Result<(), SiftError> {
-    maintenance_ops::free_dir(snap.cast())?;
+    maintenance::free_dir(snap.cast())?;
     Ok(())
 }
 
@@ -242,7 +250,7 @@ pub(crate) fn maint_wbuf_walked(
         return Ok(());
     }
     if open_buffer_due(index, true)? {
-        maintenance_ops::register_worker(index, i64::from(SIFT_WK_BM25_READ_PROMOTE))?;
+        maintenance::register_worker(index, i64::from(SIFT_WK_BM25_READ_PROMOTE))?;
     }
     Ok(())
 }
@@ -270,10 +278,10 @@ pub(crate) fn worker_step(
             } else {
                 merge_next(index, false, SIFT_GOAL_BACKGROUND, false, &mut busy)
             };
-            let _ = maintenance_ops::unlock_index(index);
+            let _ = maintenance::unlock_index(index);
             r = step_res?;
             if r == SIFT_STEP_DONE {
-                maintenance_ops::worker_ok(
+                maintenance::worker_ok(
                     index,
                     i64::from(job),
                     began,
@@ -287,10 +295,10 @@ pub(crate) fn worker_step(
             r = SIFT_STEP_BUSY;
         }
         if r == SIFT_STEP_FAILED {
-            maintenance_ops::log_step(index, start)?;
+            maintenance::log_step(index, start)?;
         }
     }
-    maintenance_ops::finish_step(index, mt, old, cx)?;
+    maintenance::finish_step(index, mt, old, cx)?;
     Ok(r)
 }
 
@@ -313,9 +321,9 @@ pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError>
         if !tx.index.is_null() && tx.valid && open_buffer_due(tx.index, false)? {
             wbuf_seal(tx.index, true)?;
         }
-        maintenance_ops::commit_step(tx.index)?;
+        maintenance::commit_step(tx.index)?;
     }
-    maintenance_ops::worker_stay(u64::from(indexoid), start, promote)?;
+    maintenance::worker_stay(u64::from(indexoid), start, promote)?;
     Ok(())
 }
 
@@ -342,7 +350,7 @@ pub(crate) fn maint_worker_failed_after_abort(
     if !info {
         sql_workers::report_failure(err_data, u64::from(indexoid))?;
     }
-    maintenance_ops::free_error(err_data)?;
+    maintenance::free_error(err_data)?;
     Ok(())
 }
 
@@ -363,12 +371,12 @@ pub(crate) fn run_step(
         return Ok(SIFT_STEP_FAILED);
     }
     if res.damaged {
-        maintenance_ops::damage(index, err)?;
+        maintenance::damage(index, err)?;
         return Ok(SIFT_STEP_FAILED);
     }
     host::warn_index(index, err)?;
     record_meta_failure(index, err)?;
-    maintenance_ops::free_error(err)?;
+    maintenance::free_error(err)?;
     Ok(SIFT_STEP_FAILED)
 }
 
@@ -543,7 +551,7 @@ pub(crate) fn merge_ranges(
     let rknob = host::range_bytes() as c_int;
     let rbytes = merge_range_bytes(budget, rknob);
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));
-    let cut_res = maintenance_ops::segment_cuts(
+    let cut_res = maintenance::segment_cuts(
         cxt.cast(),
         segs.as_ptr().cast_mut().cast(),
         rbytes,
@@ -580,7 +588,7 @@ pub(crate) fn merge_ranges(
     let old = unsafe { pg_mcxt_switch(cxt) };
     let res = (|| -> Result<(), SiftError> {
         let avgdl = (sum_dl as f64 / ndocs as f64) as f32;
-        maintenance_ops::run_ranges(
+        maintenance::run_ranges(
             index,
             wt,
             shared,
@@ -598,7 +606,7 @@ pub(crate) fn merge_ranges(
         Ok(())
     })();
     unsafe { pg_mcxt_switch(old) };
-    maintenance_ops::finish_ranges(ldr, shared, cxt, res.is_err())?;
+    maintenance::finish_ranges(ldr, shared, cxt, res.is_err())?;
     res?;
     Ok(1)
 }

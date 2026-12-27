@@ -68,7 +68,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if keep_struct {
-            crate::f2::manifest::mf_rt_read::struct_read_push_inner(
+            crate::f2::manifest::mf::rt_read::struct_read_push_inner(
                 rel,
                 &mut *sread.cast(),
                 false,
@@ -80,7 +80,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
         let mut sc_ptr = ptr::null_mut();
         let mut ns: c_int = 0;
         let want_scopes = !scopes.is_null();
-        let r = crate::f2::manifest::mf_rt_read::read_range_guarded(
+        let r = crate::f2::manifest::mf::rt_read::read_range_guarded(
             rel,
             ptr::null(),
             ptr::null(),
@@ -108,7 +108,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cache_struct_end(sread: *mut c_void) {
-    unsafe { crate::f2::manifest::mf_rt_read::struct_read_end_inner(&*sread.cast()) };
+    unsafe { crate::f2::manifest::mf::rt_read::struct_read_end_inner(&*sread.cast()) };
 }
 
 pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(

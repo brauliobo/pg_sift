@@ -60,7 +60,7 @@ const REL_VISIT_NEW_DROPS: i32 = 15;
 
 pub use sift_pg_col::host::types::CKeystoreNeed;
 
-use crate::col::ks_host::{
+use crate::col::ks::{
     sift_ks_check_interrupts_try, sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid,
     sift_ks_drop_file_close, sift_ks_drop_file_open_try, sift_ks_drop_file_read_try,
     sift_ks_drop_file_write_try, sift_ks_drop_page_events, sift_ks_drop_unused_for_heap_try,

@@ -11,8 +11,11 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
-use crate::bm25_host::sift_facet_recheck_verify;
+use crate::bm25::sift_facet_recheck_verify;
 use crate::dict_read_api::{sift_dict_iter, sift_dict_iter_next};
+use crate::dispatch::live::pg_dir_segs;
+use crate::dispatch::seg::seg_read_header;
+use crate::dispatch::seg::seg_sr_release;
 use crate::eval::sift_state_close;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftWbufDoc};
 use crate::eval_api::{
@@ -23,13 +26,11 @@ use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
     pg_spool_budget, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write,
 };
-use crate::host_ops::live_ops::pg_dir_segs;
-use crate::host_ops::seg_ops::{seg_read_header, seg_sr_release};
 use crate::index_access::guarded_status;
-use crate::index_access::host_build::Bm25aHybridBatch;
-use crate::index_access::host_facet::bm25a_facet_stat_inc;
-use crate::index_access::host_scan::bm25a_leaf_facet;
-use crate::index_access::host_system::Bm25aCall;
+use crate::index_access::host::build::Bm25aHybridBatch;
+use crate::index_access::host::facet::bm25a_facet_stat_inc;
+use crate::index_access::host::scan::bm25a_leaf_facet;
+use crate::index_access::host::system::Bm25aCall;
 use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
 use crate::posting_api::{sift_post_cursor, sift_post_open};

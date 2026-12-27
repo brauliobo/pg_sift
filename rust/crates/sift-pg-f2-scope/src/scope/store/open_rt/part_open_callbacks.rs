@@ -3,18 +3,20 @@
 
 #![allow(private_interfaces)]
 
-use super::super::pg_host::{
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
-    sift_pg_w5b_bridge_deletes, sift_pg_w5b_bridge_lookup, sift_pg_w5b_open_stale_err,
-    sift_pg_w5b_xs_add_added,
-};
+use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
+use crate::scope::store::pg::sift_pg_w4_table_open_fact;
+use crate::scope::store::pg::sift_pg_w4_xs_fallback;
+use crate::scope::store::pg::sift_pg_w5b_bridge_deletes;
+use crate::scope::store::pg::sift_pg_w5b_bridge_lookup;
+use crate::scope::store::pg::sift_pg_w5b_open_stale_err;
+use crate::scope::store::pg::sift_pg_w5b_xs_add_added;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{
     SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePartMapEntryC,
 };
@@ -29,13 +31,10 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
-use super::super::cfg_structs::{CScopeCfgFull, sift_pg_store_is_table};
 use super::super::ent_cb_rt::{sift_f2s_entity, sift_f2s_source};
 use super::super::ent_rt::sift_f2s_parts_add;
 use super::super::named_parts::{CBridgeDeletes, CBridgeRecord, CPlanPartition, CScopeReadMask};
 use super::super::open::{COpenRequest, COpenResult, sift_rs_f2b_scope_open};
-use super::super::over_core::CSiftMeasMask;
-use super::super::over_rt::sift_f2s_overlay_open;
 use super::super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
@@ -45,9 +44,13 @@ use super::super::slot_abi::{
 };
 use super::super::slot_meta_rt::sift_f2s_stored_visibility;
 use super::super::storage_api::{sift_f2s_object_pairs, sift_scope_storage_ref};
-use super::super::store_host::scope_part_at as sift_scope_part_at;
 use super::super::structs::{CScopeHandle, CScopeParts};
 use super::super::twohop_rt::{sift_f2s_load_pairs, sift_f2s_probe_pairs};
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::sift_pg_store_is_table;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::rt::sift_f2s_overlay_open;
+use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 
 use super::*;
 
@@ -495,7 +498,7 @@ pub(crate) unsafe fn sift_f2b_np_mark_unnamed(
     unsafe { sift_pg_w5b_bridge_mark_unnamed(p.cast(), old_desc, part_id, dead_idx, err) }
 }
 
-pub(crate) use super::super::pg_host::sift_pg_w5b_pdel_idx_build as sift_f2b_np_index_dead;
+pub(crate) use crate::scope::store::pg::sift_pg_w5b_pdel_idx_build as sift_f2b_np_index_dead;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_np_skippable(

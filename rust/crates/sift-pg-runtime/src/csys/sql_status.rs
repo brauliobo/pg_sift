@@ -6,17 +6,28 @@
 //! generation, common footprint row assembly, and subtransaction-isolated
 //! per-relation inspection.
 
-pub(crate) use crate::crt::host::sql_host::{
-    sift_sql_host_check_interrupts, sift_sql_host_derived_base_oid, sift_sql_host_derived_status,
-    sift_sql_host_free_c_buf, sift_sql_host_inspect_status, sift_sql_host_l0_backlog_due_rel,
-    sift_sql_host_may_inspect, sift_sql_host_percent_datum, sift_sql_host_ratio_datum,
-    sift_sql_host_rel_nblocks, sift_sql_host_relation_close_share, sift_sql_host_scratch_create,
-    sift_sql_host_scratch_delete, sift_sql_host_scratch_reset, sift_sql_host_status_active_indexes,
-    sift_sql_host_status_collect_candidates, sift_sql_host_status_emit_row,
-    sift_sql_host_status_guarded, sift_sql_host_status_peek_and_ops,
-    sift_sql_host_table_options_unapplied_rel, sift_sql_host_text_datum,
-    sift_sql_host_try_open_listed,
-};
+pub(crate) use crate::crt::host::sql::sift_sql_host_check_interrupts;
+pub(crate) use crate::crt::host::sql::sift_sql_host_derived_base_oid;
+pub(crate) use crate::crt::host::sql::sift_sql_host_derived_status;
+pub(crate) use crate::crt::host::sql::sift_sql_host_free_c_buf;
+pub(crate) use crate::crt::host::sql::sift_sql_host_inspect_status;
+pub(crate) use crate::crt::host::sql::sift_sql_host_l0_backlog_due_rel;
+pub(crate) use crate::crt::host::sql::sift_sql_host_may_inspect;
+pub(crate) use crate::crt::host::sql::sift_sql_host_percent_datum;
+pub(crate) use crate::crt::host::sql::sift_sql_host_ratio_datum;
+pub(crate) use crate::crt::host::sql::sift_sql_host_rel_nblocks;
+pub(crate) use crate::crt::host::sql::sift_sql_host_relation_close_share;
+pub(crate) use crate::crt::host::sql::sift_sql_host_scratch_create;
+pub(crate) use crate::crt::host::sql::sift_sql_host_scratch_delete;
+pub(crate) use crate::crt::host::sql::sift_sql_host_scratch_reset;
+pub(crate) use crate::crt::host::sql::sift_sql_host_status_active_indexes;
+pub(crate) use crate::crt::host::sql::sift_sql_host_status_collect_candidates;
+pub(crate) use crate::crt::host::sql::sift_sql_host_status_emit_row;
+pub(crate) use crate::crt::host::sql::sift_sql_host_status_guarded;
+pub(crate) use crate::crt::host::sql::sift_sql_host_status_peek_and_ops;
+pub(crate) use crate::crt::host::sql::sift_sql_host_table_options_unapplied_rel;
+pub(crate) use crate::crt::host::sql::sift_sql_host_text_datum;
+pub(crate) use crate::crt::host::sql::sift_sql_host_try_open_listed;
 use crate::try_status;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;

@@ -175,7 +175,8 @@ impl Default for CVmIo {
     }
 }
 
-use crate::pg_leaf::vm::{vm_ctx_end, vm_io_try as sift_r3_vm_io_try};
+use crate::leaf::vm::vm_ctx_end;
+use crate::leaf::vm::vm_io_try as sift_r3_vm_io_try;
 
 unsafe extern "C" fn tid_emit_trampoline(ctx: *mut c_void, tid: u64) {
     // SAFETY: `ctx` points to active `&mut &mut dyn FnMut(u64)`.

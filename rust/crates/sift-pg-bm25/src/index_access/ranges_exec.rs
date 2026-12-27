@@ -3,7 +3,7 @@
 
 use super::index_support::{QueueEndpoint, attach_queue, receive_range, send_range};
 use crate::index_access::guarded_call;
-use crate::index_access::host_build::BuildStorage;
+use crate::index_access::host::build::BuildStorage;
 use crate::planner_maintenance::pg_syms::shm_mq_detach;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -13,7 +13,12 @@ use sift_host::SiftError;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 
-use crate::bm25_host::{sift_sw_begin_emit, sift_sw_begin_spool};
+use crate::bm25::sift_sw_begin_emit;
+use crate::bm25::sift_sw_begin_spool;
+use crate::dispatch::io::pg_spool_delete;
+use crate::dispatch::io::pg_spool_open;
+use crate::dispatch::io::pg_spool_shared_named;
+use crate::dispatch::io::runs_spool_export;
 use crate::fst_api::{
     sift_fst_builder_add, sift_fst_builder_bytes, sift_fst_builder_finish_stream,
     sift_fst_builder_stream,
@@ -22,24 +27,26 @@ use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_mem_sample,
     pg_spool_close, pg_spool_read, pg_spool_seek,
 };
-use crate::host_ops::io_ops::{
-    pg_spool_delete, pg_spool_open, pg_spool_shared_named, runs_spool_export,
-};
-use crate::index_access::build_ranges::ranges_publish_impl;
+use crate::index_access::build::ranges::ranges_publish_impl;
 use crate::index_access::guarded_status;
-use crate::index_access::host_build::{
-    Bm25aRangesInfo, bm25a_leaf_ranges, bm25a_ranges_info, bm25a_ranges_wait_try,
-};
-use crate::index_access::host_system::{
-    Bm25aCall, bm25a_mcxt_create_try, bm25a_phase_visit, bm25a_testing_knob,
-};
-use crate::runs::runs_api::{
-    CSiftRunPlan, sift_merge_term_bytes, sift_runs_close, sift_runs_splittable,
-};
-use crate::runs::runs_cuts_api::{sift_runs_cuts, sift_runs_write_docs, sift_runs_write_range};
-use crate::runs::runs_segs_api::{
-    sift_seg_read_plan_add, sift_seg_read_plan_fits, sift_segs_write_range,
-};
+use crate::index_access::host::build::Bm25aRangesInfo;
+use crate::index_access::host::build::bm25a_leaf_ranges;
+use crate::index_access::host::build::bm25a_ranges_info;
+use crate::index_access::host::build::bm25a_ranges_wait_try;
+use crate::index_access::host::system::Bm25aCall;
+use crate::index_access::host::system::bm25a_mcxt_create_try;
+use crate::index_access::host::system::bm25a_phase_visit;
+use crate::index_access::host::system::bm25a_testing_knob;
+use crate::runs::cuts_api::sift_runs_cuts;
+use crate::runs::cuts_api::sift_runs_write_docs;
+use crate::runs::cuts_api::sift_runs_write_range;
+use crate::runs::entry::CSiftRunPlan;
+use crate::runs::entry::sift_merge_term_bytes;
+use crate::runs::entry::sift_runs_close;
+use crate::runs::entry::sift_runs_splittable;
+use crate::runs::segs_api::sift_seg_read_plan_add;
+use crate::runs::segs_api::sift_seg_read_plan_fits;
+use crate::runs::segs_api::sift_segs_write_range;
 use crate::runs::{CSiftRun, CSiftSpoolRef, CSiftTermCut, sift_runs_reader_mem};
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::seg_api::{
@@ -54,17 +61,22 @@ use crate::writer::{
 use crate::{SiftSegEntry, SiftTermInfo};
 use sift_pg_core::sys::shm::bm25_runs::CSegReadPlan;
 
-pub(crate) use crate::index_access::build_io::{
-    build_forget_file_rs, build_home_merge_progress_rs, build_par_adopt_runs_rs,
-    build_par_hand_over_rs, build_run_meta_rs, build_run_set_level_rs, build_unique_part_read_rs,
-    build_unique_spool_export_rs, build_unique_spool_write_rs, extract_doc_run_io_rs,
-};
+pub(crate) use crate::index_access::build::io::build_forget_file_rs;
+pub(crate) use crate::index_access::build::io::build_home_merge_progress_rs;
+pub(crate) use crate::index_access::build::io::build_par_adopt_runs_rs;
+pub(crate) use crate::index_access::build::io::build_par_hand_over_rs;
+pub(crate) use crate::index_access::build::io::build_run_meta_rs;
+pub(crate) use crate::index_access::build::io::build_run_set_level_rs;
+pub(crate) use crate::index_access::build::io::build_unique_part_read_rs;
+pub(crate) use crate::index_access::build::io::build_unique_spool_export_rs;
+pub(crate) use crate::index_access::build::io::build_unique_spool_write_rs;
+pub(crate) use crate::index_access::build::io::extract_doc_run_io_rs;
 
 use crate::consts::{
     KNOB_RANGE_BYTES, MAX_MERGE_FANIN, MAX_RANGES, RANGE_QUEUE_BYTES, RANGES_PER_PARTICIPANT,
     WAIT_RANGE_FIN,
 };
-use crate::index_access::build_io::fmt_cstr_buf;
+use crate::index_access::build::io::fmt_cstr_buf;
 use sift_pg_base::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;
 
 const RANGE_MESSAGE_BYTES: usize = RANGE_QUEUE_BYTES / 2;
@@ -140,7 +152,7 @@ pub(crate) unsafe fn rng_field(
 #[inline]
 pub(crate) unsafe fn build_storage(shared: *const c_void) -> BuildStorage {
     let mut storage = BuildStorage::default();
-    unsafe { crate::index_access::host_build::bm25a_build_storage(shared, &mut storage) };
+    unsafe { crate::index_access::host::build::bm25a_build_storage(shared, &mut storage) };
     storage
 }
 
@@ -869,9 +881,12 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     sift_segw_finish_docs(sw);
                     ranges_publish_impl(sh, ncuts, writers, false);
                 }
-                if let Err(e) =
-                    crate::index_access::build_ranges::ranges_stitch_impl(sh, idx, sw.cast(), entry)
-                {
+                if let Err(e) = crate::index_access::build::ranges::ranges_stitch_impl(
+                    sh,
+                    idx,
+                    sw.cast(),
+                    entry,
+                ) {
                     let st = e.status();
                     let msg = e.to_string();
                     crate::host::set_err(&mut eb, st, &msg);
@@ -914,7 +929,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     pl.copied + starts_ref.len,
                     pl.peak + cut_starts_sz as usize,
                 );
-                let _ = crate::bm25_host::raise_ereport(
+                let _ = crate::bm25::raise_ereport(
                     sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1,
                     0,
                     &msg,

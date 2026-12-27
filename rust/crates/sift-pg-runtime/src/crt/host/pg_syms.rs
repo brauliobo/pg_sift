@@ -340,7 +340,8 @@ pub(crate) use crate::pg::externs::sift_tbl_is_table;
 pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};
 
 pub(crate) use crate::crt::catalog_callbacks::{sift_catalog, sift_catalog_absent};
-pub(crate) use crate::crt::vis_dsm_ops::{sift_dsm_code_id, sift_tranche_shared};
+pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
+pub(crate) use crate::crt::vis_dsm::sift_tranche_shared;
 pub(crate) use crate::csys::dsmreg_entry::sift_dsm_try;
 pub(crate) use crate::f1::lane::write::sift_lane_alter_refuse;
 pub(crate) use crate::maint::pace_crash::{
@@ -355,11 +356,10 @@ pub(crate) use crate::maint::step_drain_ops::{
     sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
 };
 
-pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_am::{
-    sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
-};
-pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
-pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::lookup_core::sift_list_lookup_reset;
+pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_allows_async_refresh;
+pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_options_async_refresh;
+pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
+pub(crate) use sift_pg_f2_scope::preagg::pdl::lookup::sift_list_lookup_reset;
 
 /// Rust mirror of `static inline bool sift_db_has_extension(void)` (`src/core/runtime.h`).
 #[inline]

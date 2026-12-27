@@ -231,7 +231,7 @@ unsafe fn rewrite_granule_run(
                 if !lv.is_null() {
                     let st = (&(*lv).stamps_raw)
                         .as_ptr()
-                        .cast::<super::super::super::derived_abi::SiftConnStamp>();
+                        .cast::<crate::preagg::derived::abi::SiftConnStamp>();
                     let s0 = *st;
                     let s1 = *st.add(1);
                     hdr.entity_stamp_lineage = s0.lineage;
@@ -239,12 +239,12 @@ unsafe fn rewrite_granule_run(
                     hdr.lookup_stamp_lineage = s1.lineage;
                     hdr.lookup_stamp_xmin = s1.xmin;
                 } else {
-                    let mut s0 = super::super::super::derived_abi::SiftConnStamp {
+                    let mut s0 = crate::preagg::derived::abi::SiftConnStamp {
                         lineage: hdr.entity_stamp_lineage,
                         xmin: hdr.entity_stamp_xmin,
                         reserved: 0,
                     };
-                    let mut s1 = super::super::super::derived_abi::SiftConnStamp {
+                    let mut s1 = crate::preagg::derived::abi::SiftConnStamp {
                         lineage: hdr.lookup_stamp_lineage,
                         xmin: hdr.lookup_stamp_xmin,
                         reserved: 0,

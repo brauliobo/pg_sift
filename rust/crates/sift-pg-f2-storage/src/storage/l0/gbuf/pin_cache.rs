@@ -44,7 +44,7 @@ use crate::f2::storage::root::scan::locate::{
     f2_locate_forget, f2_locate_invalidate, f2_locate_invalidate_hits,
 };
 
-use crate::f2::storage::root::stor_pg::{
+use crate::f2::storage::root::stor::{
     sift_f2_gbuf_track_xact, sift_f2_pin_track_xact, sift_f2_pin_untrack_xact,
     sift_r3_gb_pin_build_try, sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info,
     sift_r3_gb_single_row_init_try, sift_r3_gb_stats_pin,

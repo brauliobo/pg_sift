@@ -13,7 +13,7 @@ use sift_planner::sort_layout::{
     BSORT_LEN_MASK, BSORT_PAR_CHUNK, BSORT_PAR_MIN_ROWS, bsort_log2_depth, bsort_slice_range,
 };
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 
 use super::bsort::{
     BsEntry, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, bsort_alloc_in_cx,

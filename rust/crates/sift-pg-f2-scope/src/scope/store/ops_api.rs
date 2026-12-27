@@ -11,19 +11,22 @@ use super::absorb::{
     sift_rs_f2b_plan_deltas_unread,
 };
 use super::ent_batch::{sift_rs_f2b_member_mask, sift_rs_f2b_span_rows};
-use super::list_cube::{sift_rs_f2b_list_cube_attach, sift_rs_f2b_list_cube_layout};
 use super::map_rows::sift_rs_f2b_maps_decode;
 use super::mem_replace::{
     CSiftF2Mem, sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold, sift_rs_f2b_mem_ints,
     sift_rs_f2b_mem_open, sift_rs_f2b_mem_release, sift_rs_f2b_mem_slab, sift_rs_f2b_mem_translate,
     sift_rs_f2b_mem_translate_stored, sift_rs_f2b_mem_translate_transient,
 };
-use super::over_core::CSiftMeasMask;
-use super::refresh_budget::{
-    CSiftF2PartDiff, CSiftScopeRefreshBudget, sift_rs_f2b_diff_parts_with_mode,
-    sift_rs_f2b_input_slice_budget, sift_rs_f2b_part_shape, sift_rs_f2b_refresh_budget_attach,
-    sift_rs_f2b_request_refresh,
-};
+use crate::scope::store::list::cube::sift_rs_f2b_list_cube_attach;
+use crate::scope::store::list::cube::sift_rs_f2b_list_cube_layout;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
+use crate::scope::store::refresh::budget::sift_rs_f2b_diff_parts_with_mode;
+use crate::scope::store::refresh::budget::sift_rs_f2b_input_slice_budget;
+use crate::scope::store::refresh::budget::sift_rs_f2b_part_shape;
+use crate::scope::store::refresh::budget::sift_rs_f2b_refresh_budget_attach;
+use crate::scope::store::refresh::budget::sift_rs_f2b_request_refresh;
 
 /// Direct C-ABI entrypoint `sift_f2s_part_shape`.
 ///

@@ -29,10 +29,12 @@ pub(crate) mod prelude {
         quote_ident_str, raise_ereport, raise_store_corrupt, read_buf_op, rel_name_string,
         rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
+    pub(crate) use crate::store::ops::CSiftDirChange;
+    pub(crate) use crate::store::ops::CSiftDirSnapshot;
+    pub(crate) use crate::store::ops::dir_read_rs;
+    pub(crate) use crate::store::ops::dir_update_rs;
+    pub(crate) use crate::store::ops::sift_dir_free;
     pub(crate) use crate::store::store::sift_rs_f1_store_new_gen;
-    pub(crate) use crate::store::store_ops::{
-        CSiftDirChange, CSiftDirSnapshot, dir_read_rs, dir_update_rs, sift_dir_free,
-    };
     pub(crate) use crate::store::types::CSiftSegEntry;
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }

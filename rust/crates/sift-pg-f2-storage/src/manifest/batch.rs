@@ -4,7 +4,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_f2_manifest::batch_ops::ManifestBatchState;
+use sift_f2_manifest::batch::ManifestBatchState;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
 };
@@ -13,8 +13,9 @@ use sift_host::{BlockNo, SiftError};
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::CSiftExtent;
-use super::fsm_rt_release::alloc_meta_page_top_inner;
-use super::mf_io::{sift_mf_pg_take_preferred_page_try, write_image_inner};
+use crate::manifest::fsm::rt_release::alloc_meta_page_top_inner;
+use crate::manifest::mf::io::sift_mf_pg_take_preferred_page_try;
+use crate::manifest::mf::io::write_image_inner;
 
 struct ManifestBatchHandle {
     state: ManifestBatchState,

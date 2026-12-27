@@ -24,19 +24,29 @@ use crate::f2::cube::route::{
 };
 
 use super::caches::CSiftScopeSpan;
-use super::cfg_structs::{
-    CChunkRef, CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, CScopeMapMeasures, base_measures_of,
-    sift_pg_decode_cols, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_str_codes,
-    sift_pg_granule_strs, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
-    sift_pg_store_is_table,
-};
-use super::delta_rt::sift_pg_over_slot_part;
 use super::map_cells::{CMapDispatch, CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::map_phys_of;
-use super::over_core::{CSiftMeasMask, span_has};
 use super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_mcxt_switch};
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
+use crate::scope::store::cfg::structs::CChunkRef;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CGranuleView;
+use crate::scope::store::cfg::structs::CRowBuf;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::CScopeMapMeasures;
+use crate::scope::store::cfg::structs::base_measures_of;
+use crate::scope::store::cfg::structs::sift_pg_decode_cols;
+use crate::scope::store::cfg::structs::sift_pg_granule_f8;
+use crate::scope::store::cfg::structs::sift_pg_granule_ints;
+use crate::scope::store::cfg::structs::sift_pg_granule_str_codes;
+use crate::scope::store::cfg::structs::sift_pg_granule_strs;
+use crate::scope::store::cfg::structs::sift_pg_rowbuf_is_group;
+use crate::scope::store::cfg::structs::sift_pg_slot_phys_direct;
+use crate::scope::store::cfg::structs::sift_pg_store_is_table;
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::span_has;
 
 use crate::abi::consts::{SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
 use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_SMETA_ENTITY_MONTH};
@@ -61,7 +71,7 @@ fn span_holds_months(s: &CSiftScopeSpan, first: i32, last: i32) -> bool {
     s.all || (s.lo <= scope_month_first(first) && (s.hi_open || ends_by))
 }
 
-pub(crate) use crate::f2::scope::store::list_decode_rt::scale_time;
+pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time;
 
 #[inline]
 fn tag_exact(t: u8) -> bool {

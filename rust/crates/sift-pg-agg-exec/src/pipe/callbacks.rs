@@ -23,7 +23,7 @@ use crate::host::{
 
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::{InitMaterializedSRF, get_atttypetypmodcoll};
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::partsort::CSiftAggSource;
 use sift_pg_base::abi::consts::SIFT_AGG_BQ_RELID;
 use sift_pg_base::abi::externs::MemoryContextDelete;

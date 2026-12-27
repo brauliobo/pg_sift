@@ -31,12 +31,26 @@ use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHo
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 
-use super::pg_leaf::{
-    TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
-    copy_object, expr_type, list_append, list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in,
-    pg_free, pg_globals, ptr_u64, u64_ptr,
-};
 use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
+use crate::ile::pg::TAG_BOOLEXPR;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_NULLTEST;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::mcxt_switch;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::pg_alloc_in;
+use crate::ile::pg::pg_free;
+use crate::ile::pg::pg_globals;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;

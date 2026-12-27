@@ -1,16 +1,16 @@
 //! Direct Rust orchestration replacing parallel build/range/dirty-range loops
 //! from `src/host_pg/f2_derived_pg_par.c`.
 
-use crate::f2::preagg::pdl_pg::derived_am::sift_derived_ops;
-use crate::f2::preagg::pdl_pg::derived_par::{
+use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
+use crate::f2::preagg::pdl::derived_par::{
     sift_host_par_collect_links, sift_host_par_read_range_file, sift_host_par_spill_range,
     sift_host_par_write_links,
 };
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_is_parallel_worker;
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_is_parallel_worker;
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::lookup_rdep::sift_derived_list_view_pack;
-use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::lookup::rdep::sift_derived_list_view_pack;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
 use crate::host::sift_maint_step_lock_waiter;
@@ -23,22 +23,22 @@ use crate::f2::preagg::api::abi::{
     CDerivedBase, CPreaggIndexSpec, CPreaggRange, CPreaggRangeSink, derived_build_guard_ptr,
 };
 use crate::f2::preagg::api::build_idx::{sift_preagg_build_range, sift_preagg_index_part};
-use crate::f2::preagg::derived_abi::{
+use crate::f2::preagg::derived::abi::{
     SiftConnStamp, SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord,
     SiftDerivedSourcePart,
 };
-use crate::f2::preagg::derived_budget::{
+use crate::f2::preagg::derived::budget::{
     sift_derived_progress_carried, sift_derived_progress_copied, sift_derived_progress_decoded,
     sift_derived_progress_rows,
 };
-use crate::f2::preagg::derived_dirty::SiftPreaggDirtyRange;
-use crate::f2::preagg::derived_host_ops::{
-    sift_host_derived_preagg_verdict, sift_host_derived_progress_part_done,
-    sift_host_derived_trim_part_scratch,
+use crate::f2::preagg::derived::dirty::SiftPreaggDirtyRange;
+use crate::f2::preagg::derived::par::{
+    sift_derived_par_dirty_layout, sift_derived_par_is_prior_payload,
 };
 use crate::f2::preagg::derived_ledger_api::{sift_derived_append, sift_derived_append_carried};
-use crate::f2::preagg::derived_par::{
-    sift_derived_par_dirty_layout, sift_derived_par_is_prior_payload,
+use crate::f2::preagg::derived_run::{
+    sift_host_derived_preagg_verdict, sift_host_derived_progress_part_done,
+    sift_host_derived_trim_part_scratch,
 };
 use crate::f2::preagg::range_finish_api::sift_preagg_write_ranges;
 #[cfg(feature = "testing")]

@@ -4,14 +4,16 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use sift_host::SiftError;
-use sift_plan_ir::cte_body_driver::run_groups_raise;
-use sift_plan_ir::cte_fold_driver::{CteFoldHost, run_folded_query};
+use sift_plan_ir::cte::body_driver::run_groups_raise;
+use sift_plan_ir::cte::fold_driver::CteFoldHost;
+use sift_plan_ir::cte::fold_driver::run_folded_query;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_contain_volatile;
 use crate::plan::cte::leaf::{
     FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
     FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS,
@@ -67,7 +69,7 @@ impl CteFoldHost for PgCteHost {
     }
 
     fn has_user_func(&mut self, n: PgPtr, stop_at_query: bool) -> Result<bool, SiftError> {
-        let jbo = pg_leaf::lookup_procedure(0)?.json_builder as u32;
+        let jbo = pg::lookup_procedure(0)?.json_builder as u32;
         walk_expr(n.0, true, &mut |x| {
             let (_, k, _) = node_tags(x);
             match k {
@@ -118,7 +120,7 @@ impl CteFoldHost for PgCteHost {
     }
 
     fn eval_consts_caught(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        let o = pg_leaf::evaluate_node(0, n.0 as *mut _)?;
+        let o = pg::evaluate_node(0, n.0 as *mut _)?;
         Ok((o.ok != 0).then_some(PgPtr(o.node as u64)))
     }
 
@@ -182,7 +184,7 @@ impl CteFoldHost for PgCteHost {
             return Ok(false);
         }
         let fid = read::func_id(fe);
-        Ok((cte_leaf::procedure_flags(fid)? & 16) != 0)
+        Ok((cte::procedure_flags(fid)? & 16) != 0)
     }
 
     fn own_raises_lookup(
@@ -351,9 +353,9 @@ impl CteFoldHost for PgCteHost {
             p_list_free(read::query_rtable(chk.0));
         }
         if !needs_copy {
-            pg_leaf::free(chk.0 as *mut _)?;
+            pg::free(chk.0 as *mut _)?;
         }
-        pg_leaf::free(no_quals.0 as *mut _)?;
+        pg::free(no_quals.0 as *mut _)?;
         Ok(())
     }
 }

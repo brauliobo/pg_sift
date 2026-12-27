@@ -2,7 +2,7 @@
 
 use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::seg_core_exports::cseg_live_rows;
+use crate::seg::core_exports::cseg_live_rows;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;

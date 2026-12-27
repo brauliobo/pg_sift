@@ -3,10 +3,11 @@
 
 use core::ffi::c_int;
 
-use sift_f2_part::lookup_dict::{
-    BtreePrefixScore, btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask,
-    score_lookup_btree,
-};
+use sift_f2_part::lookup::dict::BtreePrefixScore;
+use sift_f2_part::lookup::dict::btree_last_distinct_key;
+use sift_f2_part::lookup::dict::collect_granule_prefetch_fks;
+use sift_f2_part::lookup::dict::lookup_hdr_attrs_mask;
+use sift_f2_part::lookup::dict::score_lookup_btree;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 

@@ -6,7 +6,8 @@ use crate::abi::consts::{
     RTE_RELATION, RTE_RESULT, RTE_SUBQUERY, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
 };
 use crate::ile::leaf;
-use crate::ile::pg_leaf::{remap_var, reset_subquery};
+use crate::ile::pg::remap_var;
+use crate::ile::pg::reset_subquery;
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -29,16 +30,28 @@ use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoi
 use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_memo::exists_plain_rel_dim_impl;
 use super::lat_plan::lateral_join_dim_impl;
-use super::pg_leaf::{
-    MutAction, TAG_CONST, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, list_append,
-    list_copy, list_len, list_nth, node_tag, pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
-};
-use super::pg_leaf::{TAG_ALT_SUBPLAN, TAG_SUBPLAN};
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
 use crate::abi::consts::{
     BMS_SINGLETON, JOIN_ANTI, JOIN_LEFT, PARAM_EXEC, PARAM_EXTERN, RELOPT_BASEREL,
 };
 use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
+use crate::ile::pg::MutAction;
+use crate::ile::pg::TAG_ALT_SUBPLAN;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_PLACEHOLDER_VAR;
+use crate::ile::pg::TAG_SUBPLAN;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_copy;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::pg_alloc_in;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::tree_mutate;
+use crate::ile::pg::u64_ptr;
 
 use crate::abi::consts::DATERANGEOID;
 use crate::plan::consts::EXISTS_SUBLINK_ID as EXISTS_SUBLINK;

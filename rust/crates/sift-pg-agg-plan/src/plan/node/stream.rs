@@ -2,16 +2,28 @@
 //! `#![forbid(unsafe_code)]` `sift_agg_vexpr::stream_ops`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-pub use sift_pg_agg_exec::shared::plan_node_stream::{
-    CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec,
-};
+pub use sift_pg_agg_exec::shared::plan::node_stream::CStreamAggSpec;
+pub use sift_pg_agg_exec::shared::plan::node_stream::CStreamArgs;
+pub use sift_pg_agg_exec::shared::plan::node_stream::CStreamBinSpec;
+pub use sift_pg_agg_exec::shared::plan::node_stream::CStreamValSpec;
 
-use sift_agg_vexpr::stream_ops::{
-    RawAggInfo, RawKeyInfo, StreamAggSpec, StreamDatumPlan, StreamHost, StreamKeyWidth,
-    StreamSpecState, StreamValSpec, build_stream_spec, classify_stream_agg, compute_stream_costs,
-    date_trunc_fixed_bin, fill_stream_batch_sel, plan_stream_datum, run_stream_upper_paths,
-    stream_is_parallel_safe, stream_key_width,
-};
+use sift_agg_vexpr::stream::RawAggInfo;
+use sift_agg_vexpr::stream::RawKeyInfo;
+use sift_agg_vexpr::stream::StreamAggSpec;
+use sift_agg_vexpr::stream::StreamDatumPlan;
+use sift_agg_vexpr::stream::StreamHost;
+use sift_agg_vexpr::stream::StreamKeyWidth;
+use sift_agg_vexpr::stream::StreamSpecState;
+use sift_agg_vexpr::stream::StreamValSpec;
+use sift_agg_vexpr::stream::build_stream_spec;
+use sift_agg_vexpr::stream::classify_stream_agg;
+use sift_agg_vexpr::stream::compute_stream_costs;
+use sift_agg_vexpr::stream::date_trunc_fixed_bin;
+use sift_agg_vexpr::stream::fill_stream_batch_sel;
+use sift_agg_vexpr::stream::plan_stream_datum;
+use sift_agg_vexpr::stream::run_stream_upper_paths;
+use sift_agg_vexpr::stream::stream_is_parallel_safe;
+use sift_agg_vexpr::stream::stream_key_width;
 use sift_host::SiftError;
 use sift_vec::VEC_WORDS;
 

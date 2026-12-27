@@ -13,7 +13,7 @@ use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::SIFT_COL_CMP_IN;
-use sift_pg_base::c_host::sift_host_hash_bytes_ext;
+use sift_pg_base::c::sift_host_hash_bytes_ext;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 
 /// C-ABI mirror of `SiftPreaggDimBound` (`src/col/f2/journal.h`).

@@ -188,7 +188,7 @@ pub(super) unsafe fn where_key(
         let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
         u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
         let pv_lim = unsafe {
-            crate::c_host::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
+            crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
         } as usize;
         let mem_lim = ((wm_kb as usize) * 1024 / 4) / size_of::<SiftColValue>();
         if (nitems as usize) > pv_lim.min(mem_lim) {
@@ -261,9 +261,8 @@ pub(super) unsafe fn where_or_keys(
             &mut natts,
             err,
         ));
-        let lim =
-            crate::c_host::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
-                .max(1) as usize;
+        let lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
+            .max(1) as usize;
         let mut oi = CUNodeInfo::default();
         u_pg_node_unpack(or_expr, false, &mut oi);
         if natts <= 0

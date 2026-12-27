@@ -1,12 +1,12 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_table::pg_leaf::dispatch::pg_off;
+use sift_pg_table::leaf::dispatch::pg_off;
 
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_leaf::CF2Batch;
+use crate::leaf::pg::CF2Batch;
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_main, f2_attr_info, f2_ext1, f2_mcxt_switch, f2_op_err, f2_slot_op,
     ptr_off_mut, rd_off, sift_f2as_col_preds, sift_f2as_consume, sift_f2as_key_set, sift_f2as_sink,
@@ -21,7 +21,9 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_table::col_am::preds_core::CColKeys;
 
 use crate::common::{MemoryContextReset, pfree};
-use crate::proj::ord_ops::{CSiftF2KeyRange, f2_sort_alloc_state, f2_view_datum_err};
+use crate::proj::ord::CSiftF2KeyRange;
+use crate::proj::ord::f2_sort_alloc_state;
+use crate::proj::ord::f2_view_datum_err;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn f2_sort_put_slot_row(

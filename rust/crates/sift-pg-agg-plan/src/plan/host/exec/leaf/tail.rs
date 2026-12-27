@@ -5,7 +5,7 @@ use crate::plan::host::inlines::read_fields;
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
@@ -167,14 +167,14 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         false,
                         0,
                     );
-                    let oa = pg_leaf::family_member(opf, opc, a.u[2], a.u[3] as i64)?;
+                    let oa = pg::family_member(opf, opc, a.u[2], a.u[3] as i64)?;
                     let mut opr = oa;
                     if opr == 0 {
-                        let o2 = pg_leaf::family_member(opf, a.u[2], a.u[2], a.u[3] as i64)?;
+                        let o2 = pg::family_member(opf, a.u[2], a.u[2], a.u[3] as i64)?;
                         opr = o2;
                     }
                     if opr != 0 {
-                        let oc = pg_leaf::operator_info(opr)?;
+                        let oc = pg::operator_info(opr)?;
                         a.u[0] = oc.function;
                     } else {
                         a.u[0] = 0;
@@ -234,7 +234,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     invoke::call!(index_close, void_ptr_u32, p2u(sm), 0)?;
                     if !skeys.is_null() && skeys != kbuf.as_mut_ptr() {
-                        let _ = pg_leaf::free(skeys.cast())?;
+                        let _ = pg::free(skeys.cast())?;
                     }
                     a.u[0] = u64::from(ok);
                 }

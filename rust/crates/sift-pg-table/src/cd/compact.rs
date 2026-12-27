@@ -178,11 +178,18 @@ impl SeenPatchesRs {
     }
 }
 
-use crate::pg_leaf::cd_disk::{
-    cdc_batch_add_try, cdc_decode_col_attnums, cdc_decode_move_tid, cdc_emit_try, cdc_fate_free,
-    cdc_page_recs_begin_try, cdc_page_room, cdc_run_feed, cdc_run_free, cdc_run_new, cdc_seen_cap,
-    cdc_want_add,
-};
+use crate::leaf::cd_disk::cdc_batch_add_try;
+use crate::leaf::cd_disk::cdc_decode_col_attnums;
+use crate::leaf::cd_disk::cdc_decode_move_tid;
+use crate::leaf::cd_disk::cdc_emit_try;
+use crate::leaf::cd_disk::cdc_fate_free;
+use crate::leaf::cd_disk::cdc_page_recs_begin_try;
+use crate::leaf::cd_disk::cdc_page_room;
+use crate::leaf::cd_disk::cdc_run_feed;
+use crate::leaf::cd_disk::cdc_run_free;
+use crate::leaf::cd_disk::cdc_run_new;
+use crate::leaf::cd_disk::cdc_seen_cap;
+use crate::leaf::cd_disk::cdc_want_add;
 
 #[inline]
 fn in_sorted(v: &[u64], x: u64) -> bool {
@@ -396,8 +403,8 @@ fn stream_records_impl(
                 seq += 1;
             }
 
-            crate::c_host::sift_host_free(recs);
-            crate::c_host::sift_host_free(offs);
+            crate::c::sift_host_free(recs);
+            crate::c::sift_host_free(offs);
         }
         plan.nrecords = seq as c_int;
 
@@ -451,8 +458,8 @@ fn stream_records_impl(
                 }
             }
 
-            crate::c_host::sift_host_free(recs);
-            crate::c_host::sift_host_free(offs);
+            crate::c::sift_host_free(recs);
+            crate::c::sift_host_free(offs);
         }
 
         plan.fate = Box::into_raw(Box::new(fates)).cast::<c_void>();
@@ -645,8 +652,8 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
                 carry_put(c, next, &out[..produced])?;
             }
 
-            crate::c_host::sift_host_free(recs);
-            crate::c_host::sift_host_free(offs);
+            crate::c::sift_host_free(recs);
+            crate::c::sift_host_free(offs);
         }
         Ok(())
     }

@@ -6,9 +6,10 @@ use std::sync::Mutex;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_shm::ring_test_ops::{
-    RING_SITES_MAX, RingSiteTracker, ring_walk_params_valid, ring_walk_verify,
-};
+use sift_shm::ring_test::RING_SITES_MAX;
+use sift_shm::ring_test::RingSiteTracker;
+use sift_shm::ring_test::ring_walk_params_valid;
+use sift_shm::ring_test::ring_walk_verify;
 
 use super::cstr_or_empty;
 use crate::guard::opt_slice_mut;

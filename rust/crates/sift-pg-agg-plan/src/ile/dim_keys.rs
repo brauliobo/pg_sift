@@ -26,21 +26,37 @@ use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use sift_pg_agg_abi::agg::CSiftAggExt;
 
-use super::pg_leaf::{
-    TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN,
-    TAG_SEQ_SCAN, TAG_SUBPLAN,
-};
-use super::pg_leaf::{
-    TAG_CONST, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, children_of, copy_object, expr_type,
-    list_append, list_concat, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals,
-    ptr_u64, saop_or_binary, u64_ptr,
-};
 use super::safety::{index_complete_impl, rel_security_ok_impl};
 use crate::abi::consts::{
     BMS_SINGLETON, JOIN_SEMI, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL,
     RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
 };
 use crate::hooks::pg_special_vars;
+use crate::ile::pg::TAG_ALT_SUBPLAN;
+use crate::ile::pg::TAG_BITMAP_HEAP_PATH;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_INDEX_ONLY_SCAN;
+use crate::ile::pg::TAG_INDEX_PATH;
+use crate::ile::pg::TAG_INDEX_SCAN;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_PLACEHOLDER_VAR;
+use crate::ile::pg::TAG_SEQ_SCAN;
+use crate::ile::pg::TAG_SUBPLAN;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::children_of;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_concat;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::nodes_equal;
+use crate::ile::pg::opexpr_binary;
+use crate::ile::pg::pg_globals;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::saop_or_binary;
+use crate::ile::pg::u64_ptr;
 
 const DIM_TAG_BITMAP_HEAP_SCAN: i32 = 80;
 const DIM_TAG_SUBQUERY_SCAN: i32 = 81;
@@ -243,7 +259,7 @@ pub unsafe extern "C" fn sift_agg_dim_path(
             let aw = native::array_raw(arr_d)?;
             let count = leaf::array_length(aw[0])? as i32;
             if aw[1] != 0 {
-                super::pg_leaf::pg_free(u64_ptr(aw[0]))?;
+                crate::ile::pg::pg_free(u64_ptr(aw[0]))?;
             }
             let nd = native::distinct_f64(root as *mut _, kk as *mut _, (1) != 0, false)?;
             if nd > 0.0 && f64::from(count) <= nd * 0.5 {

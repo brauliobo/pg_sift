@@ -15,7 +15,7 @@ use sift_vec::VEC_LEN;
 
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_DICT32, SVEC_I32, SVEC_I64};
 use crate::abi::vec::{CSiftGranuleDict, PG_MAX_ALLOC_SIZE};
-use crate::c_host::{sift_host_free, sift_host_limit_get};
+use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::group::cmp::{
     CSiftCompact, cmp_grow_peak, cmp_init, cmp_intern_h, cmp_layout, cmp_reserve,
 };

@@ -54,8 +54,8 @@ pub(super) fn dispatch_scope(
                     ACCESS_SHARE
                 };
                 let index = f1t_open_col(oid, lock, 0)?;
-                let cbs = super::misc_pg::sift_cm_wbuf_callbacks();
-                let schema = super::misc_pg::wbuf_test_schema_ptr()?;
+                let cbs = crate::test::misc::sift_cm_wbuf_callbacks();
+                let schema = crate::test::misc::wbuf_test_schema_ptr()?;
                 let key_leaf = crate::host::f1::sift_cwbuf_key_leaf(index.cast());
                 let mut out = 0usize;
                 let work = (|| -> Result<(), SiftError> {

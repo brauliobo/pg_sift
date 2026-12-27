@@ -2,17 +2,18 @@
 //! `#![forbid(unsafe_code)]` `sift_planner::unnest_exec`.
 
 use core::ffi::{c_int, c_void};
-pub use sift_pg_agg_exec::shared::plan_unnest_cursor::CSiftUnnestIn;
+pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 
-use sift_planner::agg2_core::unnest_float_to_int;
+use sift_planner::agg2::unnest_float_to_int;
 pub use sift_planner::unnest_exec::CSiftUnnestCursor;
 use sift_planner::unnest_exec::{
     unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask, unnest_expand,
     unnest_int_cells, unnest_semi, unnest_weights,
 };
 
-use crate::plan::bridge::pg_common::CSiftArrayLayout;
-use crate::plan::bridge::pg_common::{opt_slice, opt_slice_mut};
+use crate::plan::bridge::support::CSiftArrayLayout;
+use crate::plan::bridge::support::opt_slice;
+use crate::plan::bridge::support::opt_slice_mut;
 use crate::plan::common::{c_slice, c_slice_mut};
 
 #[derive(Copy, Clone)]

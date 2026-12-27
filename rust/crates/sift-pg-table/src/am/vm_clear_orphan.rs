@@ -13,8 +13,9 @@ use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges
 
 use crate::am::vm_recycle::CSiftVmClearRange;
 use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
-use crate::f2::cache_util::{sift_rs_f2_vm_clear_pages, sift_rs_f2_vm_clear_stripes};
 use crate::f2::dml::sift_tbl_tid_written;
+use crate::f2::pend_probe::sift_rs_f2_vm_clear_pages;
+use crate::f2::pend_probe::sift_rs_f2_vm_clear_stripes;
 use crate::host::sift_shm_tid_vm_changes;
 use sift_pg_base::guard::opt_slice_mut;
 
@@ -40,11 +41,17 @@ pub struct CSiftVmOrphanSeen {
     pub made: u64,
 }
 
-use crate::pg_leaf::vm::{
-    vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_clear_page_cb,
-    vmc_clear_ranges_begin_try, vmc_clear_ranges_end, vmc_lock_stripe_try, vmo_ensure, vmo_my_db,
-    vmo_relid, vmo_visit,
-};
+use crate::leaf::vm::vm_store_try;
+use crate::leaf::vm::vmc_can_clear_try;
+use crate::leaf::vm::vmc_clear_one_try;
+use crate::leaf::vm::vmc_clear_page_cb;
+use crate::leaf::vm::vmc_clear_ranges_begin_try;
+use crate::leaf::vm::vmc_clear_ranges_end;
+use crate::leaf::vm::vmc_lock_stripe_try;
+use crate::leaf::vm::vmo_ensure;
+use crate::leaf::vm::vmo_my_db;
+use crate::leaf::vm::vmo_relid;
+use crate::leaf::vm::vmo_visit;
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 
 /* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */

@@ -2,9 +2,7 @@
 
 #[inline]
 unsafe fn sift_host_preagg_serialize_dv(dv: *const c_void, len_out: *mut u32) -> *mut c_char {
-    unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_serialize_dv(dv.cast(), len_out)
-    }
+    unsafe { crate::f2::preagg::pdl::preagg::sift_host_preagg_serialize_dv(dv.cast(), len_out) }
 }
 #[inline]
 unsafe fn sift_host_preagg_serialize_packed_dv(
@@ -14,7 +12,7 @@ unsafe fn sift_host_preagg_serialize_packed_dv(
     len_out: *mut u64,
 ) -> *mut c_void {
     unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_serialize_packed_dv(
+        crate::f2::preagg::pdl::preagg::sift_host_preagg_serialize_packed_dv(
             slice.cast(),
             dir_off.cast(),
             ndead_out,
@@ -47,7 +45,7 @@ pub(crate) unsafe fn sift_dicts_section(
         ))
     }
 }
-use crate::f2::preagg::lookup_host_rs::sift_lookup_deps_note_written;
+use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -59,7 +57,7 @@ use crate::f2::preagg::common::{
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::sift_deps_writer_has_rdep;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CPartIn;
@@ -68,8 +66,6 @@ use crate::shared::SiftPartBuf;
 use crate::shared::SiftPartDesc;
 
 use super::super::contrib_cd::SiftPreaggCdDigestC;
-use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
-use super::super::derived_budget::sift_derived_progress_carried;
 use super::super::derived_ledger_api::{
     CDerivedOutput, record_granule_span, record_is_slice, record_range_slice, sift_derived_append,
     sift_derived_append_carried, sift_derived_granule_record, sift_derived_lower,
@@ -83,12 +79,16 @@ use super::abi::{
     CDerivedBase, CPreaggIndexSpec, CPreaggPartInput, CPreaggRangeSink, derived_build_guard_armed,
     derived_build_guard_ptr,
 };
-use super::am_bridge::{
-    sift_preagg_dv_slice, sift_preagg_f24_append_sections, sift_preagg_index_source_current,
-};
 use super::build_cd::{sift_preagg_try_fold_cd_delta, sift_preagg_try_fold_dv_delta};
 use super::build_cube::sift_preagg_build_cube_exec;
 use super::cd_stamp::sift_preagg_cd_serialize;
+use crate::preagg::api::am::sift_preagg_dv_slice;
+use crate::preagg::api::am::sift_preagg_f24_append_sections;
+use crate::preagg::api::am::sift_preagg_index_source_current;
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::budget::sift_derived_progress_carried;
 use sift_f2_preagg::merge_plan::{compute_carried_slice_flags, compute_write_cube_plan};
 
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};

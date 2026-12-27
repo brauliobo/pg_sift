@@ -13,7 +13,9 @@ use sift_host::SiftError;
 use crate::dir_codec::{check_dir_record, check_v3_branch};
 use crate::epoch_tree::inline_epoch_bytes;
 use crate::record::{DerivedRecord, INVALID_BLOCK_NUMBER};
-use crate::v4_leaf::{Lz4Codec, V4LeafReadMode, decode_v4_leaf};
+use crate::v4::Lz4Codec;
+use crate::v4::V4LeafReadMode;
+use crate::v4::decode_v4_leaf;
 
 use super::dir_read::{
     DecodedDirRoot, check_non_root_magic, decode_branch_entries, decode_root_header,

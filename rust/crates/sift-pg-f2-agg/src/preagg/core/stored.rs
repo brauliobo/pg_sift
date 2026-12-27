@@ -47,7 +47,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pending;

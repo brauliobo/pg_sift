@@ -2,8 +2,8 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use core::ffi::c_int;
 
 use sift_abi::pg::{
@@ -106,21 +106,18 @@ pub fn plan_expr_column_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
 }
 
 pub fn resolve_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(
-        plan_column_rs(p, e, num_ok, co)?
-            || cte_leaf::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0,
-    )
+    Ok(plan_column_rs(p, e, num_ok, co)? || cte::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
 }
 
 pub fn resolve_datum_col_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     Ok(with_cols_host(co, |h| cols::run_datum_column_of(h, p, e))?
         || plan_doc_column_rs(p, e, co)?
         || plan_read_column_rs(p, e, num_ok, co)?
-        || cte_leaf::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
+        || cte::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
 }
 
 pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
-    let flag = cte_leaf::columns(&[4, p, 0, e, 12, 0, 0, 0])?[0] as i64 as i32;
+    let flag = cte::columns(&[4, p, 0, e, 12, 0, 0, 0])?[0] as i64 as i32;
     if flag != 0 {
         return Ok((flag, BOOLOID));
     }
@@ -129,7 +126,7 @@ pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
     if !with_cols_host(cp, |h| cols::run_member_of(h, p, e))? {
         return Ok((0, 0));
     }
-    let res = cte_leaf::columns(&[4, p, cp, 0, 11, 0, 0, 0])?;
+    let res = cte::columns(&[4, p, cp, 0, 11, 0, 0, 0])?;
     Ok((res[0] as i64 as i32, res[1] as u32))
 }
 
@@ -259,7 +256,7 @@ pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
             for i in 1..=na {
                 let ta = arr_get(tab_att, 2, (i - 1) as u64, true) as i32;
                 if ta > 0 {
-                    cte_leaf::columns(&[
+                    cte::columns(&[
                         8,
                         p,
                         2,
@@ -278,10 +275,10 @@ pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
         let natts = fd_get(sch, FD_SCH_NATTS) as usize;
         let js = pred(64, (natts + 1) as u64, 0, 0)?;
         for a in 1..=natts {
-            let ty = pg_leaf::attribute_type(u64::from(relid), a as i64)? as u32;
+            let ty = pg::attribute_type(u64::from(relid), a as i64)? as u32;
             arr_set(js, 1, a as u64, u64::from(ty == JSONBOID))?;
         }
-        cte_leaf::columns(&[
+        cte::columns(&[
             8,
             p,
             1,
@@ -292,7 +289,7 @@ pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
             0,
         ])?;
     }
-    cte_leaf::columns(&[8, p, 4, u64::from(relid), 0, 0, 0, 0])?;
+    cte::columns(&[8, p, 4, u64::from(relid), 0, 0, 0, 0])?;
     Ok(is_tab)
 }
 
@@ -300,7 +297,7 @@ pub fn plan_index_rs(p: u64, irel: u64) -> Result<(), SiftError> {
     let colrel = pred(147, irel, 0, 0)?;
     fd_set(p, FD_AP_COLREL, colrel)?;
     if colrel != 0 {
-        cte_leaf::columns(&[
+        cte::columns(&[
             8,
             p,
             1,
@@ -321,7 +318,7 @@ pub fn plan_index_rs(p: u64, irel: u64) -> Result<(), SiftError> {
     if ops != 0 && pred(158, p, irid, 0)? == 0 {
         fd_set(p, FD_AP_OPS, 0)?;
     }
-    cte_leaf::columns(&[8, p, 5, irel, 0, 0, 0, 0])?;
+    cte::columns(&[8, p, 5, irel, 0, 0, 0, 0])?;
     Ok(())
 }
 
@@ -335,8 +332,8 @@ pub fn read_numeric_path_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> 
     } else {
         col_mut_rs(p, e, 0)?
     };
-    if cte_leaf::columns(&[4, p, co, ex, 2, 1, 0, 0])?[0] != 0 {
+    if cte::columns(&[4, p, co, ex, 2, 1, 0, 0])?[0] != 0 {
         return Ok(true);
     }
-    Ok(cte_leaf::columns(&[4, p, co, e, 4, 1, 0, 0])?[0] != 0)
+    Ok(cte::columns(&[4, p, co, e, 4, 1, 0, 0])?[0] != 0)
 }

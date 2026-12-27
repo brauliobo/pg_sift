@@ -10,7 +10,9 @@ use std::sync::Arc;
 use sift_host::SiftError;
 
 use crate::compact::{rollup_fill, unpack_granule};
-use crate::soa_prune::{PreaggReadSpec, SoaDecodeStats, soa_try_skip};
+use crate::soa::prune::PreaggReadSpec;
+use crate::soa::prune::SoaDecodeStats;
+use crate::soa::prune::soa_try_skip;
 use crate::soa_read::{PreaggSoaGran, soa_gran_unpack_projected};
 use crate::wire::{
     DimKind, PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec,

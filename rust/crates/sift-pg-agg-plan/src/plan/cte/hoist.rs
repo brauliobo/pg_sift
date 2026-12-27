@@ -4,20 +4,21 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
-use sift_plan_ir::cte_hoist::deferred_fence_hit_index;
-use sift_plan_ir::cte_hoist_driver::{
-    CteHoistHost, DeferredScanHit, run_hoistable_cte_ref, run_parents_top_first,
-};
-use sift_plan_ir::cte_props_driver::run_rel_unnullable_in_from;
-use sift_plan_ir::cte_read_eval::is_jsonb_srf_oid;
-use sift_plan_ir::cte_read_eval_driver::run_cte_inlined;
+use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
+use sift_plan_ir::cte::hoist_driver::CteHoistHost;
+use sift_plan_ir::cte::hoist_driver::DeferredScanHit;
+use sift_plan_ir::cte::hoist_driver::run_hoistable_cte_ref;
+use sift_plan_ir::cte::hoist_driver::run_parents_top_first;
+use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
+use sift_plan_ir::cte::read_eval::is_jsonb_srf_oid;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::PgCteHost;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
     FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CTE_COLCOLLS, FD_CTE_COLNAMES, FD_CTE_COLTYPES,
@@ -39,7 +40,7 @@ use crate::plan::cte::tree::{
 use crate::plan::host::client::read;
 
 pub fn is_jsonb_srf_oid_rs(fid: u32) -> Result<bool, SiftError> {
-    let want = (cte_leaf::procedure_flags(u64::from(fid))? & 16) != 0;
+    let want = (cte::procedure_flags(u64::from(fid))? & 16) != 0;
     Ok(is_jsonb_srf_oid(fid, want))
 }
 
@@ -259,7 +260,7 @@ impl CteHoistHost for PgCteHost {
         } else {
             false
         };
-        pg_leaf::free(chk as *mut _)?;
+        pg::free(chk as *mut _)?;
         p_list_free(dp);
         if da != ancestors.0 {
             p_list_free(da);
@@ -309,7 +310,7 @@ impl CteHoistHost for PgCteHost {
         fd_set(chk, FD_Q_JOINTREE, jt)?;
         let r = pred_full(17, &[parents_tf.0, chk, chk, safe_queries.0, 0])?[0] != 0;
         p_list_free(kl);
-        pg_leaf::free(chk as *mut _)?;
+        pg::free(chk as *mut _)?;
         Ok(r)
     }
 
@@ -321,7 +322,7 @@ impl CteHoistHost for PgCteHost {
         let cte = pred(121, 0, 0, 0)?;
         let sub = fd_get(sl.0, FD_SL_SUBSELECT);
         let rte = pred(120, 0, 0, 0)?;
-        pg_leaf::ast_increment_levels(sub as *mut _, -1, 1)?;
+        pg::ast_increment_levels(sub as *mut _, -1, 1)?;
         let name_str = format!("sift_hoisted_{id}");
         let name_pg = with_cstr(&name_str, |s| pred(65, s, 0, 0))?;
         fd_set(cte, FD_CTE_NAME, name_pg)?;

@@ -7,9 +7,9 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 
-use sift_f2_preagg::soa_pack::{
-    SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS,
-};
+use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_BLOCKS;
+use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_ROW;
+use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
 use sift_f2_preagg::soa_read::{
     PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into,
     soa_gran_unpack_projected_into_soa,

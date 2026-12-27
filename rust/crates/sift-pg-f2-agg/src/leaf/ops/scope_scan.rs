@@ -1,16 +1,22 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
+use sift_pg_f2_storage::storage::leaf;
 
 use crate::common::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use sift_pg_agg_plan::plan::scope::plan_path::CSiftScopeInputLayout;
 use sift_pg_f2_scope::scope::common::Datum;
 use sift_pg_f2_scope::scope::exec::run::abi::{CScopeStateTail, SCOPE_COL_KEY, SCOPE_COL_MONTH};
-use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, call_c, pg_bms_is_member, pg_list_len, pg_list_nth,
-    pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
-};
+use sift_pg_f2_storage::storage::leaf::A_REL_OPEN_CLOSE;
+use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
+use sift_pg_f2_storage::storage::leaf::call_a;
+use sift_pg_f2_storage::storage::leaf::call_c;
+use sift_pg_f2_storage::storage::leaf::pg_bms_is_member;
+use sift_pg_f2_storage::storage::leaf::pg_list_len;
+use sift_pg_f2_storage::storage::leaf::pg_list_nth;
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
 
 use crate::consts::SIFT_SERVE_DELTA_CUBE;
 
@@ -61,8 +67,8 @@ unsafe fn scope_init_bounds(
         for i in 0..n as usize {
             let e = pg_list_nth(exprs.cast(), *at);
             *at += 1;
-            let ie = leaf::custom_scan_pg::ExecInitExpr::new(e, ps).query();
-            let et = leaf::primitives_pg::ExprType::new(3, e).query();
+            let ie = leaf::custom_scan::ExecInitExpr::new(e, ps).query();
+            let et = leaf::primitives::ExprType::new(3, e).query();
 
             *o_arr.add(i) = ie.arg0;
             *t_arr.add(i) = et.oid0;
@@ -78,34 +84,33 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let m = leaf::custom_scan_pg::Spec::new(node).query();
+        let m = leaf::custom_scan::Spec::new(node).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
         let (exprs, tlist, ps, cpriv) = (m.arg2, m.arg3, m.arg6, m.arg7);
         let cplans = m.value1 as usize as *mut c_void;
         // `cs = ps->plan` -> pass `node` or get `cs`: `sift_agg_scope_parts_kept` takes CustomScan*.
         // `PlanState.plan` is at offset 8 (NodeTag:4, pad:4, plan:8).
         let cs = *ps.cast::<*mut c_void>().add(1);
-        let kp = leaf::custom_scan_pg::AggScopePartsKept::new(eflags, cs, ps).query();
+        let kp = leaf::custom_scan::AggScopePartsKept::new(eflags, cs, ps).query();
         let kept = kp.arg0;
         let packed_list = pg_list_nth(cpriv.cast(), 0);
         let np = pg_list_len(packed_list.cast());
         for idx in 0..np {
             if pg_bms_is_member(idx, kept.cast()) {
-                let up = leaf::custom_scan_pg::AggScopeSpecUnpack::new(pg_list_nth(
+                let up = leaf::custom_scan::AggScopeSpecUnpack::new(pg_list_nth(
                     packed_list.cast(),
                     idx,
                 ))
                 .query();
-                let ap = leaf::primitives_pg::Lappend::new(st.scopes, up.arg0).query();
+                let ap = leaf::primitives::Lappend::new(st.scopes, up.arg0).query();
                 st.scopes = ap.arg0;
             }
         }
         st.spec = if !st.scopes.is_null() {
             pg_list_nth(st.scopes.cast(), 0).cast()
         } else {
-            let up =
-                leaf::custom_scan_pg::AggScopeSpecUnpack::new(pg_list_nth(packed_list.cast(), 0))
-                    .query();
+            let up = leaf::custom_scan::AggScopeSpecUnpack::new(pg_list_nth(packed_list.cast(), 0))
+                .query();
             up.arg0.cast()
         };
         let sp = &*st.spec;
@@ -118,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
                 let te = pg_list_nth(tlist.cast(), i as c_int);
                 // `TargetEntry.expr` is at offset 8 (Expr/NodeTag:4, pad:4, expr:8).
                 let expr = *te.cast::<*mut c_void>().add(1);
-                let gr = leaf::custom_scan_pg::AggScopeExprGrain::new(3, expr).query();
+                let gr = leaf::custom_scan::AggScopeExprGrain::new(3, expr).query();
                 st.time_grain = gr.oid0;
             }
         }
@@ -130,9 +135,9 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
             st.rel = ro.p[0].cast();
         }
         // `estate->es_query_cxt` via op 108 w=2 s=22
-        let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(estate.cast());
+        let mut ei = leaf::preaggregate::EsQueryCxt::new(estate.cast());
         ei.call(ptr::null_mut());
-        let mc = leaf::primitives_pg::MemAllocsetCreate::new(
+        let mc = leaf::primitives::MemAllocsetCreate::new(
             ei.arg0,
             (c"sift agg scope rows".as_ptr().cast_mut()).cast(),
         )
@@ -142,9 +147,9 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         st.nkeys = -1;
         st.dset1_meas = -1;
         if !st.rel.is_null() {
-            let kt = leaf::custom_scan_pg::KeymapType::new(sp.key_type).query();
+            let kt = leaf::custom_scan::KeymapType::new(sp.key_type).query();
             if kt.flag0 {
-                let km = leaf::custom_scan_pg::F2ScopePlanKeymap::new(
+                let km = leaf::custom_scan::F2ScopePlanKeymap::new(
                     sp.summary_oid,
                     sp.ord,
                     st.rel.cast(),
@@ -156,20 +161,20 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         let mut cps: *mut c_void = ptr::null_mut();
         let ncp = pg_list_len(cplans.cast());
         for idx in 0..ncp {
-            let ci = leaf::custom_scan_pg::PgTry::new(
+            let ci = leaf::custom_scan::PgTry::new(
                 eflags,
                 idx == 0 && sp.fallback_final,
                 pg_list_nth(cplans.cast(), idx),
                 estate.cast(),
             )
             .query();
-            let ap = leaf::primitives_pg::Lappend::new(cps, ci.arg0).query();
+            let ap = leaf::primitives::Lappend::new(cps, ci.arg0).query();
             cps = ap.arg0;
         }
-        let _scps = leaf::custom_scan_pg::CustomPs::new(node, cps).query();
+        let _scps = leaf::custom_scan::CustomPs::new(node, cps).query();
 
         let mut layout = CSiftScopeInputLayout::default();
-        let _ly = leaf::custom_scan_pg::AggScopeInputLayout::new(
+        let _ly = leaf::custom_scan::AggScopeInputLayout::new(
             ncp,
             pg_list_len(exprs.cast()),
             st.spec.cast(),
@@ -179,11 +184,11 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
 
         if layout.expr_key >= 0 {
             let ke = pg_list_nth(exprs.cast(), layout.expr_key);
-            let ie = leaf::custom_scan_pg::ExecInitExpr::new(ke, ps).query();
+            let ie = leaf::custom_scan::ExecInitExpr::new(ke, ps).query();
             st.key = ie.arg0;
-            let et = leaf::primitives_pg::ExprType::new(3, ke).query();
+            let et = leaf::primitives::ExprType::new(3, ke).query();
             st.key_type = if sp.key_array {
-                let el = leaf::primitives_pg::GetElementType::new(1, et.oid0).query();
+                let el = leaf::primitives::GetElementType::new(1, et.oid0).query();
                 el.oid0
             } else {
                 et.oid0
@@ -209,14 +214,14 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         );
 
         if layout.expr_limit >= 0 {
-            st.limit = sift_pg_f2_storage::storage::leaf_bridge::pg_init_expr_at(
+            st.limit = sift_pg_f2_storage::storage::leaf::pg_init_expr_at(
                 exprs.cast(),
                 layout.expr_limit,
                 ps,
             );
         }
         if layout.expr_offset >= 0 {
-            st.offset = sift_pg_f2_storage::storage::leaf_bridge::pg_init_expr_at(
+            st.offset = sift_pg_f2_storage::storage::leaf::pg_init_expr_at(
                 exprs.cast(),
                 layout.expr_offset,
                 ps,
@@ -224,59 +229,56 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         }
         if layout.expr_member_cover >= 0 {
             let e = pg_list_nth(exprs.cast(), layout.expr_member_cover);
-            st.member_cover =
-                sift_pg_f2_storage::storage::leaf_bridge::qc(201, 2, 4, &[e, ps]).p[0];
-            let et = leaf::primitives_pg::ExprType::new(3, e).query();
+            st.member_cover = sift_pg_f2_storage::storage::leaf::qc(201, 2, 4, &[e, ps]).p[0];
+            let et = leaf::primitives::ExprType::new(3, e).query();
             st.member_cover_type = et.oid0;
         }
         if sp.topk {
-            let su = leaf::custom_scan_pg::AggSpecUnpack::new(
-                pg_list_nth(cpriv.cast(), 1),
-                estate.cast(),
-            )
-            .query();
+            let su =
+                leaf::custom_scan::AggSpecUnpack::new(pg_list_nth(cpriv.cast(), 1), estate.cast())
+                    .query();
             st.scan_spec = su.arg0.cast();
         }
     }
 }
 
 unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
-    let m = unsafe { leaf::custom_scan_pg::Spec::new(ss).query() };
+    let m = unsafe { leaf::custom_scan::Spec::new(ss).query() };
     let st = unsafe { &mut *m.arg0.cast::<CScopeStateTail>() };
     let slot = m.arg8;
-    let _cl = unsafe { leaf::custom_scan_pg::ExecClearTuple::new(slot).query() };
+    let _cl = unsafe { leaf::custom_scan::ExecClearTuple::new(slot).query() };
     if !st.ts.is_null() {
         let gt =
-            unsafe { leaf::custom_scan_pg::TuplestoreGettupleslot::new(st.ts, st.ts_slot).query() };
+            unsafe { leaf::custom_scan::TuplestoreGettupleslot::new(st.ts, st.ts_slot).query() };
         if !gt.flag0 {
             return ptr::null_mut();
         }
-        let cp = unsafe { leaf::custom_scan_pg::ExecCopySlot::new(slot, st.ts_slot).query() };
+        let cp = unsafe { leaf::custom_scan::ExecCopySlot::new(slot, st.ts_slot).query() };
         return cp.arg0;
     }
     if st.at >= st.nrows {
         return ptr::null_mut();
     }
-    let sl = unsafe { leaf::custom_scan_pg::TtsValues::new(21, slot).query() };
+    let sl = unsafe { leaf::custom_scan::TtsValues::new(21, slot).query() };
     let ncols = unsafe { (*st.spec).ncols } as usize;
     unsafe {
         ptr::copy_nonoverlapping(*st.vals.add(st.at as usize), sl.arg0.cast::<Datum>(), ncols);
         ptr::copy_nonoverlapping(*st.nulls.add(st.at as usize), sl.arg1.cast::<bool>(), ncols);
     }
     st.at += 1;
-    let sv = unsafe { leaf::custom_scan_pg::ExecStoreVirtualTuple::new(slot).query() };
+    let sv = unsafe { leaf::custom_scan::ExecStoreVirtualTuple::new(slot).query() };
     sv.arg0
 }
 
 unsafe fn join_next(plans: *mut c_void, slot: *mut c_void) -> *mut c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, err| {
-            let mut next = leaf::custom_scan_pg::ExecProcNode::new(pg_list_nth(plans.cast(), 0));
+            let mut next = leaf::custom_scan::ExecProcNode::new(pg_list_nth(plans.cast(), 0));
             let status = next.call(err);
             if status != sift_abi::SiftStatus::Ok || next.flag0 {
                 return status;
             }
-            let mut copy = leaf::custom_scan_pg::ExecCopySlot::new(slot, next.arg0);
+            let mut copy = leaf::custom_scan::ExecCopySlot::new(slot, next.arg0);
             *out = slot;
             copy.call(err)
         })
@@ -284,13 +286,13 @@ unsafe fn join_next(plans: *mut c_void, slot: *mut c_void) -> *mut c_void {
 }
 
 unsafe extern "C" fn join_next_cb(ss: *mut c_void) -> *mut c_void {
-    let m = unsafe { leaf::custom_scan_pg::Spec::new(ss).query() };
+    let m = unsafe { leaf::custom_scan::Spec::new(ss).query() };
     unsafe { join_next(m.arg1, m.arg8) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut c_void) -> *mut c_void {
-    let m = unsafe { leaf::custom_scan_pg::Spec::new(node).query() };
+    let m = unsafe { leaf::custom_scan::Spec::new(node).query() };
     let st = unsafe { &mut *m.arg0.cast::<CScopeStateTail>() };
     let old = unsafe { pg_mcxt_current() };
     if !st.started {
@@ -299,13 +301,13 @@ pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut c_void) -> *mut c_void {
         } else {
             ptr::null_mut()
         };
-        let mut start = leaf::custom_scan_pg::ScopeXsCount::new(node, estate);
+        let mut start = leaf::custom_scan::ScopeXsCount::new(node, estate);
         unsafe { sift_pg_base::pg::frame::pg_rs_call(st.rel, |err| start.call(err)) };
     }
     let slot = if !st.from_summary && unsafe { (*st.spec).fallback_final } {
         unsafe { join_next(m.arg1, m.arg9) }
     } else {
-        let mut es = leaf::custom_scan_pg::ExecScan::new(node);
+        let mut es = leaf::custom_scan::ExecScan::new(node);
         es.arg1 = if st.from_summary {
             scope_next_cb as *const () as usize as *mut c_void
         } else {
@@ -321,17 +323,17 @@ pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut c_void) -> *mut c_void {
 fn scope_reset(st: &mut CScopeStateTail) {
     if !st.ts_slot.is_null() {
         let _a =
-            unsafe { leaf::custom_scan_pg::ExecDropSingleTupleTableSlot::new(st.ts_slot).query() };
+            unsafe { leaf::custom_scan::ExecDropSingleTupleTableSlot::new(st.ts_slot).query() };
     }
     if !st.ts.is_null() {
-        let _a = unsafe { leaf::custom_scan_pg::TuplestoreEnd::new(st.ts).query() };
+        let _a = unsafe { leaf::custom_scan::TuplestoreEnd::new(st.ts).query() };
     }
     if st.mt_init {
-        let _a = unsafe { leaf::primitives_pg::MemEnd::new((&raw mut st.mt).cast()).query() };
+        let _a = unsafe { leaf::primitives::MemEnd::new((&raw mut st.mt).cast()).query() };
     }
     unsafe { sift_host_pg_mcxt_reset(st.rcx, ptr::null_mut()) };
     if !st.km.is_null() {
-        let _a = unsafe { leaf::custom_scan_pg::KeymapForget::new(st.km).query() };
+        let _a = unsafe { leaf::custom_scan::KeymapForget::new(st.km).query() };
     }
     st.ts = ptr::null_mut();
     st.ts_slot = ptr::null_mut();
@@ -369,27 +371,26 @@ fn scope_reset(st: &mut CScopeStateTail) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_end(node: *mut c_void) {
-    let m = unsafe { leaf::custom_scan_pg::Spec::new(node).query() };
+    let m = unsafe { leaf::custom_scan::Spec::new(node).query() };
     let st = unsafe { &mut *m.arg0.cast::<CScopeStateTail>() };
     scope_reset(st);
     let nch = unsafe { pg_list_len(m.arg1.cast()) };
     for i in 0..nch {
-        let _e = unsafe {
-            leaf::custom_scan_pg::ExecEndNode::new(pg_list_nth(m.arg1.cast(), i)).query()
-        };
+        let _e =
+            unsafe { leaf::custom_scan::ExecEndNode::new(pg_list_nth(m.arg1.cast(), i)).query() };
     }
     unsafe { sift_host_pg_mcxt_delete(st.rcx, ptr::null_mut()) };
     if !st.rel.is_null() {
-        let _cl = unsafe { leaf::primitives_pg::RelationClose::new(st.rel.cast()).query() };
+        let _cl = unsafe { leaf::primitives::RelationClose::new(st.rel.cast()).query() };
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_rescan(node: *mut c_void) {
-    let m = unsafe { leaf::custom_scan_pg::Spec::new(node).query() };
+    let m = unsafe { leaf::custom_scan::Spec::new(node).query() };
     let st = unsafe { &mut *m.arg0.cast::<CScopeStateTail>() };
     scope_reset(st);
-    let _rs = unsafe { leaf::custom_scan_pg::CscanRescan::new(node).query() };
+    let _rs = unsafe { leaf::custom_scan::CscanRescan::new(node).query() };
 }
 
 #[unsafe(no_mangle)]
@@ -400,11 +401,11 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let m = leaf::custom_scan_pg::Spec::new(node).query();
+        let m = leaf::custom_scan::Spec::new(node).query();
         let st = &*m.arg0.cast::<CScopeStateTail>();
         let sp = &*st.spec;
         let mut layout = CSiftScopeInputLayout::default();
-        let _ly = leaf::custom_scan_pg::AggScopeInputLayout::new(
+        let _ly = leaf::custom_scan::AggScopeInputLayout::new(
             -1,
             m.index1,
             st.spec.cast(),
@@ -422,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
             nkeys: if st.started { st.nkeys } else { -1 },
             fallback: st.fallback,
         };
-        let mut rn = leaf::primitives_pg::GetRelName::default();
+        let mut rn = leaf::primitives::GetRelName::default();
         rn.oid1 = if sp.summary_oid != 0 {
             sp.summary_oid
         } else {
@@ -439,7 +440,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
         call_c(200, &mut et, ptr::null_mut());
         let nsc = pg_list_len(st.scopes.cast());
         if nsc != 1 {
-            let _ei = leaf::custom_scan_pg::ExplainPropertyInteger::new(
+            let _ei = leaf::custom_scan::ExplainPropertyInteger::new(
                 i64::from(nsc),
                 es.cast(),
                 (c"Partitions Considered".as_ptr().cast_mut()).cast(),
@@ -447,7 +448,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
             .query();
         }
         if !st.rel.is_null() {
-            let _sh = leaf::custom_scan_pg::AggScopeShow::new(
+            let _sh = leaf::custom_scan::AggScopeShow::new(
                 ((&raw const show).cast_mut()).cast(),
                 m.arg6,
                 ancestors,
@@ -477,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
                 c"Current".as_ptr().cast_mut().cast()
             };
             call_c(200, &mut et, ptr::null_mut());
-            let _eu = leaf::custom_scan_pg::ExplainPropertyUinteger::new(
+            let _eu = leaf::custom_scan::ExplainPropertyUinteger::new(
                 st.keys_read,
                 es.cast(),
                 (c"Stored Summaries Read".as_ptr().cast_mut()).cast(),
@@ -485,20 +486,18 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
             .query();
         }
         if st.started && st.from_summary && sp.fetch_index != 0 {
-            let _eu = leaf::custom_scan_pg::ExplainPropertyUinteger::new(
+            let _eu = leaf::custom_scan::ExplainPropertyUinteger::new(
                 st.heap_fetches,
                 es.cast(),
                 (c"Heap Fetches".as_ptr().cast_mut()).cast(),
             )
             .query();
         }
-        let an = leaf::custom_scan_pg::Analyze::new(es.cast()).query();
+        let an = leaf::custom_scan::Analyze::new(es.cast()).query();
         if an.flag0 && st.started {
-            let _xe = leaf::custom_scan_pg::ScopeXsExplain::new(
-                m.value0 as usize as *mut c_void,
-                es.cast(),
-            )
-            .query();
+            let _xe =
+                leaf::custom_scan::ScopeXsExplain::new(m.value0 as usize as *mut c_void, es.cast())
+                    .query();
         }
     }
 }

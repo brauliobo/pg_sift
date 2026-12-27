@@ -4,11 +4,15 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use super::exports::{call_val, call_void};
+use super::plan;
+use super::plan_match;
+use super::seg_sql;
 #[cfg(feature = "testing")]
 use super::seg_test;
-use super::{plan, plan_build, plan_match, plan_path, seg_sql};
 use crate::SiftSegEntry;
 use crate::guard::opt_slice;
+use crate::planner_maintenance::plan::build;
+use crate::planner_maintenance::plan::path;
 
 /// C-ABI mirror of `ScoreRefs` (`src/bm25/ffi.h`).
 #[repr(C)]
@@ -37,7 +41,7 @@ pub struct CSiftMemTrackerHead {
     pub root_cx: *mut sift_abi::HostMemCtx,
 }
 
-/// C-ABI mirror of `Bm25VerifyWrap` prefix in `src/host_pg/bm25_pg_runtime.c`.
+/// C-ABI mirror of `Bm25VerifyWrap` prefix in `host_pg/bm25_pg_runtime.c`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CBm25VerifyWrap {
@@ -221,7 +225,7 @@ pub unsafe extern "C" fn sift_amcostestimate(
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
-            [*st, *tot, *sel, *cor, *pg] = plan_path::amcostestimate(root, path, loop_count)?;
+            [*st, *tot, *sel, *cor, *pg] = path::amcostestimate(root, path, loop_count)?;
             Ok(())
         });
     }
@@ -234,11 +238,7 @@ pub unsafe extern "C" fn sift_dict_cost(
     index: *mut sift_abi::HostIndexOptInfo,
     queries: *mut sift_abi::PgList,
 ) -> f64 {
-    unsafe {
-        call_val(ptr::null_mut(), 0.0, || {
-            plan_path::dict_cost(index, queries)
-        })
-    }
+    unsafe { call_val(ptr::null_mut(), 0.0, || path::dict_cost(index, queries)) }
 }
 
 /// # Safety
@@ -252,7 +252,7 @@ pub unsafe extern "C" fn sift_query_estimate(
 ) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
-            if let Some((d, p, dc)) = plan_path::query_estimate(index, queries)? {
+            if let Some((d, p, dc)) = path::query_estimate(index, queries)? {
                 *docs = d;
                 *postings = p;
                 *dict = dc;
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn score_outputs(
 ) -> *mut sift_abi::PgList {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
-            plan_build::score_outputs(root, rel, tlist)
+            build::score_outputs(root, rel, tlist)
         })
     }
 }
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn bm25_plan_scan_cb(
 ) -> *mut sift_abi::PgNode {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
-            plan_build::plan_scan(root, rel, best_path, tlist, clauses, custom_plans)
+            build::plan_scan(root, rel, best_path, tlist, clauses, custom_plans)
         })
     }
 }
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn bm25_plan_count_cb(
 ) -> *mut sift_abi::PgNode {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
-            plan_build::plan_count(root, best_path, tlist)
+            build::plan_count(root, best_path, tlist)
         })
     }
 }

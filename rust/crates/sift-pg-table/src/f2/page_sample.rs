@@ -10,7 +10,7 @@ use sift_table_am::page_sample::{
 };
 
 use crate::host::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
-use sift_pg_base::c_host::sift_host_free;
+use sift_pg_base::c::sift_host_free;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -58,10 +58,15 @@ pub struct SiftTblF2SampleRs {
 use crate::host::sift_f2_tid_scan_view;
 
 use crate::host::sift_f2_gbuf_unhold;
-use crate::pg_leaf::page_smp::{
-    pg_clear_slot, pg_emit_try, pg_load_visit_try, pg_open_state_try, smp_collect_parts_try,
-    smp_next_block_try, smp_next_tuple_try, smp_sparse_part_try, virtual_blocks,
-};
+use crate::leaf::page_smp::pg_clear_slot;
+use crate::leaf::page_smp::pg_emit_try;
+use crate::leaf::page_smp::pg_load_visit_try;
+use crate::leaf::page_smp::pg_open_state_try;
+use crate::leaf::page_smp::smp_collect_parts_try;
+use crate::leaf::page_smp::smp_next_block_try;
+use crate::leaf::page_smp::smp_next_tuple_try;
+use crate::leaf::page_smp::smp_sparse_part_try;
+use crate::leaf::page_smp::virtual_blocks;
 
 /* =========================================================================
  * table/f2/page.c
@@ -220,7 +225,7 @@ fn get_scan_page<'a>(
     scan: *mut sift_abi::HostScan,
     create: bool,
 ) -> Result<Option<&'a mut SiftTblF2PageRs>, sift_host::SiftError> {
-    let page = unsafe { crate::pg_leaf::scan::sc_page_try(scan, create) }?;
+    let page = unsafe { crate::leaf::scan::sc_page_try(scan, create) }?;
     Ok(unsafe { page.cast::<SiftTblF2PageRs>().as_mut() })
 }
 

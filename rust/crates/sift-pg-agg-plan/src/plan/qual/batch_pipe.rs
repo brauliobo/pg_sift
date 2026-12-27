@@ -16,7 +16,7 @@ use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_exec_6, s1_
 use sift_abi::agg::{SVEC_DICT32, SVEC_I32};
 use sift_col_am::qual_pipeline::{QualPipeHost, run_bq_open};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::sys_crt_expr_eval::CSiftAggPgExpr;
+use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
 use crate::plan::qual::batch::{

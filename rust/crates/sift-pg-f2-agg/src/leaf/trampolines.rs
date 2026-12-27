@@ -9,7 +9,7 @@ pub use crate::leaf::scan_callbacks::*;
 use sift_abi::HostMemCtx;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
 
-use crate::leaf::pg_leaf::CF2Batch;
+use crate::leaf::pg::CF2Batch;
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live_elem::sift_r3_rs_preagg_elem_patch_matches_group;

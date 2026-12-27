@@ -27,9 +27,9 @@ use crate::inv_driver::{
     sift_rs_ib_after, sift_rs_ib_attrs, sift_rs_ib_lifecycle, sift_rs_ib_write_fits,
 };
 use crate::query_api::check_r3;
-use crate::runs::runs_api::run_new;
+use crate::runs::entry::run_new;
 #[cfg(feature = "host-pg")]
-use crate::runs::runs_api::run_new_home;
+use crate::runs::entry::run_new_home;
 use crate::runs::{
     CBatch, CRunIO, CSiftRun, batch_pos_limit, io_put_rs, sift_rs_r3_batch_flush,
     sift_rs_r3_batch_put, sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
@@ -58,13 +58,16 @@ pub struct CSiftInvBuf {
     pub io: *mut CRunIO,
 }
 
-use crate::host_ops::io_ops::{
-    pg_attr_src_try, pg_blob_max, pg_dict_max, pg_inv_pool_max, pg_inv_run_docs_limit,
-    pg_seg_postings_knob,
-};
+use crate::dispatch::io::pg_attr_src_try;
+use crate::dispatch::io::pg_blob_max;
+use crate::dispatch::io::pg_dict_max;
+use crate::dispatch::io::pg_inv_pool_max;
+use crate::dispatch::io::pg_inv_run_docs_limit;
+use crate::dispatch::io::pg_seg_postings_knob;
+use crate::dispatch::pg_inv_check_reserve;
 #[cfg(feature = "host-pg")]
-use crate::host_ops::rs_drop_handle_now;
-use crate::host_ops::{pg_inv_check_reserve, rs_register_drop_handle};
+use crate::dispatch::rs_drop_handle_now;
+use crate::dispatch::rs_register_drop_handle;
 
 #[inline]
 fn tid_to_key(tid: *const CItemPointerData) -> u64 {

@@ -20,12 +20,29 @@ use crate::plan::join::batch_pipe::{
     pipe_batch_init, pipe_batch_slot_at, sift_batch_unregister,
 };
 use crate::plan::join::grace::{CSiftGraceStats, CSiftJoinPair};
-use crate::plan::join::pg_leaf::{
-    ExprCbHeader, cscan_end_owned, list_append, list_append_int, list_concat, list_len,
-    list_make_ints, list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset, p_u64, pc_u64,
-    pg_cfi, pg_copy_object, pg_expr_type, pg_node_tag, pg_own_box, pg_var_info, pump_pipe_batch,
-    u64_p, u64_pm,
-};
+use crate::plan::join::pg::ExprCbHeader;
+use crate::plan::join::pg::cscan_end_owned;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_append_int;
+use crate::plan::join::pg::list_concat;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_make_ints;
+use crate::plan::join::pg::list_make_ptrs;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::list_nth_int;
+use crate::plan::join::pg::mcxt_delete;
+use crate::plan::join::pg::mcxt_reset;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_cfi;
+use crate::plan::join::pg::pg_copy_object;
+use crate::plan::join::pg::pg_expr_type;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_own_box;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::pump_pipe_batch;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use sift_pg_agg_abi::vector::CSiftBytes;
 
 use crate::abi::consts::MAX_ALLOC_SIZE;

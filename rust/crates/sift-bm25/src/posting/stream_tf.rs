@@ -8,7 +8,10 @@ use crate::posting::postw_logic::{CListRestart, CTfCkpt};
 use crate::posting::stream_driver::{
     ListSpanSlice, PostStreamHost, PostStreamState, SIFT_KERN_PAD, corrupt_blob, read_meta,
 };
-use crate::posting::tf_ops::{CTfPos, post_fmt11_bytes, stream_tf_after_l1, stream_tf_after_nib};
+use crate::posting::tf::CTfPos;
+use crate::posting::tf::post_fmt11_bytes;
+use crate::posting::tf::stream_tf_after_l1;
+use crate::posting::tf::stream_tf_after_nib;
 use crate::posting::{
     SIFT_BMW128_SHIFT, SIFT_GS_ALL_TF1, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SiftBmw128,
 };

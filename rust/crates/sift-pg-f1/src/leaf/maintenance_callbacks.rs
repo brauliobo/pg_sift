@@ -21,10 +21,11 @@ use crate::maint::maintenance_hooks::{
     DirMutArg, ExtRowsC, NetStepC, SpaceC, col_net_write_rs, maint_adopt_switch_rs,
     maint_refill_switch_rs, maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
 };
-use crate::maint::merge_hooks::{
-    maint_buffer_request_rs, maint_wbuf_read_due_rs, mrg_mostly_dead_rs,
-};
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::maint::merge::hooks::maint_buffer_request_rs;
+use crate::maint::merge::hooks::maint_wbuf_read_due_rs;
+use crate::maint::merge::hooks::mrg_mostly_dead_rs;
+use crate::seg::core_exports::sift_rs_cseg_close;
+use crate::seg::core_exports::sift_rs_cseg_open;
 use crate::track::orphan_queue::still_orphan_rs;
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -333,7 +334,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result_out(index, 0, |o| {
-            crate::maint::merge_step::sift_rs_maint_merge_next(index, force, goal, o)
+            crate::maint::merge::step::sift_rs_maint_merge_next(index, force, goal, o)
         })
     }
 }
@@ -396,7 +397,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *co
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, ptr::null(), |o| {
-            crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx(index, o)
+            crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx(index, o)
         })
     }
 }

@@ -335,7 +335,7 @@ unsafe fn cohort_star_shareable(lead: *mut c_void, cand: *mut c_void) -> Result<
         if x.is_null() || y.is_null() {
             return Ok(false);
         }
-        let route = |p: *const crate::shared::plan_scope_route_cache::CSiftAggScopeRoute| {
+        let route = |p: *const crate::shared::plan::scope_route_cache::CSiftAggScopeRoute| {
             p.as_ref()
                 .map_or((false, false, -1), |r| (true, !r.keys.is_null(), r.dim))
         };
@@ -818,7 +818,7 @@ unsafe fn run_one_cohort(
 
         list_free_ptr(cohort_arms.cast())?;
         list_free_ptr(cohort_ids.cast())?;
-        crate::c_host::sift_host_free(sarms_void);
+        crate::c::sift_host_free(sarms_void);
         Ok(())
     }
 }

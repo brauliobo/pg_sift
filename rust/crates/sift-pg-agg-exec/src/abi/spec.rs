@@ -15,7 +15,7 @@ use sift_vec::VEC_LEN;
 use crate::abi::vec::CSiftBatchSel;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::plan_abi_star::CSiftStarDim;
+use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::vexpr::expr_str::CSiftAggDerive;
 
 use crate::group::topk::CSiftAggTopKItem;

@@ -14,10 +14,12 @@ const SIFT_COL_DELTA_REGROUPS: c_int = 8;
 static REENCODES: AtomicU64 = AtomicU64::new(0);
 static PARTLIST_READS: AtomicU64 = AtomicU64::new(0);
 
-use crate::pg_leaf::cd_maint::{
-    cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
-    cdf_flush_part_try as sift_r3_cdf_flush_part_try, cdf_item_part_id, cdf_stage_event_try,
-};
+use crate::leaf::cd_maint::cd_is_serializable;
+use crate::leaf::cd_maint::cdf_compact_stage_try;
+use crate::leaf::cd_maint::cdf_conflict_in_try;
+use crate::leaf::cd_maint::cdf_flush_part_try as sift_r3_cdf_flush_part_try;
+use crate::leaf::cd_maint::cdf_item_part_id;
+use crate::leaf::cd_maint::cdf_stage_event_try;
 
 /// Returns and resets `sift_col_delta_reencodes` testing counter.
 #[unsafe(no_mangle)]
@@ -126,7 +128,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                 ));
             }
             cdf_conflict_in_try(rel, pages, npages)?;
-            crate::c_host::sift_host_free(ord);
+            crate::c::sift_host_free(ord);
             ord = ptr::null_mut();
 
             regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;

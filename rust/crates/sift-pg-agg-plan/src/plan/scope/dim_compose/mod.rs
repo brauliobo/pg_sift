@@ -9,7 +9,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
-use sift_scope_plan::dim_core::{arr_flag_path_matches, dim_rel_budget_ok};
+use sift_scope_plan::dim::arr_flag_path_matches;
+use sift_scope_plan::dim::dim_rel_budget_ok;
 use sift_scope_plan::join_graph::{
     RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, facts_joininfo_ok,
 };

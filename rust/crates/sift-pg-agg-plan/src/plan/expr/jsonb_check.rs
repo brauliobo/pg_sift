@@ -4,7 +4,7 @@
 use core::ffi::c_char;
 use core::ptr;
 
-use sift_agg_vexpr::jsonb_check_ops::jsonb_srf_want_type;
+use sift_agg_vexpr::jsonb_check::jsonb_srf_want_type;
 
 /// Direct C-ABI export of `sift_agg_jsonb_srf_want_type`.
 #[unsafe(no_mangle)]

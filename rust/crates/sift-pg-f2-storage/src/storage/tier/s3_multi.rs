@@ -10,7 +10,7 @@ use sift_f2_tier::s3::{parse_complete_etag_xml, parse_upload_id_xml};
 use sift_f2_tier::sigv4::uri_encode;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo};

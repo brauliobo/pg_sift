@@ -15,8 +15,8 @@ use sift_f2_cube::shape::{
 
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{Datum, check_interrupts};
-use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2::scope::store::over_core::CSiftF2sSink;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::over::core::CSiftF2sSink;
 use crate::shared::CScopeSpec;
 use crate::shared::ExecCSiftAggCall as CSiftAggCall;
 use crate::shared::SiftScopeCubeAccC;
@@ -25,13 +25,23 @@ use super::abi::{
     DIST_FALLBACK_MAX_MEMBERS, SCOPE_FCLAUSE_DIST_DIM, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_GONE_ABORT,
     SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_ENTITY_MONTH, to_f2b_span,
 };
-use super::core_bridge::{bucket_datum, bucket_ok, date_utc_bucket_safe};
-use super::pg_leaf::{
-    f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube,
-    scope_root_ordinal_checked, scope_view, scope_window_cube, scube_distinct, scube_dset_ids,
-    scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
-};
 use super::time_member::{key_months, take_cube};
+use crate::scope::exec::run::core::bucket_datum;
+use crate::scope::exec::run::core::bucket_ok;
+use crate::scope::exec::run::core::date_utc_bucket_safe;
+use crate::scope::exec::run::pg::f2s_pg_entity_op;
+use crate::scope::exec::run::pg::pg_pfree;
+use crate::scope::exec::run::pg::scope_entity_month_cube;
+use crate::scope::exec::run::pg::scope_key_cube;
+use crate::scope::exec::run::pg::scope_root_ordinal_checked;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::scope_window_cube;
+use crate::scope::exec::run::pg::scube_distinct;
+use crate::scope::exec::run::pg::scube_dset_ids;
+use crate::scope::exec::run::pg::scube_flatten_leaves;
+use crate::scope::exec::run::pg::scube_free;
+use crate::scope::exec::run::pg::scube_merge;
+use crate::scope::exec::run::pg::scube_take_out;
 
 const SIFT_SCOPE_DAY_GROUP_MAX: i64 = 4096;
 use crate::f2::scope::common::{
@@ -175,14 +185,14 @@ where
             let mut added = SinkGuard(CSiftF2sSink::days(cfg, d_lo, ndays)?);
             let span = to_f2b_span(span);
             let ok = !sv.any_dirty()
-                || crate::scope::store::over_dv::sift_rs_f2b_gone_sink(
+                || crate::scope::store::over::dv::sift_rs_f2b_gone_sink(
                     sv.parts,
                     key,
                     span,
                     &mut gone.0,
                 )? != SIFT_GONE_ABORT as i32;
             if ok && sv.has_added_cube() {
-                crate::scope::store::over_core::sift_rs_f2b_rowset_sink(
+                crate::scope::store::over::core::sift_rs_f2b_rowset_sink(
                     sv.parts,
                     sv.added.cast_mut(),
                     key,
@@ -288,10 +298,11 @@ where
                             }
                         }
                     }
-                    let gc = crate::f2::scope::store::over_core::sift_f2s_sink_take(&mut gone.0, d)
-                        .cast::<SiftScopeCubeAccC>();
+                    let gc =
+                        crate::f2::scope::store::over::core::sift_f2s_sink_take(&mut gone.0, d)
+                            .cast::<SiftScopeCubeAccC>();
                     let ac =
-                        crate::f2::scope::store::over_core::sift_f2s_sink_take(&mut added.0, d)
+                        crate::f2::scope::store::over::core::sift_f2s_sink_take(&mut added.0, d)
                             .cast::<SiftScopeCubeAccC>();
                     if !gc.is_null() {
                         let take_res = if have {

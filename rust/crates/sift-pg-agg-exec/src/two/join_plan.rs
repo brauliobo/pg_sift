@@ -4,7 +4,7 @@
 
 use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg_host::TwoHostOp;
+use crate::shared::pg::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -19,7 +19,7 @@ use crate::group::summary::{
     sift_agg_group_spill_stats,
 };
 use crate::host::{explain_group, explain_int, explain_text};
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_XELEM_COLS, TWO_DIM_ANTI, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SEMI,
     TWO_DIM_SPINE_LEFT, pg_bms_is_member, pg_exec_proc_node, pg_hash_next, pg_hash_probe_each,
@@ -405,7 +405,7 @@ pub unsafe fn two_explain_routes(
         };
         let Some(route) = (unsafe {
             spec.route
-                .cast::<crate::shared::plan_scope_route_cache::CSiftAggScopeRoute>()
+                .cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>()
                 .as_ref()
         }) else {
             continue;

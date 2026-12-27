@@ -34,18 +34,28 @@ use crate::f2::cube::overlay::{
 use super::INVALID_BLOCK_NUMBER;
 use super::added_rows::CSiftF2ScopeAdded;
 use super::caches::CSiftScopeSpan;
-use super::delta_rt::{
-    SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
-    sift_host_pg_mcxt_reset, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds,
-    sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info, sift_pg_over_cached_slab_cells,
-    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get,
-    sift_pg_rowbuf_copy_cells,
-};
-use super::delta_serve::CSiftScopeQueryNeeds;
 use super::map_cells::sift_rs_f2b_granule_cells;
-use super::over_core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape};
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::structs::{CScopeHandle, CScopeParts, CScopeRowSet};
+use crate::scope::store::delta::rt::SIFT_F2S_SRC_CACHED_SLAB;
+use crate::scope::store::delta::rt::SIFT_F2S_SRC_PART;
+use crate::scope::store::delta::rt::SIFT_SMETA_EM_DAY_MASKS;
+use crate::scope::store::delta::rt::SIFT_SMETA_ENTITY_MONTH;
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::delta::rt::sift_pg_call_added_cube;
+use crate::scope::store::delta::rt::sift_pg_f2_key_set_bounds;
+use crate::scope::store::delta::rt::sift_pg_f2_key_set_in;
+use crate::scope::store::delta::rt::sift_pg_f2_rel_key_info;
+use crate::scope::store::delta::rt::sift_pg_over_cached_slab_cells;
+use crate::scope::store::delta::rt::sift_pg_over_live_cube_lookup;
+use crate::scope::store::delta::rt::sift_pg_over_live_cube_store;
+use crate::scope::store::delta::rt::sift_pg_over_pairs_get;
+use crate::scope::store::delta::rt::sift_pg_rowbuf_copy_cells;
+use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::scope::store::over::core::CSiftF2ScopeCell;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::CSiftScopeNewest;
+use crate::scope::store::over::core::CSiftScopeShape;
 
 unsafe fn merge_added_cube_opt(
     sc: &CScopeHandle,
@@ -145,7 +155,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
 ) -> SiftStatus {
     let (sc, qq) = unsafe { (&*sc_ptr, &*qq_ptr) };
     unsafe { *ex = true };
-    let span = super::over_core::span_month(qq.month);
+    let span = crate::scope::store::over::core::span_month(qq.month);
     if !hr {
         if sc.entity.added_cube.is_null() {
             *have = false;
@@ -282,7 +292,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         crate::try_status!(merge_added_cube_opt(
             sc,
             key,
-            super::over_core::span_month((*qq_ptr).month),
+            crate::scope::store::over::core::span_month((*qq_ptr).month),
             out_ptr.cast(),
             &mut hv_inited,
             err,

@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         // Opaque stack storage for `SiftPhaseInputs` (evaluated in C via generated `bounds_eval.h`).
         let mut inputs = [0u64; 128];
         let mut defaults = [0u64; 128];
-        st_try!(super::leaf_op::prog_phase_inputs(
+        st_try!(crate::crt::host::leaf::op::prog_phase_inputs(
             inputs.as_mut_ptr().cast(),
             defaults.as_mut_ptr().cast(),
             err,
@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         let labels = res_labels_slice();
         for (i, r) in resources.iter().enumerate() {
             let mut b = CBoundValue::unknown();
-            st_try!(super::leaf_op::prog_res_bound(
+            st_try!(crate::crt::host::leaf::op::prog_res_bound(
                 inputs.as_ptr().cast_mut().cast(),
                 (&raw mut b).cast(),
                 i as i64,

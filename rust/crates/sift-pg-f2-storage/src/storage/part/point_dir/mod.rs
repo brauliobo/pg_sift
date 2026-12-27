@@ -34,9 +34,9 @@ use crate::f2::storage::abi::consts::{
 };
 const SIFT_PK_COMPOSITE: u8 = 4;
 
-pub use crate::f2::storage::build::stream_aux::CPointHdr;
+pub use crate::f2::storage::build::stream::CPointHdr;
 
-pub use crate::f2::storage::build::stream_aux::CPointCol;
+pub use crate::f2::storage::build::stream::CPointCol;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

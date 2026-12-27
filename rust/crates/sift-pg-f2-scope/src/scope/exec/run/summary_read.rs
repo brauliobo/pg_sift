@@ -19,7 +19,7 @@ use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_firs
 
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts};
-use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::shared::SCOPE_LAYOUT_LC_STR;
 use crate::shared::SiftScopeCubeAccC;
 
@@ -28,15 +28,30 @@ use super::abi::{
     SIFT_SLC_MAX_GROUPS, SIFT_SMETA_DUAL_EXCL, spec_has_agg_kind, spec_has_member_lookup,
     spec_is_scalar, to_f2b_span,
 };
-use super::core_bridge::{bucket_datum, bucket_ok, scope_group_kr, scope_key_datum, switch_cx};
 use super::dim_fetch::read_cube;
-use super::exec_bridge::{add_row, dim_push_row};
-use super::pg_leaf::{
-    cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, list_str, pg_mcxt_create, pg_mcxt_delete,
-    pg_mcxt_reset, pg_pfree, scope_l2_find, scope_need, scope_root_at, scope_view, scube_free,
-    scube_none, state_tail,
-};
 use super::time_member::read_member;
+use crate::scope::exec::run::core::bucket_datum;
+use crate::scope::exec::run::core::bucket_ok;
+use crate::scope::exec::run::core::scope_group_kr;
+use crate::scope::exec::run::core::scope_key_datum;
+use crate::scope::exec::run::core::switch_cx;
+use crate::scope::exec::run::exec::add_row;
+use crate::scope::exec::run::exec::dim_push_row;
+use crate::scope::exec::run::pg::cstring_to_text;
+use crate::scope::exec::run::pg::f2s_pg_datum_op;
+use crate::scope::exec::run::pg::f2s_pg_entity_op;
+use crate::scope::exec::run::pg::list_str;
+use crate::scope::exec::run::pg::pg_mcxt_create;
+use crate::scope::exec::run::pg::pg_mcxt_delete;
+use crate::scope::exec::run::pg::pg_mcxt_reset;
+use crate::scope::exec::run::pg::pg_pfree;
+use crate::scope::exec::run::pg::scope_l2_find;
+use crate::scope::exec::run::pg::scope_need;
+use crate::scope::exec::run::pg::scope_root_at;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::scube_free;
+use crate::scope::exec::run::pg::scube_none;
+use crate::scope::exec::run::pg::state_tail;
 
 const SCOPE_COL_LC_STR: i32 = 7;
 
@@ -175,7 +190,7 @@ pub unsafe fn list_cube_run(
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         if !st.merge.is_null()
-            || !crate::f2::scope::store::list_cube::sift_f2_scope_list_cube_clean(sc)
+            || !crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc)
         {
             st.inexact = true;
             st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
@@ -532,7 +547,7 @@ pub unsafe fn read_summary(
         if !w.empty && (!keys_bound || !keys.is_empty()) {
             let mut pe_ok = false;
             crate::check_status(crate::guard::run_ffi(err, || {
-                crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
+                crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_exclusions(
                     sc,
                     to_f2b_span(window_to_span(w)),
                     &mut pe_ok,

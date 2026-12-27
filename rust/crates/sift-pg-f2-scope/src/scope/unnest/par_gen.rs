@@ -120,10 +120,7 @@ pub(super) fn build_par_plan(
     }
     let (sp, p, x) = unsafe { (&*u.spec, &*u.pipe, &*u.x) };
     let max_keys = unsafe {
-        crate::c_host::sift_host_limit_get(
-            c"par_group_keys".as_ptr(),
-            SIFT_PAR_GROUP_MAX_KEYS as i64,
-        )
+        crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64)
     } as c_int;
     if sp.is_table
         || sp.nparts != 0
@@ -236,7 +233,7 @@ pub(super) fn build_par_plan(
     let (mut wm, mut hm, mut exact_f) = (0, 0, false);
     u_pg_globals(&mut wm, &mut hm, &mut exact_f);
     let max_sums = unsafe {
-        crate::c_host::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64)
+        crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64)
     } as i32;
     for (j, a) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) }
         .iter()

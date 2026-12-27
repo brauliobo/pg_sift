@@ -17,7 +17,7 @@ use crate::two::core::abi::{
 };
 use crate::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr;
+use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
 
 unsafe fn entity_scan_pk_eq(
     mut ps: *mut c_void,

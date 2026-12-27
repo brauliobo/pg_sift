@@ -31,8 +31,9 @@ struct KeySetState {
     data: KeySetData,
 }
 
-use super::pg_ops::sift_r3_conn_probe_seen_one;
-use crate::conn::pg_conn_walk::{sift_r3_conn_register_drop, sift_r3_conn_scan_keys};
+use crate::conn::pg::dispatch::sift_r3_conn_probe_seen_one;
+use crate::conn::pg::walk::sift_r3_conn_register_drop;
+use crate::conn::pg::walk::sift_r3_conn_scan_keys;
 
 unsafe extern "C" fn drop_keyset_state(ptr: *mut c_void) {
     if !ptr.is_null() {

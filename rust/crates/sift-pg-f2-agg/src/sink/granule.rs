@@ -12,13 +12,24 @@ use sift_f2_agg::scan::{
 use sift_vec::VEC_LEN;
 
 use crate::common::{err_failed, finish_out, host_alloc_in, sift_f2e_pg_pdel_idx_has};
-use crate::leaf::pg_leaf::{
-    CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, OFF_PLAN_PARTITIONS, cdi_gran_remaps,
-    pdel_may_hit, rd_off, sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes,
-    sift_f2as_pg_cdi_remap_tids, sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64,
-    sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read, sift_f2as_pg_l0_slab_read,
-    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open, sift_r3_pg_mcxt_switch,
-};
+use crate::leaf::pg::CSiftLazyGranule;
+use crate::leaf::pg::CSiftPlanPartList;
+use crate::leaf::pg::CSiftTidIndexEntry;
+use crate::leaf::pg::OFF_PLAN_PARTITIONS;
+use crate::leaf::pg::cdi_gran_remaps;
+use crate::leaf::pg::pdel_may_hit;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_array_layout_valid;
+use crate::leaf::pg::sift_f2as_pg_cdi_changes;
+use crate::leaf::pg::sift_f2as_pg_cdi_remap_tids;
+use crate::leaf::pg::sift_f2as_pg_dv_granule;
+use crate::leaf::pg::sift_f2as_pg_dv_mask64;
+use crate::leaf::pg::sift_f2as_pg_f2_rel;
+use crate::leaf::pg::sift_f2as_pg_gran_read;
+use crate::leaf::pg::sift_f2as_pg_l0_slab_read;
+use crate::leaf::pg::sift_f2as_pg_lazy_gran_load;
+use crate::leaf::pg::sift_f2as_pg_lazy_gran_open;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
 use crate::sink::child::{pull_decode_groups_impl, pull_next_granule_impl, pull_read_slab_impl};
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
 use crate::sink::image::sift_f2_pull_image_group;
@@ -43,7 +54,7 @@ use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_base::c_host::sift_host_check_interrupts;
+use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartitionEntry, CSiftRowBuf};

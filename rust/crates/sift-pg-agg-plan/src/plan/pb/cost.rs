@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -21,13 +21,13 @@ use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
 use super::card_groups::card_groups_rs;
-use super::core_bridge::snapshot_cost_params;
 use super::cost_scan::key_pg_ndv_rs;
 use super::{
     PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_next_member, list_len, list_nth, node_tag,
     pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
+use crate::plan::pb::core::snapshot_cost_params;
 
 use crate::plan::consts::{
     RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
@@ -76,13 +76,13 @@ pub fn card_mixed_groups_rs(
     for (i, slot) in d.iter_mut().enumerate() {
         if *slot < 0.0 {
             let one = pg_list_make1(list_nth(group_exprs.cast(), i as i32))?;
-            let res = pg_leaf::estimate_groups(root.cast(), one, rows);
+            let res = pg::estimate_groups(root.cast(), one, rows);
             let _ = pg_list_free(one.cast());
             let eg = res?;
             *slot = eg;
         }
     }
-    let eg = pg_leaf::estimate_groups(root.cast(), group_exprs.cast_mut().cast(), rows)?;
+    let eg = pg::estimate_groups(root.cast(), group_exprs.cast_mut().cast(), rows)?;
     Ok(card_ndv_multi(d, rows, 0.0).min(eg))
 }
 
@@ -108,7 +108,7 @@ pub fn card_group_estimate_rs(
     if groups >= 1.0 {
         return Ok(groups);
     }
-    let eg = pg_leaf::estimate_groups(root.cast(), group_exprs.cast(), rows)?;
+    let eg = pg::estimate_groups(root.cast(), group_exprs.cast(), rows)?;
     Ok(eg)
 }
 
@@ -210,12 +210,12 @@ fn probe_qual_mut(node: *mut c_void, relid: u32) -> Result<*mut c_void, SiftErro
     if tag == TAG_VAR {
         let vi = query::var_info(node);
         if vi.varno as u32 == relid && vi.levelsup == 0 {
-            let b = backend::core_ops::copy_base_var(node)?;
+            let b = backend::run::copy_base_var(node)?;
             return Ok(b);
         }
     }
     if tag == crate::plan::consts::TAG_PARAM {
-        let b = backend::core_ops::parameter_value(node)?;
+        let b = backend::run::parameter_value(node)?;
         return Ok(b);
     }
     pg_expr_mut(node, &mut |child| probe_qual_mut(child, relid))
@@ -306,10 +306,10 @@ fn filter_counted(
     if list_len(args) != 2 {
         return Ok(true);
     }
-    let sa = pg_leaf::restriction_stats(root.cast(), args, 0)?;
+    let sa = pg::restriction_stats(root.cast(), args, 0)?;
     if sa.found == 0 {
-        return Ok((pg_leaf::ast_has_vars(list_nth(args, 0))? != 0)
-            && (pg_leaf::ast_has_vars(list_nth(args, 1))? != 0));
+        return Ok((pg::ast_has_vars(list_nth(args, 0))? != 0)
+            && (pg::ast_has_vars(list_nth(args, 1))? != 0));
     }
     Ok(sa.has_stats != 0)
 }
@@ -440,8 +440,8 @@ pub fn lookup_keys_guess_rs(
     let (mut has_stat, mut isdefault, mut nd) = (false, true, 0.0);
     if (is_corr && corr_cap > rows) || !counted {
         let ri = query::rel_info(rel.cast());
-        let var = pg_leaf::make_var(ri.relid, att as i64, 0, 0, 0, 0)?;
-        let stats = pg_leaf::variable_stats(root.cast(), var, 0, 0.0)?;
+        let var = pg::make_var(ri.relid, att as i64, 0, 0, 0, 0)?;
+        let stats = pg::variable_stats(root.cast(), var, 0, 0.0)?;
         nd = stats.distinct_count;
         isdefault = stats.default_estimate != 0;
         has_stat = true;

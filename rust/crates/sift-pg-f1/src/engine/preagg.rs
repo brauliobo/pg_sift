@@ -2,7 +2,7 @@
 
 use core::ffi::c_void;
 
-use crate::engine::pg_pagg_rc::sift_r3_eng_range_count_begin;
+use crate::engine::pg::pagg_rc::sift_r3_eng_range_count_begin;
 
 /// # Safety
 /// `a`, `scan`, `cx`, `next`, `out_sink` must be valid per the C-ABI contract.

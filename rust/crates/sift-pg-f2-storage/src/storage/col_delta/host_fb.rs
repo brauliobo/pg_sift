@@ -9,7 +9,7 @@ use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf, SiftStatus
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 
-use crate::f2::manifest::col_delta_core::sift_col_delta_decode_col;
+use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
 use crate::f2::storage::col_delta::{
@@ -20,8 +20,8 @@ use crate::f2::storage::col_delta::{
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
 use crate::f2::storage::l0::ops::CStageBy;
+use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
-use crate::f2::storage::l0::ops::stage_part::sift_r3_stage_pop_update;
 use crate::host::sift_col_shred_reset_keys;
 
 /// # Safety

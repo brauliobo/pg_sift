@@ -34,7 +34,7 @@ use crate::f2::storage::col_delta::{
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_filter_spans;
-use crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release;
+use crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_dead;
 use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_meets_time, sift_f2_l0_bounds_wanted, sift_f2_part_meets_time,

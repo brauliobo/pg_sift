@@ -4,12 +4,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::slice;
 
-use sift_agg_group::keytab_ops::{
-    compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key,
-};
+use sift_agg_group::keytab::compact_inline_upsert_key;
+use sift_agg_group::keytab::compact_next_occupied_slot;
+use sift_agg_group::keytab::compact_strk_slot_key;
 
 use crate::abi::vec::CSiftAggSlot64;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::group::cmp::{CSiftCompact, cmp_bytes, cmp_free_all};
 
 use crate::abi::agg::CAggAcc;

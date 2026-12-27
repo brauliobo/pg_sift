@@ -1,7 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
-use sift_pg_f2_storage::storage::leaf_bridge::node_view;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
@@ -141,7 +141,7 @@ pub(crate) unsafe fn u_pg_mcxt_ctx(cx: *mut HostMemCtx, op: c_int) -> *mut HostM
 }
 
 pub(crate) fn u_pg_globals(wm_kb: &mut u64, hm_bytes: &mut u64, exact_f: &mut bool) {
-    let a = unsafe { leaf::primitives_pg::Catalog230::default().query() };
+    let a = unsafe { leaf::primitives::Catalog230::default().query() };
     *wm_kb = a.index0 as u64;
     *hm_bytes = a.value2;
     *exact_f = a.flag5;
@@ -156,7 +156,7 @@ pub(crate) unsafe fn u_pg_type_meta(
     align: &mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::primitives_pg::GetTyplenbyvalalign::new(typid);
+    let mut a = leaf::primitives::GetTyplenbyvalalign::new(typid);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *len = a.index0 as i16;
@@ -179,7 +179,7 @@ pub(crate) unsafe fn u_pg_datum_copy(
     } else {
         ptr::null_mut()
     };
-    let mut a = leaf::primitives_pg::DatumGetSize::new(d as u64, byval, i32::from(typlen));
+    let mut a = leaf::primitives::DatumGetSize::new(d as u64, byval, i32::from(typlen));
     let st = unsafe { a.call(err) };
     if !cx.is_null() {
         unsafe { pg_mcxt_switch(old) };
@@ -194,7 +194,7 @@ pub(crate) unsafe fn u_pg_heap_attno(host: *mut c_void, table: bool, att: c_int)
     if table {
         return att as i16;
     }
-    let a = unsafe { leaf::primitives_pg::RdIndex::new(att, host).query() };
+    let a = unsafe { leaf::primitives::RdIndex::new(att, host).query() };
     a.index1 as i16
 }
 
@@ -206,7 +206,7 @@ pub(crate) unsafe fn u_pg_spec_vatt_col(
 ) -> CSiftAggCol {
     let mut out: CSiftAggCol = unsafe { core::mem::zeroed() };
     let _a = unsafe {
-        leaf::custom_scan_pg::AggSpecVattCol::new(
+        leaf::custom_scan::AggSpecVattCol::new(
             attno,
             scale,
             typid,
@@ -224,7 +224,7 @@ pub(crate) unsafe fn u_pg_pdel_lookup(
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::PdelLookup::new(lk as usize as *mut c_void, arg);
+    let mut a = leaf::custom_scan::PdelLookup::new(lk as usize as *mut c_void, arg);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         unsafe { *out = a.arg0 };
@@ -234,12 +234,12 @@ pub(crate) unsafe fn u_pg_pdel_lookup(
 
 pub(crate) fn u_pg_phase_visit(which: c_int) {
     if (0..5).contains(&which) {
-        let _a = unsafe { leaf::primitives_pg::LeafAPhaseVisit::new(60 + which).query() };
+        let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(60 + which).query() };
     }
 }
 
 pub(crate) unsafe fn u_pg_float_overflow(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = leaf::primitives_pg::FloatOverflowError::default();
+    let mut a = leaf::primitives::FloatOverflowError::default();
     unsafe { a.call(err) }
 }
 
@@ -249,7 +249,7 @@ pub(crate) unsafe fn u_pg_host_leaves(
     out: *mut CUnLeaves,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::primitives_pg::F2StoreOpen {
+    let mut a = leaf::primitives::F2StoreOpen {
         arg0: host,
         flag0: table,
         flag1: !table,
@@ -292,7 +292,7 @@ pub(crate) unsafe fn u_pg_star_scan_keys(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, a) = unsafe {
-        leaf::custom_scan_pg::AggStarScanKeys::new(nbase, max_vals, star, index.cast(), base)
+        leaf::custom_scan::AggStarScanKeys::new(nbase, max_vals, star, index.cast(), base)
             .with_status(err)
     };
     if st == SiftStatus::Ok {
@@ -317,7 +317,7 @@ pub(crate) unsafe fn u_pg_pipe_sink(
     bs: *const CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::Sink::new(p.cast(), bs.cast_mut().cast());
+    let mut a = leaf::custom_scan::Sink::new(p.cast(), bs.cast_mut().cast());
     unsafe { a.call(err) }
 }
 
@@ -328,7 +328,7 @@ pub(crate) unsafe fn u_pg_vet_begin(
     stats: *mut CSiftAggScanStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggVetBegin::new(v, heap.cast(), snap.cast(), stats.cast());
+    let mut a = leaf::custom_scan::AggVetBegin::new(v, heap.cast(), snap.cast(), stats.cast());
     unsafe { a.call(err) }
 }
 
@@ -341,9 +341,9 @@ pub(crate) unsafe fn u_pg_bq_open(
     let ur = unsafe { &mut *u };
     let mut inp = [0u64; 1400];
     let mut ii =
-        leaf::custom_scan_pg::AggInputInitRel::new(!ur.table, inp.as_mut_ptr().cast(), ur.host);
+        leaf::custom_scan::AggInputInitRel::new(!ur.table, inp.as_mut_ptr().cast(), ur.host);
     crate::try_status!(unsafe { ii.call(err) });
-    let mut a = leaf::custom_scan_pg::AggBqOpen::new(
+    let mut a = leaf::custom_scan::AggBqOpen::new(
         u.cast(),
         inp.as_mut_ptr().cast(),
         cb as usize as *mut c_void,
@@ -361,7 +361,7 @@ pub(crate) unsafe fn u_pg_bq_filter(
     bs: *mut CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggBqFilter::new(bq, bs.cast());
+    let mut a = leaf::custom_scan::AggBqFilter::new(bq, bs.cast());
     unsafe { a.call(err) }
 }
 
@@ -370,7 +370,7 @@ pub(crate) unsafe fn u_pg_elem_eval_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::preaggregate_pg::AggElemEvalOpen::new(ew);
+    let mut a = leaf::preaggregate::AggElemEvalOpen::new(ew);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         unsafe { *out = a.arg0 };
@@ -387,7 +387,7 @@ pub(crate) unsafe fn u_pg_elem_eval(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggElemEval::new(
+    let mut a = leaf::custom_scan::AggElemEval::new(
         lo,
         hi,
         eev,
@@ -410,7 +410,7 @@ pub(crate) unsafe fn u_pg_elem_col_vec(
     out: *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggElemColVec {
+    let mut a = leaf::custom_scan::AggElemColVec {
         index1: c,
         oid1: et,
         oid2: n,
@@ -430,7 +430,7 @@ pub(crate) unsafe fn u_pg_clause_bind<C>(
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::preaggregate_pg::AggClauseBind::new(
+    let mut a = leaf::preaggregate::AggClauseBind::new(
         exprs.cast_mut().cast(),
         spec.cast_mut().cast(),
         out.cast(),
@@ -452,7 +452,7 @@ pub(crate) unsafe fn u_pg_zone_tests(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a =
-        leaf::custom_scan_pg::F2AggZoneTests::new(spec.cast_mut().cast(), host, star, stats.cast());
+        leaf::custom_scan::F2AggZoneTests::new(spec.cast_mut().cast(), host, star, stats.cast());
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -470,7 +470,7 @@ pub(crate) unsafe fn u_pg_un_setup(
     star: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::UnSetup::new(em.cast(), lay.cast_mut().cast(), g, star);
+    let mut a = leaf::custom_scan::UnSetup::new(em.cast(), lay.cast_mut().cast(), g, star);
     unsafe { a.call(err) }
 }
 
@@ -558,7 +558,7 @@ pub(crate) unsafe fn u_pg_un_month_col(
     out: *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::UnMonthColumn::new(
+    let mut a = leaf::custom_scan::UnMonthColumn::new(
         i,
         u32::from(n),
         em.cast(),
@@ -578,7 +578,7 @@ pub(crate) unsafe fn u_pg_un_pairs_new(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::UnPairsNew::new(ncols, nel, eused, pipe.cast());
+    let mut a = leaf::custom_scan::UnPairsNew::new(ncols, nel, eused, pipe.cast());
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *out = a.arg0;

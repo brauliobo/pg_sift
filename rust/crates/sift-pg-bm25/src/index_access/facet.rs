@@ -25,18 +25,29 @@ use sift_pg_base::host_result;
 use crate::chunk::sift_grp_and_count;
 use crate::guard::opt_slice;
 use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
-use crate::index_access::host_build::{
-    bm25a_facet_fseg_post_seek_try, bm25a_facet_open_check_try, bm25a_facet_rls_open_try,
-    bm25a_facet_rls_version_try, bm25a_facet_stat_inc, bm25a_facet_state_close,
-};
-use crate::index_access::host_system::{
-    Bm25aFuncArgs, bm25a_budget_check_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
-    bm25a_index_close, bm25a_limit, bm25a_mcxt_current, bm25a_mcxt_delete,
-    bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_phase_visit, bm25a_rel_nblocks_try,
-    bm25a_table_close, bm25a_text_slice, bm25a_work_mem_kb,
-};
+use crate::index_access::host::build::bm25a_facet_fseg_post_seek_try;
+use crate::index_access::host::build::bm25a_facet_open_check_try;
+use crate::index_access::host::build::bm25a_facet_rls_open_try;
+use crate::index_access::host::build::bm25a_facet_rls_version_try;
+use crate::index_access::host::build::bm25a_facet_stat_inc;
+use crate::index_access::host::build::bm25a_facet_state_close;
+use crate::index_access::host::system::Bm25aFuncArgs;
+use crate::index_access::host::system::bm25a_budget_check_try;
+use crate::index_access::host::system::bm25a_datum_detoast_text_try;
+use crate::index_access::host::system::bm25a_fcinfo_inspect;
+use crate::index_access::host::system::bm25a_index_close;
+use crate::index_access::host::system::bm25a_limit;
+use crate::index_access::host::system::bm25a_mcxt_current;
+use crate::index_access::host::system::bm25a_mcxt_delete;
+use crate::index_access::host::system::bm25a_mcxt_mem_allocated;
+use crate::index_access::host::system::bm25a_mcxt_reset;
+use crate::index_access::host::system::bm25a_phase_visit;
+use crate::index_access::host::system::bm25a_rel_nblocks_try;
+use crate::index_access::host::system::bm25a_table_close;
+use crate::index_access::host::system::bm25a_text_slice;
+use crate::index_access::host::system::bm25a_work_mem_kb;
 use crate::index_access::{check_interrupts, pg_ereport, status_from_err, with_mcxt};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::consts::{ERR_INVALID_PARAM, LIMIT_FACET_CHUNK_SBS};
 const SIFT_FACET_RLS_BATCH: u32 = 4096;

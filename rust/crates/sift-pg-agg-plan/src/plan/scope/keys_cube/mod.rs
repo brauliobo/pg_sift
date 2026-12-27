@@ -10,17 +10,27 @@ use core::mem::MaybeUninit;
 use core::ptr;
 
 use sift_host::SiftError;
-use sift_vec::scope_plan_ops::ScopeHostExt;
-use sift_vec::scope_plan_ops::cube_dim_engine::{
-    DE_WALK_EXPR_NODE, DerivedDimState, derived_dim_visit_node, lc_assign_group_slot,
-    lc_finalize_flags_ok, lc_find_or_add_out_col, lc_path_matches_col, map_path_key_ok,
-    run_derived_dim_precheck, run_lc_agg, run_lc_prepare_where, run_map_arg_chain,
-    run_try_list_cube,
-};
-use sift_vec::scope_plan_ops::keys_engine::{
-    key_count_ok_pure, run_bin_filter, run_distinct_count, run_key_filter, run_scan_by_key_ok,
-};
-use sift_vec::scope_plan_ops::route_engine::{run_any_sublink_lhs, run_route_match_query};
+use sift_vec::scope_plan::ScopeHostExt;
+use sift_vec::scope_plan::cube_dim_engine::DE_WALK_EXPR_NODE;
+use sift_vec::scope_plan::cube_dim_engine::DerivedDimState;
+use sift_vec::scope_plan::cube_dim_engine::derived_dim_visit_node;
+use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
+use sift_vec::scope_plan::cube_dim_engine::lc_finalize_flags_ok;
+use sift_vec::scope_plan::cube_dim_engine::lc_find_or_add_out_col;
+use sift_vec::scope_plan::cube_dim_engine::lc_path_matches_col;
+use sift_vec::scope_plan::cube_dim_engine::map_path_key_ok;
+use sift_vec::scope_plan::cube_dim_engine::run_derived_dim_precheck;
+use sift_vec::scope_plan::cube_dim_engine::run_lc_agg;
+use sift_vec::scope_plan::cube_dim_engine::run_lc_prepare_where;
+use sift_vec::scope_plan::cube_dim_engine::run_map_arg_chain;
+use sift_vec::scope_plan::cube_dim_engine::run_try_list_cube;
+use sift_vec::scope_plan::keys_engine::key_count_ok_pure;
+use sift_vec::scope_plan::keys_engine::run_bin_filter;
+use sift_vec::scope_plan::keys_engine::run_distinct_count;
+use sift_vec::scope_plan::keys_engine::run_key_filter;
+use sift_vec::scope_plan::keys_engine::run_scan_by_key_ok;
+use sift_vec::scope_plan::route_engine::run_any_sublink_lhs;
+use sift_vec::scope_plan::route_engine::run_route_match_query;
 
 use crate::plan::abi::scope::{
     CScopeListCubeFilter, CScopePlan, CSiftScopeLeg, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_COLS_C,

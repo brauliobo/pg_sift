@@ -8,7 +8,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::HostMemCtx;
-use sift_agg_vexpr::pipe_ops::mode_preserves_dim;
+use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;

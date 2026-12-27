@@ -8,10 +8,11 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{INT4OID, INT8OID, JSONBOID, TEXTOID};
-use sift_agg_vexpr::ast_host::PgPtr;
-use sift_agg_vexpr::exists_raise_ops::{
-    ExistsDimSnap, ExistsRaiseHost, ExistsShapeSnap, keyed_dim_may_raise,
-};
+use sift_agg_vexpr::ast::PgPtr;
+use sift_agg_vexpr::exists_raise::ExistsDimSnap;
+use sift_agg_vexpr::exists_raise::ExistsRaiseHost;
+use sift_agg_vexpr::exists_raise::ExistsShapeSnap;
+use sift_agg_vexpr::exists_raise::keyed_dim_may_raise;
 use sift_col_am::bounds_eval::{
     date_in_range_depth, run_date_op_safe, run_extract_date_range, run_int_const_in,
     run_int_op_overflows, run_interval_day_bounds, run_iso_date_cast_bounds, run_time_in_range,
@@ -27,11 +28,17 @@ use crate::plan::bridge::ast::{
     PgAstBridge, impl_lateral_keys_host_forward, impl_pg_ast_host_forward,
 };
 
-use super::pg_leaf::{TAG_CUSTOM_PATH, TAG_NEST_PATH};
-use super::pg_leaf::{
-    cstr_ref, expr_type, list_len, list_nth, node_tag, nodes_equal, ptr_u64, u64_ptr,
-};
 use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
+use crate::ile::pg::TAG_CUSTOM_PATH;
+use crate::ile::pg::TAG_NEST_PATH;
+use crate::ile::pg::cstr_ref;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::nodes_equal;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 const BOUNDS_EXISTS_TAG_MEMOIZE_PATH: i32 = 72;
 
@@ -142,7 +149,7 @@ pub unsafe extern "C" fn agg_interval_day_bounds(
     ile_pg_entry!(false, {
         // SAFETY: `min_days` and `max_days` are nullable or writable.
         Ok(unsafe {
-            super::pg_leaf::write_opt_pair(
+            crate::ile::pg::write_opt_pair(
                 interval_day_bounds_impl(n, rtable, queries)?,
                 min_days,
                 max_days,
@@ -258,7 +265,7 @@ pub unsafe fn agg_extract_date_range(
     ile_pg_entry!(false, {
         // SAFETY: `lo` and `hi` are nullable or writable.
         Ok(unsafe {
-            super::pg_leaf::write_opt_pair(extract_date_range_impl(args, quals, rtable)?, lo, hi)
+            crate::ile::pg::write_opt_pair(extract_date_range_impl(args, quals, rtable)?, lo, hi)
         })
     })
 }

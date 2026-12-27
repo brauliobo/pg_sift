@@ -5,7 +5,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
-use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 
 use crate::f2::storage::root::scan::pin_win::CPinSlot;
 

@@ -2,7 +2,13 @@
 //! GPU/KLL/prefetch, tracking, drivers and test harnesses). Calls into the domains above it go
 //! through [`host`].
 
-pub use sift_pg_base::{abi, c_host, ffi_catch_or, ffi_guard, guard, pg, try_status};
+pub use sift_pg_base::abi;
+pub use sift_pg_base::c;
+pub use sift_pg_base::ffi_catch_or;
+pub use sift_pg_base::ffi_guard;
+pub use sift_pg_base::guard;
+pub use sift_pg_base::pg;
+pub use sift_pg_base::try_status;
 
 #[cfg(feature = "host-pg")]
 pub mod admin;
@@ -22,15 +28,15 @@ pub mod fold_driver;
 pub mod gran;
 pub mod host;
 #[cfg(feature = "host-pg")]
-pub mod ks_catalog;
+pub mod ks;
 #[cfg(feature = "host-pg")]
-pub mod ks_host;
+pub mod ks_catalog;
 #[cfg(feature = "host-pg")]
 mod leaves;
 #[cfg(feature = "host-pg")]
-pub mod names_driver;
+pub mod names;
 #[cfg(feature = "host-pg")]
-pub mod names_host;
+pub mod names_driver;
 #[cfg(feature = "host-pg")]
 pub mod pg_prim;
 #[cfg(feature = "host-pg")]
@@ -44,7 +50,7 @@ pub mod test;
 #[cfg(feature = "host-pg")]
 pub mod track;
 #[cfg(feature = "host-pg")]
-pub mod types_host;
+pub mod types;
 
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::frame::{

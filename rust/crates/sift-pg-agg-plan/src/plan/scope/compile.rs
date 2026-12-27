@@ -52,9 +52,11 @@ use crate::plan::scope::plan_path::{
 };
 use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_scope_plan::plan_core::{compile_agg_arg_ok, is_int_oid};
-use sift_scope_plan::scan_core::{
-    SAGG_AVG_DISTINCT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_SUM_DISTINCT,
-};
+use sift_scope_plan::scan::SAGG_AVG_DISTINCT;
+use sift_scope_plan::scan::SAGG_COUNT;
+use sift_scope_plan::scan::SAGG_COUNT_DISTINCT;
+use sift_scope_plan::scan::SAGG_COUNT_STAR;
+use sift_scope_plan::scan::SAGG_SUM_DISTINCT;
 
 use sift_scope_plan::spec::SCOPE_COL_KEY;
 use sift_scope_plan::spec::SCOPE_COL_KEYS;

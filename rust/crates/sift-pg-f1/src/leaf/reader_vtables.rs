@@ -39,19 +39,23 @@ use crate::reader::{
 };
 use crate::scan::SiftColRangeC;
 use crate::store::eng_tbl::{sift_f1_idx_key_leaf, sift_f1_idx_preagg};
-use crate::store_ops::batch::sift_rs_f1_granules;
-use crate::store_ops::par::{
-    sift_rs_f1_par_begin, sift_rs_f1_par_end, sift_rs_f1_par_morsel, sift_rs_f1_par_morsel_begin,
-    sift_rs_f1_par_plan_cb, sift_rs_f1_par_unmatched, sift_rs_f1_par_zones,
-};
-use crate::store_ops::zone::{
-    sift_rs_f1_zone_compile_quals, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run,
-    sift_rs_f1_zone_scan_table,
-};
-use crate::store_ops::{
-    open::sift_rs_f1_close, sift_rs_f1_leaf_holds, sift_rs_f1_owns_rel, sift_rs_f1_schema,
-    sift_rs_f1_stats,
-};
+use crate::store_run::batch::sift_rs_f1_granules;
+use crate::store_run::open::sift_rs_f1_close;
+use crate::store_run::par::sift_rs_f1_par_begin;
+use crate::store_run::par::sift_rs_f1_par_end;
+use crate::store_run::par::sift_rs_f1_par_morsel;
+use crate::store_run::par::sift_rs_f1_par_morsel_begin;
+use crate::store_run::par::sift_rs_f1_par_plan_cb;
+use crate::store_run::par::sift_rs_f1_par_unmatched;
+use crate::store_run::par::sift_rs_f1_par_zones;
+use crate::store_run::sift_rs_f1_leaf_holds;
+use crate::store_run::sift_rs_f1_owns_rel;
+use crate::store_run::sift_rs_f1_schema;
+use crate::store_run::sift_rs_f1_stats;
+use crate::store_run::zone::sift_rs_f1_zone_compile_quals;
+use crate::store_run::zone::sift_rs_f1_zone_scan_arms;
+use crate::store_run::zone::sift_rs_f1_zone_scan_run;
+use crate::store_run::zone::sift_rs_f1_zone_scan_table;
 use crate::table::col::dict::SiftColValueC;
 use sift_pg_base::pg::frame::pg_rs_call;
 

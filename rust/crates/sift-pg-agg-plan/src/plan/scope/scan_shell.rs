@@ -25,12 +25,16 @@ use crate::plan::star::row::{
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::{
-    err_sqlstate, leaf_q, planner_pg, sift_f2_tid, sift_f4_datum_wide, sift_hash_budget,
-    sift_star_date_to_ts_key, sift_stat_add,
-};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftGraceJoin;
+use crate::plan::bridge::support::err_sqlstate;
+use crate::plan::bridge::support::leaf_q;
+use crate::plan::bridge::support::sift_f2_tid;
+use crate::plan::bridge::support::sift_f4_datum_wide;
+use crate::plan::bridge::support::sift_hash_budget;
+use crate::plan::bridge::support::sift_star_date_to_ts_key;
+use crate::plan::bridge::support::sift_stat_add;
 
 pub const SJPAR_SHARED_READY: u32 = 0;
 pub const SJPAR_LOCAL_FALLBACK: u32 = 1;
@@ -85,7 +89,7 @@ pub fn jpar_barrier_event() -> Result<u32, SiftError> {
     if cur != 0 {
         return Ok(cur);
     }
-    let mut a = planner_pg::WaitEventExtensionNew::default();
+    let mut a = planner::WaitEventExtensionNew::default();
 
     a.execute()?;
     let ev = a.value0 as u32;
@@ -159,8 +163,8 @@ pub unsafe extern "C" fn sift_jpar_worker_work_mem(dsm: *const c_void) -> u64 {
 pub unsafe fn sift_jpar_attach(dsm: *mut c_void, attached: &mut bool) -> c_int {
     *attached = true;
     let mut phase = 0;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = planner_pg::BarrierAttach::default();
+    crate::plan::bridge::support::pg_call(|| {
+        let mut a = planner::BarrierAttach::default();
 
         a.arg0 = dsm;
         a.execute()?;
@@ -177,8 +181,8 @@ pub unsafe fn sift_jpar_detach(dsm: *mut c_void, attached: *mut bool) {
     }
     // SAFETY: `attached` is writable.
     unsafe { *attached = false };
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = planner_pg::BarrierDetach::default();
+    crate::plan::bridge::support::pg_call(|| {
+        let mut a = planner::BarrierDetach::default();
 
         a.arg0 = dsm;
         a.execute()
@@ -191,7 +195,7 @@ pub unsafe fn sift_jpar_guard_push(dsm: *mut c_void, attached: *mut bool, is_bui
         // SAFETY: no Drop locals live across `pg_rs_call`.
         unsafe {
             pg_result(ptr::null_mut(), || {
-                let mut a = planner_pg::ShmRegisterBeforeExit::default();
+                let mut a = planner::ShmRegisterBeforeExit::default();
 
                 a.execute()
             });
@@ -285,7 +289,7 @@ pub unsafe extern "C" fn sift_jpar_run_build(
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             let mut attached = false;
             let phase = sift_jpar_attach(dsm, &mut attached);
             let claimed = phase == 0 && !sift_jpar_has_error(dsm) && sift_jpar_try_claim_build(dsm);
@@ -295,7 +299,7 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                     let mut info = [0u64; 10];
                     let _ = leaf_q(3, dsm, info.as_mut_ptr().cast(), 6);
                     *is_builder = true;
-                    let mut a = planner_pg::SiftJparBuildFn::default();
+                    let mut a = planner::SiftJparBuildFn::default();
 
                     a.arg0 = build_fn.cast_mut();
                     a.arg1 = arg;
@@ -308,7 +312,7 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                 }
                 if phase == 0 {
                     let ev = jpar_barrier_event()?;
-                    let mut ba = planner_pg::BarrierArriveAndWait::default();
+                    let mut ba = planner::BarrierArriveAndWait::default();
 
                     ba.arg0 = dsm;
                     ba.value0 = u64::from(ev);
@@ -331,7 +335,7 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                     }
                     sift_jpar_guard_pop();
                     if attached {
-                        let mut da = planner_pg::BarrierDetach::default();
+                        let mut da = planner::BarrierDetach::default();
 
                         da.arg0 = dsm;
                         let _ = da.execute();
@@ -341,7 +345,7 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                 Ok(pstate) => {
                     sift_jpar_guard_pop();
                     if attached {
-                        let mut da = planner_pg::BarrierDetach::default();
+                        let mut da = planner::BarrierDetach::default();
 
                         da.arg0 = dsm;
                         da.execute()?;
@@ -356,13 +360,13 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                     }
                     if !claimed {
                         if pstate == SJPAR_SHARED_READY {
-                            let mut sa = planner_pg::MemoryContextSwitchTo::default();
+                            let mut sa = planner::MemoryContextSwitchTo::default();
 
                             sa.arg0 = cx;
                             sa.execute()?;
                             let old = sa.value0 as usize as *mut c_void;
                             let r = replay_into_impl(dsm, gj);
-                            let mut ra = planner_pg::MemoryContextSwitchTo::default();
+                            let mut ra = planner::MemoryContextSwitchTo::default();
 
                             ra.arg0 = old;
                             let _ = ra.execute();
@@ -370,7 +374,7 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                         } else {
                             let is_pw = leaf_q(3, dsm, ptr::null(), 10) != 0;
                             *is_builder = !is_pw;
-                            let mut a = planner_pg::SiftJparBuildFn::default();
+                            let mut a = planner::SiftJparBuildFn::default();
 
                             a.arg0 = build_fn.cast_mut();
                             a.arg1 = arg;
@@ -498,7 +502,7 @@ pub struct CStarRead {
 }
 
 pub fn star_type_info(typid: u32) -> Result<(bool, bool, u32, i16), SiftError> {
-    let mut a = planner_pg::AggTypeNative::default();
+    let mut a = planner::AggTypeNative::default();
 
     a.value0 = u64::from(typid);
     a.execute()?;
@@ -512,7 +516,7 @@ pub fn star_type_info(typid: u32) -> Result<(bool, bool, u32, i16), SiftError> {
 
 pub unsafe fn sift_star_cls_of_type(typid: u32) -> u32 {
     let mut cls = 0u32;
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         let (nat, byval, agg_cls, _) = star_type_info(typid)?;
         cls = sift_rs_star_cls_from_flags(nat, byval, agg_cls);
         Ok(())
@@ -539,7 +543,7 @@ pub fn put_cell_impl(
             return Ok(());
         }
         if is_key && c.typid == NUMERICOID {
-            let mut a = planner_pg::DistinctNumericWire::default();
+            let mut a = planner::DistinctNumericWire::default();
 
             a.value0 = v as u64;
             a.execute()?;
@@ -548,7 +552,7 @@ pub fn put_cell_impl(
             *len_out = a.value1 as u32;
         } else if c.cls == SSC_STR && !c.native {
             if c.typlen == -1 {
-                let mut a = planner_pg::PgDetoastDatum::default();
+                let mut a = planner::PgDetoastDatum::default();
 
                 a.value0 = v as u64;
                 a.execute()?;
@@ -562,7 +566,7 @@ pub fn put_cell_impl(
                 }
             }
         } else if c.cls == SSC_STR {
-            let mut a = planner_pg::PgDetoastDatumPacked::default();
+            let mut a = planner::PgDetoastDatumPacked::default();
 
             a.value0 = v as u64;
             a.execute()?;
@@ -584,7 +588,7 @@ pub fn put_cell_impl(
         } else if is_key && date_to_ts {
             *i_out = sift_star_date_to_ts_key(v as i32);
         } else {
-            let mut a = planner_pg::IntKey::default();
+            let mut a = planner::IntKey::default();
 
             a.value0 = v as u64;
             a.value1 = u64::from(c.typid);
@@ -607,7 +611,7 @@ pub unsafe extern "C" fn sift_star_put_cell(
     len_out: *mut u32,
     null_out: *mut bool,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         // SAFETY: `c` is valid.
         let cell = unsafe { &*c };
         put_cell_impl(
@@ -662,7 +666,7 @@ pub unsafe extern "C" fn sift_star_shape_of(
     budget: u64,
     sh: *mut CSiftStarShape,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         // SAFETY: `x` is valid.
         shape_of_impl(unsafe { &*x }, d as usize, budget, sh)
     });
@@ -674,7 +678,7 @@ pub unsafe extern "C" fn sift_star_read_of(
     budget: u64,
     rd: *mut CStarRead,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         // SAFETY: `x` and `rd` are valid.
         let (ext, r) = unsafe { (&*x, &mut *rd) };
         let xd = &ext.dim[d as usize];
@@ -700,7 +704,7 @@ pub unsafe extern "C" fn sift_star_read_of(
             };
         }
         if star_period(xd.mode) {
-            let mut a = planner_pg::LookupTypeCache66::default();
+            let mut a = planner::LookupTypeCache66::default();
 
             a.value0 = u64::from(xd.ktype[0]);
             a.execute()?;
@@ -723,11 +727,11 @@ pub unsafe extern "C" fn sift_star_take_row(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut anynull = false;
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             let (xd, r, rw) = (&(*x).dim[d as usize], &*rd, &mut *row);
             let is_per = star_period(xd.mode);
             for k in 0..(xd.nkeys as usize) {
-                let mut ga = planner_pg::SlotGetattr::default();
+                let mut ga = planner::SlotGetattr::default();
 
                 ga.arg0 = slot.cast();
                 ga.number1 = i64::from(xd.kcol[k]);
@@ -738,7 +742,7 @@ pub unsafe extern "C" fn sift_star_take_row(
                         (isnull, false, false, false, false);
                     let (mut lo_k, mut hi_k) = (0i64, 0i64);
                     if !isnull {
-                        let mut ra = planner_pg::IntKey97::default();
+                        let mut ra = planner::IntKey97::default();
 
                         ra.arg0 = r.range_tc;
                         ra.value0 = v as u64;
@@ -785,7 +789,7 @@ pub unsafe extern "C" fn sift_star_take_row(
                 return Ok(());
             }
             for c in 0..(xd.npay as usize) {
-                let mut ga = planner_pg::SlotGetattr::default();
+                let mut ga = planner::SlotGetattr::default();
 
                 ga.arg0 = slot.cast();
                 ga.number1 = i64::from(xd.pcol[c]);

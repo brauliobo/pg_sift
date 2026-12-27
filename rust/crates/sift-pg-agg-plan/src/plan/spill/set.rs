@@ -16,9 +16,7 @@ use sift_ht::spill_plan::{
 
 use crate::guard::opt_slice;
 
-use crate::c_host::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write,
-};
+use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
 #[cfg(not(feature = "host-pg"))]
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRecMerge};
 use sift_pg_agg_abi::vector::{CSiftRadixShape, CSiftRecBuf, CSiftSaltedHT};
@@ -36,16 +34,21 @@ pub type BsortCmpFn =
 #[cfg(feature = "host-pg")]
 pub use crate::plan::order::bsort::sift_bsort_end as sift_r3_bsort_end;
 #[cfg(feature = "host-pg")]
-pub use crate::plan::spill::ht_pg::{
-    bsort_begin_raw as sift_r3_bsort_begin_raw, bsort_finish as sift_r3_bsort_finish,
-    bsort_next_raw as sift_r3_bsort_next_raw, bsort_put_raw as sift_r3_bsort_put_raw,
-    buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof,
-    buffile_seek_block as sift_r3_buffile_seek_block, buffile_tell as sift_r3_buffile_tell,
-    rec_distinct_count as sift_r3_rec_distinct_count, rec_flush_ht as sift_r3_rec_flush_ht,
-    rec_merge as sift_r3_rec_merge, rec_merge_state as sift_r3_rec_merge_state,
-    rec_table_init as sift_r3_rec_table_init, shape_held as sift_r3_shape_held,
-    shape_part_begin as sift_r3_shape_part_begin, spill_phase_visit as sift_r3_spill_phase_visit,
-};
+pub use crate::plan::spill::ht::bsort_begin_raw as sift_r3_bsort_begin_raw;
+pub use crate::plan::spill::ht::bsort_finish as sift_r3_bsort_finish;
+pub use crate::plan::spill::ht::bsort_next_raw as sift_r3_bsort_next_raw;
+pub use crate::plan::spill::ht::bsort_put_raw as sift_r3_bsort_put_raw;
+pub use crate::plan::spill::ht::buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof;
+pub use crate::plan::spill::ht::buffile_seek_block as sift_r3_buffile_seek_block;
+pub use crate::plan::spill::ht::buffile_tell as sift_r3_buffile_tell;
+pub use crate::plan::spill::ht::rec_distinct_count as sift_r3_rec_distinct_count;
+pub use crate::plan::spill::ht::rec_flush_ht as sift_r3_rec_flush_ht;
+pub use crate::plan::spill::ht::rec_merge as sift_r3_rec_merge;
+pub use crate::plan::spill::ht::rec_merge_state as sift_r3_rec_merge_state;
+pub use crate::plan::spill::ht::rec_table_init as sift_r3_rec_table_init;
+pub use crate::plan::spill::ht::shape_held as sift_r3_shape_held;
+pub use crate::plan::spill::ht::shape_part_begin as sift_r3_shape_part_begin;
+pub use crate::plan::spill::ht::spill_phase_visit as sift_r3_spill_phase_visit;
 
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {

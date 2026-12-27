@@ -6,7 +6,7 @@ use sift_pg_base::host_result;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::{
     track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::CHearPlan, track::hear::CSiftSwapOrigin,
     track::hear::HEAR_EVENT_0, track::hear::HEAR_EVENT_1, track::hear::HEAR_SWAP_REGISTERED,

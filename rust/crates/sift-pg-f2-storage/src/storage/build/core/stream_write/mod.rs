@@ -27,7 +27,7 @@ pub(super) unsafe fn begin_preagg_with_plan(
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_realloc;
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, sift_f2d_gran_part_buf_reset};
 use crate::f2::storage::abi::granule_gp::{
@@ -59,7 +59,7 @@ use crate::f2::storage::build::core::{
     sift_r3_bs_rowbuf_reserve_child_try, sift_r3_bs_rowbuf_rows_try, sift_r3_bs_str_arena_copy_try,
     sift_r3_bs_str_arena_free, sift_r3_bs_uniq_filter_add_try, sift_r3_bs_uniq_filter_begin_try,
 };
-use crate::f2::storage::build::stream_aux::{
+use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_saux_part_buf_reserve, sift_r3_stream_km_add,
     sift_r3_stream_point_add, sift_r3_stream_skip_add,
 };

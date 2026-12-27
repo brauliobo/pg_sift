@@ -18,7 +18,7 @@ use crate::query_api::{
 };
 use crate::query_match::{RsDoc, sift_doc_field_dl, sift_doc_ntokens};
 use crate::{SiftPosBuf, SiftQNode, SiftQuery};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::SiftCur;
 use super::pos_api::{post_positions_rs, raise_r3_if_err};
@@ -63,7 +63,7 @@ struct PhrasePredCtx {
 
 use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
 
-use crate::host_ops::pos_text_slice;
+use crate::dispatch::pos_text_slice;
 
 use crate::wbind::scoring::leaf_weighed;
 

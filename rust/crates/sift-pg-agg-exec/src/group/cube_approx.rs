@@ -15,14 +15,14 @@ use sift_abi::pg::{
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 use sift_agg_vexpr::agg_root::{linear_fits_type, linear_transform_sum};
-use sift_agg_vexpr::approx_ops::approx_i64_uses_i32_hash;
+use sift_agg_vexpr::approx::approx_i64_uses_i32_hash;
 use sift_sketches::hll::{hash_bytes, hash_i32, hash_i64};
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use crate::abi::vec::CSiftGranuleDict;
 use crate::abi::vec::{CSiftI128, CSiftStrView};
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;

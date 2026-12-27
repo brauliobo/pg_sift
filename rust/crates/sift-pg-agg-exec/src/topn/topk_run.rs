@@ -17,7 +17,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::abi::agg::CAggAcc;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::vec::CSiftAggSlot64;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::common::acc_count;
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 use crate::group::compact_emit::sift_rs_compact_next_slot;

@@ -4,7 +4,7 @@ use crate::am::relation_access::{
     sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid,
     sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_rel_name_try,
 };
-use crate::ks_host::ks_dep_scan;
+use crate::ks::ks_dep_scan;
 use crate::leaves::access;
 
 use crate::scope::declaration::{
@@ -208,8 +208,8 @@ pub(super) unsafe fn find_recorded_btree(
     let mut found = 0u32;
     for i in 0..n {
         let edge = unsafe { *edges.add(i) };
-        let mut qk = crate::ks_host::KsRelation::default();
-        crate::try_status!(unsafe { crate::ks_host::sift_ks_relation(edge, &mut qk, eb) });
+        let mut qk = crate::ks::KsRelation::default();
+        crate::try_status!(unsafe { crate::ks::sift_ks_relation(edge, &mut qk, eb) });
         if !qk.found || qk.kind != b'i' {
             continue;
         }

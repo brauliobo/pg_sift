@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -46,7 +46,7 @@ fn rel_class_info(relid: u32) -> Result<Option<(u32, f64, f64, u32)>, SiftError>
     if relid == 0 {
         return Ok(None);
     }
-    let class = pg_leaf::lookup_class(u64::from(relid))?;
+    let class = pg::lookup_class(u64::from(relid))?;
     Ok((class.found != 0).then_some((
         class.am as u32,
         class.pages.max(1.0),
@@ -136,7 +136,7 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
     let mut fetch_rows = scan_rows;
     let mut per_row_qual = 0.0;
     if !scan_qual.is_null() {
-        let qc = pg_leaf::qual_cost(scan_qual, core::ptr::null_mut(), 0)?;
+        let qc = pg::qual_cost(scan_qual, core::ptr::null_mut(), 0)?;
         per_row_qual = qc.per_tuple;
     }
     if tag == TAG_BITMAP_HEAP_SCAN
@@ -147,7 +147,7 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
         fetch_rows = fetch_rows.max(lpi.rows);
     } else if (tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN) && !scan_qual.is_null() {
         let count = list_len(indexqual) as i64;
-        let index = pg_leaf::lookup_index(indexid as u64, count)?;
+        let index = pg::lookup_index(indexid as u64, count)?;
         let unique = index.found != 0
             && index.flags & 1 != 0
             && index.flags & 2 != 0
@@ -155,7 +155,7 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
             && count == index.keys
             && index.flags & 16 != 0;
         if !unique {
-            let (sel, rt) = backend::core_ops::path_properties::plan_qual_sel(
+            let (sel, rt) = backend::run::path_properties::plan_qual_sel(
                 stmt.cast_mut(),
                 scan_qual,
                 scanrelid as u64,
@@ -168,7 +168,7 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
             fetch_rows = fetch_rows.max(clamp_row_est(est));
         }
     }
-    let tc = pg_leaf::page_costs(tblspc as u64)?;
+    let tc = pg::page_costs(tblspc as u64)?;
     Ok(plan_cached_probe_cost(
         pages,
         fetch_rows,
@@ -603,7 +603,7 @@ pub fn plan_no_costlier_plain_rs(
         pa.right_cost,
     );
     let (has_equiv, equiv) = if da == db && db == 0 {
-        let scratch = pg_leaf::create_context(
+        let scratch = pg::create_context(
             core::ptr::null_mut(),
             c"sift cost compare".as_ptr().cast_mut().cast(),
         )?;

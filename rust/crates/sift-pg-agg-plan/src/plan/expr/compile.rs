@@ -20,8 +20,8 @@ use crate::hooks::{pg_bool, pg_node_list, pg_op};
 use sift_abi::agg::{SVEC_DATUM, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
+use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
-use sift_pg_agg_abi::sys_crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
 use crate::plan::expr::coalesce::{
@@ -31,7 +31,7 @@ use crate::plan::expr::numeric::sift_rs_vn_derive;
 use crate::plan::s1::host::{
     S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_exec_6, s1_exec_q, s1_tree_mut,
 };
-use sift_pg_agg_abi::plan_expr_coalesce::{CSiftValCache, CSiftValSlot};
+use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
 
 use crate::plan::consts::SIFT_AGG_PGX_RELID_WORD as SIFT_AGG_PGX_RELID;
 
@@ -61,7 +61,7 @@ const WHY_COND_UNSAFE: &CStr =
 const WHY_LIMIT_UNSAFE: &CStr =
     c"its LIMIT or OFFSET reads a value the leader sets or runs a function that is not parallel safe";
 
-pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
+pub use sift_pg_agg_exec::shared::f2::preagg::CSiftAggPgItem;
 
 pub fn pgexpr_exec(e: u64) -> Result<bool, SiftError> {
     // SAFETY: `pgx` is unused for mode 1.

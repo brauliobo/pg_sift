@@ -390,7 +390,7 @@ pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError>
     let sz = bytes.max(1);
     // SAFETY: `sift_host_alloc` with null `cx` allocates in `CurrentMemoryContext` under `SIFT_HOST_TRY`.
     let p = unsafe {
-        crate::c_host::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb)
+        crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb)
     };
     if p.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));

@@ -2,7 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
-pub use sift_pg_agg_exec::shared::sys_root_zoneoff::ZoneOff;
+pub use sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff;
 
 use sift_abi::HostMemCtx;
 use sift_col_am::zoneoff::{
@@ -14,7 +14,9 @@ use crate::guard::opt_slice;
 
 use crate::root::host_alloc_in;
 
-use crate::crt::entry_pg_ops::{tz_is_utc, tz_local_offset, tz_next_dst};
+use crate::crt::entry::tz_is_utc;
+use crate::crt::entry::tz_local_offset;
+use crate::crt::entry::tz_next_dst;
 
 fn zone_push(z: &mut ZoneOff, from: i64, off: i64) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.

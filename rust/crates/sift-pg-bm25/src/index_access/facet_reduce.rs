@@ -11,8 +11,11 @@ use sift_bm25::facet_buf::{facet_buf_decode_rec, facet_buf_encode_rec, facet_buf
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
-use crate::index_access::host_build::{bm25a_facet_reduce_op_try, bm25a_facet_stat_inc};
-use crate::index_access::host_system::{bm25a_limit, bm25a_phase_visit, bm25a_work_mem_kb};
+use crate::index_access::host::build::bm25a_facet_reduce_op_try;
+use crate::index_access::host::build::bm25a_facet_stat_inc;
+use crate::index_access::host::system::bm25a_limit;
+use crate::index_access::host::system::bm25a_phase_visit;
+use crate::index_access::host::system::bm25a_work_mem_kb;
 use crate::index_access::{check_interrupts, with_mcxt};
 
 const LIMIT_FACET_SORT_KB: c_int = 10;

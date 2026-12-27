@@ -12,7 +12,7 @@ use sift_shred::dyn_jsonb::{
 };
 use sift_shred::jsonb::JsonbContainer;
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 pub use crate::f2::storage::abi::{CSiftDynStats, CSiftDynZone};
 use crate::f2::storage::codec::core::export_vec_buf;
 

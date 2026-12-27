@@ -357,7 +357,7 @@ pub(crate) fn load_shift_pieces(
         ))
     }?;
     let mut ext_pairs = [(0u32, 0u32); SIFT_MAX_EXTENTS];
-    let info = sift_maint::tomb_ops::seghdr_read_info(hdrcopy, &mut ext_pairs);
+    let info = sift_maint::tomb::seghdr_read_info(hdrcopy, &mut ext_pairs);
     let nextents = info.nextents;
     let live_first = info.live_first;
     let live_npages = info.live_npages;
@@ -546,7 +546,7 @@ pub(crate) fn shift_finish(
             }
         }
         let new_pairs: Vec<(u32, u32)> = list.iter().map(|e| (e.start, e.nblocks)).collect();
-        sift_maint::tomb_ops::seghdr_rewrite_extents(hdrcopy, &new_pairs, set_live, new_live_first);
+        sift_maint::tomb::seghdr_rewrite_extents(hdrcopy, &new_pairs, set_live, new_live_first);
         sift_f1s_wt_put_page_try(wt, newhdr, hdrcopy.as_ptr())?;
         sift_f1s_wt_finish_try(wt)?;
 

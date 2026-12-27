@@ -7,7 +7,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::CcChunk;
 use sift_host::SiftError;
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::core::chunk::{decode_chunk_i64_inner, decode_strs_inner, istr_split_slice};
 use crate::core::ctest::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL,

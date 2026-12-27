@@ -4,7 +4,8 @@ use core::ptr;
 
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
-use sift_f2_part::lookup_cache::{GranuleRefDeduper, derive_granule_tags_ok};
+use sift_f2_part::lookup::cache::GranuleRefDeduper;
+use sift_f2_part::lookup::cache::derive_granule_tags_ok;
 use sift_f2_scope_store::dims_decode::key_row_present;
 
 use crate::f2::storage::common::host_alloc_bytes;

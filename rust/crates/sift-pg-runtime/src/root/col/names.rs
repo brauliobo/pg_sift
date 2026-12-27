@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use sift_pg_table::host_helpers::host_strdup_bytes;
 
-use crate::col::names_host::sift_flip7_quote_identifier;
+use crate::col::names::sift_flip7_quote_identifier;
 
 struct BeforeState {
     relid: u32,

@@ -4,7 +4,7 @@
 
 use crate::leaves::access;
 use crate::leaves::pg_leaf;
-use crate::names_host;
+use crate::names;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -131,7 +131,7 @@ fn close_rel(is_index: bool, rel: *mut sift_abi::HostRel, lock: i64) -> Result<(
     Ok(())
 }
 fn cci() -> Result<(), SiftError> {
-    unsafe { pg_leaf!(crate::ks_host::sift_ks_advance_command) }
+    unsafe { pg_leaf!(crate::ks::sift_ks_advance_command) }
 }
 
 fn set_options(index: *mut sift_abi::HostRel, renamed: *mut c_void) -> Result<(), SiftError> {
@@ -188,7 +188,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
         set_options(index2.cast(), renamed)?;
         if built {
             pg_leaf!(
-                names_host::sift_cm_names_rekey_attribute,
+                names::sift_cm_names_rekey_attribute,
                 index2,
                 i64::from(pos + 1),
                 ch.from.cast_mut().cast(),

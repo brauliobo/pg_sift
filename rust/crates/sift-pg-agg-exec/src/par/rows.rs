@@ -16,7 +16,7 @@ use sift_pg_core::sys::runtime::shm_par::{
     sift_par_topk_init, sift_par_topk_offer,
 };
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::group::cmp::CSiftArena;
 use crate::par::tseries::CSiftErr;
 

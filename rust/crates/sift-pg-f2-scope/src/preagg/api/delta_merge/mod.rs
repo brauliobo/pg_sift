@@ -1,11 +1,11 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/{delta.c, merge.c, merge_subtract.c, contrib_patch.c}`.
 
-pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_check_interrupts;
+pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 
-pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::host::sift_part_read_section;
 
-pub(crate) use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+pub(crate) use crate::f2::preagg::api::am::sift_part_open_desc;
 #[inline]
 pub(crate) unsafe fn sift_part_in_memory(
     rel: *mut sift_abi::HostRel,
@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_part_in_memory(
 }
 pub(crate) use crate::f2::preagg::api::build_idx::sift_part_write;
 use crate::f2::preagg::api::engine_v2::{sift_preagg_dist_span_read, sift_preagg_gran_dist_read};
-pub(super) use crate::f2::preagg::part_helpers::{
+pub(super) use crate::f2::preagg::part::{
     part_buf_append as sift_part_buf_append, pg_memctx_switch as MemoryContextSwitchTo,
     preagg_patch_points as sift_preagg_patch_points, sift_host_stat_add as sift_stat_add,
 };
@@ -35,7 +35,7 @@ use sift_f2_preagg::wire::{
     SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
 };
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_part_section;
 use crate::shared::CPartIn;
@@ -49,7 +49,6 @@ use super::super::delta::{
     SiftDeltaRowValsC, SiftPreaggReadsC, SiftStrCellC, sift_rs_preagg_v2_repatch_exec,
     sift_rs_preagg_v2_subtract_cols, sift_rs_preagg_v2_subtract_exec,
 };
-use super::super::derived_abi::SiftDerivedRecord;
 use super::super::fresh::sift_rs_preagg_normalize_dim;
 use super::super::merge::sift_rs_preagg_pack_subtracted_cells;
 use super::super::ops::SiftPartDictC;
@@ -60,6 +59,7 @@ use super::CPreaggDvPart;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 pub use super::merge_parts::*;
 use crate::host::sift_granule_part_dict;
+use crate::preagg::derived::abi::SiftDerivedRecord;
 
 pub(super) use crate::f2::consts::SIFT_PAG_AGG_CAP;
 

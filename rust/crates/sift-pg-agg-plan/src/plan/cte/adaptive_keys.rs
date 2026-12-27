@@ -4,10 +4,10 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::bridge::pt_bridge::PtRestHost;
+use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 
 use core::sync::atomic::Ordering;
 
@@ -15,12 +15,12 @@ use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_cost::plan_tail::adaptive_keys::run_try_adaptive_key_plan;
 
 use sift_host::SiftError;
-use sift_plan_ir::cte_projection_driver::run_prune_materialized_outputs;
-use sift_plan_ir::cte_scan_driver::run_move_readers;
+use sift_plan_ir::cte::projection_driver::run_prune_materialized_outputs;
+use sift_plan_ir::cte::scan_driver::run_move_readers;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::analytical_plan::adaptive_branch_from_alias;
 
-use crate::plan::bridge::pg_ast_host::PgCteHost;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     ADAPTIVE_ROUTING_ACTIVE, FD_ALIAS_NAME, FD_APP_PLANS, FD_CSCAN_PLANS, FD_CTE_MAT, FD_CTE_NAME,
     FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_CTESCAN_ID, FD_IDXOPT_HYPO, FD_IDXOPT_INDPRED,
@@ -108,7 +108,7 @@ fn shift_lifted_cte_levels(node: u64, lifted: &[String], depth: i32) -> Result<(
     if node == 0 {
         return Ok(());
     }
-    pg_leaf::ast_check_stack()?;
+    pg::ast_check_stack()?;
     let (_, k, _) = node_tags(node);
     if k == NK_QUERY {
         let kids = walk_children(node, true, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES)?;
@@ -530,15 +530,15 @@ fn adaptive_ext(
         }
         4 => out[0] = pred(153, ac_ptr, a, 0)?,
         5 => {
-            let ctxs = cte_leaf::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
+            let ctxs = cte::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
             pred(67, ctxs[0], 0, 0)?;
             let probe_alt = pred(63, a, 0, 0)?;
             let mut host = PgCteHost;
             run_move_readers(&mut host, PgPtr(probe_alt))?;
-            out[0] = cte_leaf::plan(&[2, ac_ptr, probe_alt, b, 0, 0, 0, 0])?[0];
+            out[0] = cte::plan(&[2, ac_ptr, probe_alt, b, 0, 0, 0, 0])?[0];
         }
         6 => {
-            let ctxs = cte_leaf::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
+            let ctxs = cte::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
             pred(67, ctxs[0], 0, 0)?;
             let adaptive = build_adaptive_query(a, b, d, c as i64)?;
             if adaptive != 0 {
@@ -551,7 +551,7 @@ fn adaptive_ext(
         }
         7 => {
             let prev = ADAPTIVE_ROUTING_ACTIVE.swap(b != 0, Ordering::Relaxed);
-            let res = cte_leaf::plan(&[3, ac_ptr, a, 0, 0, 0, 0, 0]);
+            let res = cte::plan(&[3, ac_ptr, a, 0, 0, 0, 0, 0]);
             ADAPTIVE_ROUTING_ACTIVE.store(prev, Ordering::Relaxed);
             out[0] = res?[0];
         }
@@ -582,7 +582,7 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mcxt = pred(66, 0, 0, 0)?;
-    let prev = cte_leaf::plan(&[9, 1, 0, 0, 0, 0, 0, 0])?[0];
+    let prev = cte::plan(&[9, 1, 0, 0, 0, 0, 0, 0])?[0];
     PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         st.active = true;
@@ -615,7 +615,7 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
         Some(ph)
     });
     if let Some(ph) = prev {
-        cte_leaf::plan(&[9, 0, ph, 0, 0, 0, 0, 0])?;
+        cte::plan(&[9, 0, ph, 0, 0, 0, 0, 0])?;
     }
     Ok(())
 }
@@ -782,6 +782,6 @@ pub fn probe_once_stats_hook_rs(
         let sh = shadow_rel_for_rs(relid, root, rel, mcxt)?;
         fd_set(vardata, FD_VSD_REL, sh)?;
     }
-    cte_leaf::plan(&[11, rte, vardata, attnum as i64 as u64, 0, 0, 0, 0])?;
+    cte::plan(&[11, rte, vardata, attnum as i64 as u64, 0, 0, 0, 0])?;
     Ok(true)
 }

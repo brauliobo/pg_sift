@@ -1,6 +1,7 @@
 use super::native;
 use crate::ile::leaf;
-use crate::ile::pg_leaf::{raise_cte_level, remap_var};
+use crate::ile::pg::raise_cte_level;
+use crate::ile::pg::remap_var;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{
     FD_QUERY_DISTINCTCLAUSE, FD_QUERY_GROUPCLAUSE, FD_QUERY_JOINTREE, FD_QUERY_RTABLE,
@@ -12,9 +13,12 @@ use core::ptr;
 use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
-use sift_agg_vexpr::lateral_keys_ops::{
-    key_rels, key_ties, keys_order, keys_query, keys_rows, outer_cols_match,
-};
+use sift_agg_vexpr::lateral_keys::key_rels;
+use sift_agg_vexpr::lateral_keys::key_ties;
+use sift_agg_vexpr::lateral_keys::keys_order;
+use sift_agg_vexpr::lateral_keys::keys_query;
+use sift_agg_vexpr::lateral_keys::keys_rows;
+use sift_agg_vexpr::lateral_keys::outer_cols_match;
 use sift_host::SiftError;
 
 use crate::abi::consts::{RTE_RELATION, RTE_SUBQUERY};
@@ -22,14 +26,40 @@ use crate::hooks::pg_op;
 use crate::plan::bridge::ast::PgAstBridge;
 
 use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
-use super::pg_leaf::{
-    MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE,
-    TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_INDEX_PATH, TAG_JSON_EXPR, TAG_NULLTEST,
-    TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY, TAG_SCALAR_ARRAY_OP, TAG_SUBLINK,
-    TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, expr_type, index_opt_keys, list_append,
-    list_copy, list_len, list_nth, node_tag, opexpr_binary, ptr_u64, tree_mutate, u64_ptr,
-};
 use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
+use crate::ile::pg::MutAction;
+use crate::ile::pg::TAG_AGGREF;
+use crate::ile::pg::TAG_BOOL_TEST;
+use crate::ile::pg::TAG_BOOLEXPR;
+use crate::ile::pg::TAG_CASE_EXPR;
+use crate::ile::pg::TAG_COALESCE;
+use crate::ile::pg::TAG_COERCE_VIA_IO;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_INDEX_PATH;
+use crate::ile::pg::TAG_JSON_EXPR;
+use crate::ile::pg::TAG_NULLTEST;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_PLACEHOLDER_VAR;
+use crate::ile::pg::TAG_QUERY;
+use crate::ile::pg::TAG_SCALAR_ARRAY_OP;
+use crate::ile::pg::TAG_SUBLINK;
+use crate::ile::pg::TAG_SUBPLAN;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::TAG_WINFUNC;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::index_opt_keys;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_copy;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::opexpr_binary;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::tree_mutate;
+use crate::ile::pg::u64_ptr;
 
 const LAT_KEYS_TAG_RTE: i32 = 25;
 const LAT_KEYS_TAG_ROW_CMP: i32 = 26;

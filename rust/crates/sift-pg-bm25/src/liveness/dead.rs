@@ -10,7 +10,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset};
 use crate::seg_abi::{

@@ -3,11 +3,15 @@
 
 #![allow(private_interfaces)]
 
-use super::super::pg_host::{
-    sift_pg_w4_derived_granule_span, sift_pg_w4_derived_is_slice, sift_pg_w4_derived_payload_slot,
-    sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_dv_current, sift_pg_w4_preagg_gran_read,
-    sift_pg_w4_preagg_gran_rec, sift_pg_w4_preagg_open_part_sec, sift_pg_w4_preagg_stored_part,
-};
+use crate::scope::store::pg::sift_pg_w4_derived_granule_span;
+use crate::scope::store::pg::sift_pg_w4_derived_is_slice;
+use crate::scope::store::pg::sift_pg_w4_derived_payload_slot;
+use crate::scope::store::pg::sift_pg_w4_pag_cell_size;
+use crate::scope::store::pg::sift_pg_w4_preagg_dv_current;
+use crate::scope::store::pg::sift_pg_w4_preagg_gran_read;
+use crate::scope::store::pg::sift_pg_w4_preagg_gran_rec;
+use crate::scope::store::pg::sift_pg_w4_preagg_open_part_sec;
+use crate::scope::store::pg::sift_pg_w4_preagg_stored_part;
 use core::ffi::c_void;
 use core::{ptr, slice};
 
@@ -19,17 +23,19 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::cfg_structs::{
-    CPartDict, CScopeCfgFull, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
-    sift_pg_slot_phys_direct,
-};
-use super::super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
-use super::super::dims_decode_rt::sift_f2s_dim_canon_str;
-use super::super::list_lineage::sift_rs_f2b_preagg_step_gran;
 use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::query_rt::sift_pg_over_slot_of;
 use super::super::sibling_preagg::{PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran};
 use super::super::structs::{CScopeParts, CScopeSlot};
+use crate::scope::store::cfg::structs::CPartDict;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::sift_pg_part_dict_load;
+use crate::scope::store::cfg::structs::sift_pg_slot_leaf_exact;
+use crate::scope::store::cfg::structs::sift_pg_slot_phys_direct;
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
+use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
+use crate::scope::store::list::lineage::sift_rs_f2b_preagg_step_gran;
 
 use super::*;
 

@@ -3,7 +3,7 @@
 //! `sift_planner::distinct_tiered`.
 
 use core::ffi::c_void;
-pub use sift_pg_agg_exec::shared::plan_group_distinct_tiered::SiftRsTieredSet;
+pub use sift_pg_agg_exec::shared::plan::dist_tiered::SiftRsTieredSet;
 
 use sift_planner::distinct_tiered::{TieredAcc, TieredSetCore, tiered_finalize};
 use sift_planner::distinct_u64::SiftDuStats;

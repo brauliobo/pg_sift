@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::eval_abi::{
     CSegCurs, CSiftFilter, CSiftFilterSB, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB,
@@ -387,17 +387,26 @@ pub(crate) fn unit_mask_pages(
     (pages[0] | pages[1] | pages[2] | pages[3]) != 0
 }
 
-pub(crate) use crate::rank_host_rs::*;
+pub(crate) use crate::rank_direct::*;
 
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::eval_ops::{
-    rank_bridge_intersect_pages, rank_budget_check, rank_cur_reset_ops, rank_cur_rewind_list,
-    rank_hitspill_begin, rank_hitspill_end, rank_hitspill_finish, rank_hitspill_next_pair,
-    rank_hitspill_put, rank_limit_batch_leaves, rank_limit_batch_units, rank_test_mode,
-    rank_visit_phase, rank_work_mem_kb,
-};
+pub(crate) use crate::dispatch::eval::rank_bridge_intersect_pages;
+pub(crate) use crate::dispatch::eval::rank_budget_check;
+pub(crate) use crate::dispatch::eval::rank_cur_reset_ops;
+pub(crate) use crate::dispatch::eval::rank_cur_rewind_list;
+pub(crate) use crate::dispatch::eval::rank_hitspill_begin;
+pub(crate) use crate::dispatch::eval::rank_hitspill_end;
+pub(crate) use crate::dispatch::eval::rank_hitspill_finish;
+pub(crate) use crate::dispatch::eval::rank_hitspill_next_pair;
+pub(crate) use crate::dispatch::eval::rank_hitspill_put;
+pub(crate) use crate::dispatch::eval::rank_limit_batch_leaves;
+pub(crate) use crate::dispatch::eval::rank_limit_batch_units;
+pub(crate) use crate::dispatch::eval::rank_test_mode;
+pub(crate) use crate::dispatch::eval::rank_visit_phase;
+pub(crate) use crate::dispatch::eval::rank_work_mem_kb;
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::stats::{rank_note_stream, rank_stat_inc};
+pub(crate) use crate::dispatch::stats::rank_note_stream;
+pub(crate) use crate::dispatch::stats::rank_stat_inc;
 
 #[inline]
 pub(crate) unsafe fn rank_group_bound(

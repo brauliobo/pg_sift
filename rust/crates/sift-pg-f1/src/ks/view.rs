@@ -35,7 +35,7 @@ unsafe fn sift_cache_delete_context(mcxt: *mut HostMemCtx) {
     unsafe { crate::host::sift_cache_delete_context(mcxt) }
 }
 
-use crate::col::ks_host::{sift_ks_cache_register, sift_ks_visit};
+use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
 
 pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
 pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;

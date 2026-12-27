@@ -7,7 +7,10 @@ use core::ptr;
 use sift_pg_base::host_result;
 
 use sift_agg_vexpr::agg_root::group_pack_oid_width;
-use sift_agg_vexpr::group_ops::{plan_code_epoch, plan_wide_chunk, presize_target, wide_slice_cap};
+use sift_agg_vexpr::group::plan_code_epoch;
+use sift_agg_vexpr::group::plan_wide_chunk;
+use sift_agg_vexpr::group::presize_target;
+use sift_agg_vexpr::group::wide_slice_cap;
 use sift_host::SiftError;
 use sift_simd::agg::hash1;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -536,9 +539,9 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
     let spec = unsafe { &*grp.spec };
     let filtered = !spec.indexqual.is_null() || !spec.vqual.is_null() || !spec.jsonqual.is_null();
     let max_presize = if filtered {
-        sift_agg_vexpr::group_ops::SET_FILTERED_PRESIZE_MAX
+        sift_agg_vexpr::group::SET_FILTERED_PRESIZE_MAX
     } else {
-        sift_agg_vexpr::group_ops::SET_PRESIZE_MAX
+        sift_agg_vexpr::group::SET_PRESIZE_MAX
     };
     // SAFETY: `sift_rs_group_presize_room` is a pure read of `g` and `set`.
     let room = unsafe { sift_rs_group_presize_room(g.cast(), set.cast(), max_presize) };

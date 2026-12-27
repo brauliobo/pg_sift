@@ -19,12 +19,19 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
     REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR, TAG_SUBQ_PATH,
 };
-use crate::plan::bridge::pg_ops::{
-    lappend, list_concat_copy, list_copy, list_len, list_member, list_nth, list_to_vec, pg_equal,
-    run_pg, tag_of,
-};
-use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_concat_copy;
+use crate::plan::bridge::pg::list_copy;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_member;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -171,7 +178,7 @@ fn free_spec(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
             p2u(s),
         ] {
             if p != 0 {
-                let _ = crate::plan::host::pg_leaf::free(p as *mut _)?;
+                let _ = crate::plan::host::pg::free(p as *mut _)?;
             }
         }
     }
@@ -259,7 +266,7 @@ fn order_ext(
             }
             6 => out[0] = pg_try(126, &[a, c_arg, 0, 4])?[0],
             7 => {
-                let np = crate::plan::host::pg_leaf::make_or_copy(23, a as *mut _)? as u64;
+                let np = crate::plan::host::pg::make_or_copy(23, a as *mut _)? as u64;
                 let old_sub = node_get(51, a, 2)[0];
                 let wp1 = node_get(51, a, 1);
                 let b1 = node_get(51, c_arg, 1);

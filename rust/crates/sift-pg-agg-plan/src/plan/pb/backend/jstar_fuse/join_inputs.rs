@@ -2,7 +2,7 @@
 use super::*;
 use crate::plan::host::inlines::{host_op, new_node, pack, read_fields};
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 #[derive(Default)]
 pub(crate) struct BlockingPath {
@@ -144,7 +144,7 @@ impl ProbeQuals {
             ptr::null_mut()
         };
         let mut qs = if !jq.is_null() {
-            pg_leaf::copy_list(pg_leaf::ast_ands_implicit(jq)?)?
+            pg::copy_list(pg::ast_ands_implicit(jq)?)?
         } else {
             ptr::null_mut()
         };
@@ -153,11 +153,11 @@ impl ProbeQuals {
             FD_RELOPTINFO_BASERESTRICTINFO,
         ));
         if !bri.is_null() {
-            let ac = pg_leaf::ast_actual_clauses(bri, 0)?;
-            qs = pg_leaf::concat(qs, ac)?;
+            let ac = pg::ast_actual_clauses(bri, 0)?;
+            qs = pg::concat(qs, ac)?;
         }
         a.root = if !qs.is_null() {
-            pg_leaf::ast_ands_explicit(qs)?
+            pg::ast_ands_explicit(qs)?
         } else {
             ptr::null_mut()
         };
@@ -215,7 +215,7 @@ impl ElementColumn {
         let ok = !(el != 0 && bri != 0);
         a.found = u64::from(ok);
         if ok {
-            let nw = pg_leaf::concat_unique(u2p(resid), u2p(bri))?;
+            let nw = pg::concat_unique(u2p(resid), u2p(bri))?;
             fd_set(a.shape, FD_SIFTAGGJOINSHAPE_RESID, p2u(nw));
         }
 
@@ -241,8 +241,8 @@ impl Coercion {
                 present: 1,
                 type_id: bt,
             };
-        } else if pg_leaf::ast_is_not(n) != 0 {
-            let arg = pg_leaf::ast_not_arg(n);
+        } else if pg::ast_is_not(n) != 0 {
+            let arg = pg::ast_not_arg(n);
             *a = Self {
                 node: arg,
                 ..Default::default()
@@ -288,20 +288,20 @@ impl JoinPasses {
             let f = u2p(list_ptr(fl.cast(), i));
             let [opno, fargs] = fd_batch(f, [FD_OPEXPR_OPNO, FD_OPEXPR_ARGS]);
             let fa0 = u2p(list_ptr(u2p(fargs).cast(), 0));
-            let bf = pg_leaf::bool_const(0, 0)?;
-            let eqf = pg_leaf::make_op(opno, 16, 0, fa0, bf, 0, 0, 0)?;
-            let nt = make_null_test(pg_leaf::ast_copy(fa0)?, 0)?;
-            let l2 = pg_leaf::list2(eqf, nt)?;
-            ar = pg_leaf::append(ar, pg_leaf::bool_expr(1, l2, -1)?)?;
+            let bf = pg::bool_const(0, 0)?;
+            let eqf = pg::make_op(opno, 16, 0, fa0, bf, 0, 0, 0)?;
+            let nt = make_null_test(pg::ast_copy(fa0)?, 0)?;
+            let l2 = pg::list2(eqf, nt)?;
+            ar = pg::append(ar, pg::bool_expr(1, l2, -1)?)?;
         }
         a.plan = if ps == 6 {
-            pg_leaf::list1(pg_leaf::ast_make_or(ar)?)?
+            pg::list1(pg::ast_make_or(ar)?)?
         } else if ps == 2 {
-            let orc = pg_leaf::ast_make_or(ar)?;
+            let orc = pg::ast_make_or(ar)?;
             if !nb {
-                pg_leaf::list1(orc)?
+                pg::list1(orc)?
             } else {
-                let nt = make_null_test(pg_leaf::ast_copy(dc)?, 1)?;
+                let nt = make_null_test(pg::ast_copy(dc)?, 1)?;
                 let q = u2p(invoke::call!(
                     sift_agg_index_qual,
                     ptr_ptr_ptr,
@@ -309,7 +309,7 @@ impl JoinPasses {
                     p2u(nt)
                 )?);
                 if !q.is_null() {
-                    pg_leaf::list2(orc, q)?
+                    pg::list2(orc, q)?
                 } else {
                     ptr::null_mut()
                 }
@@ -318,7 +318,7 @@ impl JoinPasses {
             let ws = fd_get(p, FD_AGGPLAN_IN_FILTER);
             fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
             let q = if nb {
-                let nt = make_null_test(pg_leaf::ast_copy(dc)?, 0)?;
+                let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
                 u2p(invoke::call!(
                     sift_agg_index_qual,
                     ptr_ptr_ptr,
@@ -332,8 +332,8 @@ impl JoinPasses {
             if !nb {
                 fl
             } else if !q.is_null() {
-                let l2 = pg_leaf::list2(pg_leaf::ast_ands_explicit(fl)?, q)?;
-                pg_leaf::list1(pg_leaf::ast_make_or(l2)?)?
+                let l2 = pg::list2(pg::ast_ands_explicit(fl)?, q)?;
+                pg::list1(pg::ast_make_or(l2)?)?
             } else {
                 ptr::null_mut()
             }
@@ -378,14 +378,14 @@ impl Residuals {
             0,
         ));
         let lst = if !rs.is_null() {
-            pg_leaf::append(pt, rs)?
+            pg::append(pt, rs)?
         } else {
             pt
         };
         let hd = new_node(
             10,
             [
-                (FD_BOOLEANTEST_ARG, p2u(pg_leaf::ast_ands_explicit(lst)?)),
+                (FD_BOOLEANTEST_ARG, p2u(pg::ast_ands_explicit(lst)?)),
                 (FD_BOOLEANTEST_BOOLTESTTYPE, 0),
                 (FD_BOOLEANTEST_LOCATION, (-1i64) as u64),
             ],
@@ -397,9 +397,9 @@ impl Residuals {
         {
             hd
         } else {
-            let nd = pg_leaf::make_or_copy(12, core::ptr::null_mut())?;
-            let nc = pg_leaf::null_const(16, -1, 0)?;
-            let nt = make_null_test(pg_leaf::ast_copy(dc)?, 0)?;
+            let nd = pg::make_or_copy(12, core::ptr::null_mut())?;
+            let nc = pg::null_const(16, -1, 0)?;
+            let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
             fd_set_batch(
                 nd,
                 [
@@ -408,12 +408,12 @@ impl Residuals {
                     (FD_CASEWHEN_LOCATION, (-1i64) as u64),
                 ],
             );
-            let vl = pg_leaf::make_or_copy(11, core::ptr::null_mut())?;
+            let vl = pg::make_or_copy(11, core::ptr::null_mut())?;
             fd_set_batch(
                 vl,
                 [
                     (FD_CASEEXPR_CASETYPE, 16),
-                    (FD_CASEEXPR_ARGS, p2u(pg_leaf::list1(nd)?)),
+                    (FD_CASEEXPR_ARGS, p2u(pg::list1(nd)?)),
                     (FD_CASEEXPR_DEFRESULT, p2u(hd)),
                     (FD_CASEEXPR_LOCATION, (-1i64) as u64),
                 ],
@@ -473,7 +473,7 @@ impl ScanKey {
             bv = FD_CONST_CONSTBYVAL,
             cl = FD_CONST_CONSTLEN
         );
-        let dc = pg_leaf::copy_datum(cv, bv as i64, cl as i64)?;
+        let dc = pg::copy_datum(cv, bv as i64, cl as i64)?;
         bridge::init_equal_key(a.key, a.column, a.collation, a.procedure, dc)?;
 
         Ok(())
@@ -493,7 +493,7 @@ impl PlannedVar {
         let pl = u2p(fd_get(ps, FD_PLANSTATE_PLAN));
         let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
         if !v.is_null() && node_tags(pl, false).2 == 19 && read::var_no(v as u64) == idx_var {
-            let te = pg_leaf::ast_tle_by_resno(
+            let te = pg::ast_tle_by_resno(
                 u2p(fd_get(pl, FD_INDEXONLYSCAN_INDEXTLIST)),
                 read::var_attno(v as u64) as i64,
             );
@@ -552,7 +552,7 @@ impl LazyIndex {
         let [lz, ix, ic, ep, cs] = [a.lazy, a.index, a.clause, a.expression, a.context];
         let [ci, oix] = fd_batch(lz, [FD_SIFTSTARLAZY_CLOSE_INDEX, FD_SIFTSTARLAZY_INDEX]);
         if ci != 0 && oix != 0 {
-            pg_leaf::index_close(u2p(oix), 1)?;
+            pg::index_close(u2p(oix), 1)?;
         }
         let nk = fd_get(fd_addr(lz, FD_SIFTSTARLAZY_SPEC), FD_SIFTAGGSPEC_NKEYS) as usize; // wait: SiftStarLazy.spec.nkeys!
         let _ = nk;

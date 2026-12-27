@@ -11,7 +11,7 @@ pub mod fill_engine;
 pub mod fill_vec;
 pub mod frontier;
 pub mod map_match;
-pub mod scan_plan;
+pub mod plan;
 pub mod sink_pull;
 pub mod source_batch;
 pub mod source_merge;

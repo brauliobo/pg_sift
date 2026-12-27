@@ -3,7 +3,8 @@
 
 use std::collections::HashMap;
 
-use sift_f2_derived::host_io::dir_ops::{count_dir_touched_pages, write_v2_v3_dir_io};
+use sift_f2_derived::host_io::dir::count_dir_touched_pages;
+use sift_f2_derived::host_io::dir::write_v2_v3_dir_io;
 use sift_f2_derived::host_io::dir_read::{DerivedRecSink, read_cursor_node_io, read_dir_io};
 use sift_f2_derived::host_io::epochs::{
     OldEpochTree, read_epoch_chain_io, read_epoch_tree_io, write_epoch_chain_io,

@@ -5,7 +5,7 @@ pub mod tail;
 use super::*;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 #[derive(Default)]
 pub(crate) struct RangeDimension {
@@ -107,7 +107,7 @@ impl RangeDimension {
                         } else {
                             ptr::null_mut()
                         };
-                        let oa = pg_leaf::operator_info(on)?;
+                        let oa = pg::operator_info(on)?;
                         let eq = oa.restriction == 101; // F_EQSEL == 101
                         // F_RANGE_CONTAINED_BY == 3861, F_RANGE_CONTAINS == 3859
                         let mut sb = fnid == 3861;
@@ -146,7 +146,7 @@ impl RangeDimension {
                     if uo != 0 && list_length(u2p(args).cast()) == 2 {
                         let (_, vt, _, _, v) = node_tags(u2p(list_ptr(u2p(args).cast(), 0)), true);
                         let ar = u2p(list_ptr(u2p(args).cast(), 1));
-                        let oa = pg_leaf::operator_info(on)?;
+                        let oa = pg::operator_info(on)?;
                         if vt == 6
                             && read::var_levelsup(v as u64) == 0
                             && read::var_no(v as u64) == rn_no
@@ -155,10 +155,10 @@ impl RangeDimension {
                             && node_tags(ar, false).1 == 7
                             && read::const_isnull(ar as u64) == 0
                         {
-                            let aa = pg_leaf::array_info(read::const_value(ar as u64))?;
+                            let aa = pg::array_info(read::const_value(ar as u64))?;
                             let et = aa.element;
-                            let ti = pg_leaf::type_layout(et as u32)?;
-                            let da = pg_leaf::array_values(
+                            let ti = pg::type_layout(et as u32)?;
+                            let da = pg::array_values(
                                 aa.array,
                                 et,
                                 ti.len,
@@ -171,8 +171,8 @@ impl RangeDimension {
                                     continue;
                                 }
                                 let val = unsafe { *da.values.cast::<u64>().add(j) };
-                                let c = pg_leaf::make_const(et, -1, 0, ti.len, val, 0, ti.byval)?;
-                                ls = pg_leaf::append(ls, c)?;
+                                let c = pg::make_const(et, -1, 0, ti.len, val, 0, ti.byval)?;
+                                ls = pg::append(ls, c)?;
                             }
                             *a = Self {
                                 root: ls,
@@ -255,6 +255,6 @@ fn constant_list(value: *mut c_void) -> Result<*mut c_void, SiftError> {
     if read::const_isnull(value as u64) != 0 {
         Ok(ptr::null_mut())
     } else {
-        pg_leaf::list1(value)
+        pg::list1(value)
     }
 }

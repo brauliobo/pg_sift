@@ -3,16 +3,17 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use std::collections::HashSet;
 
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-use sift_plan_ir::cte_policy_driver::{CtePolicyHost, RelIndexLeads};
+use sift_plan_ir::cte::policy_driver::CtePolicyHost;
+use sift_plan_ir::cte::policy_driver::RelIndexLeads;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::PgCteHost;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
     p_list_len, p_list_nth, p_list_nth_oid, pred,
@@ -33,7 +34,7 @@ impl CtePolicyHost for PgCteHost {
         stmt_walk(stmt.0, &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
-                let list = cte_leaf::plan(&[0, p, 0, 0, 0, 0, 0, 0])?[0];
+                let list = cte::plan(&[0, p, 0, 0, 0, 0, 0, 0])?[0];
                 if list != 0 {
                     let n = p_list_len(list);
                     for i in 0..n {
@@ -72,7 +73,7 @@ impl CtePolicyHost for PgCteHost {
                 let idxoid = p_list_nth_oid(idxs, i);
                 let ir = pred(144, u64::from(idxoid), 0, 0)?;
                 let index = crate::plan::host::inspect::index_relation(ir as *const _);
-                pg_leaf::index_close(ir as *mut _, 0)?;
+                pg::index_close(ir as *mut _, 0)?;
                 if index.valid_lead {
                     let lead = index.first_key;
                     if lead == 0 {
@@ -88,7 +89,7 @@ impl CtePolicyHost for PgCteHost {
                 lead_attnos,
             })
         })();
-        let _ = pg_leaf::table_close(rel as *mut _, 0);
+        let _ = pg::table_close(rel as *mut _, 0);
         res
     }
 

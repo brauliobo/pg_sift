@@ -14,7 +14,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_agg_group::PACK_MAX_KEYS;
 use sift_vec::{SEL_SLACK, STRVIEW_INLINE_MAX, VEC_LEN};
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 
 pub use sift_abi::ffi::{CSiftI128, CSiftInterval16};
 

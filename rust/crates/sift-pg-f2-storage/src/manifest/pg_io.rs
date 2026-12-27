@@ -68,7 +68,7 @@ impl Default for CSiftRetire {
 }
 
 /// Exact C-ABI mirror of `SiftXlog` (`core/xlog.h`, 72 bytes).
-pub use crate::f2::storage::l0::ops::pg_href_io::CSiftXlog;
+pub use crate::f2::storage::l0::ops::pg::href_io::CSiftXlog;
 
 /// Exact C-ABI mirror of `FsmCtx` (`core/f2/fsm/ffi.h`, 56 bytes).
 #[repr(C)]
@@ -157,32 +157,67 @@ impl Default for CSiftFsmSlabDir {
 pub type SiftF2BlockEmitFn =
     unsafe extern "C" fn(ctx: *mut c_void, kind: u32, generation: u64, start: u32, nblocks: u32);
 
-pub(crate) use super::core_f2_wrap_pg::{
-    sift_f2_pg_blk_new_try, sift_f2_pg_bridge_fence_try, sift_f2_pg_cur_subxid,
-    sift_f2_pg_f24_write_allowed, sift_f2_pg_format_version, sift_f2_pg_horizon_try,
-    sift_f2_pg_in_xact, sift_f2_pg_is_foreground, sift_f2_pg_log, sift_f2_pg_maint_request_try,
-    sift_f2_pg_meta_memo_inval, sift_f2_pg_newlog_write_try, sift_f2_pg_next_fxid,
-    sift_f2_pg_note_block0_x, sift_f2_pg_now_us, sift_f2_pg_orphan_hints_get,
-    sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_recovery,
-    sift_f2_pg_register_alloc_cbs, sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_is_derived,
-    sift_f2_pg_rel_is_index, sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_locator,
-    sift_f2_pg_rel_name, sift_f2_pg_rel_nblocks_try, sift_f2_pg_run_cb_try,
-    sift_f2_pg_standby_blocks_tail, sift_f2_pg_standby_conflicts, sift_f2_pg_standby_replay_floor,
-    sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
-    sift_f2_pg_struct_epoch_advance, sift_f2_pg_struct_epoch_attach,
-    sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
-    sift_f2_pg_struct_reuse_log_try, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_mcxt_enter_try,
-    sift_f2_pg_sweep_mcxt_leave, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try,
-    sift_f2_pg_swept_clean_op, sift_f2_pg_top_fxid, sift_f2_pg_wal_conflict_try,
-    sift_f2_pg_xact_touch, sift_f2_pg_xid_unassignable, sift_f2_pg_xlog_abort,
-    sift_f2_pg_xlog_release_except,
-};
-pub use super::core_f2_wrap_pg::{
-    sift_f2_pg_blk_read_try, sift_f2_pg_buf_blkno, sift_f2_pg_buf_page,
-    sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try, sift_f2_pg_col_meta_read_try,
-    sift_f2_pg_page_expect_try, sift_f2_pg_rel_needs_wal, sift_f2_pg_xlog_finish_try,
-    sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
-};
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_blk_new_try;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_blk_read_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_bridge_fence_try;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_buf_blkno;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_buf_page;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_buf_unlock_release;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_col_meta_lock_try;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_col_meta_read_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_cur_subxid;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_f24_write_allowed;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_format_version;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_horizon_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_in_xact;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_is_foreground;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_log;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_maint_request_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_meta_memo_inval;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_newlog_write_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_next_fxid;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_note_block0_x;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_now_us;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_orphan_hints_get;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_page_expect_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_phase_visit;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_point_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_recovery;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_register_alloc_cbs;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_rel_can_sweep;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_rel_is_derived;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_rel_is_index;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_rel_is_new_file;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_rel_locator;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_rel_name;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_rel_nblocks_try;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_rel_needs_wal;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_run_cb_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_standby_blocks_tail;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_standby_conflicts;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_standby_replay_floor;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_standby_safe_horizon_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_standby_streams;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_struct_epoch_advance;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_struct_epoch_attach;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_struct_epoch_bump_stat;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_struct_epoch_floor;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_struct_reuse_log_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_sweep_lock_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_sweep_mcxt_enter_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_sweep_mcxt_leave;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_sweep_unlock;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_sweep_walk_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_swept_clean_op;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_top_fxid;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_wal_conflict_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_xact_touch;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_xid_unassignable;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_xlog_abort;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_xlog_finish_try;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_xlog_register_try;
+pub(crate) use crate::manifest::core_f2_wrap::sift_f2_pg_xlog_release_except;
+pub use crate::manifest::core_f2_wrap::sift_f2_pg_xlog_start_try;
 
 /// RAII pinned & locked PG buffer; unlocks and releases on drop unless disarmed.
 #[derive(Debug)]
@@ -275,7 +310,7 @@ impl PgXlog {
     }
 
     pub fn finish(mut self) -> Result<(), SiftError> {
-        let res = super::rt_io_meta::finish_xlog(&mut self.raw);
+        let res = crate::manifest::rt::io_meta::finish_xlog(&mut self.raw);
         if res.is_ok() {
             sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf);
         }
@@ -309,7 +344,7 @@ pub use crate::f2::manifest::common::CSiftFsmPageHdr;
 /// Checks for pending PostgreSQL interrupts without longjmping across Rust frames.
 #[inline]
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
-    use crate::c_host::CAbiHost;
+    use crate::c::CAbiHost;
     use sift_host::Host;
     if CAbiHost.interrupt_pending() {
         CAbiHost.check_interrupts_slow()?;

@@ -1,5 +1,5 @@
 //! Rust port of direct datum, hybrid scan, preagg cover, two_preagg_ctx, and
-//! callback helpers previously in `src/host_pg/f2_agg_pg_f2as.c` / `_ord.c` / `_scan.c` / `_sink.c`.
+//! callback helpers previously in `host_pg/f2_agg_pg_f2as.c` / `_ord.c` / `_scan.c` / `_sink.c`.
 
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
@@ -12,7 +12,7 @@ use sift_abi::col::{
 use sift_abi::pg::FLOAT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_leaf::CF2Batch;
+use crate::leaf::pg::CF2Batch;
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_palloc_in, rd_off,
     sift_f2as_bare_datum, sift_f2as_invariant, sift_f2as_jsonb_datum, sift_f2as_key_numeric,
@@ -22,7 +22,7 @@ use crate::leaf::trampolines::{
     sift_f2_scan_sink_maybe, sift_f2_scan_survey, sift_f2_store_bind_quals,
     sift_f2_store_compile_quals,
 };
-pub use crate::proj::ord_ops::*;
+pub use crate::proj::ord::*;
 use crate::scan::bridge::{sift_f2_scan_set_ext_preds, sift_f2_scan_set_heap_decide};
 use crate::scan::fetch_part::sift_f2_scan_set_bridge;
 use crate::source::pred::CColView;

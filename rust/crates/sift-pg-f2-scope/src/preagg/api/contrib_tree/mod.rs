@@ -1,11 +1,11 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/contrib_tree.c`.
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_run_with_try;
-use crate::f2::preagg::pdl_pg::preagg_core::{
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_run_with_try;
+use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_repalloc,
 };
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::host::sift_part_read_section;
 
 use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;
@@ -22,7 +22,7 @@ unsafe fn sift_uncommitted_guard_transfer(dst: *mut sift_abi::HostBuildGuard, sr
 }
 use crate::f2::preagg::api::build_idx::sift_dicts_section;
 mod build;
-use crate::f2::preagg::part_helpers::{
+use crate::f2::preagg::part::{
     pg_memctx_switch as MemoryContextSwitchTo, sift_host_stat_add as sift_stat_add,
 };
 pub(crate) use build::*;
@@ -35,7 +35,7 @@ use sift_f2_derived::record::{
     SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_GEN, is_synthetic_gen,
 };
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_part_section;
 use crate::host::sift_uncommitted_guard_finish;
@@ -52,7 +52,6 @@ use super::super::contrib_cd::{
     sift_rs_preagg_contrib_plan_buckets, sift_rs_preagg_contrib_prev_matches,
     sift_rs_preagg_contrib_serialize, sift_rs_preagg_record_mergeable,
 };
-use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_ledger_api::{
     CDerivedOutput, sift_derived_append, sift_derived_append_carried, sift_derived_get,
     sift_derived_lower, sift_derived_record,
@@ -66,6 +65,9 @@ use super::delta_merge::{
 };
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CContribTreeOut, CPreaggMergePart, try_append_copied_sec};
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
 
 const SIFT_CONTRIB_FANOUT: usize = 16;
 const CONTRIB_TREE_LEVELS: usize = 5;

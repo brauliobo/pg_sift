@@ -450,5 +450,5 @@ const _: () = {
     assert!(core::mem::size_of::<FastShape>() == 128);
 };
 
+pub use crate::gpu::vk::raw::*;
 pub use crate::gpu::vk::state::*;
-pub use crate::gpu::vk::vk_raw::*;

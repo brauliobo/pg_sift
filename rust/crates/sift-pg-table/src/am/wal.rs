@@ -14,13 +14,13 @@ use sift_table_am::wal::{
     check_log_size_limit,
 };
 
-use crate::am::am_leaf::identity_tuple_rs;
+use crate::am::leaf::identity_tuple_rs;
 use crate::common::{
     TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{Q_REL_NAME, Q_WAL_NEWLEN, Q_WAL_OLDLEN, heap_freetuple, tbl_q, tbl_q_cstr};
 use crate::host_helpers::cstr_bytes;
-use sift_pg_base::c_host::sift_host_stringinfo_append;
+use sift_pg_base::c::sift_host_stringinfo_append;
 use sift_pg_base::guard::opt_slice;
 
 static RMGR_REGISTERED: AtomicBool = AtomicBool::new(false);

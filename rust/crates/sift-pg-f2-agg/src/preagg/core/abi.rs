@@ -2,7 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
+pub use sift_pg_agg_exec::shared::f2::preagg::CSiftAggPgItem;
 pub use sift_pg_f2_storage::consts::SIFT_COV_CORRECT;
 
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
@@ -13,7 +13,7 @@ use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
@@ -138,7 +138,7 @@ pub struct CSiftPreaggReads {
     pub _pad0: [u8; 31],
 }
 
-pub use sift_pg_f2_storage::storage::compact::hybrid_splice::CSiftPreaggSketchSpec;
+pub use sift_pg_f2_storage::storage::compact::hybrid::splice::CSiftPreaggSketchSpec;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

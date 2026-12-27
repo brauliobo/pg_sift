@@ -1,6 +1,6 @@
 //! Exact C-ABI mirror of `SiftAggState` fields following `CustomScanState css`
 //! (`src/agg/par/ffi.h`), verified against C `offsetof` by `StaticAssertDecl`
-//! in `src/host_pg/agg_exec_pg_core.c`.
+//! in `host_pg/agg_exec_pg_core.c`.
 
 use core::ffi::{c_int, c_void};
 use sift_abi::HostMemCtx;
@@ -10,7 +10,7 @@ use crate::abi::win_topn::CSiftAggScanSrc;
 use crate::gpu::scan_api::CSiftAggGpu;
 use crate::group::abi::CSiftAggGroup;
 use crate::shared::exec::CSiftAggBudget;
-use crate::shared::plan_fuse_scope::CSiftAggFuseArm;
+use crate::shared::plan::fuse_scope::CSiftAggFuseArm;
 
 #[repr(C)]
 #[derive(Debug)]
@@ -83,5 +83,5 @@ const _: () = {
     assert!(offset_of!(CSiftAggStateTail, arm) == 984);
     assert!(offset_of!(CSiftAggStateTail, par) == 1664);
     assert!(size_of::<CSiftAggStateTail>() == 1688);
-    assert!(size_of::<crate::shared::plan_fuse_scope::CSiftAggFuseCohort>() == 720);
+    assert!(size_of::<crate::shared::plan::fuse_scope::CSiftAggFuseCohort>() == 720);
 };

@@ -21,10 +21,11 @@ use super::topn::{
     expand_partition, f64_order_i64, part_close, part_of, pending, push_granule,
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan_host::{
-    mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op,
-    sift_pg_topn_phase_and_cap,
-};
+use crate::scan::fill::pg_scan::mcxt_switch;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
+use crate::scan::fill::pg_scan::sift_pg_topn_op;
+use crate::scan::fill::pg_scan::sift_pg_topn_phase_and_cap;
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
     sift_r3_rs_f2agg_granule_tids_rows, sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_slab,
@@ -40,7 +41,7 @@ const TOPN_PROGRESS_INTERVAL: u32 = 4096;
 use sift_pg_f2_storage::consts::SIFT_VET_NONE;
 
 /// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/ffi.h`, 224 bytes).
-use crate::leaf::pg_leaf::CF2AggGranState;
+use crate::leaf::pg::CF2AggGranState;
 
 const _: () = {
     assert!(size_of::<CF2AggGranState>() == 224);

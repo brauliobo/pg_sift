@@ -8,7 +8,7 @@ pub mod gsets;
 use crate::plan::host::inlines::{read_fields, set_pointers};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
@@ -54,9 +54,9 @@ use crate::plan::cte::exports::sift_cte_tuplestore_cost;
 use crate::plan::cte::exports::sift_cte_union_all;
 use crate::plan::cte::exports::sift_cte_wrap_deferred_fences;
 use crate::plan::cte::exports::sift_cte_wrap_rte_offset_zero;
-use crate::plan::rewrites::plan_core::sift_agg_add_group_path;
-use crate::plan::rewrites::plan_core::sift_agg_compile_head;
-use crate::plan::rewrites::plan_core::sift_agg_outputs_as_written;
+use crate::plan::rewrites::plan::sift_agg_add_group_path;
+use crate::plan::rewrites::plan::sift_agg_compile_head;
+use crate::plan::rewrites::plan::sift_agg_outputs_as_written;
 use crate::plan::rewrites::union_collapse::sift_agg_union_cte_collapse;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 use crate::plan::scope::col_keys::sift_scope_word_type;
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn advice_qual_mut(
             let q = &mut *ctx.cast::<AdviceCtx>();
             let tg = node_tags(n, false).1;
             if tg == 6 {
-                let v = pg_leaf::ast_copy(n)?;
+                let v = pg::ast_copy(n)?;
                 let [lvl, mut att] = fd_batch(v, [FD_VAR_VARLEVELSUP, FD_VAR_VARATTNO]);
                 let mut att_i = att as i64;
                 if lvl != 0 || att_i <= 0 || (q.remap && att_i > q.natts) {
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn advice_qual_mut(
             if tg == 8 || tg == 27 {
                 q.valid = false;
             }
-            out = pg_leaf::mutate_expr(n, advice_qual_mut as *mut c_void, ctx)?;
+            out = pg::mutate_expr(n, advice_qual_mut as *mut c_void, ctx)?;
             Ok(())
         });
         if rc != SiftStatus::Ok {
@@ -271,8 +271,8 @@ impl NamedContext {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let nm = pg_leaf::duplicate_n(a.name, a.length)?;
-        a.parent = pg_leaf::create_context(a.parent.cast(), nm)?.cast();
+        let nm = pg::duplicate_n(a.name, a.length)?;
+        a.parent = pg::create_context(a.parent.cast(), nm)?.cast();
 
         Ok(())
     }
@@ -304,7 +304,7 @@ impl InitWalk {
             [FD_CTEWALK_UNION_COLLAPSED, FD_CTEWALK_KEEP_MATERIALIZED],
         );
         if uc != 0 && km != 0 {
-            let _ = pg_leaf::free_list(u2p(km))?;
+            let _ = pg::free_list(u2p(km))?;
             let nkm = invoke::call!(sift_cte_prepare_filters, ptr_ptr_bool, p2u(a.query), 0)?;
             fd_set(w, FD_CTEWALK_KEEP_MATERIALIZED, nkm);
         }
@@ -354,8 +354,8 @@ impl ReadCte {
         }
         let [bcs, copies] = fd_batch(rd, [FD_CTEREAD_BODY_COPIES, FD_CTEREAD_COPIES]);
         let n = list_length(u2p(bcs).cast()) as usize;
-        let bc = pg_leaf::alloc((n.max(1) * 4) as u64)?;
-        let be = pg_leaf::alloc((n.max(1) * 4) as u64)?;
+        let bc = pg::alloc((n.max(1) * 4) as u64)?;
+        let be = pg::alloc((n.max(1) * 4) as u64)?;
         for i in 0..n {
             let e = u2p(list_ptr(u2p(bcs).cast(), i as i64));
             let [ec, er] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
@@ -486,11 +486,11 @@ impl InlineCte {
                     p2u(&raw mut df)
                 )? != 0;
             }
-            let _ = pg_leaf::switch(oc);
+            let _ = pg::switch(oc);
             if sh && ns {
                 fd_set(wk, FD_CTEWALK_SERIAL_APPEND_NEEDED, 1);
             }
-            let _ = pg_leaf::free_list(es)?;
+            let _ = pg::free_list(es)?;
         }
         if !sh && r_sc == 0 {
             let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
@@ -504,7 +504,7 @@ impl InlineCte {
                 fd_get(wk, FD_CTEWALK_SAFE_QUERIES),
                 fc
             )? != 0;
-            let _ = pg_leaf::switch(oc);
+            let _ = pg::switch(oc);
         }
         let mat = w_so == 0
             && !sh
@@ -516,7 +516,7 @@ impl InlineCte {
             && (r_sc != 0 || r_map != 0)
             && r_rz == 0
             && r_rzb == 0
-            && pg_leaf::ast_volatile(u2p(body))? == 0;
+            && pg::ast_volatile(u2p(body))? == 0;
         if w_so == 0 && !sh && !sk && !mat && (w_sl != 0 || w_lse == 0) {
             let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
             le = invoke::call!(
@@ -527,7 +527,7 @@ impl InlineCte {
                 w_top,
                 p2u(rd)
             )? != 0;
-            let _ = pg_leaf::switch(oc);
+            let _ = pg::switch(oc);
         }
         if le {
             fd_set(wk, FD_CTEWALK_LATERAL_SHARE_ELIGIBLE, 1);
@@ -546,13 +546,11 @@ impl InlineCte {
             );
             fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
             if sh {
-                let sq2 = pg_leaf::append(u2p(fd_get(wk, FD_CTEWALK_SAFE_QUERIES)), u2p(body))?;
-                let km2 =
-                    pg_leaf::concat_unique(u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)), bar)?;
-                let fr2 = pg_leaf::concat_unique(u2p(fd_get(wk, FD_CTEWALK_FENCE_RTES)), fn_)?;
-                let df2 =
-                    pg_leaf::concat_unique(u2p(fd_get(wk, FD_CTEWALK_DEFERRED_FENCE_RTES)), df)?;
-                let hr2 = pg_leaf::append(u2p(fd_get(wk, FD_CTEWALK_HOIST_READS)), rd)?;
+                let sq2 = pg::append(u2p(fd_get(wk, FD_CTEWALK_SAFE_QUERIES)), u2p(body))?;
+                let km2 = pg::concat_unique(u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)), bar)?;
+                let fr2 = pg::concat_unique(u2p(fd_get(wk, FD_CTEWALK_FENCE_RTES)), fn_)?;
+                let df2 = pg::concat_unique(u2p(fd_get(wk, FD_CTEWALK_DEFERRED_FENCE_RTES)), df)?;
+                let hr2 = pg::append(u2p(fd_get(wk, FD_CTEWALK_HOIST_READS)), rd)?;
                 set_pointers(
                     wk,
                     [
@@ -577,7 +575,7 @@ impl InlineCte {
             );
             fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 1);
         } else if w_sl != 0 && le {
-            let sln = pg_leaf::append(u2p(fd_get(wk, FD_CTEWALK_SHARED_LATERAL_NAMES)), u2p(cnm))?;
+            let sln = pg::append(u2p(fd_get(wk, FD_CTEWALK_SHARED_LATERAL_NAMES)), u2p(cnm))?;
             fd_set_batch(
                 wk,
                 [
@@ -618,9 +616,9 @@ impl InlineCte {
                 }
             }
         }
-        let _ = pg_leaf::free_list(bar)?;
-        let _ = pg_leaf::free_list(fn_)?;
-        let _ = pg_leaf::free_list(df)?;
+        let _ = pg::free_list(bar)?;
+        let _ = pg::free_list(fn_)?;
+        let _ = pg::free_list(df)?;
         a.accepted = u64::from(rf);
 
         Ok(())

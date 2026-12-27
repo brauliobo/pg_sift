@@ -8,7 +8,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::SIFT_AGG_MAX_KEYS;
 use crate::abi::vec::CSiftAggSlot64;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::common::vec_int_at;
 use crate::distinct::key::append;
 use crate::distinct::key::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};

@@ -10,17 +10,17 @@ use core::slice;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_free, sift_host_interrupt_pending};
+use crate::c::{sift_host_check_interrupts, sift_host_free, sift_host_interrupt_pending};
 use sift_pg_agg_abi::vector::CSiftBytes;
 
 use crate::plan::abi::star::{
     CSiftStarRow, SSC_F64, SSC_STR, star_dense_bits, star_dense_has, star_period,
 };
-use crate::plan::bridge::pg_common::host_alloc_in;
 use crate::plan::bridge::shells::{
     spill_create as sift_agg2_spill_create, spill_free as sift_agg2_spill_free,
     spill_put as sift_agg2_spill_put, spill_rewind as sift_agg2_spill_rewind,
 };
+use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::spill::host::set_err;
 use crate::plan::star::exec::{
     sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers, sift_star_dim_add,

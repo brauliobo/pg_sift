@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS,
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE,

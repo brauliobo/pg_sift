@@ -23,16 +23,16 @@ use crate::f2::storage::compact::core::SiftCompactMerge;
 use crate::f2::storage::compact::corr_row::{CCorrRowBuf, sift_corr_row_attach_draft};
 use crate::f2::storage::compact::dict::{CDictMerge, sift_dict_merge_finish};
 use crate::f2::storage::compact::exec::{CSiftCompactDeletes, CSiftCompactResult};
-use crate::f2::storage::compact::exec_core::part_io::sift_compact_open_input;
-use crate::f2::storage::compact::exec_core::pg_try::{
+use crate::f2::storage::compact::runner::part_io::sift_compact_open_input;
+use crate::f2::storage::compact::runner::pg_try::{
     CSiftCompactIn, SIFT_MAX_PART_LEVEL, pg_try, pg_try_void, sift_f2c_compact_visit,
 };
-use crate::f2::storage::compact::exec_core::xform_lineage_api::{
+use crate::f2::storage::compact::runner::xform_lineage_api::{
     sift_compact_granule_state_build, sift_compact_lineage_build_full,
     sift_transform_capture_inline_full, sift_transform_draft_capture_full,
 };
-use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
-use crate::f2::storage::compact::xform_ops::pg_dup_slice;
+use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
+use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_cluster_compact;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
@@ -173,20 +173,20 @@ pub(crate) struct CompactOnlineState {
     pub derived: [u8; 280],
 }
 
-pub(crate) use crate::f2::storage::compact::exec_core::rust_deps::{
+pub(crate) use crate::f2::storage::compact::runner::rust_deps::{
     sift_col_meta_maybe_upgrade_24, sift_compact_join_outputs, sift_compact_join_parts_at_level,
     sift_dict_merge_spec, sift_f2_unnamed_path_ids, sift_manifest_find_entry,
     sift_manifest_require_owners,
 };
-pub use crate::f2::storage::compact::exec_core::rust_deps::{
+pub use crate::f2::storage::compact::runner::rust_deps::{
     sift_f2_store_open, sift_fsm_meta_pool_drain, sift_manifest_commit,
 };
 
 pub use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 
-pub use crate::f2::storage::compact::exec_core::hybrid_emit_api::sift_manifest_new_gen;
+pub use crate::f2::storage::compact::runner::hybrid::emit_api::sift_manifest_new_gen;
 
-pub use crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts;
+pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 
 #[inline]
 pub unsafe fn sift_part_granule_dir(
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_part_codec_dicts(
     unsafe { crate::host::sift_part_codec_dicts(rel.cast(), part.cast()) }
 }
 
-pub use crate::f2::storage::compact::exec_core::hybrid_dict_api::sift_part_read_granule_into;
+pub use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
 
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_granule_open_part(
     unsafe { core::ptr::read((&raw const r)) }
 }
 
-pub(crate) use crate::f2::storage::compact::exec_core::hybrid_init_api::sift_part_read_vers;
+pub(crate) use crate::f2::storage::compact::runner::hybrid::init_api::sift_part_read_vers;
 
 #[inline]
 pub(crate) unsafe fn sift_part_write_rows(
@@ -240,18 +240,18 @@ pub(crate) unsafe fn sift_part_write_rows(
 #[inline]
 pub unsafe fn sift_derived_list_prepare(
     rel: *mut HostRel,
-) -> crate::f2::storage::compact::exec_core::pg_try::CDerivedBuildViewBuf {
+) -> crate::f2::storage::compact::runner::pg_try::CDerivedBuildViewBuf {
     {
         let _r = unsafe { crate::host::sift_derived_list_prepare(rel) };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
 }
 
-pub use crate::f2::storage::compact::exec_core::batch_api::sift_derived_list_view_end;
+pub use crate::f2::storage::compact::runner::batch_api::sift_derived_list_view_end;
 
-pub use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_needed;
+pub use crate::f2::storage::compact::runner::batch_api::sift_f2s_bridge_needed;
 
-pub use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_begin;
+pub use crate::f2::storage::compact::runner::batch_api::sift_f2s_bridge_begin;
 
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -297,12 +297,12 @@ pub unsafe fn sift_f2s_lineage_attach_run(
     };
 }
 
-pub use crate::f2::storage::compact::exec_core::compact_api::sift_f2s_lineage_abort;
-pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_mem_cx_allocated;
+pub use crate::f2::storage::compact::runner::compact_api::sift_f2s_lineage_abort;
+pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
 #[cfg(feature = "testing")]
-pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_test_compact_delete_pending;
+pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_test_compact_delete_pending;
 
-pub(crate) use crate::f2::storage::compact::exec_core::pg_leaves::{
+pub(crate) use crate::f2::storage::compact::runner::pg_leaves::{
     sift_f2c_col_delta_anchor_flags, sift_f2c_edit_init_online, sift_f2c_edit_set_publish,
     sift_f2c_fold_apply, sift_f2c_fold_commit, sift_f2c_fold_finish, sift_f2c_fold_folds_part,
     sift_f2c_fold_leaves, sift_f2c_fold_open, sift_f2c_fold_prepare, sift_f2c_fold_row_tids_fn,
@@ -648,6 +648,6 @@ impl<'a> PgCompact<'a> {
     }
 }
 
-pub use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;
+pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;
 
-pub(crate) use crate::f2::storage::compact::exec_core::batch_api::sift_mem_allocset_exact_create;
+pub(crate) use crate::f2::storage::compact::runner::batch_api::sift_mem_allocset_exact_create;

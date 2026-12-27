@@ -15,9 +15,11 @@ use crate::dml::aux_bulk::key_order_vacuum_rs;
 use crate::dml::c_prims::{
     UnlockReleaseBuffer, dir_off, emit_pg_msg, ptr_at, rd_at, rel_off, wr_at,
 };
-use crate::dml::core_ops::{
-    close_wbuf_rs, dir_pressure_rs, maint_lock_rs, refresh_rs, wbuf_page_rs,
-};
+use crate::dml::core::close_wbuf_rs;
+use crate::dml::core::dir_pressure_rs;
+use crate::dml::core::maint_lock_rs;
+use crate::dml::core::refresh_rs;
+use crate::dml::core::wbuf_page_rs;
 use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
 use crate::dml::leaf::{
     BLCKSZ, CSiftTblAbortScan, CSiftTblKeyRuns, CSiftTblMaintain, CSiftTblRec, CSiftTblSeg,
@@ -52,7 +54,7 @@ use crate::pg::externs::IsInParallelMode;
 use crate::store::relocate::sift_store_relocated_block;
 use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::store::types::CSiftSegEntry;
-use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
+use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{cstr_str, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q, tbl_q_cstr};
 use crate::tomb::entry::{
@@ -106,9 +108,7 @@ unsafe extern "C" fn relocate_page_cb(page: *mut c_void, map: *const c_void) {
 }
 
 #[inline]
-fn st_opts(
-    st: *const sift_abi::HostTableState,
-) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
+fn st_opts(st: *const sift_abi::HostTableState) -> *const crate::table::am::opts::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -555,7 +555,7 @@ pub(crate) fn maintain_rs(
             rw_cap
         };
         sift_maint_cut_nowait(true);
-        let trunc = crate::table::f2::tuple_ops::vacuum_truncate(rel.cast())? != 0;
+        let trunc = crate::table::f2::tuple::vacuum_truncate(rel.cast())? != 0;
         crate::table::f2::pg::recycle(
             rel,
             relocate_page_cb as *mut c_void,
@@ -830,7 +830,7 @@ fn worker_pass_rs(
                             ..Default::default()
                         };
                         sift_rs_f1_maint_set_flag(3, DEFRAG_RELOCATE_BYTES);
-                        let trunc = crate::table::f2::tuple_ops::vacuum_truncate(rel.cast())?;
+                        let trunc = crate::table::f2::tuple::vacuum_truncate(rel.cast())?;
                         crate::table::f2::pg::vacuum_relation(rel, (trunc) != 0)?;
                         r.blocks_after = crate::table::f2::pg::blocks(rel)?;
                     } else {

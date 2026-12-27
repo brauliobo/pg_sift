@@ -13,7 +13,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::{SVEC_F64, SVEC_I32};
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, f8_takes, realloc_pg_bytes};
 use crate::shared::exec_abi_vec::CSiftVec;
 

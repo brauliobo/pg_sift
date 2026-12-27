@@ -1,0 +1,519 @@
+//! C-ABI callbacks and live entrypoints for `two_stream.c` (`sift_two_stream_{can_add,cov,explain}`).
+
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+
+use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
+
+use crate::f2::scope::common::Datum;
+use crate::f2::scope::unnest::two::outer::{
+    SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, sift_rs_two_stream_outer_emit,
+    sift_rs_two_stream_outer_plan, sift_two_stream_outer_free, sift_two_stream_outer_new,
+    sift_two_stream_outer_size,
+};
+use crate::f2::scope::unnest::two::par::{
+    sift_rs_two_stream_par_batch, sift_rs_two_stream_par_flush, sift_rs_two_stream_par_new,
+    sift_two_stream_par_batches, sift_two_stream_par_close,
+};
+use crate::f2::scope::unnest::two::par_fold::{
+    CStreamParPlanInfo, SIFT_VEC_WORDS, pg_two_par_fold_partials, two_par_plan_info,
+};
+use crate::f2::scope::unnest::two::stream::{
+    STREAM_INIT_CELLS, StreamArmCells, StreamCell, StreamFoldState, t_pg_explain, ts_can_add_inner,
+    ts_cov_inner, ts_first_row_id, ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
+};
+use crate::shared::CSiftVec;
+
+unsafe extern "C" fn ts_finish_fact_cb(arg: *mut c_void) {
+    // SAFETY: `arg` points to live `StreamFoldState`.
+    unsafe { (*arg.cast::<StreamFoldState>()).finish_fact() };
+}
+
+unsafe extern "C" fn ts_par_emit_cb(
+    arg: *mut c_void,
+    a: i32,
+    row: u16,
+    keys: *const *mut CSiftVec,
+    valid: u32,
+    agg: *const Datum,
+    agg_valid: u32,
+) {
+    // SAFETY: `arg` points to live `StreamFoldState`.
+    unsafe {
+        (*arg.cast::<StreamFoldState>()).emit_par_row(
+            a,
+            row,
+            keys,
+            ptr::null(),
+            valid,
+            agg,
+            agg_valid,
+        );
+    }
+}
+
+unsafe extern "C" fn ts_par_emit_words_cb(
+    arg: *mut c_void,
+    a: i32,
+    words: *const i64,
+    valid: u32,
+    agg: *const Datum,
+    agg_valid: u32,
+) {
+    // SAFETY: `arg` points to live `StreamFoldState`.
+    unsafe {
+        (*arg.cast::<StreamFoldState>()).emit_par_row(
+            a,
+            0,
+            ptr::null(),
+            words,
+            valid,
+            agg,
+            agg_valid,
+        );
+    }
+}
+
+fn ts_serial_one_row(
+    f: &mut StreamFoldState,
+    key: &[Datum; SIFT_AGG_MAX_KEYS],
+    valid: u32,
+    take: u32,
+    score: &[f64; STREAM_MAX_AGGS],
+) -> bool {
+    let id = f.info.base_id as usize;
+    let id_valid = ((valid >> id) & 1) != 0;
+    let row_id = if id_valid { key[id] } else { 0 };
+    if f.have_fact && (f.id_valid != id_valid || f.id != row_id) {
+        f.finish_fact();
+        if f.rejected || f.cb_status != SiftStatus::Ok {
+            return false;
+        }
+    }
+    f.id = row_id;
+    f.id_valid = id_valid;
+    f.have_fact = true;
+
+    for ri in 0..(f.info.nroots as usize) {
+        let a = usize::from(f.info.roots[ri]);
+        if (f.info.arm_notnull[a] & valid) != f.info.arm_notnull[a] {
+            continue;
+        }
+        let Some(c_idx) = f.find_cell(a, key, valid & f.info.arm_key_mask[a]) else {
+            f.rejected = true;
+            return false;
+        };
+        let mut m = take;
+        while m != 0 {
+            let j = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let avg = ((f.info.averages >> j) & 1) != 0;
+            if !crate::scope::unnest::two_plan::spine::two_stream_accumulate_acc(
+                &mut f.arms[a].cells[c_idx].acc[j],
+                avg,
+                if avg { score[j] } else { 0.0 },
+                f.info.max_rows,
+            ) {
+                f.rejected = true;
+                return false;
+            }
+        }
+    }
+    !f.rejected && f.cb_status == SiftStatus::Ok
+}
+
+unsafe extern "C" fn ts_serial_cb(
+    arg: *mut c_void,
+    bs: *const c_void,
+    keys: *const *mut CSiftVec,
+    args: *const *mut CSiftVec,
+    keep: *const [u64; SIFT_VEC_WORDS],
+) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = &mut *arg.cast::<StreamFoldState>();
+        if f.rejected || f.cb_status != SiftStatus::Ok {
+            return;
+        }
+        let result = ts_serial_rows(
+            f.plan.cast(),
+            bs.cast(),
+            keys,
+            args,
+            keep.cast::<u64>(),
+            f.coded,
+            |key, valid, take, score| ts_serial_one_row(f, key, valid, take, score),
+        );
+        if let Err(e) = result {
+            f.cb_status = sift_pg_base::guard::write_error(f.err, &e);
+        }
+    }
+}
+
+unsafe extern "C" fn ts_batch_cb(
+    arg: *mut c_void,
+    bs: *const c_void,
+    mut keys: *const *mut CSiftVec,
+    args: *const *mut CSiftVec,
+) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = &mut *arg.cast::<StreamFoldState>();
+        if f.rejected || f.cb_status != SiftStatus::Ok {
+            return;
+        }
+        if !f.codes.is_null() {
+            let mut new_keys: *const *mut CSiftVec = keys;
+            let mut rej = false;
+            let st = ts_genkeys_prep(f.codes, f.budget, bs, keys, &mut new_keys, &mut rej, f.err);
+            if st != SiftStatus::Ok {
+                f.cb_status = st;
+                return;
+            }
+            if rej {
+                f.rejected = true;
+                return;
+            }
+            keys = new_keys;
+        }
+        if !f.par.is_null() {
+            if f.have_fact {
+                let mut has_row = false;
+                let mut id_valid = false;
+                let mut row_id = 0usize;
+
+                ts_first_row_id(
+                    f.plan.cast(),
+                    bs.cast(),
+                    keys,
+                    f.coded,
+                    &mut has_row,
+                    &mut id_valid,
+                    &mut row_id,
+                );
+
+                if has_row {
+                    if f.id_valid == id_valid && f.id == row_id {
+                        ts_serial_cb(arg, bs, keys, args, ptr::null());
+                        return;
+                    }
+                    f.finish_fact();
+                    if f.rejected || f.cb_status != SiftStatus::Ok {
+                        return;
+                    }
+                }
+            }
+            let mut handled = false;
+            let st =
+                sift_rs_two_stream_par_batch(f.par.cast(), bs, keys, args, &mut handled, f.err);
+            if st != SiftStatus::Ok {
+                f.cb_status = st;
+                return;
+            }
+            if handled {
+                return;
+            }
+            let st = sift_rs_two_stream_par_flush(f.par.cast(), false, f.err);
+            if st != SiftStatus::Ok {
+                f.cb_status = st;
+                return;
+            }
+        }
+        ts_serial_cb(arg, bs, keys, args, ptr::null());
+    }
+}
+
+unsafe extern "C" fn ts_setup_par_cb(
+    arg: *mut c_void,
+    codes: *mut c_void,
+    coded: u32,
+    reuse_spine: bool,
+    allow_par: bool,
+    disjoint_outer: bool,
+) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = &mut *arg.cast::<StreamFoldState>();
+        f.codes = codes;
+        f.coded = coded;
+        f.reuse_spine = reuse_spine;
+        if !f.fold.is_null() {
+            let st = sift_rs_two_stream_outer_plan(
+                &mut f.outer_plan,
+                &*f.plan
+                    .cast::<crate::f2::scope::unnest::two_plan::StreamPlan>(),
+                f.inputs,
+                f.fold,
+                f.spine,
+                f.spine_keys,
+                f.codes,
+                f.coded,
+                disjoint_outer,
+                f.err,
+            );
+            if st != SiftStatus::Ok {
+                f.cb_status = st;
+                return false;
+            }
+        }
+        let op_ptr = match f.outer_plan.as_ref() {
+            Some(op) => {
+                (op as *const crate::f2::scope::unnest::two_plan::StreamOuterPlan).cast::<c_void>()
+            }
+            None => ptr::null(),
+        };
+        let has_outer = !op_ptr.is_null();
+        if allow_par {
+            let st = sift_rs_two_stream_par_new(
+                f.plan,
+                f.codes,
+                f.coded,
+                ts_serial_cb,
+                ts_finish_fact_cb,
+                ts_par_emit_cb,
+                ts_par_emit_words_cb,
+                arg,
+                &raw mut f.rejected,
+                f.fold,
+                op_ptr,
+                &mut f.par,
+                f.err,
+            );
+            if st != SiftStatus::Ok {
+                f.cb_status = st;
+                return false;
+            }
+        }
+        if f.par.is_null() && has_outer {
+            let obytes = sift_two_stream_outer_size(op_ptr) as u64;
+            if f.cell_bytes + obytes <= f.budget {
+                f.outer = sift_two_stream_outer_new(op_ptr, 0);
+                f.cell_bytes += obytes;
+                let mut pinfo = CStreamParPlanInfo::default();
+                two_par_plan_info(f.plan.cast(), op_ptr.cast(), &mut pinfo);
+                let st = pg_two_par_fold_partials(f.fold, pinfo.outer_disjoint, f.err);
+                if st != SiftStatus::Ok {
+                    f.cb_status = st;
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+unsafe extern "C" fn ts_active_arms_cb(arg: *mut c_void, mask: u32) {
+    // SAFETY: `arg` points to live `StreamFoldState`.
+    let f = unsafe { &mut *arg.cast::<StreamFoldState>() };
+    if mask != f.active_arms {
+        if f.have_fact {
+            f.finish_fact();
+        }
+        f.active_arms = mask;
+    }
+}
+
+unsafe extern "C" fn ts_finish_scan_cb(arg: *mut c_void) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = &mut *arg.cast::<StreamFoldState>();
+        if f.cb_status == SiftStatus::Ok {
+            let st = sift_rs_two_stream_par_flush(f.par.cast(), true, f.err);
+            if st != SiftStatus::Ok {
+                f.cb_status = st;
+                return;
+            }
+        }
+        if f.cb_status == SiftStatus::Ok && f.have_fact && !f.rejected {
+            f.finish_fact();
+        }
+        if f.cb_status == SiftStatus::Ok && !f.outer.is_null() && !f.rejected {
+            let mut ok = false;
+            let st = sift_rs_two_stream_outer_emit(
+                &mut f.outer_scratch,
+                f.fold,
+                f.outer.cast(),
+                f.codes,
+                &mut ok,
+                f.err,
+            );
+            if st != SiftStatus::Ok {
+                f.cb_status = st;
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn ts_cleanup_cb(arg: *mut c_void) -> u64 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = &mut *arg.cast::<StreamFoldState>();
+        let batches = sift_two_stream_par_batches(f.par.cast());
+
+        sift_two_stream_outer_free(f.outer.cast());
+        sift_two_stream_par_close(f.par.cast());
+
+        f.outer = ptr::null_mut();
+        f.par = ptr::null_mut();
+        batches
+    }
+}
+
+unsafe extern "C" fn stream_scan_entry(
+    plan: *const c_void,
+    fold: *mut c_void,
+    inputs: *const c_void,
+    spine: *mut c_void,
+    probe: *mut c_void,
+    spine_keys: *const PgList,
+    cov: *const c_void,
+    complete: bool,
+    cx: *mut HostMemCtx,
+    ok_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut info = CStreamParPlanInfo::default();
+        two_par_plan_info(plan.cast(), ptr::null(), &mut info);
+        let narms = info.narms as usize;
+        let init_bytes = (narms * STREAM_INIT_CELLS * size_of::<StreamCell>()) as u64;
+        if init_bytes > info.hash_mem_bytes {
+            *ok_out = false;
+
+            return SiftStatus::Ok;
+        }
+        let active_arms = if narms == 32 {
+            u32::MAX
+        } else {
+            (1u32 << narms) - 1
+        };
+        let mut state = Box::new(StreamFoldState {
+            plan,
+            info,
+            par: ptr::null_mut(),
+            outer_plan: None,
+            outer: ptr::null_mut(),
+            outer_fact: 0,
+            outer_scratch: None,
+            fold,
+            inputs,
+            spine,
+            probe,
+            spine_keys,
+            last_spine: ptr::null_mut(),
+            reuse_spine: false,
+            probed_spine: false,
+            codes: ptr::null_mut(),
+            coded: 0,
+            arms: (0..narms).map(|_| StreamArmCells::new()).collect(),
+            active_arms,
+            id: 0,
+            budget: info.hash_mem_bytes,
+            cell_bytes: init_bytes,
+            have_fact: false,
+            id_valid: false,
+            rejected: false,
+            err,
+            cb_status: SiftStatus::Ok,
+        });
+        let ctx_ptr = (&raw mut *state).cast::<c_void>();
+        crate::try_status!(ts_scan_driver(
+            plan.cast(),
+            fold,
+            spine,
+            spine_keys,
+            cov.cast(),
+            complete,
+            cx,
+            ctx_ptr,
+            ts_setup_par_cb,
+            ts_batch_cb,
+            ts_active_arms_cb,
+            ts_finish_scan_cb,
+            ts_cleanup_cb,
+            &raw mut state.rejected,
+            ok_out,
+            err,
+        ));
+        if state.cb_status != SiftStatus::Ok {
+            return state.cb_status;
+        }
+
+        *ok_out = !state.rejected;
+
+        SiftStatus::Ok
+    }
+}
+
+/// Live C-ABI cutover of `sift_two_stream_can_add`.
+///
+/// # Safety
+/// All pointers must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_two_stream_can_add(
+    arms: *mut PgList,
+    id_attnos: *mut PgList,
+    cand: *mut c_void,
+    cand_id: i32,
+    cx: *mut HostMemCtx,
+    ok_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { ts_can_add_inner(arms, id_attnos, cand, cand_id, cx, ok_out, err) }
+}
+
+/// Live C-ABI cutover of `sift_two_stream_cov`.
+///
+/// # Safety
+/// All pointers must be valid (`spine`, `shared_hash`, `existing_fold`, `cov` may be null).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_two_stream_cov(
+    spec: *const c_void,
+    inputs: *mut c_void,
+    arms: *mut PgList,
+    id_attnos: *mut PgList,
+    dim: *mut c_void,
+    spine: *mut c_void,
+    fold_cx: *mut PgExprContext,
+    hash_cx: *mut PgExprContext,
+    cx: *mut HostMemCtx,
+    desc: *mut c_void,
+    shared_hash: *mut c_void,
+    existing_fold: *mut c_void,
+    cov: *const c_void,
+    streamed: *mut i32,
+    fold_out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        ts_cov_inner(
+            spec,
+            inputs,
+            arms,
+            id_attnos,
+            dim,
+            spine,
+            fold_cx,
+            hash_cx,
+            cx,
+            desc,
+            shared_hash,
+            existing_fold,
+            cov,
+            streamed,
+            stream_scan_entry,
+            fold_out,
+            err,
+        )
+    }
+}
+
+/// Direct live export of `sift_two_stream_explain`.
+///
+/// # Safety
+/// `es` must be a valid `ExplainState *`.
+pub unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {
+    unsafe { t_pg_explain(arms, batches, es) };
+}

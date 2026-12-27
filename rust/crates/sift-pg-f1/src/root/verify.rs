@@ -104,7 +104,7 @@ fn hash_one_value(
         1
     } else if def.store == SIFT_COLS_STR {
         // SAFETY: `sp` has `slen` bytes when non-null non-overflow string.
-        unsafe { crate::c_host::sift_host_hash_bytes_ext(sp, slen as usize, 3) }
+        unsafe { crate::c::sift_host_hash_bytes_ext(sp, slen as usize, 3) }
     } else if def.store == SIFT_COLS_INT {
         iv as u64
     } else {

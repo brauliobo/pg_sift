@@ -24,11 +24,22 @@ use crate::plan::scope::pg_leaf::{
     scope_pg_call, tag, u2p,
 };
 use sift_host::SiftError;
-use sift_scope_plan::dim_core::{
-    DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind, LayoutDimDesc,
-    LayoutRollupDesc, compile_dim_filter_pred, compile_dim_qual_pred, finalize_dims,
-    find_layout_dim, is_dim_col, make_dim_fclause, pack_dims, unpack_dims,
-};
+use sift_scope_plan::dim::DimAggCheck;
+use sift_scope_plan::dim::DimFilterPack;
+use sift_scope_plan::dim::DimGroupPack;
+use sift_scope_plan::dim::DimJoinPack;
+use sift_scope_plan::dim::DimPackHdr;
+use sift_scope_plan::dim::DimPredKind;
+use sift_scope_plan::dim::LayoutDimDesc;
+use sift_scope_plan::dim::LayoutRollupDesc;
+use sift_scope_plan::dim::compile_dim_filter_pred;
+use sift_scope_plan::dim::compile_dim_qual_pred;
+use sift_scope_plan::dim::finalize_dims;
+use sift_scope_plan::dim::find_layout_dim;
+use sift_scope_plan::dim::is_dim_col;
+use sift_scope_plan::dim::make_dim_fclause;
+use sift_scope_plan::dim::pack_dims;
+use sift_scope_plan::dim::unpack_dims;
 
 pub fn layout_dims_vec(layout: &CSiftScopeLayout) -> Vec<LayoutDimDesc> {
     let n = (layout.ndims.max(0) as usize).min(layout.dims.len());

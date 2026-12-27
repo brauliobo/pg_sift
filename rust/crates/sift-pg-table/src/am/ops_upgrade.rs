@@ -28,14 +28,21 @@ pub struct CR3MetaPeek {
     pub major: u16,
 }
 
-use crate::pg_leaf::aux::{
-    ops_has_unkeyed_part_try, ops_key_leaf_info, ops_leaf_top_key, ops_row_state_read_try,
-    ops_store_open_try, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_module_version,
-    upg_open_try, upg_peek_try, upg_resolve_major_try,
-};
+use crate::leaf::aux::ops_has_unkeyed_part_try;
+use crate::leaf::aux::ops_key_leaf_info;
+use crate::leaf::aux::ops_leaf_top_key;
+use crate::leaf::aux::ops_row_state_read_try;
+use crate::leaf::aux::ops_store_open_try;
+use crate::leaf::aux::upg_corrupt_try;
+use crate::leaf::aux::upg_execute_try;
+use crate::leaf::aux::upg_left_as_is_try;
+use crate::leaf::aux::upg_module_version;
+use crate::leaf::aux::upg_open_try;
+use crate::leaf::aux::upg_peek_try;
+use crate::leaf::aux::upg_resolve_major_try;
 
-use crate::pg_leaf::cd_fold::sift_col_delta_fold_install;
-use crate::pg_leaf::lock::sift_tbl_f2_locks_init;
+use crate::leaf::cd_fold::sift_col_delta_fold_install;
+use crate::leaf::lock::sift_tbl_f2_locks_init;
 
 unsafe extern "C" {
     fn sift_tbl_f2_cost_hook_init();
@@ -61,7 +68,7 @@ pub unsafe fn sift_rs_tbl_f2_options_unapplied(
     let mut unapplied = unkeyed;
     if !unapplied && has_paths {
         let mut ready = false;
-        unsafe { crate::pg_leaf::aux::pth_ready_try(rel, store, &mut ready) }?;
+        unsafe { crate::leaf::aux::pth_ready_try(rel, store, &mut ready) }?;
         unapplied = !ready;
     }
     // SAFETY: caller provides writable `unapplied_out`.

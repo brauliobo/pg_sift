@@ -27,7 +27,7 @@ use sift_pg_agg_exec::f2_proj::{
 use crate::common::{err_failed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::proj::sort_exec::ext::*;
 use sift_abi::SiftErrBuf;
-use sift_pg_base::c_host::sift_host_check_interrupts;
+use sift_pg_base::c::sift_host_check_interrupts;
 
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {

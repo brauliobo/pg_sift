@@ -29,12 +29,13 @@ pub struct CSiftTblBlobRefHdr {
 
 const _: () = assert!(core::mem::size_of::<CSiftTblBlobRefHdr>() == 32);
 
-use crate::pg_leaf::aux::{blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try};
-use crate::pg_leaf::page_smp::{
-    blob_reclaim_visit_try, blob_spill_rows_try as sift_r3_blob_spill_rows_try,
-};
+use crate::leaf::aux::blob_decompress_datum_try;
+use crate::leaf::aux::blob_ext_vec_add_try;
+use crate::leaf::aux::blob_read_extents_try;
+use crate::leaf::page_smp::blob_reclaim_visit_try;
+use crate::leaf::page_smp::blob_spill_rows_try as sift_r3_blob_spill_rows_try;
 
-use crate::pg_leaf::aux::damage_other;
+use crate::leaf::aux::damage_other;
 
 fn ref_is_inline(h: &CSiftTblBlobRefHdr) -> bool {
     (h.flags & SIFT_BLOB_FLAG_INLINE) != 0

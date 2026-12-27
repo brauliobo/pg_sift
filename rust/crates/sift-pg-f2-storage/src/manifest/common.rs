@@ -32,8 +32,8 @@ pub use sift_pg_table::types::CSiftPartTailView;
 
 /// Checks PG interrupts via `CAbiHost`.
 pub(crate) fn check_c_interrupts() -> Result<(), SiftError> {
-    if crate::c_host::CAbiHost.interrupt_pending() {
-        crate::c_host::CAbiHost.check_interrupts_slow()?;
+    if crate::c::CAbiHost.interrupt_pending() {
+        crate::c::CAbiHost.check_interrupts_slow()?;
     }
     Ok(())
 }
@@ -356,12 +356,15 @@ pub(crate) fn page_init_part(page: &mut [u8; BLCKSZ], ptype: u16, pgen: u64, par
         .copy_from_slice(&pgen.to_ne_bytes());
 }
 
-pub use super::fm_leaf::sift_r3_current_mcxt;
-pub(crate) use super::fm_leaf::{
-    sift_r3_alloc_size_valid, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_mem_allocated,
-    sift_r3_mcxt_set_parent, sift_r3_palloc_try, sift_r3_pfree, sift_r3_repalloc_try,
-    sift_r3_top_xact_mcxt,
-};
+pub(crate) use crate::manifest::fm::sift_r3_alloc_size_valid;
+pub use crate::manifest::fm::sift_r3_current_mcxt;
+pub(crate) use crate::manifest::fm::sift_r3_gen_mcxt_create_try;
+pub(crate) use crate::manifest::fm::sift_r3_mcxt_mem_allocated;
+pub(crate) use crate::manifest::fm::sift_r3_mcxt_set_parent;
+pub(crate) use crate::manifest::fm::sift_r3_palloc_try;
+pub(crate) use crate::manifest::fm::sift_r3_pfree;
+pub(crate) use crate::manifest::fm::sift_r3_repalloc_try;
+pub(crate) use crate::manifest::fm::sift_r3_top_xact_mcxt;
 
 pub(crate) use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 

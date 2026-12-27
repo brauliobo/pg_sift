@@ -12,7 +12,7 @@ use sift_pg_base::host_result;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use sift_pg_core::c_host::sift_host_free;
+use sift_pg_core::c::sift_host_free;
 
 const SIFT_DSM_NAME_LEN: usize = 40;
 const NOTES_MAX: usize = 24;
@@ -340,7 +340,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
                 !options.is_null(),
                 !filter.is_null()
             ))?;
-            let dst = crate::c_host::sift_host_alloc(
+            let dst = crate::c::sift_host_alloc(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 sql.len(),

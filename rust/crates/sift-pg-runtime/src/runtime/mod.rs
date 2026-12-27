@@ -6,14 +6,10 @@
 //! - Portable core runtime FFI (`arena`, `spool`, `stream`, `codec_bridge`, `codec_bridge_worker`, `cpu_api`).
 
 pub use sift_pg_core::sys::runtime::arena;
-pub mod codec_bridge;
+pub mod codec;
 pub mod codec_bridge_worker;
 pub use sift_pg_core::sys::runtime::cpu_api;
-pub use sift_pg_core::sys::runtime::maint_pick;
-pub use sift_pg_core::sys::runtime::maint_pick_aux;
-pub use sift_pg_core::sys::runtime::maint_policy;
-pub use sift_pg_core::sys::runtime::maint_reap;
-pub use sift_pg_core::sys::runtime::maint_sched;
+pub use sift_pg_core::sys::runtime::maint;
 pub use sift_pg_core::sys::runtime::pacer;
 pub use sift_pg_core::sys::runtime::qset;
 pub use sift_pg_core::sys::runtime::quarantine;

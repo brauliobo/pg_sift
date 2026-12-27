@@ -7,12 +7,14 @@ use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::dispatch::io::pg_blob_max;
+use crate::dispatch::io::seg_spool_pool;
+use crate::dispatch::io::seg_sw_tell;
+use crate::dispatch::io::seg_sw_write;
+use crate::dispatch::io::seg_sw_write_spool;
 use crate::host::{
     host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_mcxt_switch,
     pg_pfree, pg_raise_err, pg_spool_budget, pg_spool_close, pg_spool_write, rs_register_drop,
-};
-use crate::host_ops::io_ops::{
-    pg_blob_max, seg_spool_pool, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
 };
 
 use crate::pos_api::{
@@ -95,7 +97,7 @@ unsafe extern "C" fn pw_sw_write_spool(
         let sp = (*w).sp.cast::<TermSpoolHost>();
         let s = (*sp).slot[slot as usize];
         let st = if as32 {
-            pg_leaf!(crate::host_ops::Bm25Spool; i0: 0, p0: (*w).sw, p1: s)
+            pg_leaf!(crate::dispatch::Bm25Spool; i0: 0, p0: (*w).sw, p1: s)
                 .with_status(e)
                 .0
         } else {
@@ -219,7 +221,7 @@ unsafe extern "C" fn pw_ks_add(
 }
 
 unsafe extern "C" fn pw_ks_gate(_c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg_leaf!(crate::host_ops::Bm25Spool; i0: 1).call(e) }
+    unsafe { pg_leaf!(crate::dispatch::Bm25Spool; i0: 1).call(e) }
 }
 
 unsafe extern "C" fn pw_ks_read_begin(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
@@ -285,7 +287,7 @@ unsafe fn pw_raw_io(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Spool; i0: sub, p0: w.rawfile, p1: d.cast_mut(), u0: n as u64)
+        pg_leaf!(crate::dispatch::Bm25Spool; i0: sub, p0: w.rawfile, p1: d.cast_mut(), u0: n as u64)
             .with_status(e)
             .0
     }
@@ -301,7 +303,7 @@ unsafe extern "C" fn pw_raw_reset_write(
         let w = c.cast::<CSiftPostingWriter>();
         if (*w).rawfile.is_null() {
             let (st, res) =
-                pg_leaf!(crate::host_ops::Bm25Spool; i0: 2, p0: (*w).mcxt).with_status(e);
+                pg_leaf!(crate::dispatch::Bm25Spool; i0: 2, p0: (*w).mcxt).with_status(e);
             sift_pg_base::try_status!(st);
             (*w).rawfile = res.p1;
         }
@@ -336,7 +338,7 @@ unsafe extern "C" fn pw_raw_close(c: *mut c_void) {
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
         if !(*w).rawfile.is_null() {
-            let _ = pg_leaf!(crate::host_ops::Bm25Spool; i0: 5, p0: (*w).rawfile).run();
+            let _ = pg_leaf!(crate::dispatch::Bm25Spool; i0: 5, p0: (*w).rawfile).run();
             (*w).rawfile = ptr::null_mut();
         }
     }
@@ -355,7 +357,7 @@ unsafe extern "C" fn pw_on_header(
             return SiftStatus::Ok;
         };
         *handled = true;
-        pg_leaf!(crate::host_ops::Bm25Spool; i0: 6, p0: cb as *mut sift_pg_base::abi::engine::CStreamWriter, p1: (*w).hdr_arg, p2: info)
+        pg_leaf!(crate::dispatch::Bm25Spool; i0: 6, p0: cb as *mut sift_pg_base::abi::engine::CStreamWriter, p1: (*w).hdr_arg, p2: info)
         .with_status(e)
         .0
     }
@@ -374,7 +376,7 @@ unsafe extern "C" fn pw_read_pos_src(
             *got = 0;
             return SiftStatus::Ok;
         };
-        let (st, res) = pg_leaf!(crate::host_ops::Bm25Spool; i0: 7, p0: cb as *mut sift_pg_base::abi::engine::CStreamWriter, p1: (*w).pos_arg, p2: dst, u0: cap as u64)
+        let (st, res) = pg_leaf!(crate::dispatch::Bm25Spool; i0: 7, p0: cb as *mut sift_pg_base::abi::engine::CStreamWriter, p1: (*w).pos_arg, p2: dst, u0: cap as u64)
         .with_status(e);
         if st == SiftStatus::Ok {
             *got = res.u1 as usize;

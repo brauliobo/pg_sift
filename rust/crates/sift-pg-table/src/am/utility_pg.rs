@@ -8,10 +8,12 @@ use sift_col_api::HostRelId;
 use sift_host::SiftError;
 use sift_table_am::utility::resolve_rewrite_source;
 
-use crate::am::util_leaf::{
-    brin_check_leaf, check_alter_deps_leaf, has_brin_idx, make_inh_alter,
-    prepare_drop_indexes_leaf, run_prepare_leaf,
-};
+use crate::am::util::brin_check_leaf;
+use crate::am::util::check_alter_deps_leaf;
+use crate::am::util::has_brin_idx;
+use crate::am::util::make_inh_alter;
+use crate::am::util::prepare_drop_indexes_leaf;
+use crate::am::util::run_prepare_leaf;
 use crate::am::utility::{
     defer_derived_begin, defer_derived_drain, rebind_read, rebind_rebuilt,
     refresh_deferred_derived, wake_built_index, wake_reindex_begin, wake_reindex_end,
@@ -276,7 +278,7 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
     if pre.named != INVALID_OID && !parse.is_null() {
         check_alter_deps_leaf(parse, pre.named, pre.lock)?;
     }
-    crate::f2::tuple_ops::prepare_connect(parse)?;
+    crate::f2::tuple::prepare_connect(parse)?;
     let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
     for i in 0..n {
         let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;

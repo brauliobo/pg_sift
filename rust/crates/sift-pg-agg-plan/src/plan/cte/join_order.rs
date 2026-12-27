@@ -3,14 +3,18 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use std::collections::BTreeSet;
 
 use sift_host::SiftError;
-use sift_plan_ir::cte_join_order_driver::{CteJoinOrderHost, JoOriginInfo, JoPlanInfo, JoStmtInfo};
+use sift_plan_ir::cte::join_order_driver::CteJoinOrderHost;
+use sift_plan_ir::cte::join_order_driver::JoOriginInfo;
+use sift_plan_ir::cte::join_order_driver::JoPlanInfo;
+use sift_plan_ir::cte::join_order_driver::JoStmtInfo;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_contain_volatile;
 use crate::plan::cte::join_pin::scan_origin_id_rs;
 use crate::plan::cte::leaf::{
     FD_ALTSP_PLANS, FD_APP_PLANS, FD_BAND_PLANS, FD_BOR_PLANS, FD_COALESCE_ARGS, FD_CSCAN_EXPRS,
@@ -77,7 +81,7 @@ fn expr_nonnull_rs(n: u64, input: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
-    pg_leaf::ast_check_stack()?;
+    pg::ast_check_stack()?;
     let (_, k, _) = node_tags(n);
     if k == NK_CONST {
         return Ok(read::const_isnull(n) == 0);
@@ -354,12 +358,12 @@ impl CteJoinOrderHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         let rte = p_list_nth(rtable.0, (rti as usize).saturating_sub(1));
         let relid = read::rte_relid(rte);
-        let relam = pg_leaf::relation_am(relid)?;
+        let relam = pg::relation_am(relid)?;
         if relam != PG_HEAP_AM_OID || pred(21, rte, 0, 0)? != 0 {
             return Ok(false);
         }
         if index_oid != 0 {
-            let iam = pg_leaf::relation_am(u64::from(index_oid))?;
+            let iam = pg::relation_am(u64::from(index_oid))?;
             if iam != PG_BTREE_AM_OID {
                 return Ok(false);
             }

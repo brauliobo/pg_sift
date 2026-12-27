@@ -16,7 +16,7 @@ use sift_codec::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 use crate::f2::storage::codec::core::export_vec_buf;

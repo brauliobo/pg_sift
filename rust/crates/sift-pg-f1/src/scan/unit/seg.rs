@@ -615,7 +615,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                     let mut dirty = false;
                     if *exact.add(u as usize) {
                         check_status(crate::guard::run_ffi(err, || {
-                            crate::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, &mut dirty)
+                            crate::seg::core_exports::sift_rs_unit_dirty(seg, u, &mut dirty)
                         }))?;
                     }
                     let ex = *exact.add(u as usize) && !dirty;

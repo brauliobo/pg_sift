@@ -31,7 +31,7 @@ use crate::f2::storage::abi::{
 };
 use crate::f2::storage::common::host_alloc_bytes;
 
-use crate::f2::storage::compact::exec_core::f2cv_op;
+use crate::f2::storage::compact::runner::f2cv_op;
 
 // ============================================================================
 // 1. drop/plan.c (`sift_drop_*`)

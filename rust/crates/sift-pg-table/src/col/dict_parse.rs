@@ -15,9 +15,10 @@ use crate::col::dict_ser::{
     DICT_STRS, count_head, count_nb, hash_slots, perm_bits, perm_bytes, unpack_u32_bit,
 };
 use crate::host_helpers::{host_alloc, host_free, write_err};
-use sift_pg_base::c_host::{
-    CAbiHost, sift_host_colz_available, sift_host_lz4_decompress, sift_host_zstd_decompress,
-};
+use sift_pg_base::c::CAbiHost;
+use sift_pg_base::c::sift_host_colz_available;
+use sift_pg_base::c::sift_host_lz4_decompress;
+use sift_pg_base::c::sift_host_zstd_decompress;
 
 unsafe fn adopt_dict(
     mcxt: *mut HostMemCtx,

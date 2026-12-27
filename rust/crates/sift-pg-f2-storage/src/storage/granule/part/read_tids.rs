@@ -19,7 +19,7 @@ use crate::f2::storage::granule::part::{
     sec_off, sift_r3_gp_part_read_bytes_try, sift_r3_gp_visit_read_ranges_try,
     sift_r3_gp_visit_tids_cb_try,
 };
-use crate::f2::storage::l0::del_ops::delete::sift_r3_del_part_section;
+use crate::f2::storage::l0::del::delete::sift_r3_del_part_section;
 use crate::f2::storage::l0::gbuf::CByteRange;
 
 const TID_VISIT_BATCH_GRANULES: u32 = 1024;

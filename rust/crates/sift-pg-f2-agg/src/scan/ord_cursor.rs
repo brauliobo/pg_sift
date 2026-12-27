@@ -6,7 +6,8 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
 use crate::common::{err_failed, err_status};
-use crate::leaf::pg_leaf::{CF2Batch, sift_f2as_pg_phase};
+use crate::leaf::pg::CF2Batch;
+use crate::leaf::pg::sift_f2as_pg_phase;
 use crate::scan::ord_exec::{
     ord_cur_load_impl, ord_sink_impl, ord_slab_restore_impl, ord_slab_seek_impl,
 };
@@ -59,7 +60,7 @@ struct OrdReq {
     keep: c_int,
 }
 
-use crate::leaf::pg_leaf::rd_off as rd;
+use crate::leaf::pg::rd_off as rd;
 
 #[inline]
 unsafe fn wr<T>(base: *mut c_void, off: usize, v: T) {

@@ -29,7 +29,7 @@ pub(crate) fn wide_write_impl(
         let gdir = gdir_sec.data.cast::<CGranuleDesc>();
         let nstreams = pin.ncols as u32 + 1;
         let ng = pin.ngranules;
-        let budget = crate::c_host::sift_host_mem_budget_bytes(2, 1, 8);
+        let budget = crate::c::sift_host_mem_budget_bytes(2, 1, 8);
         let mut spool = WideSpool {
             file: ptr::null_mut(),
             mem: Vec::new(),
@@ -37,13 +37,12 @@ pub(crate) fn wide_write_impl(
         };
         let mut eb = SiftErrBuf::zeroed();
         if stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES as u64 && sift_r3_pf_temp_file_limit() != 0 {
-            let rc =
-                crate::c_host::sift_host_buffile_create_temp(false, (&raw mut spool.file), &mut eb);
+            let rc = crate::c::sift_host_buffile_create_temp(false, (&raw mut spool.file), &mut eb);
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
         }
-        let comp_cap = (SIFT_WIDE_BLOCK_SIZE + 1024).max(crate::c_host::sift_host_colz_bound(
+        let comp_cap = (SIFT_WIDE_BLOCK_SIZE + 1024).max(crate::c::sift_host_colz_bound(
             SIFT_CC_ALG_LZ4,
             SIFT_WIDE_BLOCK_SIZE,
         ));
@@ -419,7 +418,7 @@ pub(crate) fn wide_write_impl(
                 c"sift-part-wide-buffered",
             )?;
 
-            crate::c_host::sift_host_free(bw);
+            crate::c::sift_host_free(bw);
             bw = ptr::null_mut();
             run = ptr::null_mut();
             Ok(true)

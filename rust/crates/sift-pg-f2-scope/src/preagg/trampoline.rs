@@ -24,13 +24,13 @@ pub(crate) unsafe extern "C" fn sift_derived_rec_get_try(
     // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         host_try_unit(err, || {
-            let mut tmp =
-                MaybeUninit::<super::derived_abi::SiftDerivedRecord>::zeroed().assume_init();
+            let mut tmp = MaybeUninit::<crate::preagg::derived::abi::SiftDerivedRecord>::zeroed()
+                .assume_init();
             super::derived_ledger_api::sift_derived_get(arg.cast(), idx, &mut tmp);
             core::ptr::copy_nonoverlapping(
                 (&raw const tmp).cast::<u8>(),
                 out,
-                core::mem::size_of::<super::derived_abi::SiftDerivedRecord>(),
+                core::mem::size_of::<crate::preagg::derived::abi::SiftDerivedRecord>(),
             );
         })
     }
@@ -69,7 +69,7 @@ pub(crate) unsafe extern "C" fn sift_host_derived_dir_spool_put_try(
             sift_spool_write(
                 arg,
                 raw.cast(),
-                core::mem::size_of::<super::derived_abi::SiftDerivedRecord>(),
+                core::mem::size_of::<crate::preagg::derived::abi::SiftDerivedRecord>(),
             );
         })
     }

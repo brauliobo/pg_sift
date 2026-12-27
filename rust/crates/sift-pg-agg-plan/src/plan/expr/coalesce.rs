@@ -4,18 +4,19 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-pub use sift_pg_agg_abi::plan_expr_coalesce::{CSiftValCache, CSiftValSlot};
+pub use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ext_ops::{
-    murmurhash64, scatter_masked_slice, val_cache_must_freeze, val_cache_should_disable,
-};
+use sift_agg_vexpr::ext::murmurhash64;
+use sift_agg_vexpr::ext::scatter_masked_slice;
+use sift_agg_vexpr::ext::val_cache_must_freeze;
+use sift_agg_vexpr::ext::val_cache_should_disable;
 use sift_agg_vexpr::{
     VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP, VAL_CACHE_MAX_ENTRIES,
     VAL_CACHE_MAX_KEY_LEN,
 };
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_hash_bytes_ext};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes_ext};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_vx_strview;
 use sift_abi::agg::{SAGG_AVG, SAGG_SUM};

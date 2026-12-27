@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
@@ -61,7 +61,7 @@ impl WideSpool {
                 return self.write_file(src);
             }
             if self.mem.len() + src.len() > self.mem_limit && sift_r3_pf_temp_file_limit() != 0 {
-                sift_pg_base::host_result!(crate::c_host::sift_host_buffile_create_temp(
+                sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(
                     false,
                     (&raw mut self.file)
                 ))?;
@@ -88,9 +88,9 @@ impl WideSpool {
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: `sift_host_buffile_seek` and `sift_host_buffile_read_exact` run under `SIFT_HOST_TRY`.
             let rc = unsafe {
-                let s = crate::c_host::sift_host_buffile_seek(self.file, fileno, off, 0, &mut eb);
+                let s = crate::c::sift_host_buffile_seek(self.file, fileno, off, 0, &mut eb);
                 if s == SiftStatus::Ok {
-                    crate::c_host::sift_host_buffile_read_exact(
+                    crate::c::sift_host_buffile_read_exact(
                         self.file,
                         dst.as_mut_ptr(),
                         dst.len(),
@@ -151,7 +151,7 @@ impl WideStreamWriter {
             let mut comp_used: Option<usize> = None;
             if self.compress_block
                 && raw_len >= 128
-                && crate::c_host::sift_host_colz_available(SIFT_CC_ALG_LZ4)
+                && crate::c::sift_host_colz_available(SIFT_CC_ALG_LZ4)
             {
                 let clen = crate::f2::storage::abi::granule_gp::host_colz_compress(
                     SIFT_CC_ALG_LZ4 as c_int,
@@ -449,7 +449,7 @@ pub unsafe fn sift_wide_should_write(
     }
     // SAFETY: reads `wide_part_min_cols` limit via `sift_host_limit_get`.
     let min_cols =
-        unsafe { crate::c_host::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as c_int;
+        unsafe { crate::c::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as c_int;
     if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0
         && (pin.level < 1 || (pin.ncols as c_int) < min_cols)
     {

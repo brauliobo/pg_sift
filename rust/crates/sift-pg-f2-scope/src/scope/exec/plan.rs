@@ -5,7 +5,7 @@
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::scope_plan_ops::rewrite_keyrels_host::run_scope_rewrite;
+use sift_vec::scope_plan::rewrite_keyrels::run_scope_rewrite;
 
 use crate::f2::scope::exec::cte_left::{PgAstCb, PgExtCb, run_pg_host_ffi};
 

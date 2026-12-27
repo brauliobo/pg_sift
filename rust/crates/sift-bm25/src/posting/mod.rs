@@ -13,7 +13,7 @@ pub mod postw_logic;
 pub mod postw_spool_driver;
 pub mod stream_driver;
 pub mod stream_tf;
-pub mod tf_ops;
+pub mod tf;
 
 use crate::bitmap::SIFT_LIST_BLOCK;
 

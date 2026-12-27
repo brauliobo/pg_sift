@@ -12,7 +12,7 @@ use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc};
 use sift_host::{BlockNo, SiftError};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 
 use super::{page_mut, require_rel};
 

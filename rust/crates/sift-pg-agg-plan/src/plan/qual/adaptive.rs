@@ -12,7 +12,7 @@ use sift_vec::adapt::{
     AFILT_W_IO_WARM, AFILT_WARMUP, AFILT_WINDOW, CostClass, cost_class_ns,
 };
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::plan::common::{c_slice, c_slice_mut};
 
 pub use sift_pg_f2_storage::host::SiftConjunctInit;

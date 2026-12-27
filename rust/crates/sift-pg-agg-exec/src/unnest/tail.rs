@@ -6,7 +6,7 @@
 use crate::consts::SIFT_AGG_MAX_DERIVE;
 use crate::host::{sift_rs_un_bs_set_all, sift_rs_un_gather_dict_strview};
 use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::shared::plan_consts::SSC_INT;
+use crate::shared::plan::consts::SSC_INT;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::slice;
@@ -31,7 +31,7 @@ use crate::scan::gather::sift_vec_gather;
 use crate::scan::stats::CSiftAggParWorkerStats;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::plan_abi_star::CSiftStarDim;
+use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::unnest::leaf::CPgInterval;
 use crate::unnest::plan::{CSiftUnDeriveIns, CSiftUnEmit, sift_agg_elem_late};
 

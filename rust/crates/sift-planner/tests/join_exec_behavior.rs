@@ -12,44 +12,104 @@ use sift_abi::agg::SAGG_MIN;
 use sift_abi::agg::SVEC_DATUM;
 use sift_abi::pg::TIMESTAMPTZOID;
 
-use sift_planner::join_asof_exec::{
-    ASOF_ACT_CLOSE_DONE, ASOF_ACT_DONE, ASOF_ACT_PROBE_CUR, ASOF_ACT_PROBE_FIRST,
-    ASOF_ACT_PULL_FACT, ASOF_ACT_PULL_FIRST, ASOF_ACT_PULL_PENDING, ASOF_ACT_PULL_SORTED,
-    ASOF_ACT_SORT_PUT_CUR, ASOF_ACT_SORT_PUT_FIRST, ASOF_ACT_SORT_START_MERGE, ASOF_QUAL_KEY_EQ,
-    ASOF_QUAL_OTHER, ASOF_QUAL_TS_CMP, AsofExecDriver, BT_EQUAL_STRAT, BT_GREATER_STRAT,
-    BT_LESS_EQUAL_STRAT, IntColSlice, OID_DATE, OID_INT4, OID_INT8, SAC_GT, SAC_LE,
-    asof_classify_strategies, asof_decode_plan_cols, asof_pack_dim_batch, asof_plan_costs,
-    asof_scatter_row, asof_type_ok, fact_cmp,
-};
-use sift_planner::join_batch_agg::{
-    OID_BOOL, OID_NUMERIC, SAGG_AVG, SAGG_C_TEXT, SAGG_SUM, SIFT_AGG_SCALE_DATUM, SVEC_I64,
-    bagg_classify_agg_packed, bagg_compile_col, bagg_extract_active_rows, bagg_fill_count_filt,
-    bagg_mask_direct_valid, bagg_plan_costs, bagg_plan_gate_ok,
-};
-use sift_planner::join_empty_reads::{
-    PKF_ACCEPT, PKF_RECURSE_INNER, PKF_RECURSE_OUTER, PKF_REJECT, SAGG_EMPTY_ALL, SAGG_EMPTY_FIRST,
-    SAGG_EMPTY_NONE, SAGG_EMPTY_NULLS, SAGG_EMPTY_UNKNOWN, STEP_GATHER, STEP_JOIN, STEP_SCAN,
-    classify_probe_key_first_join, decode_empty_step, eval_empty_reads_all, lateral_arm_precheck,
-};
-use sift_planner::join_exec::CSiftAsofStats;
-use sift_planner::join_order_plan::{
-    JOIN_KIND_HASH, JOIN_KIND_MERGE, JOIN_KIND_NEST, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_LEFT,
-    PG_JOIN_SEMI,
-};
-use sift_planner::join_shape_cost::{
-    chain_pair_eligible_packed, dim_load_cost, dim_lookup_cost, elem_keys_late_demote_mask,
-    outer_covered_ok, pick_cheaper_join_path, resolve_fact_probe_atts_flat, rows_shape_ok,
-};
-use sift_planner::join_shape_plan::{
-    BaseRelDesc, MakeDimsInput, RelSet, SAGG_J_ANTI_EQUI, SAGG_J_FULL_EQUI, SAGG_J_INNER_EQUI,
-    SAGG_J_LEFT_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_RIGHT_EQUI, SAGG_J_SEMI_EQUI, SpecialJoinDesc,
-    make_dims_plan,
-};
-use sift_planner::join_shared_dim::{
-    SharedDimCache, SharedDimOpenResult, SharedDimShape, canon_agg_eligible_packed,
-    nestloop_header_ok, nestloop_limit_one_ok, normalize_node_str, rewrite_param_rule,
-    rewrite_var_rule,
-};
+use sift_planner::join::asof_exec::ASOF_ACT_CLOSE_DONE;
+use sift_planner::join::asof_exec::ASOF_ACT_DONE;
+use sift_planner::join::asof_exec::ASOF_ACT_PROBE_CUR;
+use sift_planner::join::asof_exec::ASOF_ACT_PROBE_FIRST;
+use sift_planner::join::asof_exec::ASOF_ACT_PULL_FACT;
+use sift_planner::join::asof_exec::ASOF_ACT_PULL_FIRST;
+use sift_planner::join::asof_exec::ASOF_ACT_PULL_PENDING;
+use sift_planner::join::asof_exec::ASOF_ACT_PULL_SORTED;
+use sift_planner::join::asof_exec::ASOF_ACT_SORT_PUT_CUR;
+use sift_planner::join::asof_exec::ASOF_ACT_SORT_PUT_FIRST;
+use sift_planner::join::asof_exec::ASOF_ACT_SORT_START_MERGE;
+use sift_planner::join::asof_exec::ASOF_QUAL_KEY_EQ;
+use sift_planner::join::asof_exec::ASOF_QUAL_OTHER;
+use sift_planner::join::asof_exec::ASOF_QUAL_TS_CMP;
+use sift_planner::join::asof_exec::AsofExecDriver;
+use sift_planner::join::asof_exec::BT_EQUAL_STRAT;
+use sift_planner::join::asof_exec::BT_GREATER_STRAT;
+use sift_planner::join::asof_exec::BT_LESS_EQUAL_STRAT;
+use sift_planner::join::asof_exec::IntColSlice;
+use sift_planner::join::asof_exec::OID_DATE;
+use sift_planner::join::asof_exec::OID_INT4;
+use sift_planner::join::asof_exec::OID_INT8;
+use sift_planner::join::asof_exec::SAC_GT;
+use sift_planner::join::asof_exec::SAC_LE;
+use sift_planner::join::asof_exec::asof_classify_strategies;
+use sift_planner::join::asof_exec::asof_decode_plan_cols;
+use sift_planner::join::asof_exec::asof_pack_dim_batch;
+use sift_planner::join::asof_exec::asof_plan_costs;
+use sift_planner::join::asof_exec::asof_scatter_row;
+use sift_planner::join::asof_exec::asof_type_ok;
+use sift_planner::join::asof_exec::fact_cmp;
+use sift_planner::join::batch_agg::OID_BOOL;
+use sift_planner::join::batch_agg::OID_NUMERIC;
+use sift_planner::join::batch_agg::SAGG_AVG;
+use sift_planner::join::batch_agg::SAGG_C_TEXT;
+use sift_planner::join::batch_agg::SAGG_SUM;
+use sift_planner::join::batch_agg::SIFT_AGG_SCALE_DATUM;
+use sift_planner::join::batch_agg::SVEC_I64;
+use sift_planner::join::batch_agg::bagg_classify_agg_packed;
+use sift_planner::join::batch_agg::bagg_compile_col;
+use sift_planner::join::batch_agg::bagg_extract_active_rows;
+use sift_planner::join::batch_agg::bagg_fill_count_filt;
+use sift_planner::join::batch_agg::bagg_mask_direct_valid;
+use sift_planner::join::batch_agg::bagg_plan_costs;
+use sift_planner::join::batch_agg::bagg_plan_gate_ok;
+use sift_planner::join::empty_reads::PKF_ACCEPT;
+use sift_planner::join::empty_reads::PKF_RECURSE_INNER;
+use sift_planner::join::empty_reads::PKF_RECURSE_OUTER;
+use sift_planner::join::empty_reads::PKF_REJECT;
+use sift_planner::join::empty_reads::SAGG_EMPTY_ALL;
+use sift_planner::join::empty_reads::SAGG_EMPTY_FIRST;
+use sift_planner::join::empty_reads::SAGG_EMPTY_NONE;
+use sift_planner::join::empty_reads::SAGG_EMPTY_NULLS;
+use sift_planner::join::empty_reads::SAGG_EMPTY_UNKNOWN;
+use sift_planner::join::empty_reads::STEP_GATHER;
+use sift_planner::join::empty_reads::STEP_JOIN;
+use sift_planner::join::empty_reads::STEP_SCAN;
+use sift_planner::join::empty_reads::classify_probe_key_first_join;
+use sift_planner::join::empty_reads::decode_empty_step;
+use sift_planner::join::empty_reads::eval_empty_reads_all;
+use sift_planner::join::empty_reads::lateral_arm_precheck;
+use sift_planner::join::exec::CSiftAsofStats;
+use sift_planner::join::order_plan::JOIN_KIND_HASH;
+use sift_planner::join::order_plan::JOIN_KIND_MERGE;
+use sift_planner::join::order_plan::JOIN_KIND_NEST;
+use sift_planner::join::order_plan::PG_JOIN_ANTI;
+use sift_planner::join::order_plan::PG_JOIN_FULL;
+use sift_planner::join::order_plan::PG_JOIN_LEFT;
+use sift_planner::join::order_plan::PG_JOIN_SEMI;
+use sift_planner::join::shape_cost::chain_pair_eligible_packed;
+use sift_planner::join::shape_cost::dim_load_cost;
+use sift_planner::join::shape_cost::dim_lookup_cost;
+use sift_planner::join::shape_cost::elem_keys_late_demote_mask;
+use sift_planner::join::shape_cost::outer_covered_ok;
+use sift_planner::join::shape_cost::pick_cheaper_join_path;
+use sift_planner::join::shape_cost::resolve_fact_probe_atts_flat;
+use sift_planner::join::shape_cost::rows_shape_ok;
+use sift_planner::join::shape_plan::BaseRelDesc;
+use sift_planner::join::shape_plan::MakeDimsInput;
+use sift_planner::join::shape_plan::RelSet;
+use sift_planner::join::shape_plan::SAGG_J_ANTI_EQUI;
+use sift_planner::join::shape_plan::SAGG_J_FULL_EQUI;
+use sift_planner::join::shape_plan::SAGG_J_INNER_EQUI;
+use sift_planner::join::shape_plan::SAGG_J_LEFT_EQUI;
+use sift_planner::join::shape_plan::SAGG_J_RANGE_SMALL;
+use sift_planner::join::shape_plan::SAGG_J_RIGHT_EQUI;
+use sift_planner::join::shape_plan::SAGG_J_SEMI_EQUI;
+use sift_planner::join::shape_plan::SpecialJoinDesc;
+use sift_planner::join::shape_plan::make_dims_plan;
+use sift_planner::join::shared_dim::SharedDimCache;
+use sift_planner::join::shared_dim::SharedDimOpenResult;
+use sift_planner::join::shared_dim::SharedDimShape;
+use sift_planner::join::shared_dim::canon_agg_eligible_packed;
+use sift_planner::join::shared_dim::nestloop_header_ok;
+use sift_planner::join::shared_dim::nestloop_limit_one_ok;
+use sift_planner::join::shared_dim::normalize_node_str;
+use sift_planner::join::shared_dim::rewrite_param_rule;
+use sift_planner::join::shared_dim::rewrite_var_rule;
 
 #[test]
 fn shape_relset_and_make_dims_snowflake_and_closing_right() {

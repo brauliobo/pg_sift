@@ -163,7 +163,7 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
 
 pub use crate::f2::storage::granule::core::sift_rs_granule_open_part as sift_r3_gb_granule_open_part_try;
 
-pub use crate::f2::storage::root::stor_pg::{
+pub use crate::f2::storage::root::stor::{
     sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_gb_lru_hold,
     sift_r3_gb_patch_try,
 };

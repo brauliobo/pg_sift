@@ -18,10 +18,13 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_maint::tomb_ops::{
-    PjdirError, SIFT_PAGE_PAYLOAD, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle,
-    should_skip_journal_page, validate_pjdir_header,
-};
+use sift_maint::tomb::PjdirError;
+use sift_maint::tomb::SIFT_PAGE_PAYLOAD;
+use sift_maint::tomb::SIFT_TOMB_CAP;
+use sift_maint::tomb::build_journal_summary;
+use sift_maint::tomb::chain_step_is_cycle;
+use sift_maint::tomb::should_skip_journal_page;
+use sift_maint::tomb::validate_pjdir_header;
 
 use crate::common::invariant_err;
 use crate::common::pg_alloc_u8 as pg_alloc;

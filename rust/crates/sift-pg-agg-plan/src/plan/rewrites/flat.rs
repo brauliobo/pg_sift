@@ -30,22 +30,52 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{
     add_nulling_relids_impl, add_sort_clause_impl, coll_det, group_exprs_ptr, ungroup_expr_impl,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_copy, bms_is_subset, bms_make_singleton, copy_object, expr_kids, expr_replace_kids,
-    expr_type_mod_coll, lappend, list_concat_copy, list_copy, list_len, list_make1, list_make2,
-    list_member, list_nth, list_to_vec, make_alias, make_ands_explicit, make_ands_implicit,
-    make_from_expr, make_int8_const, make_null_const, make_null_test, make_opclause, make_rtr,
-    make_var, pg_equal, pstrdup_bytes, query_kids, query_replace_kids, rt_fetch, run_pg, tag_of,
-    tlist_add,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_copy;
+use crate::plan::bridge::pg::bms_is_subset;
+use crate::plan::bridge::pg::bms_make_singleton;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_replace_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_concat_copy;
+use crate::plan::bridge::pg::list_copy;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_member;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_alias;
+use crate::plan::bridge::pg::make_ands_explicit;
+use crate::plan::bridge::pg::make_ands_implicit;
+use crate::plan::bridge::pg::make_from_expr;
+use crate::plan::bridge::pg::make_int8_const;
+use crate::plan::bridge::pg::make_null_const;
+use crate::plan::bridge::pg::make_null_test;
+use crate::plan::bridge::pg::make_opclause;
+use crate::plan::bridge::pg::make_rtr;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::pstrdup_bytes;
+use crate::plan::bridge::pg::query_kids;
+use crate::plan::bridge::pg::query_replace_kids;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::order::latest::{sift_agg_grouped_topk, sift_agg_topk_limit};
 
-pub use crate::plan::bridge::ir_host::{PlIrHost, cstr_str, pg_ptr, ptr_u};
+pub use crate::plan::bridge::ir::PlIrHost;
+pub use crate::plan::bridge::ir::cstr_str;
+pub use crate::plan::bridge::ir::pg_ptr;
+pub use crate::plan::bridge::ir::ptr_u;
 
 // ---- Flat rewrite helpers ----
 
@@ -151,8 +181,8 @@ fn whole_row_walk(n: u64, rti: u32, jrti: u32, depth: &mut i32) -> Result<bool, 
 }
 
 pub fn make_join_expr(q: u64, jtype_code: u64, larg: u64, rarg: u64) -> Result<u64, SiftError> {
-    let jrte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
-    let j = crate::plan::host::pg_leaf::make_or_copy(5, core::ptr::null_mut())? as u64;
+    let jrte = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let j = crate::plan::host::pg::make_or_copy(5, core::ptr::null_mut())? as u64;
     node_set(15, jrte, 0, 3, 0);
     node_set(15, jrte, 6, jtype_code, 0);
     node_set(15, jrte, 8, make_alias(b"unnamed_join", 0)?, 0);
@@ -171,11 +201,11 @@ fn make_case_when_expr(
     typ: u32,
     coll: u32,
 ) -> Result<u64, SiftError> {
-    crate::plan::bridge::pg_ops::make_case_when_node(cond, then_e, else_e, typ, coll)
+    crate::plan::bridge::pg::make_case_when_node(cond, then_e, else_e, typ, coll)
 }
 
 fn coalesce_const(e: u64, def: u64) -> Result<u64, SiftError> {
-    let ce = crate::plan::host::pg_leaf::make_or_copy(13, core::ptr::null_mut())? as u64;
+    let ce = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())? as u64;
     let k = node_get(13, def, 0);
     node_set(22, ce, 27, k[0], k[2] & 0xFFFF_FFFF);
     node_set(22, ce, 15, list_make2(e, copy_object(def)?)?, 0);
@@ -335,8 +365,7 @@ fn decor_mutator(n: u64, d: &mut DecorState) -> Result<u64, SiftError> {
                 let zero = kind == SubselectDecorKind::CountZeroAgg;
                 let q = d.q;
                 let g = node_get(19, n, 0)[2];
-                let rte =
-                    crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+                let rte = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
                 let rti = (list_len(node_get(1, q, 0)[1]) + 1) as u32;
                 let e = if lookup {
                     node_get(28, list_nth(node_get(1, g, 0)[3], 0)?, 0)[0]
@@ -651,7 +680,7 @@ impl FlatRewriteHost for PlIrHost {
                     1,
                     s,
                     4,
-                    crate::plan::host::pg_leaf::delete_last(q0[1] as *mut _)? as u64,
+                    crate::plan::host::pg::delete_last(q0[1] as *mut _)? as u64,
                     0,
                 );
                 node_set(1, s, 5, 3, 0);
@@ -725,7 +754,7 @@ impl FlatRewriteHost for PlIrHost {
                 list_nth(fl, 0)?
             } else {
                 make_from_expr(
-                    crate::plan::host::pg_leaf::delete_last(list_copy(fl)? as *mut _)? as u64,
+                    crate::plan::host::pg::delete_last(list_copy(fl)? as *mut _)? as u64,
                     0,
                 )?
             };

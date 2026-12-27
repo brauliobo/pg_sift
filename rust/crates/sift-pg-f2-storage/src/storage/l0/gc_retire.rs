@@ -38,7 +38,7 @@ use crate::f2::storage::build::granule_hooks::{
     sift_f2d_uniq_filter_finish,
 };
 
-use crate::f2::storage::root::stor_pg::{
+use crate::f2::storage::root::stor::{
     sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_pd_prev_try,
     sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
 };

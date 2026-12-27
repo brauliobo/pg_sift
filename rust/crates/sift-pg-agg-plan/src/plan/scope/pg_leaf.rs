@@ -9,7 +9,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
-use sift_vec::cte_plan_ops::pg_host::PgAstHost;
+use sift_vec::cte_plan::pg::PgAstHost;
 
 use crate::guard::run_ffi;
 use sift_pg_base::pg::frame::pg_rs_call;

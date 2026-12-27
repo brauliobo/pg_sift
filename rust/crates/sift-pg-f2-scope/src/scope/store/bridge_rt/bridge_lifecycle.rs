@@ -1,14 +1,21 @@
 //! Pure-Rust shared-memory compaction bridge for live scope summaries
 //! (replaces 100% of `src/col/f2/scope/bridge.c`).
 
-use super::super::pg_host::{
-    sift_pg_rel_locator, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_bridge_cv_prepare,
-    sift_pg_w6a_bridge_cv_sleep, sift_pg_w6a_bridge_lock, sift_pg_w6a_bridge_register_exit,
-    sift_pg_w6a_bridge_register_xact, sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe,
-    sift_pg_w6a_bridge_unlock, sift_pg_w6a_cur_subxid, sift_pg_w6a_dv_stream_len,
-    sift_pg_w6a_part_read_tids, sift_pg_w6a_proc_self,
-};
 use crate::scope::store::Phase;
+use crate::scope::store::pg::sift_pg_rel_locator;
+use crate::scope::store::pg::sift_pg_w6a_bridge_cv_cancel;
+use crate::scope::store::pg::sift_pg_w6a_bridge_cv_prepare;
+use crate::scope::store::pg::sift_pg_w6a_bridge_cv_sleep;
+use crate::scope::store::pg::sift_pg_w6a_bridge_lock;
+use crate::scope::store::pg::sift_pg_w6a_bridge_register_exit;
+use crate::scope::store::pg::sift_pg_w6a_bridge_register_xact;
+use crate::scope::store::pg::sift_pg_w6a_bridge_shm_cached;
+use crate::scope::store::pg::sift_pg_w6a_bridge_stripe;
+use crate::scope::store::pg::sift_pg_w6a_bridge_unlock;
+use crate::scope::store::pg::sift_pg_w6a_cur_subxid;
+use crate::scope::store::pg::sift_pg_w6a_dv_stream_len;
+use crate::scope::store::pg::sift_pg_w6a_part_read_tids;
+use crate::scope::store::pg::sift_pg_w6a_proc_self;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -19,17 +26,20 @@ use crate::shared::SiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::build_cur_bridge::{
-    sift_rs_f2b_bhold_defer, sift_rs_f2b_bhold_drain, sift_rs_f2b_bhold_has_room,
-    sift_rs_f2b_bhold_push, sift_rs_f2b_bhold_remove, sift_rs_f2b_bhold_subxact,
-};
 use super::super::cur_twohop::sift_rs_f2b_bridge_coverage_walk;
-use super::super::lineage_api::sift_f2s_lineage_has_folded;
 use super::super::named_parts::CBridgeDeletes;
 use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_switch};
 use super::super::slot_rt::sift_f2s_gen_map_put;
-use super::super::store_abi::{SIFT_BRIDGE_MAX_HOPS, SIFT_SCOPE_OVERLAY_MAX_ROWS};
-use super::super::store_structs::CGenMap;
+use crate::scope::store::abi::SIFT_BRIDGE_MAX_HOPS;
+use crate::scope::store::abi::SIFT_SCOPE_OVERLAY_MAX_ROWS;
+use crate::scope::store::build_cur::sift_rs_f2b_bhold_defer;
+use crate::scope::store::build_cur::sift_rs_f2b_bhold_drain;
+use crate::scope::store::build_cur::sift_rs_f2b_bhold_has_room;
+use crate::scope::store::build_cur::sift_rs_f2b_bhold_push;
+use crate::scope::store::build_cur::sift_rs_f2b_bhold_remove;
+use crate::scope::store::build_cur::sift_rs_f2b_bhold_subxact;
+use crate::scope::store::lineage::api::sift_f2s_lineage_has_folded;
+use crate::scope::store::types::CGenMap;
 
 use super::*;
 
@@ -151,7 +161,7 @@ pub(super) unsafe extern "C" fn bridge_cov_lookup_cb(
         );
         *found_out = found;
         if found {
-            super::super::store_host::sift_pg_w6b_note_stat(9, 1, 0, core::ptr::null());
+            crate::scope::store::rt::sift_pg_w6b_note_stat(9, 1, 0, core::ptr::null());
             for i in 0..nold as usize {
                 *old_gens.add(i) = inputs[i].part_gen;
                 *old_rows.add(i) = inputs[i].nrows.saturating_sub(inputs[i].ndead);
@@ -295,18 +305,13 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                         .min((d.n + n).max(64u32.max(d.cap.saturating_mul(2))));
                     let nb = (cap as usize) * size_of::<u64>();
                     let np = if d.tids.is_null() {
-                        crate::c_host::sift_host_alloc(old, ptr::null_mut(), nb, 0, false, &mut eb)
+                        crate::c::sift_host_alloc(old, ptr::null_mut(), nb, 0, false, &mut eb)
                     } else {
-                        crate::c_host::sift_host_realloc(
-                            d.tids.cast(),
-                            ptr::null_mut(),
-                            nb,
-                            &mut eb,
-                        )
+                        crate::c::sift_host_realloc(d.tids.cast(), ptr::null_mut(), nb, &mut eb)
                     };
                     if np.is_null() {
                         if !tids.is_null() {
-                            crate::c_host::sift_host_free(tids);
+                            crate::c::sift_host_free(tids);
                         }
                         return SiftStatus::ErrOom;
                     }
@@ -318,7 +323,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                     d.n += 1;
                 }
                 if !tids.is_null() {
-                    crate::c_host::sift_host_free(tids);
+                    crate::c::sift_host_free(tids);
                 }
             }
             SiftStatus::Ok

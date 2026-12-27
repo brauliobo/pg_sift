@@ -9,7 +9,7 @@ use sift_f2_tier::s3::{parse_list_v2_xml, retryable_http_status};
 use sift_f2_tier::sigv4::uri_encode;
 use sift_f2_tier::wire::key_ok;
 
-use crate::c_host::sift_host_interrupt_pending;
+use crate::c::sift_host_interrupt_pending;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_URI, SIFT_TIER_OK, SiftTierErrC, map_tier_status,
     write_tier_err,

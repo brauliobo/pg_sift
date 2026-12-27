@@ -4,7 +4,7 @@
 //! Pure Rust partitioned incremental spill for fused COUNT(DISTINCT) arms with
 //! bounded hash-merge and fallback sort-merge (zero PG callbacks inside Rust).
 
-use crate::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
+use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::{
     sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_mem_bytes,
     sift_rs_spill_nparts_of, sift_rs_spill_part_records, sift_rs_spill_total_bytes,
@@ -20,7 +20,7 @@ use sift_pg_base::host_result;
 use sift_abi::HostMemCtx;
 
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::c_host::sift_host_hash_bytes_ext;
+use crate::c::sift_host_hash_bytes_ext;
 use crate::host::{
     sift_bsort_bytes_cmp, sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_put_bytes,
 };

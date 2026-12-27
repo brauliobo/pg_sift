@@ -47,7 +47,7 @@ pub(crate) fn part_encode_schema_impl(
         ];
         let mut eb = SiftErrBuf::zeroed();
         let append = |buf: *const u8, len: c_int, eb: &mut SiftErrBuf| -> Result<(), SiftError> {
-            let rc = crate::c_host::sift_host_stringinfo_append(out.cast(), buf, len as usize, eb);
+            let rc = crate::c::sift_host_stringinfo_append(out.cast(), buf, len as usize, eb);
             if rc != SiftStatus::Ok {
                 Err(err_from_buf(rc, eb))
             } else {
@@ -55,14 +55,13 @@ pub(crate) fn part_encode_schema_impl(
             }
         };
         let pad8 = |eb: &mut SiftErrBuf| -> Result<(), SiftError> {
-            let rem = (crate::c_host::sift_host_stringinfo_len(out.cast()) as usize) & 7;
+            let rem = (crate::c::sift_host_stringinfo_len(out.cast()) as usize) & 7;
             if rem == 0 {
                 return Ok(());
             }
 
             use crate::f2::consts::ZEROS;
-            let rc =
-                crate::c_host::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), 8 - rem, eb);
+            let rc = crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), 8 - rem, eb);
             if rc != SiftStatus::Ok {
                 Err(err_from_buf(rc, eb))
             } else {

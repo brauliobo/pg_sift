@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 
-use sift_agg_vexpr::ast_host::PgPtr;
+use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 
 const LATE: PgPtr = 100;

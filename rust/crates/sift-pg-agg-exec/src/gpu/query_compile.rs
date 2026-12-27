@@ -1,6 +1,6 @@
 //! GPU predicate/expression AST compiler (`GpuQueryBox`), split from `gpu_scan_api.rs`.
 
-use crate::shared::pg_host::VexprHostOp;
+use crate::shared::pg::VexprHostOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -21,8 +21,8 @@ use crate::host::{
 };
 use crate::shared::col_f2_gpu_plan::{CSiftGpuIn, CSiftGpuZoneCmp};
 use crate::shared::externs::vector_leaf;
-use crate::shared::pg_host::CTgvIo;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::pg::CTgvIo;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::vexpr::compile::sift_vexpr_compile;
 use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg};
 

@@ -18,7 +18,7 @@ use crate::abi::vec::{
     CSiftI128, CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64,
     SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID,
 };
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_host::SiftError;
 

@@ -5,12 +5,21 @@ use sift_agg_group::filter::{
     CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume, find_covering_fold_set,
     find_smallest_parent_set, map_set_key_positions, next_occupied_ctrl,
 };
-use sift_agg_group::keytab_ops::{
-    STR_NULL_LEN, compact_inline_upsert_key, compact_next_occupied_slot, compact_str_find_off,
-    compact_str_h32, compact_str_probe, compact_str_tag, compact_strk_slot_key,
-    dist_cells_insert_u64, dist_cells_next_u64, dist_cells_next_wide, hash_dict32_compact_batch,
-    keytab_hash_key, keytab_probe, keytab_rehash_slots,
-};
+use sift_agg_group::keytab::STR_NULL_LEN;
+use sift_agg_group::keytab::compact_inline_upsert_key;
+use sift_agg_group::keytab::compact_next_occupied_slot;
+use sift_agg_group::keytab::compact_str_find_off;
+use sift_agg_group::keytab::compact_str_h32;
+use sift_agg_group::keytab::compact_str_probe;
+use sift_agg_group::keytab::compact_str_tag;
+use sift_agg_group::keytab::compact_strk_slot_key;
+use sift_agg_group::keytab::dist_cells_insert_u64;
+use sift_agg_group::keytab::dist_cells_next_u64;
+use sift_agg_group::keytab::dist_cells_next_wide;
+use sift_agg_group::keytab::hash_dict32_compact_batch;
+use sift_agg_group::keytab::keytab_hash_key;
+use sift_agg_group::keytab::keytab_probe;
+use sift_agg_group::keytab::keytab_rehash_slots;
 use sift_agg_group::pack::{inline_pack_get, inline_pack_key, inline_pack_plan};
 
 #[test]

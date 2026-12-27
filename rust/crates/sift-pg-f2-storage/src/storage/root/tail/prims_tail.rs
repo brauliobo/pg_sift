@@ -6,7 +6,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::CSiftPart;
-use crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView;
+use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 
 use super::prims::{CScopeChunkExtent, CTail, sift_f2s3_tail_fsm_action_try};
 
@@ -20,7 +20,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         *ok_out = false;
         let hblk = (*part).header_blk;
         let pgen = (*part).hdr.part_gen;
-        if crate::f2::storage::compact::exec_core::xform_rcache_api::rcache_lookup_part_try(
+        if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(
             rel, hblk, pgen, rv_out,
         )? {
             *ok_out = true;
@@ -38,7 +38,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
             )
         })?;
         if !raw.is_null() {
-            if crate::f2::storage::compact::exec_core::xform_rcache_api::parse_root_bytes_try(
+            if crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(
                 raw, len, rv_out,
             )? {
                 *ok_out = true;

@@ -4,12 +4,12 @@ use core::mem::size_of;
 use core::ptr;
 use core::slice;
 
-use sift_agg_group::keytab_ops::{
-    dist_cells_insert_u64, dist_cells_next_u64, dist_cells_next_wide,
-};
+use sift_agg_group::keytab::dist_cells_insert_u64;
+use sift_agg_group::keytab::dist_cells_next_u64;
+use sift_agg_group::keytab::dist_cells_next_wide;
 use sift_ht::hash::hash1;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 
 use sift_host::SiftError;
 

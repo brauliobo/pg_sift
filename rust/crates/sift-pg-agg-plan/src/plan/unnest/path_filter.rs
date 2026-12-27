@@ -39,7 +39,9 @@ use sift_abi::pg::{
     BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     TEXTOID,
 };
-use sift_agg_exec::unnest_path::{PathAtomSpec, PathExprNode, PathPredTerm};
+use sift_agg_exec::unnest::path::PathAtomSpec;
+use sift_agg_exec::unnest::path::PathExprNode;
+use sift_agg_exec::unnest::path::PathPredTerm;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 

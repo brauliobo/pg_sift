@@ -10,7 +10,7 @@ pub(crate) mod prelude {
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
     pub(crate) use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-    pub(crate) use crate::c_host::sift_host_alloc;
+    pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::host::sift_rs_r3_store_immutable_extents;
     pub(crate) use crate::lane::lane::{
@@ -38,6 +38,34 @@ pub(crate) mod prelude {
         sift_f1c_dirchain_cache_register, sift_f1c_limit_max_segments,
         sift_f1c_recovery_in_progress, sift_f1c_unlock_release_buf, with_buffer_unlocked,
     };
+    pub(crate) use crate::store::ops::CSiftDirSnapshot;
+    pub(crate) use crate::store::ops::dir_read_rs;
+    pub(crate) use crate::store::ops::dir_reload_rs;
+    pub(crate) use crate::store::ops::f1c_apply_free_page;
+    pub(crate) use crate::store::ops::f1c_dir_has_page_rs;
+    pub(crate) use crate::store::ops::f1c_err_format_newer_rs;
+    pub(crate) use crate::store::ops::f1c_err_live_corrupt_rs;
+    pub(crate) use crate::store::ops::f1c_err_no_free_below_rs;
+    pub(crate) use crate::store::ops::f1c_extend_rs;
+    pub(crate) use crate::store::ops::f1c_fl_walk_rs;
+    pub(crate) use crate::store::ops::f1c_init_new_pages_rs;
+    pub(crate) use crate::store::ops::f1c_live_rewrite_page_rs;
+    pub(crate) use crate::store::ops::f1c_lock_meta_rs;
+    pub(crate) use crate::store::ops::f1c_meta_hwm_head;
+    pub(crate) use crate::store::ops::f1c_meta_peek_rs;
+    pub(crate) use crate::store::ops::f1c_meta_set_fl_hwm_rs;
+    pub(crate) use crate::store::ops::f1c_meta_upgrade_bm25_f21_rs;
+    pub(crate) use crate::store::ops::f1c_new_gen_rs;
+    pub(crate) use crate::store::ops::f1c_ref_span_rs;
+    pub(crate) use crate::store::ops::f1c_rekey_layout_rs;
+    pub(crate) use crate::store::ops::f1c_take_free_rs;
+    pub(crate) use crate::store::ops::f1c_write_fl_chain_rs;
+    pub(crate) use crate::store::ops::f1c_write_new_pages_rs;
+    pub(crate) use crate::store::ops::sift_dir_free;
+    pub(crate) use crate::store::ops::sift_dir_version_peek;
+    pub(crate) use crate::store::ops::store_free_below_rs;
+    pub(crate) use crate::store::ops::store_free_profile_rs;
+    pub(crate) use crate::store::ops::store_free_stats_rs;
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::space_relocation::{
         cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1i_verify_run_rs,
@@ -45,15 +73,6 @@ pub(crate) mod prelude {
         f1s_orphan_sweep_rs, f1s_read_checked_page_rs, f1s_remap_page_rs, f1s_run_chain_step_rs,
         f1s_run_move_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs,
         f1s_test_space_error_rs,
-    };
-    pub(crate) use crate::store::store_ops::{
-        CSiftDirSnapshot, dir_read_rs, dir_reload_rs, f1c_apply_free_page, f1c_dir_has_page_rs,
-        f1c_err_format_newer_rs, f1c_err_live_corrupt_rs, f1c_err_no_free_below_rs, f1c_extend_rs,
-        f1c_fl_walk_rs, f1c_init_new_pages_rs, f1c_live_rewrite_page_rs, f1c_lock_meta_rs,
-        f1c_meta_hwm_head, f1c_meta_peek_rs, f1c_meta_set_fl_hwm_rs, f1c_meta_upgrade_bm25_f21_rs,
-        f1c_new_gen_rs, f1c_ref_span_rs, f1c_rekey_layout_rs, f1c_take_free_rs,
-        f1c_write_fl_chain_rs, f1c_write_new_pages_rs, sift_dir_free, sift_dir_version_peek,
-        store_free_below_rs, store_free_profile_rs, store_free_stats_rs,
     };
     pub(crate) use crate::store::types::{
         CSiftChainRef, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
@@ -397,7 +416,7 @@ pub(crate) fn sift_f1c_test_is_bgworker() -> bool {
 
 #[cfg(feature = "testing")]
 pub(crate) fn sift_f1c_test_sigkill(kind: i32, msg_kind: i32, arg0: i32, arg1: i32) {
-    crate::store::store_ops::f1c_test_sigkill_rs(kind, msg_kind, arg0, arg1);
+    crate::store::ops::f1c_test_sigkill_rs(kind, msg_kind, arg0, arg1);
 }
 
 /* ---- Space / Relocate / Inspect (`sift_f1s_*`, `sift_f1i_*`) ---- */

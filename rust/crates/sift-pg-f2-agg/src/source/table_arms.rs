@@ -11,17 +11,35 @@ use sift_f2_agg::scan::table_dict_leaves_mask;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
-use crate::leaf::pg_leaf::{
-    CSiftStoreScanOpts, rd_off, sift_f2as_pg_agg_dict_leaves, sift_f2as_pg_agg_ext_preds,
-    sift_f2as_pg_agg_fold_batch_begin, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_par_attach,
-    sift_f2as_pg_agg_preagg_setup, sift_f2as_pg_agg_recheck_row, sift_f2as_pg_agg_rows_bound_leaf,
-    sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scan_setup, sift_f2as_pg_agg_scope_router,
-    sift_f2as_pg_agg_sink_fn, sift_f2as_pg_agg_spec_distinct, sift_f2as_pg_agg_star_joins_none,
-    sift_f2as_pg_agg_vet_slice, sift_f2as_pg_agg_zone_tests, sift_f2as_pg_call_chunk_fn,
-    sift_f2as_pg_col_rel, sift_f2as_pg_err_raise, sift_f2as_pg_part_dict_offer_fn,
-    sift_f2as_pg_preagg_try_granule_fn, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_open,
-    sift_f2as_pg_store_scan_sink, sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end, wr_off,
-};
+use crate::leaf::pg::CSiftStoreScanOpts;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_agg_dict_leaves;
+use crate::leaf::pg::sift_f2as_pg_agg_ext_preds;
+use crate::leaf::pg::sift_f2as_pg_agg_fold_batch_begin;
+use crate::leaf::pg::sift_f2as_pg_agg_fold_slice;
+use crate::leaf::pg::sift_f2as_pg_agg_par_attach;
+use crate::leaf::pg::sift_f2as_pg_agg_preagg_setup;
+use crate::leaf::pg::sift_f2as_pg_agg_recheck_row;
+use crate::leaf::pg::sift_f2as_pg_agg_rows_bound_leaf;
+use crate::leaf::pg::sift_f2as_pg_agg_scan_end;
+use crate::leaf::pg::sift_f2as_pg_agg_scan_setup;
+use crate::leaf::pg::sift_f2as_pg_agg_scope_router;
+use crate::leaf::pg::sift_f2as_pg_agg_sink_fn;
+use crate::leaf::pg::sift_f2as_pg_agg_spec_distinct;
+use crate::leaf::pg::sift_f2as_pg_agg_star_joins_none;
+use crate::leaf::pg::sift_f2as_pg_agg_vet_slice;
+use crate::leaf::pg::sift_f2as_pg_agg_zone_tests;
+use crate::leaf::pg::sift_f2as_pg_call_chunk_fn;
+use crate::leaf::pg::sift_f2as_pg_col_rel;
+use crate::leaf::pg::sift_f2as_pg_err_raise;
+use crate::leaf::pg::sift_f2as_pg_part_dict_offer_fn;
+use crate::leaf::pg::sift_f2as_pg_preagg_try_granule_fn;
+use crate::leaf::pg::sift_f2as_pg_store_open;
+use crate::leaf::pg::sift_f2as_pg_store_scan_open;
+use crate::leaf::pg::sift_f2as_pg_store_scan_sink;
+use crate::leaf::pg::sift_f2as_pg_vet_begin;
+use crate::leaf::pg::sift_f2as_pg_vet_end;
+use crate::leaf::pg::wr_off;
 use crate::proj::host_store::CSiftStoreQuals;
 use crate::source::datum_sink::{
     sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,

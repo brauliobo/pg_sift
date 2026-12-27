@@ -16,7 +16,7 @@ use sift_host::SiftError;
 
 use crate::abi::src::SiftDirSnapshotC;
 use crate::abi::ws::col_ovf_bit;
-use crate::c_host::sift_host_stringinfo_append;
+use crate::c::sift_host_stringinfo_append;
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;

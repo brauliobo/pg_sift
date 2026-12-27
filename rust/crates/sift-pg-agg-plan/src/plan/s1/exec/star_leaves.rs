@@ -5,7 +5,7 @@ use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 fn star_join_parts() -> u64 {
     crate::plan::host::snapshot::store_settings().block_limits >> 32
@@ -55,7 +55,7 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         3 => {
             let tuple_attr = inspect::tuple_attr(u2p(a1), i1 - 1);
-            let v = pg_leaf::make_var(
+            let v = pg::make_var(
                 1,
                 i1,
                 tuple_attr.ty,
@@ -79,7 +79,7 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(1)
             }
             1 => {
-                let ap = pg_leaf::index_open(a0, 1)?;
+                let ap = pg::index_open(a0, 1)?;
                 let ix = ap;
                 let mut r2 = SiftApArgs::default();
                 r2.p[0] = ix;
@@ -91,19 +91,19 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             2 => invoke::call!(sift_agg_input_init_rel, void_ptr_ptr, a2, a3).map(|_| 0),
             3 => invoke::call!(sift_agg_input_init_table, void_ptr_ptr, a2, a3).map(|_| 0),
             4 => {
-                pg_leaf::index_close(u2p(a2), 1)?;
+                pg::index_close(u2p(a2), 1)?;
                 Ok(0)
             }
             _ => {
-                pg_leaf::table_close(u2p(a2), 1)?;
+                pg::table_close(u2p(a2), 1)?;
                 Ok(0)
             }
         },
         5 => {
             let opened = if a1 != 0 {
-                pg_leaf::table_open(a0, 1)?
+                pg::table_open(a0, 1)?
             } else {
-                pg_leaf::index_open(a0, 1)?
+                pg::index_open(a0, 1)?
             };
             let r = opened;
             let snap = fd_get(u2p(a2), FD_ESTATE_ES_SNAPSHOT);
@@ -118,19 +118,19 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(p2u(r))
         }
         6 => {
-            let atts = pg_leaf::ast_varattnos(u2p(a0), a1)?;
+            let atts = pg::ast_varattnos(u2p(a0), a1)?;
             Ok(p2u(if a2 != 0 {
-                pg_leaf::bms_add_members(u2p(a2), atts)?
+                pg::bms_add_members(u2p(a2), atts)?
             } else {
                 atts
             }))
         }
         7 => {
-            let ap = pg_leaf::index_predicate(u2p(a0))?;
+            let ap = pg::index_predicate(u2p(a0))?;
             Ok(p2u(ap))
         }
         8 => {
-            let ap = pg_leaf::relation_indexes(u2p(a0))?;
+            let ap = pg::relation_indexes(u2p(a0))?;
             Ok(p2u(ap))
         }
         9 => Ok(crate::plan::host::client::list_oid(u2p(a0).cast(), i1)),
@@ -193,19 +193,19 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         2 => match i1 {
             0 => {
                 let [qcx, css] = fd_batch(u2p(a0), [FD_SIFTAGGSTARRUN_QCX, FD_SIFTAGGSTARRUN_CSS]);
-                let old = pg_leaf::switch(u2p(qcx));
+                let old = pg::switch(u2p(qcx));
                 let pl = u2p(fd_get(u2p(css), FD_PLANSTATE_PLAN));
                 let es = fd_get(u2p(css), FD_PLANSTATE_STATE);
                 let cp = crate::plan::host::client::list_ptr(
                     u2p(fd_get(pl, FD_CUSTOMSCAN_CUSTOM_PLANS)).cast(),
                     a1 as i64,
                 );
-                let ap = pg_leaf::init_node(u2p(cp), u2p(es), 0)?;
+                let ap = pg::init_node(u2p(cp), u2p(es), 0)?;
                 let ps = ap;
                 let cps = u2p(fd_get(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS));
-                let nw = pg_leaf::append(cps, ps)?;
+                let nw = pg::append(cps, ps)?;
                 fd_set(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS, p2u(nw));
-                let _ = pg_leaf::switch(old);
+                let _ = pg::switch(old);
                 Ok(p2u(ps))
             }
             1 => {
@@ -449,7 +449,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             10 => lazy::bind_pipe(u2p(a0), u2p(a2), u2p(a3), a1, a4, a5).map(|_| 0),
             11 => Ok(star_join_parts()),
             12 => {
-                let ap = pg_leaf::hash_limit()?;
+                let ap = pg::hash_limit()?;
                 Ok(ap)
             }
             _ => {

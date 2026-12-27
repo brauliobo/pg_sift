@@ -15,10 +15,12 @@ use super::CSiftColPrune;
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::preagg::core::host::sift_host_current_mcxt;
 use crate::scan::batch::bound_preds_rust;
-use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, pg_list_len, pg_list_nth, sift_pg_scan_rel_meta, sift_pg_zones_eval_op,
-    sift_pg_zones_or_and_ranges,
-};
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
+use crate::scan::fill::pg_scan::pg_list_len;
+use crate::scan::fill::pg_scan::pg_list_nth;
+use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
+use crate::scan::fill::pg_scan::sift_pg_zones_eval_op;
+use crate::scan::fill::pg_scan::sift_pg_zones_or_and_ranges;
 use crate::source::qual_dim::{sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};

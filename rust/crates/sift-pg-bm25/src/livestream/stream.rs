@@ -9,7 +9,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,

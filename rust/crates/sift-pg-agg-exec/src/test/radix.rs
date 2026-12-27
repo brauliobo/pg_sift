@@ -19,7 +19,12 @@ use crate::par::exec_bridges::{
 };
 use crate::vexpr::host::sift_ht_init_ex;
 
-use crate::test::pg_host::{SiftTestPgArgs, TestResult, fc_i32, fc_i64, form_tuple, pg_op};
+use crate::test::pg::SiftTestPgArgs;
+use crate::test::pg::TestResult;
+use crate::test::pg::fc_i32;
+use crate::test::pg::fc_i64;
+use crate::test::pg::form_tuple;
+use crate::test::pg::pg_op;
 
 const MODE_WIDE: u32 = 1;
 const MODE_DISTINCT: u32 = 2;

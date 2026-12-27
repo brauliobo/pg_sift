@@ -151,7 +151,7 @@ pub fn xid_follows(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) > 0
 }
 
-pub(crate) use crate::f2::storage::compact::exec_core::hybrid_encode_api::tid_block_bit;
+pub(crate) use crate::f2::storage::compact::runner::hybrid::encode_api::tid_block_bit;
 
 #[inline]
 pub fn f8_exact_int(v: f64) -> bool {

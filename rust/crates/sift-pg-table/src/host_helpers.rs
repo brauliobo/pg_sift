@@ -7,10 +7,13 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use sift_pg_base::c_host::{
-    sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc,
-    sift_host_stringinfo_append, sift_host_stringinfo_len, sift_host_stringinfo_reset,
-};
+use sift_pg_base::c::sift_host_alloc;
+use sift_pg_base::c::sift_host_free;
+use sift_pg_base::c::sift_host_limit_get;
+use sift_pg_base::c::sift_host_realloc;
+use sift_pg_base::c::sift_host_stringinfo_append;
+use sift_pg_base::c::sift_host_stringinfo_len;
+use sift_pg_base::c::sift_host_stringinfo_reset;
 
 /// Allocates `bytes` (aligned to `align`, optionally zeroed) in `cx` (or `CurrentMemoryContext`).
 ///

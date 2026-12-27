@@ -40,9 +40,9 @@ rs_unsafe fn sift_maint_clean_get(
     db: u32,
     spc: u32,
     relnum: u32,
-    out: *mut sift_pg_core::sys::runtime::maint_sched::CMaintCleanStamp,
+    out: *mut sift_pg_core::sys::runtime::maint::sched::CMaintCleanStamp,
 ) -> bool;
-rs_unsafe fn sift_maint_clean_set(stamp: *const sift_pg_core::sys::runtime::maint_sched::CMaintCleanStamp);
+rs_unsafe fn sift_maint_clean_set(stamp: *const sift_pg_core::sys::runtime::maint::sched::CMaintCleanStamp);
 rs_safe fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int;
 c_unsafe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool;
 rs_unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void);

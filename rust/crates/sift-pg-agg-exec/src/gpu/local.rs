@@ -21,7 +21,7 @@ use crate::gpu::vk::mem::{
 };
 use crate::host::sift_xact_callback;
 use crate::host::{sift_cache_register, sift_cache_tick};
-use crate::shared::sys_crt_cachebudget::CCacheKind;
+use crate::shared::sys::crt_cachebudget::CCacheKind;
 use sift_gpu::worker_proto::local_host_budget;
 
 use crate::consts::SIFT_GPU_ON;

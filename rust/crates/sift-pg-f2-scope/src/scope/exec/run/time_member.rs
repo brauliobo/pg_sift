@@ -15,20 +15,25 @@ use sift_f2_cube::shape::{
 
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeNeedMaskC};
 use crate::f2::scope::common::check_interrupts;
-use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::shared::CScopeSpec;
 use crate::shared::SiftMeasMaskC;
 use crate::shared::SiftScopeCubeAccC;
 
 use super::abi::{SIFT_SCOPE_MEMBERS_BATCH, flat_need};
-use super::core_bridge::date_utc_bucket_safe;
-use super::pg_leaf::{
-    f2s_pg_entity_op, scope_key_cube, scope_months_live_vec, scope_overlay_classify_checked,
-    scope_root_ordinal_checked, scope_view, scope_window_cube, scube_flatten_leaves, scube_free,
-    scube_merge,
-};
 use super::time_days::read_days_or_weeks;
 use super::topk::known_timed;
+use crate::scope::exec::run::core::date_utc_bucket_safe;
+use crate::scope::exec::run::pg::f2s_pg_entity_op;
+use crate::scope::exec::run::pg::scope_key_cube;
+use crate::scope::exec::run::pg::scope_months_live_vec;
+use crate::scope::exec::run::pg::scope_overlay_classify_checked;
+use crate::scope::exec::run::pg::scope_root_ordinal_checked;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::scope_window_cube;
+use crate::scope::exec::run::pg::scube_flatten_leaves;
+use crate::scope::exec::run::pg::scube_free;
+use crate::scope::exec::run::pg::scube_merge;
 
 pub use super::member_read::{read_ent_cube, read_member};
 pub use super::time_days::dist_check;

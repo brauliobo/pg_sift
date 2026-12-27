@@ -41,27 +41,68 @@ use sift_cost::join_push::{
     push_query_eligible, push_rows_max, push_scan_chunk_plan, push_skew_charge,
     push_sort_unique_i64,
 };
-use sift_cost::star_dim_cost::{STAR_MAX_KEYS, STAR_SSC_INT, STAR_SSC_STR};
-use sift_cost::star_lazy::{
-    LPF_HAS_QUAL, LPF_LIMIT_ONE, LPF_NL_INNER_NO_JQUAL, LPF_RES_CONST_QUAL, LPN_INDEX_ONLY_SCAN,
-    LPN_INDEX_SCAN, LPN_LIMIT, LPN_MEMOIZE, LPN_NEST_LOOP, LPN_RESULT, LPN_SEQ_SCAN, LPN_SORT,
-    LPN_UNIQUE, LazyChainNode, LazySpecIr, PG_INDOPTION_DESC, PG_INDOPTION_NULLS_FIRST,
-    SCAN_DIR_BACKWARD, SCAN_DIR_FORWARD, SCAN_DIR_NONE, classify_probed_chain,
-    classify_unprobed_chain, cols_match_keys, index_matches_tiebreak, lazy_col_to_key_and_range_ok,
-    lazy_fact_ratio_ok, lazy_heap_size_ok, lazy_key_type_ok, lazy_pick_fallback_decision,
-    lazy_same_pay, lazy_shared_init_meta, lazy_shared_merge_pay, lazy_spec_equal,
-    lazy_try_eligible,
-};
-use sift_cost::star_leaves::{
-    leaves_bit_set, leaves_ios_target_var_ok, leaves_ios_var_action, leaves_next_active_row,
-    leaves_order_candidates, leaves_qual_push_step, leaves_scan_atts_ok, leaves_table_col_ok,
-};
-use sift_cost::star_plan::{
-    SAGG_SRC_ATTR, SIFT_AGG_SCALE_DATUM, star_add_costs, star_add_key_slot, star_allow_row_tests,
-    star_classify_clause_key, star_dim_fits, star_dim_of, star_empty_none_mask_bits,
-    star_hoist_dim_ok, star_hoist_param_ok, star_hoist_pick_dim, star_join_step,
-    star_joined_col_plan, star_path_dominates, star_resolve_column, star_sort_facts,
-};
+use sift_cost::star::dim_cost::STAR_MAX_KEYS;
+use sift_cost::star::dim_cost::STAR_SSC_INT;
+use sift_cost::star::dim_cost::STAR_SSC_STR;
+use sift_cost::star::lazy::LPF_HAS_QUAL;
+use sift_cost::star::lazy::LPF_LIMIT_ONE;
+use sift_cost::star::lazy::LPF_NL_INNER_NO_JQUAL;
+use sift_cost::star::lazy::LPF_RES_CONST_QUAL;
+use sift_cost::star::lazy::LPN_INDEX_ONLY_SCAN;
+use sift_cost::star::lazy::LPN_INDEX_SCAN;
+use sift_cost::star::lazy::LPN_LIMIT;
+use sift_cost::star::lazy::LPN_MEMOIZE;
+use sift_cost::star::lazy::LPN_NEST_LOOP;
+use sift_cost::star::lazy::LPN_RESULT;
+use sift_cost::star::lazy::LPN_SEQ_SCAN;
+use sift_cost::star::lazy::LPN_SORT;
+use sift_cost::star::lazy::LPN_UNIQUE;
+use sift_cost::star::lazy::LazyChainNode;
+use sift_cost::star::lazy::LazySpecIr;
+use sift_cost::star::lazy::PG_INDOPTION_DESC;
+use sift_cost::star::lazy::PG_INDOPTION_NULLS_FIRST;
+use sift_cost::star::lazy::SCAN_DIR_BACKWARD;
+use sift_cost::star::lazy::SCAN_DIR_FORWARD;
+use sift_cost::star::lazy::SCAN_DIR_NONE;
+use sift_cost::star::lazy::classify_probed_chain;
+use sift_cost::star::lazy::classify_unprobed_chain;
+use sift_cost::star::lazy::cols_match_keys;
+use sift_cost::star::lazy::index_matches_tiebreak;
+use sift_cost::star::lazy::lazy_col_to_key_and_range_ok;
+use sift_cost::star::lazy::lazy_fact_ratio_ok;
+use sift_cost::star::lazy::lazy_heap_size_ok;
+use sift_cost::star::lazy::lazy_key_type_ok;
+use sift_cost::star::lazy::lazy_pick_fallback_decision;
+use sift_cost::star::lazy::lazy_same_pay;
+use sift_cost::star::lazy::lazy_shared_init_meta;
+use sift_cost::star::lazy::lazy_shared_merge_pay;
+use sift_cost::star::lazy::lazy_spec_equal;
+use sift_cost::star::lazy::lazy_try_eligible;
+use sift_cost::star::leaves::leaves_bit_set;
+use sift_cost::star::leaves::leaves_ios_target_var_ok;
+use sift_cost::star::leaves::leaves_ios_var_action;
+use sift_cost::star::leaves::leaves_next_active_row;
+use sift_cost::star::leaves::leaves_order_candidates;
+use sift_cost::star::leaves::leaves_qual_push_step;
+use sift_cost::star::leaves::leaves_scan_atts_ok;
+use sift_cost::star::leaves::leaves_table_col_ok;
+use sift_cost::star::plan::SAGG_SRC_ATTR;
+use sift_cost::star::plan::SIFT_AGG_SCALE_DATUM;
+use sift_cost::star::plan::star_add_costs;
+use sift_cost::star::plan::star_add_key_slot;
+use sift_cost::star::plan::star_allow_row_tests;
+use sift_cost::star::plan::star_classify_clause_key;
+use sift_cost::star::plan::star_dim_fits;
+use sift_cost::star::plan::star_dim_of;
+use sift_cost::star::plan::star_empty_none_mask_bits;
+use sift_cost::star::plan::star_hoist_dim_ok;
+use sift_cost::star::plan::star_hoist_param_ok;
+use sift_cost::star::plan::star_hoist_pick_dim;
+use sift_cost::star::plan::star_join_step;
+use sift_cost::star::plan::star_joined_col_plan;
+use sift_cost::star::plan::star_path_dominates;
+use sift_cost::star::plan::star_resolve_column;
+use sift_cost::star::plan::star_sort_facts;
 
 #[test]
 fn dim_guard_ranges_bounds_and_clauses() {

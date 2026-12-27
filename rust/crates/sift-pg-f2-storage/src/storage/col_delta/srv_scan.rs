@@ -9,8 +9,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
 use sift_host::SiftError;
 
-use crate::f2::manifest::col_delta_core::CSiftColDeltaChain;
-use crate::f2::manifest::col_delta_core::chain::sift_col_delta_chain_free;
+use crate::f2::manifest::col_delta::CSiftColDeltaChain;
+use crate::f2::manifest::col_delta::chain::sift_col_delta_chain_free;
 use crate::f2::manifest::col_delta_idx::patch::exports::{
     sift_rs_cdi_exceptions, sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
 };

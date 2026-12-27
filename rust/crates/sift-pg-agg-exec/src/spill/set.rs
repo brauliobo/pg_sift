@@ -4,14 +4,14 @@
 //! and a safe `SIFT_HOST_TRY`-wrapped `BufFileReadMaybeEOF` helper so zero `siglongjmp`
 //! unwinds ever cross a Rust frame.
 
-use crate::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
+use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_buffile_close, sift_host_buffile_create_temp};
+use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp};
 
 use crate::consts::SIFT_SPILL_MIN_PARTS;
 const SIFT_SPILL_CHECK_EVERY: u32 = 1024;
@@ -66,7 +66,7 @@ pub(crate) fn temp_file() -> Result<*mut HostBufFile, sift_host::SiftError> {
 
 pub(crate) unsafe fn rewind_file(file: *mut HostBufFile) -> Result<(), sift_host::SiftError> {
     // SAFETY: The caller owns the open file.
-    unsafe { sift_pg_base::c_host::buffile_seek(file, 0, 0, SEEK_SET) }
+    unsafe { sift_pg_base::c::buffile_seek(file, 0, 0, SEEK_SET) }
 }
 
 pub(crate) unsafe fn write_bytes(
@@ -75,7 +75,7 @@ pub(crate) unsafe fn write_bytes(
     len: usize,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: The source spans len bytes and the file is open.
-    unsafe { sift_pg_base::c_host::buffile_write(file, bytes, len) }
+    unsafe { sift_pg_base::c::buffile_write(file, bytes, len) }
 }
 
 pub(crate) unsafe fn read_bytes(
@@ -84,7 +84,7 @@ pub(crate) unsafe fn read_bytes(
     len: usize,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: The destination spans len writable bytes and the file is open.
-    unsafe { sift_pg_base::c_host::buffile_read_exact(file, bytes, len) }
+    unsafe { sift_pg_base::c::buffile_read_exact(file, bytes, len) }
 }
 
 unsafe extern "C" {

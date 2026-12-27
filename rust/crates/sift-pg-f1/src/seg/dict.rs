@@ -10,8 +10,8 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{DICTS_MAGIC, SIFT_COL_MAX_COLS, SIFT_SEC_DICT};
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_find};
-use crate::seg::seg_core::seg_read_impl;
-use crate::seg::seg_points_read::seg_points_read_impl;
+use crate::seg::core::seg_read_impl;
+use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::vers_live::{sift_rs_cseg_look_block, sift_rs_seg_dict_ref_load};
 use crate::seg::{
     DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SiftCBisectC, SiftColSegmentC,

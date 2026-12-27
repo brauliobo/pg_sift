@@ -7,10 +7,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_agg::scan::{SIFT_COLTAG_ARRAY, SIFT_COLTAG_STRING, pull_holds_payload};
 
-use crate::leaf::pg_leaf::{
-    CSiftPlanPartList, OFF_PLAN_NPARTITIONS, cd_patch_iter_empty, cd_patch_next, key_row_present,
-    rd_off,
-};
+use crate::leaf::pg::CSiftPlanPartList;
+use crate::leaf::pg::OFF_PLAN_NPARTITIONS;
+use crate::leaf::pg::cd_patch_iter_empty;
+use crate::leaf::pg::cd_patch_next;
+use crate::leaf::pg::key_row_present;
+use crate::leaf::pg::rd_off;
 use crate::sink::slice::{
     OFF_E, OFF_ENT, OFF_GM, OFF_GV, OFF_LIST, OFF_N, OFF_PI, OFF_PLAN, OFF_POISON,
     SIFT_CDCOL_GROUP_REPLACE, pull_field, pull_spec,
@@ -117,19 +119,19 @@ pub(crate) unsafe fn child_can_dict(p: *const c_void, leaf: c_int) -> bool {
         return false;
     }
     let gv = unsafe { p.byte_add(OFF_GV) };
-    let hdr = unsafe { rd_off::<*const c_void>(gv, crate::leaf::pg_leaf::OFF_GV_HDR) };
+    let hdr = unsafe { rd_off::<*const c_void>(gv, crate::leaf::pg::OFF_GV_HDR) };
     if hdr.is_null() {
         return false;
     }
-    let nchunks = unsafe { rd_off::<u16>(hdr, crate::leaf::pg_leaf::OFF_GHDR_NCHUNKS) };
+    let nchunks = unsafe { rd_off::<u16>(hdr, crate::leaf::pg::OFF_GHDR_NCHUNKS) };
     if (leaf + 1) as u16 >= nchunks {
         return false;
     }
-    let flags_off = crate::leaf::pg_leaf::OFF_GHDR_CHUNKS
-        + ((leaf + 1) as usize) * crate::leaf::pg_leaf::CHUNK_REF_SIZE
-        + crate::leaf::pg_leaf::OFF_CREF_FLAGS;
+    let flags_off = crate::leaf::pg::OFF_GHDR_CHUNKS
+        + ((leaf + 1) as usize) * crate::leaf::pg::CHUNK_REF_SIZE
+        + crate::leaf::pg::OFF_CREF_FLAGS;
     let flags = unsafe { rd_off::<u16>(hdr, flags_off) };
-    if (flags & crate::leaf::pg_leaf::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
+    if (flags & crate::leaf::pg::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
         return false;
     }
     let gm = unsafe { pull_field::<*const CSiftColDeltaGranMap>(p, OFF_GM) };

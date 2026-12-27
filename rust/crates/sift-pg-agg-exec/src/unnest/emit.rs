@@ -5,11 +5,20 @@ use core::ffi::{c_int, c_void};
 use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest_emit::{
-    ArithErr, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM, UNNEST_VEC_STRVIEW, UnnestPairBuf,
-    drive_unnest_chunk, eval_arith_pairs, unnest_count_keep_bits, unnest_derive_clear,
-    unnest_prep_cells_sel, unnest_propagate_derive_on, unnest_slot_holds, unnest_slot_raising,
-};
+use sift_agg_exec::unnest::emit::ArithErr;
+use sift_agg_exec::unnest::emit::ChunkStep;
+use sift_agg_exec::unnest::emit::UNNEST_GATHER_NONE;
+use sift_agg_exec::unnest::emit::UNNEST_VEC_DATUM;
+use sift_agg_exec::unnest::emit::UNNEST_VEC_STRVIEW;
+use sift_agg_exec::unnest::emit::UnnestPairBuf;
+use sift_agg_exec::unnest::emit::drive_unnest_chunk;
+use sift_agg_exec::unnest::emit::eval_arith_pairs;
+use sift_agg_exec::unnest::emit::unnest_count_keep_bits;
+use sift_agg_exec::unnest::emit::unnest_derive_clear;
+use sift_agg_exec::unnest::emit::unnest_prep_cells_sel;
+use sift_agg_exec::unnest::emit::unnest_propagate_derive_on;
+use sift_agg_exec::unnest::emit::unnest_slot_holds;
+use sift_agg_exec::unnest::emit::unnest_slot_raising;
 use sift_vec::VEC_WORDS;
 
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView};

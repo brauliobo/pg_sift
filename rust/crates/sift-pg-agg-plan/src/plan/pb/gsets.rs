@@ -5,8 +5,8 @@
 use super::backend;
 use super::backend::cte_gsets::gsets as group;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::is_widening_int_cast;
+use crate::plan::host::pg;
+use crate::plan::pb::leaf::is_widening_int_cast;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{
@@ -21,7 +21,6 @@ use sift_planner::{
 
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
-use super::core_bridge::group_exprs_of_rs;
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
@@ -32,6 +31,7 @@ use super::{
 use crate::plan::consts::{
     TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
 };
+use crate::plan::pb::core::group_exprs_of_rs;
 
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
@@ -47,7 +47,7 @@ const F_INT84EQ: u64 = 474;
 const F_INT48EQ: u64 = 852;
 const F_INT28EQ: u64 = 1850;
 const F_INT82EQ: u64 = 1856;
-pub use sift_pg_agg_exec::shared::plan_pb_gsets::F_FLOAT8EQ;
+pub use sift_pg_agg_exec::shared::plan::pb_gsets::F_FLOAT8EQ;
 const F_NUMERIC_EQ: u64 = 1718;
 const F_FLOAT8UM: u64 = 220;
 const F_NUMERIC_UMINUS: u64 = 1771;
@@ -85,11 +85,9 @@ pub(super) fn gset_having_safe_rs(q: *const c_void) -> Result<bool, SiftError> {
     if hq.is_null() {
         return Ok(true);
     }
-    Ok(
-        !(pg_leaf::ast_volatile(hq)? != 0) // !contain_volatile_functions
-        && !(pg_leaf::ast_returns_set(hq)? != 0) // !expression_returns_set
-        && !having_disallowed_walk(hq)?,
-    )
+    Ok(!(pg::ast_volatile(hq)? != 0) // !contain_volatile_functions
+        && !(pg::ast_returns_set(hq)? != 0) // !expression_returns_set
+        && !having_disallowed_walk(hq)?)
 }
 
 fn unwrap_relabel(mut n: *const c_void) -> *const c_void {
@@ -115,7 +113,7 @@ fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, Sif
             INT2OID | INT4OID | INT8OID => ci.integer as f64,
             FLOAT4OID | FLOAT8OID => ci.float,
             NUMERICOID => {
-                let (finite, number) = backend::core_ops::tail::constant_double(n.cast_mut())?;
+                let (finite, number) = backend::run::tail::constant_double(n.cast_mut())?;
                 if !finite {
                     return Ok(None);
                 }
@@ -143,7 +141,7 @@ fn nullif_zero_arg(
     if list_len(oi.args) != 2 {
         return Ok(ptr::null());
     }
-    let f = pg_leaf::operator_info(oi.op_or_result_type)?.function;
+    let f = pg::operator_info(oi.op_or_result_type)?.function;
     let fn_ok = if int_mode {
         matches!(
             f,
@@ -178,7 +176,7 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
     if n.is_null() {
         return Ok(None);
     }
-    let et = pg_leaf::expression_info(n.cast_mut())?.ty;
+    let et = pg::expression_info(n.cast_mut())?.ty;
     let typid = et as u32;
     let bits: u8 = match typid {
         INT2OID => 16,
@@ -237,7 +235,7 @@ fn bounded_real_expr(
         return Ok(None);
     }
     let is_f8 = want_type == FLOAT8OID;
-    let et = pg_leaf::expression_info(n.cast_mut())?.ty;
+    let et = pg::expression_info(n.cast_mut())?.ty;
     if (et as u32) != want_type {
         return Ok(None);
     }
@@ -275,7 +273,7 @@ fn bounded_real_expr(
         let fn_oid = if oi.function != 0 {
             oi.function
         } else {
-            pg_leaf::operator_info(oi.op_or_result_type)?.function
+            pg::operator_info(oi.op_or_result_type)?.function
         };
         let um = if is_f8 { F_FLOAT8UM } else { F_NUMERIC_UMINUS };
         if fn_oid == um && list_len(oi.args) == 1 {
@@ -322,10 +320,10 @@ pub(super) fn strip_bounded_arith_mut(
     }
     pg_check_interrupts()?;
     if node_tag(n) == TAG_OPEXPR {
-        let et = pg_leaf::expression_info(n)?.ty;
+        let et = pg::expression_info(n)?.ty;
         let ty = et as u32;
         if (ty == FLOAT8OID || ty == NUMERICOID) && bounded_real_expr(q, n, ty)?.is_some() {
-            return Ok(crate::plan::host::pg_leaf::null_const(ty as u64, -1, 0)?);
+            return Ok(crate::plan::host::pg::null_const(ty as u64, -1, 0)?);
         }
     }
     pg_expr_mut(n, &mut |child| strip_bounded_arith_mut(child, q))
@@ -376,7 +374,7 @@ pub(super) fn index_advice_rs(
             if name.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let qname_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
+            let qname_p = pg::quote_name(name)?.cast::<core::ffi::c_char>();
             let mut src = super::cstr_opt(qname_p).unwrap_or("").to_string();
             let bin = (0..sp.nbins.max(0) as usize)
                 .map(|b| sp.bin[b])
@@ -421,7 +419,7 @@ pub(super) fn index_advice_rs(
                 if name.is_null() {
                     return Ok(ptr::null_mut());
                 }
-                let qcol_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
+                let qcol_p = pg::quote_name(name)?.cast::<core::ffi::c_char>();
                 super::cstr_opt(qcol_p).unwrap_or("").to_string()
             };
             let dist_pref = if is_dist { "DISTINCT " } else { "" };
@@ -450,7 +448,7 @@ pub(super) fn index_advice_rs(
             let pred = super::cstr_opt(predicate.cast()).unwrap_or("");
             where_clause = format!(" WHERE {pred}");
             if keys.is_empty() && !column.is_null() {
-                let qn = pg_leaf::quote_name(column)?.cast::<core::ffi::c_char>();
+                let qn = pg::quote_name(column)?.cast::<core::ffi::c_char>();
                 push_item(&mut keys, super::cstr_opt(qn).unwrap_or(""));
             }
         }
@@ -458,7 +456,7 @@ pub(super) fn index_advice_rs(
             return Ok(ptr::null_mut());
         }
         let qheap = {
-            let qr = pg_leaf::qualified_name(heapoid as u64)?;
+            let qr = pg::qualified_name(heapoid as u64)?;
             super::cstr_opt(qr.cast()).unwrap_or("").to_string()
         };
         let meas_s = if naggs == 0 {
@@ -467,13 +465,13 @@ pub(super) fn index_advice_rs(
             measures.as_str()
         };
         let qmeas = {
-            let ql = pg_leaf::literal(meas_s.as_ptr().cast_mut().cast(), meas_s.len() as u64)?;
+            let ql = pg::literal(meas_s.as_ptr().cast_mut().cast(), meas_s.len() as u64)?;
             super::cstr_opt(ql.cast()).unwrap_or("").to_string()
         };
         let opts = if is_index {
-            let qr = pg_leaf::qualified_name(base_oid as u64)?;
+            let qr = pg::qualified_name(base_oid as u64)?;
             let qbase = super::cstr_opt(qr.cast()).unwrap_or("");
-            let ql = pg_leaf::literal(qbase.as_ptr().cast_mut().cast(), qbase.len() as u64)?;
+            let ql = pg::literal(qbase.as_ptr().cast_mut().cast(), qbase.len() as u64)?;
             format!(", base = {}", super::cstr_opt(ql.cast()).unwrap_or(""))
         } else {
             String::new()
@@ -529,9 +527,9 @@ fn same_for_every_row(n: *mut c_void) -> Result<bool, SiftError> {
     if asked_walk(n, &mut asked)? || asked <= 0 {
         return Ok(false);
     }
-    if (pg_leaf::ast_vars_at_level(n,0)? != 0) // contain_vars_of_level(n, 0)
-        || (pg_leaf::ast_aggs_at_level(n,0)? != 0) // contain_aggs_of_level(n, 0)
-        || (pg_leaf::ast_volatile(n)? != 0)
+    if (pg::ast_vars_at_level(n,0)? != 0) // contain_vars_of_level(n, 0)
+        || (pg::ast_aggs_at_level(n,0)? != 0) // contain_aggs_of_level(n, 0)
+        || (pg::ast_volatile(n)? != 0)
     // contain_volatile_functions(n)
     {
         return Ok(false);
@@ -543,11 +541,11 @@ fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_VAR {
         return Ok(false);
     }
-    let et = pg_leaf::expression_info(n)?.ty;
+    let et = pg::expression_info(n)?.ty;
     if (et as u32) != NUMERICOID {
         return Ok(false);
     }
-    let tm = pg_leaf::expression_info(n)?.typmod;
+    let tm = pg::expression_info(n)?.typmod;
     Ok(tm >= i64::from(VARHDRSZ))
 }
 
@@ -593,18 +591,15 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
             let ti = query::tail::tle_info(list_nth(ai.args, 0));
             let mul = ti.expr;
             if node_tag(mul) == TAG_OPEXPR {
-                let _ex = pg_leaf::ast_set_op(mul)?;
+                let _ex = pg::ast_set_op(mul)?;
                 let oi = query::tail::op_func_info(mul);
                 if oi.function == F_NUMERIC_MUL {
                     let l = list_nth(oi.args, 0);
                     let r = list_nth(oi.args, 1);
                     if bounded_numeric(l)? && bounded_numeric(r)? {
-                        let col = if same_for_every_row(r)?
-                            && (pg_leaf::ast_vars_at_level(l, 0)? != 0)
-                        {
+                        let col = if same_for_every_row(r)? && (pg::ast_vars_at_level(l, 0)? != 0) {
                             l
-                        } else if same_for_every_row(l)? && (pg_leaf::ast_vars_at_level(r, 0)? != 0)
-                        {
+                        } else if same_for_every_row(l)? && (pg::ast_vars_at_level(r, 0)? != 0) {
                             r
                         } else {
                             ptr::null_mut()

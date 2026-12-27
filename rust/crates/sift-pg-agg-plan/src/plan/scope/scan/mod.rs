@@ -14,12 +14,20 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_scope_plan::scan_core::{
-    ScanGroupCell, ScanRunVerdict, eval_scan_groups, member_pairs_count, scale_fsum_cols,
-    scale_i64_to_i128, scan_begin_parallel_cfg, scan_run_verdict, scan_weight_mode,
-    sorted_member_contains, source_scan_price, use_hash_filter as scan_use_hash_filter,
-    weigh_rows_sorted, weight_capacity as scan_weight_cap,
-};
+use sift_scope_plan::scan::ScanGroupCell;
+use sift_scope_plan::scan::ScanRunVerdict;
+use sift_scope_plan::scan::eval_scan_groups;
+use sift_scope_plan::scan::member_pairs_count;
+use sift_scope_plan::scan::scale_fsum_cols;
+use sift_scope_plan::scan::scale_i64_to_i128;
+use sift_scope_plan::scan::scan_begin_parallel_cfg;
+use sift_scope_plan::scan::scan_run_verdict;
+use sift_scope_plan::scan::scan_weight_mode;
+use sift_scope_plan::scan::sorted_member_contains;
+use sift_scope_plan::scan::source_scan_price;
+use sift_scope_plan::scan::use_hash_filter as scan_use_hash_filter;
+use sift_scope_plan::scan::weigh_rows_sorted;
+use sift_scope_plan::scan::weight_capacity as scan_weight_cap;
 
 use crate::plan::abi::scope::{
     CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col,

@@ -1,10 +1,10 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/build_index_cd.c`.
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::host::sift_granule_state_ensure_compat;
 use crate::host::sift_part_read_section;
 
-use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+use crate::f2::preagg::api::am::sift_part_open_desc;
 #[inline]
 pub(crate) unsafe fn sift_dv_read(
     rel: *mut sift_abi::HostRel,
@@ -14,7 +14,7 @@ pub(crate) unsafe fn sift_dv_read(
 ) -> *mut c_void {
     unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
 }
-use crate::f2::preagg::part_helpers::{
+use crate::f2::preagg::part::{
     pg_memctx_switch as MemoryContextSwitchTo, preagg_part_delta_ok as sift_preagg_part_delta_ok,
 };
 use core::ffi::{c_int, c_void};
@@ -35,8 +35,6 @@ use crate::shared::CPartIn;
 use crate::shared::CSecInput;
 use crate::shared::SiftPartDesc;
 
-use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
-use super::super::derived_budget::sift_derived_progress_carried;
 use super::super::derived_ledger_api::{
     sift_derived_append, sift_derived_append_carried, sift_derived_record,
 };
@@ -53,6 +51,9 @@ use super::cd_stamp::{
 };
 use super::delta_merge::sift_preagg_dv_subtract_section;
 use super::{CPreaggDvGran, CPreaggDvPart, try_append_copied_sec};
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::budget::sift_derived_progress_carried;
 
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
 use crate::f2::preagg::common::{

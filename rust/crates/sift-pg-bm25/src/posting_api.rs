@@ -9,13 +9,14 @@ use core::sync::atomic::Ordering;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::postw_logic::{CGroupScore, CTfCkpt, CWinDirEnt};
-use sift_bm25::posting::tf_ops::{CGroupBounds, CTfPos};
+use sift_bm25::posting::tf::CGroupBounds;
+use sift_bm25::posting::tf::CTfPos;
 
 use crate::SiftBmw128;
 use crate::bmw128::sift_post_bmw128_ub_scan;
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::query_api::{check_r3, copy_c_field};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::host::{
     host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, rs_register_drop,
@@ -89,12 +90,15 @@ pub struct CSiftPostingCursor {
     pub mcxt: *mut HostMemCtx,
 }
 
-pub(super) use crate::host_ops::io_ops::{
-    cur_seek_ext_try, pg_post_phase, pg_segcache_get_sr, segcache_ready,
-};
-use crate::host_ops::io_ops::{pg_segcache_can_keep, seg_sr_read, seg_sr_unlock};
-use crate::host_ops::pg_mem_chunk_space;
-pub(super) use crate::host_ops::stats::pg_post_stat;
+pub(super) use crate::dispatch::io::cur_seek_ext_try;
+pub(super) use crate::dispatch::io::pg_post_phase;
+use crate::dispatch::io::pg_segcache_can_keep;
+pub(super) use crate::dispatch::io::pg_segcache_get_sr;
+use crate::dispatch::io::seg_sr_read;
+use crate::dispatch::io::seg_sr_unlock;
+pub(super) use crate::dispatch::io::segcache_ready;
+use crate::dispatch::pg_mem_chunk_space;
+pub(super) use crate::dispatch::stats::pg_post_stat;
 
 #[inline]
 fn blob_keep_min() -> usize {
@@ -190,7 +194,7 @@ pub(crate) unsafe extern "C" fn sift_post_blob_cached(
     unsafe {
         sift_post_blob_range(info, &mut off, &mut len)
             && (len as usize) >= blob_keep_min()
-            && crate::host_ops::io_ops::segcache_has(
+            && crate::dispatch::io::segcache_has(
                 sr,
                 SIFT_SEGCACHE_BLOB,
                 off,

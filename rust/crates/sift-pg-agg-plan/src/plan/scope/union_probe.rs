@@ -6,9 +6,9 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_scope_plan::union_probe_core::{
-    ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry,
-};
+use sift_scope_plan::union_probe::ScopeIndexOidCache;
+use sift_scope_plan::union_probe::UnionProbeMemoCache;
+use sift_scope_plan::union_probe::UnionProbeMemoEntry;
 
 use crate::plan::abi::scope::CSiftScopeUnionProbe;
 use crate::plan::common::write_opt;
@@ -194,7 +194,7 @@ pub unsafe fn sift_agg_scope_union_probe_open(
             if ix.is_null() {
                 return Ok(false);
             }
-            let nlegs = crate::plan::pb::core_bridge::scope_legs_rs(
+            let nlegs = crate::plan::pb::core::scope_legs_rs(
                 ix.cast(),
                 scope_ord,
                 p.legs.as_mut_ptr().cast(),

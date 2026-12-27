@@ -17,7 +17,7 @@ use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_STRVIEW,
 };
-use crate::c_host::{sift_host_check_interrupts, sift_host_free};
+use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::common::alloc_pg_bytes;
 use crate::leaf::{create_allocset, datum_column};
 use crate::shared::exec_abi_vec::CSiftVec;

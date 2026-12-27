@@ -5,7 +5,9 @@ use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::common::{bms_next_member, pfree};
-use crate::leaf::pg_leaf::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
+use crate::leaf::pg::CF2Batch;
+use crate::leaf::pg::CSiftLazyGranule;
+use crate::leaf::pg::CSiftStoreScanOpts;
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_op1, ptr_off_mut,
     rd_off, sift_f2as_corrupt, sift_f2as_filter_action, sift_f2as_invariant, sift_f2as_invoke,

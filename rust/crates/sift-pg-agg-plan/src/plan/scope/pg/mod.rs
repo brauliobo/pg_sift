@@ -16,7 +16,7 @@ pub mod nodes;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::inlines::{host_op, read_fields};
 use crate::plan::host::inspect;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -140,30 +140,30 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
             } else {
                 match c {
                     -1 => list_length(l.cast()),
-                    -2 => pg_leaf::append(l, u2p(b))? as usize as u64,
+                    -2 => pg::append(l, u2p(b))? as usize as u64,
                     -3 => {
-                        pg_leaf::free_list(l)?;
+                        pg::free_list(l)?;
                         0
                     }
-                    -4 => pg_leaf::concat(l, u2p(b))? as usize as u64,
-                    -5 => pg_leaf::concat_copy(l, u2p(b))? as usize as u64,
-                    -6 => pg_leaf::list1(l)? as usize as u64,
-                    -7 => pg_leaf::list_member(l, u2p(b))?,
+                    -4 => pg::concat(l, u2p(b))? as usize as u64,
+                    -5 => pg::concat_copy(l, u2p(b))? as usize as u64,
+                    -6 => pg::list1(l)? as usize as u64,
+                    -7 => pg::list_member(l, u2p(b))?,
                     -8 => crate::plan::host::client::contains_int(l.cast(), b as i64),
-                    -9 => pg_leaf::copy_list(l)? as usize as u64,
-                    -10 => pg_leaf::delete_ptr(l, u2p(b))? as usize as u64,
-                    -12 => pg_leaf::prepend(l, u2p(b))? as usize as u64,
-                    -13 => pg_leaf::append_int(l, b as i64)? as usize as u64,
-                    -14 => pg_leaf::append_oid(l, b)? as usize as u64,
+                    -9 => pg::copy_list(l)? as usize as u64,
+                    -10 => pg::delete_ptr(l, u2p(b))? as usize as u64,
+                    -12 => pg::prepend(l, u2p(b))? as usize as u64,
+                    -13 => pg::append_int(l, b as i64)? as usize as u64,
+                    -14 => pg::append_oid(l, b)? as usize as u64,
                     -15 => crate::plan::host::client::contains_oid(l.cast(), b),
-                    -16 => pg_leaf::unique_oid(l, b)? as usize as u64,
-                    -17 => pg_leaf::copy_tail(l, b as i64)? as usize as u64,
+                    -16 => pg::unique_oid(l, b)? as usize as u64,
+                    -17 => pg::copy_tail(l, b as i64)? as usize as u64,
                     -18 => crate::plan::host::client::contains_ptr(l.cast(), u2p(b)),
                     -19 => {
                         crate::plan::host::client::list_replace(l.cast(), 0, u2p(b));
                         0
                     }
-                    _ => pg_leaf::int_list(a as i64)? as usize as u64,
+                    _ => pg::int_list(a as i64)? as usize as u64,
                 }
             };
         }
@@ -174,7 +174,7 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 1 => u64::from(
                     crate::plan::host::client::bitmap(bs.cast()).member((b as i64) as i32),
                 ),
-                2 => pg_leaf::bms_add_member(bs, b as i64)? as usize as u64,
+                2 => pg::bms_add_member(bs, b as i64)? as usize as u64,
                 3 => u64::from(
                     crate::plan::host::client::bitmap(bs.cast())
                         .overlaps(crate::plan::host::client::bitmap(u2p(b).cast())),
@@ -184,19 +184,19 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                         .subset(crate::plan::host::client::bitmap(u2p(b).cast())),
                 ),
                 5 => {
-                    pg_leaf::bms_free(bs)?;
+                    pg::bms_free(bs)?;
                     0
                 }
                 6 => crate::plan::host::client::bitmap(bs.cast()).count(),
-                7 => pg_leaf::bms_del_member(bs, b as i64)? as usize as u64,
-                8 => pg_leaf::bms_copy(bs)? as usize as u64,
-                9 => pg_leaf::bms_union(bs, u2p(b))? as usize as u64,
-                10 => pg_leaf::bms_intersect(bs, u2p(b))? as usize as u64,
-                11 => pg_leaf::bms_singleton(a as i64)? as usize as u64,
+                7 => pg::bms_del_member(bs, b as i64)? as usize as u64,
+                8 => pg::bms_copy(bs)? as usize as u64,
+                9 => pg::bms_union(bs, u2p(b))? as usize as u64,
+                10 => pg::bms_intersect(bs, u2p(b))? as usize as u64,
+                11 => pg::bms_singleton(a as i64)? as usize as u64,
                 12 => u64::from(bs.is_null()),
                 13 => crate::plan::host::client::bitmap(bs.cast()).membership(),
                 14 => crate::plan::host::client::bitmap(bs.cast()).next(-1) as u64,
-                15 => pg_leaf::bms_add_range(ptr::null_mut(), a as i64, b as i64)? as usize as u64,
+                15 => pg::bms_add_range(ptr::null_mut(), a as i64, b as i64)? as usize as u64,
                 _ => u64::from(
                     crate::plan::host::client::bitmap(bs.cast())
                         .equals(crate::plan::host::client::bitmap(u2p(b).cast())),
@@ -378,7 +378,7 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                         host_op!(ap, unnest_plan, u = [12, 32], p = [p, ctx])?;
                         ap.p[0]
                     } else {
-                        pg_leaf::planner_rte(p, b)?
+                        pg::planner_rte(p, b)?
                     } as u64;
                     [rte, 0, 0, 0]
                 }

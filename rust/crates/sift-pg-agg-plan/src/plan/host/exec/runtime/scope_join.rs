@@ -4,7 +4,7 @@ use super::*;
 use crate::plan::host::client::{SiftApArgs, list_ptr, read};
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let (sub, b) = (a.u[0], a.u[1]);
@@ -223,7 +223,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         5 => {
             let ops = u2p(in_u(1));
-            let src = pg_leaf::alloc_zero(struct_size(SZ_SIFTAGGSCANSRC))?;
+            let src = pg::alloc_zero(struct_size(SZ_SIFTAGGSCANSRC))?;
             let m = in_u(2);
             let nk = in_u(4) as i64;
             let nkeys = nk + i64::from(m != 0);

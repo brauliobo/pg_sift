@@ -6,13 +6,21 @@
 //!    with `reap_epoch` signaling and adaptive idle retirement (45s -> 1s -> 0s),
 //! 3. compact 512 KiB worker stacks with non-fault signals masked via host shim.
 
-pub(crate) use crate::crt::host::par_host::{
-    sift_par_host_aux_workers, sift_par_host_check_interrupts, sift_par_host_colz_fini,
-    sift_par_host_colz_init, sift_par_host_lease_clear, sift_par_host_lease_get,
-    sift_par_host_max_parallel_workers, sift_par_host_max_per_gather, sift_par_host_my_procno,
-    sift_par_host_parallel_scan_on, sift_par_host_register_exit, sift_par_host_should_cancel,
-    sift_par_host_sigmask_pop, sift_par_host_sigmask_push, sift_par_host_usable,
-};
+pub(crate) use crate::crt::host::par::sift_par_host_aux_workers;
+pub(crate) use crate::crt::host::par::sift_par_host_check_interrupts;
+pub(crate) use crate::crt::host::par::sift_par_host_colz_fini;
+pub(crate) use crate::crt::host::par::sift_par_host_colz_init;
+pub(crate) use crate::crt::host::par::sift_par_host_lease_clear;
+pub(crate) use crate::crt::host::par::sift_par_host_lease_get;
+pub(crate) use crate::crt::host::par::sift_par_host_max_parallel_workers;
+pub(crate) use crate::crt::host::par::sift_par_host_max_per_gather;
+pub(crate) use crate::crt::host::par::sift_par_host_my_procno;
+pub(crate) use crate::crt::host::par::sift_par_host_parallel_scan_on;
+pub(crate) use crate::crt::host::par::sift_par_host_register_exit;
+pub(crate) use crate::crt::host::par::sift_par_host_should_cancel;
+pub(crate) use crate::crt::host::par::sift_par_host_sigmask_pop;
+pub(crate) use crate::crt::host::par::sift_par_host_sigmask_push;
+pub(crate) use crate::crt::host::par::sift_par_host_usable;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering, fence};

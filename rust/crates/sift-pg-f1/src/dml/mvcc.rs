@@ -24,7 +24,7 @@ const SNAPSHOT_NON_VACUUMABLE: i32 = 6;
 
 const DIRTY_XID_ABORTED: i32 = 3;
 const DIRTY_XID_RUNNING: i32 = 5;
-use crate::table::pg_leaf::SIFT_XSTAT_SELF;
+use crate::table::leaf::SIFT_XSTAT_SELF;
 
 pub use crate::abi::sift_types::CSiftColVerSum;
 

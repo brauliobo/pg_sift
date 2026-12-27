@@ -282,5 +282,5 @@ pub(crate) fn sift_cut_say_relocated(rel: *mut sift_abi::HostRel, elevel: i32, b
 }
 
 pub(crate) fn sift_store_space_exclusive(rel: *mut sift_abi::HostRel, on: bool) {
-    unsafe { crate::store::store_ops::sift_store_space_exclusive(rel, on) };
+    unsafe { crate::store::ops::sift_store_space_exclusive(rel, on) };
 }

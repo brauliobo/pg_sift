@@ -27,11 +27,13 @@ use crate::f2::manifest::col_delta_types::{
     SIFT_CELL_STR, col_kind, hdr_tid,
 };
 
-use super::col_delta_core::{CSiftColDeltaPageData, cd_part_bit, sift_col_delta_decode_col};
 use super::{
     internal_err, page_get_used, page_opaque_gen, sift_r3_current_mcxt, sift_r3_pfree,
     sift_tid_block_bit, try_alloc, try_realloc,
 };
+use crate::manifest::col_delta::CSiftColDeltaPageData;
+use crate::manifest::col_delta::cd_part_bit;
+use crate::manifest::col_delta::sift_col_delta_decode_col;
 
 pub(crate) use sift_pg_table::types::SIFT_COL_DELTA_MAP_LAYERS;
 const COLLECT_STR_CHUNK: usize = 65_536;
@@ -65,13 +67,19 @@ pub struct COverlayCells {
 
 pub(super) static PM_ROOT: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 
-pub(super) use super::fm_leaf::{
-    sift_r3_cache_create_context_in_try, sift_r3_cache_create_context_try,
-    sift_r3_cache_delete_context, sift_r3_cd_for_gen_try, sift_r3_cd_keep_try,
-    sift_r3_cd_observer_notify_try, sift_r3_cd_ops_visible_try, sift_r3_lru_hold,
-    sift_r3_lru_release, sift_r3_mem_release_os, sift_r3_phase_visit_pm_ref,
-    sift_r3_phase_visit_pm_unref, sift_r3_register_pm_hold_try,
-};
+pub(super) use crate::manifest::fm::sift_r3_cache_create_context_in_try;
+pub(super) use crate::manifest::fm::sift_r3_cache_create_context_try;
+pub(super) use crate::manifest::fm::sift_r3_cache_delete_context;
+pub(super) use crate::manifest::fm::sift_r3_cd_for_gen_try;
+pub(super) use crate::manifest::fm::sift_r3_cd_keep_try;
+pub(super) use crate::manifest::fm::sift_r3_cd_observer_notify_try;
+pub(super) use crate::manifest::fm::sift_r3_cd_ops_visible_try;
+pub(super) use crate::manifest::fm::sift_r3_lru_hold;
+pub(super) use crate::manifest::fm::sift_r3_lru_release;
+pub(super) use crate::manifest::fm::sift_r3_mem_release_os;
+pub(super) use crate::manifest::fm::sift_r3_phase_visit_pm_ref;
+pub(super) use crate::manifest::fm::sift_r3_phase_visit_pm_unref;
+pub(super) use crate::manifest::fm::sift_r3_register_pm_hold_try;
 
 #[inline]
 pub(super) fn cell_cmp(

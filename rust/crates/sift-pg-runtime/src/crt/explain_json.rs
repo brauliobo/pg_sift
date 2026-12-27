@@ -1,11 +1,13 @@
 //! Thin C-ABI shim for `src/core/explain.c` formatting helpers (`sift_maint::explain`).
 
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
-pub(crate) use crate::crt::host::misc_host::{
-    sift_r3_host_explain_append, sift_r3_host_explain_init_buf, sift_r3_host_explain_is_text,
-    sift_r3_host_explain_is_verbose, sift_r3_host_explain_prop_float,
-    sift_r3_host_explain_prop_int, sift_r3_host_explain_prop_text,
-};
+pub(crate) use crate::crt::host::misc::sift_r3_host_explain_append;
+pub(crate) use crate::crt::host::misc::sift_r3_host_explain_init_buf;
+pub(crate) use crate::crt::host::misc::sift_r3_host_explain_is_text;
+pub(crate) use crate::crt::host::misc::sift_r3_host_explain_is_verbose;
+pub(crate) use crate::crt::host::misc::sift_r3_host_explain_prop_float;
+pub(crate) use crate::crt::host::misc::sift_r3_host_explain_prop_int;
+pub(crate) use crate::crt::host::misc::sift_r3_host_explain_prop_text;
 use core::ffi::{c_char, c_void};
 
 use sift_maint::explain::{

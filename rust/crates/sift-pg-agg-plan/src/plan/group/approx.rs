@@ -3,10 +3,10 @@
 
 use core::ffi::c_int;
 
-use sift_agg_vexpr::approx_ops::{
-    approx_i64_uses_i32_hash, approx_sketch_eligible, approx_vec_eligible,
-    classify_approx_hash_kind,
-};
+use sift_agg_vexpr::approx::approx_i64_uses_i32_hash;
+use sift_agg_vexpr::approx::approx_sketch_eligible;
+use sift_agg_vexpr::approx::approx_vec_eligible;
+use sift_agg_vexpr::approx::classify_approx_hash_kind;
 
 /// Classifies `approx_hash_kind` for `src/agg/approx.c`.
 pub fn sift_rs_approx_hash_kind(typid: u32, coll_det_or_invalid: bool) -> c_int {

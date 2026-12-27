@@ -4,7 +4,7 @@ use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::plan::host::inlines::{host_op, read_fields};
 use crate::plan::host::inspect;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
@@ -12,31 +12,31 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
     let pb = u2p(b);
     match c {
         0 => {
-            let ap = pg_leaf::expression_info(pa)?;
+            let ap = pg::expression_info(pa)?;
             out[1] = ap.typmod as u64;
             out[2] = ap.collation;
             Ok(ap.ty)
         }
-        1 => Ok(pg_leaf::ast_equal(pa, pb)?),
-        2 => Ok(pg_leaf::ast_copy(pa)? as usize as u64),
+        1 => Ok(pg::ast_equal(pa, pb)?),
+        2 => Ok(pg::ast_copy(pa)? as usize as u64),
         3 => {
             if a == 0 {
                 Ok(0)
             } else if node_tags(pa, false).1 == 20 {
                 Ok(a)
             } else {
-                Ok(pg_leaf::ast_ands_implicit(pa)? as usize as u64)
+                Ok(pg::ast_ands_implicit(pa)? as usize as u64)
             }
         }
-        4 => Ok(pg_leaf::ast_ands_explicit(pa)? as usize as u64),
-        5 => Ok(pg_leaf::ast_varnos(pb, pa)? as usize as u64),
-        6 => Ok(pg_leaf::ast_has_vars(pa)?),
-        7 => Ok(pg_leaf::ast_volatile(pa)?),
-        8 => Ok(pg_leaf::ast_subplans(pa)?),
-        9 => Ok(pg_leaf::ast_vars_at_level(pa, 1)?),
-        10 => Ok(pg_leaf::ast_returns_set(pa)?),
-        11 => Ok(pg_leaf::ast_is_and(pa)),
-        12 => Ok(pg_leaf::ast_is_or(pa)),
+        4 => Ok(pg::ast_ands_explicit(pa)? as usize as u64),
+        5 => Ok(pg::ast_varnos(pb, pa)? as usize as u64),
+        6 => Ok(pg::ast_has_vars(pa)?),
+        7 => Ok(pg::ast_volatile(pa)?),
+        8 => Ok(pg::ast_subplans(pa)?),
+        9 => Ok(pg::ast_vars_at_level(pa, 1)?),
+        10 => Ok(pg::ast_returns_set(pa)?),
+        11 => Ok(pg::ast_is_and(pa)),
+        12 => Ok(pg::ast_is_or(pa)),
         15 => {
             if a != 0 {
                 host_op!(ap, cte_predicate, u = [28], p = [pa, pb])?;
@@ -66,7 +66,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             Ok(ap.u[0])
         }
         19 | 20 | 36 => {
-            let ap = pg_leaf::operator_info(a)?;
+            let ap = pg::operator_info(a)?;
             Ok(if c == 19 {
                 ap.function
             } else if c == 20 {
@@ -76,21 +76,21 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             })
         }
         21 => match b {
-            0 => pg_leaf::type_element(a as u32),
-            1 => pg_leaf::type_is_array(a as u32),
-            _ => pg_leaf::type_array(a as u32),
+            0 => pg::type_element(a as u32),
+            1 => pg::type_is_array(a as u32),
+            _ => pg::type_array(a as u32),
         },
-        22 => Ok(pg_leaf::type_collatable(a as u32)? | (pg_leaf::type_byval(a as u32)? << 1)),
+        22 => Ok(pg::type_collatable(a as u32)? | (pg::type_byval(a as u32)? << 1)),
         23 => {
-            let ap = pg_leaf::operator_strategy(a, b)?;
+            let ap = pg::operator_strategy(a, b)?;
             Ok(ap)
         }
         24 => {
-            let ap = pg_leaf::btree_family(a as u32)?;
+            let ap = pg::btree_family(a as u32)?;
             Ok(ap)
         }
         25 => {
-            let ap = pg_leaf::family_proc(a, b, b, 1)?;
+            let ap = pg::family_proc(a, b, b, 1)?;
             Ok(ap)
         }
         26 => {
@@ -102,26 +102,26 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             Ok(ap.u[0])
         }
         28 => {
-            let ap = pg_leaf::function_info(a)?;
+            let ap = pg::function_info(a)?;
             Ok(ap.volatility & 0xFF)
         }
         29 => {
-            let ap = pg_leaf::deterministic(a as u32)?;
+            let ap = pg::deterministic(a as u32)?;
             Ok(ap)
         }
         30 => {
-            let ca = pg_leaf::ast_agg(pa)?;
+            let ca = pg::ast_agg(pa)?;
             if ca != 0 {
                 Ok(1)
             } else {
-                Ok(pg_leaf::ast_window(pa)?)
+                Ok(pg::ast_window(pa)?)
             }
         }
         34 => {
-            pg_leaf::ast_check_stack()?;
+            pg::ast_check_stack()?;
             Ok(0)
         }
-        35 => Ok(pg_leaf::ast_mutable(pa)?),
+        35 => Ok(pg::ast_mutable(pa)?),
         38 => {
             host_op!(ap, unnest_plan, u = [10], i = [12], p = [pa])?;
             Ok(ap.u[0])
@@ -136,22 +136,22 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             Ok(ap.u[0])
         }
         47 => {
-            let ap = pg_leaf::parallel_safe(pa, pb)?;
+            let ap = pg::parallel_safe(pa, pb)?;
             Ok(ap)
         }
         48 => {
-            let ap = pg_leaf::pathkeys_contained(pa, pb)?;
+            let ap = pg::pathkeys_contained(pa, pb)?;
             Ok(ap)
         }
         49 => Ok(inspect::descending(pa)),
-        51 => Ok(pg_leaf::ast_strip_coercions(pa)? as usize as u64),
+        51 => Ok(pg::ast_strip_coercions(pa)? as usize as u64),
         52 => Ok(ap_host::pull_vars(pa, PVC_RECURSE_PLACEHOLDERS)? as usize as u64),
-        53 => Ok(pg_leaf::ast_jointree_relids(pa, 0, 0)? as usize as u64),
-        56 => Ok(pg_leaf::ast_implied(pa, pb, 0)?),
-        57 => Ok(pg_leaf::ast_refuted(pa, pb, 0)?),
-        58 => Ok(pg_leaf::ast_eval_const(pa, ptr::null_mut())? as usize as u64),
+        53 => Ok(pg::ast_jointree_relids(pa, 0, 0)? as usize as u64),
+        56 => Ok(pg::ast_implied(pa, pb, 0)?),
+        57 => Ok(pg::ast_refuted(pa, pb, 0)?),
+        58 => Ok(pg::ast_eval_const(pa, ptr::null_mut())? as usize as u64),
         59 => {
-            pg_leaf::ast_fix_ops(pa)?;
+            pg::ast_fix_ops(pa)?;
             Ok(0)
         }
         60 => {
@@ -163,7 +163,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             Ok(ap.u[0])
         }
         62 => {
-            let ap = pg_leaf::type_len(a as u32)?;
+            let ap = pg::type_len(a as u32)?;
             Ok(ap as u64)
         }
         _ => {

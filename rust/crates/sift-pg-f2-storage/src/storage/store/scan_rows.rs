@@ -3,11 +3,18 @@ use core::mem::size_of;
 use core::ptr;
 use std::time::Instant;
 
-use sift_f2_part::store_rows::{
-    PendingDeletes, PointRows, RowAnswer, RowEval, RowPred, RowShape, all_rows,
-    drop_pending_deletes, eval_undecided, point_candidates,
-};
-use sift_f2_part::store_scan::{order_granules_by_bound, pred_ops_likely_selective};
+use sift_f2_part::store::rows::PendingDeletes;
+use sift_f2_part::store::rows::PointRows;
+use sift_f2_part::store::rows::RowAnswer;
+use sift_f2_part::store::rows::RowEval;
+use sift_f2_part::store::rows::RowPred;
+use sift_f2_part::store::rows::RowShape;
+use sift_f2_part::store::rows::all_rows;
+use sift_f2_part::store::rows::drop_pending_deletes;
+use sift_f2_part::store::rows::eval_undecided;
+use sift_f2_part::store::rows::point_candidates;
+use sift_f2_part::store::scan::order_granules_by_bound;
+use sift_f2_part::store::scan::pred_ops_likely_selective;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::{
@@ -16,8 +23,6 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::meta::lazy::sift_lf_count;
 
-use super::pg_ops::pg_snap_is_mvcc;
-use super::pg_ops::{pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys};
 use super::scan_filter::{
     StoreGranFilter, dyn_prune_granule_impl, store_granule_prune_impl, store_partition_dirty_impl,
     store_partition_in_window_impl,
@@ -33,6 +38,11 @@ use super::types::{
     SIFT_TID_INDEX_ENTRY_BYTES, SIFT_TIDPROBE_NO, pg_alloc, pg_alloc0, run_store, scan_mask_empty,
     scan_mask_intersect,
 };
+use crate::storage::store::pg::pg_gbuf_ensure_chunks;
+use crate::storage::store::pg::pg_gbuf_tids;
+use crate::storage::store::pg::pg_pin_tidx;
+use crate::storage::store::pg::pg_pin_zones_for_phys;
+use crate::storage::store::pg::pg_snap_is_mvcc;
 
 use super::op_dispatch::{
     pdel_has as sift_pdel_idx_has, pred_nleaves as sift_f2_pred_nleaves,
@@ -52,7 +62,7 @@ pub(crate) fn store_filter_chunks(
         t0: Instant::now(),
     };
     unsafe { (*(*p).s).lf.ctx = (&raw mut gf).cast() };
-    let op_count = super::filter_pg::active_filters(
+    let op_count = crate::storage::store::filter::active_filters(
         unsafe { (&raw mut (*(*p).s).lf).cast() },
         active.cast(),
         u64::from(g),
@@ -74,7 +84,7 @@ struct StoreRowHost {
 
 impl PointRows for StoreRowHost {
     fn point_rows(&mut self) -> Result<Option<usize>, SiftError> {
-        let op_count = super::filter_pg::candidate_rows(
+        let op_count = crate::storage::store::filter::candidate_rows(
             unsafe { (&raw mut (*(*self.p).r).cands).cast() },
             self.point.as_mut_ptr().cast(),
             u64::from(unsafe { (*(*(*self.p).r).gb).granule_id }),
@@ -91,7 +101,7 @@ impl PointRows for StoreRowHost {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &mut *(*self.p).r) };
         let chunk = unsafe { (*r.cands.pred).col + 1 };
         let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &[chunk])?;
-        let vf_verified = super::filter_pg::verify_rows(
+        let vf_verified = crate::storage::store::filter::verify_rows(
             (&raw mut r.cands).cast(),
             unsafe { (&raw const (*r.gb).view).cast_mut().cast() },
             self.point.as_mut_ptr().cast(),
@@ -140,7 +150,7 @@ impl RowEval for StoreRowHost {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
         let pr = unsafe { o.preds.add(pred) };
         let col = unsafe { (*pr).col as usize };
-        let op_refused = super::filter_pg::refuse_int(
+        let op_refused = crate::storage::store::filter::refuse_int(
             unsafe { (*(*s.store).schema).cols.add(col).cast() },
             pr.cast_mut().cast(),
             unsafe { r.views.add(col).cast() },
@@ -167,7 +177,7 @@ impl RowEval for StoreRowHost {
         while bits != 0 {
             let bit = bits.trailing_zeros();
             bits &= bits - 1;
-            let op_verdict = super::filter_pg::pred_row(
+            let op_verdict = crate::storage::store::filter::pred_row(
                 cdef,
                 pr.cast_mut().cast(),
                 pset,
@@ -311,7 +321,7 @@ pub(crate) fn store_eval_undecided(
     };
     let ok = eval_undecided(&mut host, shape, &preds, &mut r.live, &mut r.maybe)?;
     if !ok {
-        super::filter_pg::undecidable_qual()?;
+        crate::storage::store::filter::undecidable_qual()?;
     }
     Ok(())
 }

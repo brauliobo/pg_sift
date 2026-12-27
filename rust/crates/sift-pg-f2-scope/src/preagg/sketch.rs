@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::kll::{SiftKll, sift_kll_free, sift_kll_merge};
 use crate::kll_wire::sift_kll_decode;
 use sift_pg_core::sys::hll::SiftHll;

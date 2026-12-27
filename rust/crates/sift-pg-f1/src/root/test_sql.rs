@@ -2,8 +2,8 @@
 //! (replaces loops in `src/col/f1/test/{core,scope,tomblog}.c`).
 
 use crate::common::host_out;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -22,7 +22,8 @@ use crate::root::verify_orch::SiftDirPartC;
 use crate::scan::cseg_unit_of_block;
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
-use crate::seg::gorder_core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
+use crate::seg::gorder::core_exports::sift_rs_cseg_gorder;
+use crate::seg::gorder::core_exports::sift_rs_cseg_gorder_chunk;
 use crate::seg::verify::sift_cseg_mirror_range;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::dict::SiftColValueC;

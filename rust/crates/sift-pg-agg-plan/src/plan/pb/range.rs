@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 use core::slice;
@@ -375,7 +375,7 @@ fn const_range_qual(
                 }
                 col = ac;
                 col_att = att;
-                all = pg_leaf::concat(all, ar)?;
+                all = pg::concat(all, ar)?;
             }
             if !col.is_null() {
                 return Ok(Some((col, all)));

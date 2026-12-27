@@ -16,15 +16,41 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_EQ_OPR,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, group_exprs_ptr, ungroup_expr_impl};
-use crate::plan::bridge::pg_ops::{
-    bms_free, bms_is_member, copy_object, cstr_eq, expr_kids, expr_replace_kids,
-    expr_type_mod_coll, lappend, lappend_int, list_concat, list_copy, list_copy_head, list_free,
-    list_len, list_make1, list_make1_oid, list_member, list_nth, list_nth_oid, list_to_vec,
-    make_ands_explicit, make_ands_implicit, make_arg_list, make_null_const, make_tlist_entry,
-    pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add, vec_to_list,
-};
-use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_free;
+use crate::plan::bridge::pg::bms_is_member;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::cstr_eq;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_replace_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lappend_int;
+use crate::plan::bridge::pg::list_concat;
+use crate::plan::bridge::pg::list_copy;
+use crate::plan::bridge::pg::list_copy_head;
+use crate::plan::bridge::pg::list_free;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make1_oid;
+use crate::plan::bridge::pg::list_member;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_nth_oid;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_ands_explicit;
+use crate::plan::bridge::pg::make_ands_implicit;
+use crate::plan::bridge::pg::make_arg_list;
+use crate::plan::bridge::pg::make_null_const;
+use crate::plan::bridge::pg::make_tlist_entry;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::pstrdup_bytes;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pg::vec_to_list;
+use crate::plan::bridge::pt::PlanRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::cte::exports::sift_cte_cols_read;
 use crate::plan::host::rewrite::node_get;
@@ -251,7 +277,7 @@ fn lp_ext_dispatch(
         }
         302 => out[0] = node_get(2, rt_fetch(b as u32, node_get(1, a, 0)[1])?, 4)[0] & 0xFFFF_FFFF,
         303 => {
-            let inputs = crate::plan::host::pg_leaf::make_or_copy(1, b as *mut _)? as u64;
+            let inputs = crate::plan::host::pg::make_or_copy(1, b as *mut _)? as u64;
             node_set(1, inputs, 2, 0, 0);
             let mut all = false;
             let read = invoke::call!(
@@ -432,8 +458,7 @@ fn lp_ext_dispatch(
         }
         312 => match c {
             2 => {
-                let ag =
-                    crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
+                let ag = crate::plan::host::pg::make_or_copy(20, core::ptr::null_mut())? as u64;
                 let (et, _, ec) = expr_type_mod_coll(a)?;
                 node_set(18, ag, 3, in_u64[0], in_u64[1]);
                 node_set(18, ag, 5, u64::from(ec), u64::from(ec));
@@ -446,7 +471,7 @@ fn lp_ext_dispatch(
             }
             3 => out[0] = lp_mut(copy_object(a)?, b as u32, 1, &[], &[], 0)?,
             4 => {
-                out[0] = crate::plan::bridge::pg_ops::make_named_binop(
+                out[0] = crate::plan::bridge::pg::make_named_binop(
                     true, b"/\0", NUMERICOID, NUMERICOID, NUMERICOID, a, b,
                 )?;
             }
@@ -594,7 +619,7 @@ fn lp_ext_dispatch(
                         1,
                         a,
                         9,
-                        crate::plan::host::pg_leaf::delete_ptr(
+                        crate::plan::host::pg::delete_ptr(
                             node_get(1, a, 3)[0] as *mut _,
                             cte as *mut _,
                         )? as u64,
@@ -620,8 +645,7 @@ fn lp_ext_dispatch(
                 );
                 node_set(15, jrte, 9, 0, 1);
                 let jq = make_ands_implicit(node_get(23, join, 0)[3])?;
-                let rem =
-                    crate::plan::host::pg_leaf::difference(jq as *mut _, pushed as *mut _)? as u64;
+                let rem = crate::plan::host::pg::difference(jq as *mut _, pushed as *mut _)? as u64;
                 node_set(21, join, 2, make_ands_explicit(rem)?, 0);
             }
         },

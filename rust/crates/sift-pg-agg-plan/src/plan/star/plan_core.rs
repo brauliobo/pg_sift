@@ -3,12 +3,19 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_cost::star_dim_cost::STAR_MAX_KEYS;
-use sift_cost::star_plan::{
-    star_add_costs, star_add_key_slot, star_allow_row_tests, star_classify_clause_key,
-    star_dim_fits, star_dim_of, star_empty_none_mask_bits, star_join_step, star_joined_col_plan,
-    star_path_dominates, star_resolve_column, star_sort_facts,
-};
+use sift_cost::star::dim_cost::STAR_MAX_KEYS;
+use sift_cost::star::plan::star_add_costs;
+use sift_cost::star::plan::star_add_key_slot;
+use sift_cost::star::plan::star_allow_row_tests;
+use sift_cost::star::plan::star_classify_clause_key;
+use sift_cost::star::plan::star_dim_fits;
+use sift_cost::star::plan::star_dim_of;
+use sift_cost::star::plan::star_empty_none_mask_bits;
+use sift_cost::star::plan::star_join_step;
+use sift_cost::star::plan::star_joined_col_plan;
+use sift_cost::star::plan::star_path_dominates;
+use sift_cost::star::plan::star_resolve_column;
+use sift_cost::star::plan::star_sort_facts;
 use sift_host::SiftError;
 
 use crate::hooks::pg_op;

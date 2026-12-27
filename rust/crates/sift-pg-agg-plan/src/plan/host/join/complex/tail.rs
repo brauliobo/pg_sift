@@ -4,7 +4,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::inlines::{host_op, new_node, read_fields};
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
@@ -15,7 +15,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
                 1 => u2p(list_ptr(u2p(a).cast(), (b as i64) - 1)),
                 2 => u2p(a),
                 _ => {
-                    let ap = pg_leaf::planner_rte(u2p(a), b)?;
+                    let ap = pg::planner_rte(u2p(a), b)?;
                     ap
                 }
             };
@@ -47,7 +47,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
             let glob = u2p(fd_get(u2p(a), FD_PLANNERINFO_GLOB));
             if b != 0 && !glob.is_null() {
                 let cur = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
-                let nw = pg_leaf::append_oid(cur, b)?;
+                let nw = pg::append_oid(cur, b)?;
                 fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(nw));
             }
             if !glob.is_null() {
@@ -126,7 +126,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
                 if idx == 0 {
                     first_ri = ri;
                 }
-                rinfos = pg_leaf::append(rinfos, u2p(ri))?;
+                rinfos = pg::append(rinfos, u2p(ri))?;
             }
             out = [p2u(rinfos), ix, first_ri, 0];
         }
@@ -148,15 +148,15 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
     let mut out = [0u64; 4];
     match c {
         0 => {
-            let ap = pg_leaf::qual_cost(u2p(b), u2p(a), i64::from(g(0) == 0))?;
+            let ap = pg::qual_cost(u2p(b), u2p(a), i64::from(g(0) == 0))?;
             out = [ap.startup.to_bits(), ap.per_tuple.to_bits(), 0, 0];
         }
         1 => {
-            let ap = pg_leaf::pathkeys_prefix(u2p(a), u2p(b))?;
+            let ap = pg::pathkeys_prefix(u2p(a), u2p(b))?;
             out = [ap.contained, ap.prefix as u64, 0, 0];
         }
         2 => {
-            let ap = pg_leaf::page_costs(a)?;
+            let ap = pg::page_costs(a)?;
             out[0] = ap.random.to_bits();
         }
         3 => {
@@ -168,7 +168,7 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
             );
             let w = read::target_width(ptg);
             let g0 = crate::plan::host::snapshot::planner_settings();
-            let ap = pg_leaf::sort_cost(
+            let ap = pg::sort_cost(
                 u2p(a),
                 f64::from_bits(tc),
                 f64::from_bits(rw),
@@ -180,14 +180,14 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
             out[0] = ap.total.to_bits();
         }
         4 => {
-            pg_leaf::left_join_paths(u2p(a), u2p(b), u2p(g(0)), u2p(g(1)), u2p(g(2)))?;
+            pg::left_join_paths(u2p(a), u2p(b), u2p(g(0)), u2p(g(1)), u2p(g(2)))?;
         }
         5 => {
             let m = join_cb(17 + b)?;
             let cp = if b == 0 {
-                let cp = pg_leaf::make_or_copy(21, core::ptr::null_mut())?;
+                let cp = pg::make_or_copy(21, core::ptr::null_mut())?;
                 let g6 = crate::plan::host::snapshot::immutable_tags();
-                let ca = pg_leaf::clamp_rows(f64::from_bits(g(2)))?;
+                let ca = pg::clamp_rows(f64::from_bits(g(2)))?;
                 let rt = read::relopt_reltarget(a);
                 fd_set_batch(
                     cp,
@@ -218,7 +218,7 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
                 );
                 cp
             } else {
-                pg_leaf::custom_path(
+                pg::custom_path(
                     u2p(a),
                     core::ptr::null_mut(),
                     u2p(g(3)),
@@ -230,7 +230,7 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
                 )?
             };
             if inp.len() >= 6 && (g(5) as i64) >= 0 {
-                pg_leaf::set_disabled(cp, g(5) as i64)?;
+                pg::set_disabled(cp, g(5) as i64)?;
             }
             let mut fa = SiftApArgs::default();
             fa.u[0] = 6;
@@ -263,7 +263,7 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
             out[0] = p2u(cs);
         }
         _ => {
-            pg_leaf::materialize_paths(
+            pg::materialize_paths(
                 u2p(a),
                 u2p(b),
                 u2p(g(0)),
@@ -282,27 +282,27 @@ pub fn execute(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftErro
     let mut out = [0u64; 4];
     match c {
         0 => {
-            let ap = pg_leaf::proc_node(u2p(a))?;
+            let ap = pg::proc_node(u2p(a))?;
             out = [p2u(ap.slot), ap.is_null, 0, 0];
         }
         1 => {
-            let ap = pg_leaf::eval_expr(u2p(a), u2p(b))?;
+            let ap = pg::eval_expr(u2p(a), u2p(b))?;
             out = [ap.value, ap.is_null, 0, 0];
         }
         2 => {
-            let ap = pg_leaf::slot_attr(u2p(a), b as i64)?;
+            let ap = pg::slot_attr(u2p(a), b as i64)?;
             out = [ap.value, ap.is_null, 0, 0];
         }
         3 => {
-            let ap = pg_leaf::slot_info(u2p(a), i64::from(b != 0))?;
+            let ap = pg::slot_info(u2p(a), i64::from(b != 0))?;
             out = [p2u(ap.values), p2u(ap.nulls), p2u(ap.desc), ap.natts];
         }
         4 => {
-            let ap = pg_leaf::minimal_tuple(u2p(a))?;
+            let ap = pg::minimal_tuple(u2p(a))?;
             out = [p2u(ap.tuple), ap.len, 0, 0];
         }
         5 => {
-            let ap = pg_leaf::packed_bytes(a)?;
+            let ap = pg::packed_bytes(a)?;
             out = [p2u(ap.data), ap.len, 0, 0];
         }
         6 => {
@@ -329,7 +329,7 @@ pub fn execute(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftErro
             } else {
                 12
             })?;
-            pg_leaf::on_reset(u2p(a), cb, u2p(b))?;
+            pg::on_reset(u2p(a), cb, u2p(b))?;
         }
     };
     Ok(out)

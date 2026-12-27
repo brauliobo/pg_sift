@@ -14,9 +14,9 @@ pub(crate) mod prelude {
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC};
-    pub(crate) use sift_maint::tomb_ops::SIFT_TOMB_CAP;
+    pub(crate) use sift_maint::tomb::SIFT_TOMB_CAP;
 
-    pub(crate) use crate::c_host::{sift_host_alloc, sift_host_free};
+    pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
     pub(crate) use crate::consts::SIFT_PAGE_DATA_OFFSET;
     pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
     pub(crate) use crate::host::{
@@ -38,10 +38,12 @@ pub(crate) mod prelude {
         read_next_xid, rel_name_string, rel_nblocks, unlock_page, visit_phase, xlog_finish,
         xlog_register, xlog_start,
     };
+    pub(crate) use crate::store::ops::CSiftDirChange;
+    pub(crate) use crate::store::ops::CSiftDirSnapshot;
+    pub(crate) use crate::store::ops::dir_reload_rs;
+    pub(crate) use crate::store::ops::dir_update_rs;
+    pub(crate) use crate::store::ops::meta_update_rs;
     pub(crate) use crate::store::store::sift_rs_f1_store_new_gen;
-    pub(crate) use crate::store::store_ops::{
-        CSiftDirChange, CSiftDirSnapshot, dir_reload_rs, dir_update_rs, meta_update_rs,
-    };
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::tomb::abi::{
         CHotLink, CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur,

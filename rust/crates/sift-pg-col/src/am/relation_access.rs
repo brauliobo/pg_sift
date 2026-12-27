@@ -1,6 +1,6 @@
 //! Host bridge for col admin, AM router, locks, and connections.
 //!
-//! `src/host_pg/col_misc_pg_access.c` and shared primitives in `col_pg_prim.c`.
+//! `host_pg/col_misc_pg_access.c` and shared primitives in `col_pg_prim.c`.
 
 use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};

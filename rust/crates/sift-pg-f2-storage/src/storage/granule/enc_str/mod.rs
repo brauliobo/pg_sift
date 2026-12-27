@@ -131,7 +131,7 @@ pub(crate) fn dict_codes(
             }
             let (pi, li) = (*p.add(i), *len.add(i));
             let si = slice_of(pi, li);
-            let h = crate::c_host::sift_host_hash_bytes(pi.cast::<u8>(), li as usize) as usize;
+            let h = crate::c::sift_host_hash_bytes(pi.cast::<u8>(), li as usize) as usize;
             let mut at = h & (cap - 1);
             while slot[at] >= 0 {
                 let f = first[slot[at] as usize] as usize;

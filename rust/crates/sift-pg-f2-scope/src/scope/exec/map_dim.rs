@@ -33,7 +33,7 @@ use crate::shared::SiftScopeShapeC;
 
 use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 
-pub(crate) use crate::f2::scope::exec::run::execution_host::*;
+pub(crate) use crate::f2::scope::exec::run::execution::*;
 
 struct MapDimBucket {
     grp_idx: i32,
@@ -249,7 +249,7 @@ pub(super) fn for_each_ent_month_cube(
                 ret_st = st;
                 break;
             }
-            crate::f2::scope::exec::run::pg_leaf::pg_mcxt_reset(scratch_cx);
+            crate::f2::scope::exec::run::pg::pg_mcxt_reset(scratch_cx);
             let mut ec = SiftScopeCubeAccC::default();
             let st = pg_scope_read_ent_cube_impl(
                 sc,
@@ -271,7 +271,7 @@ pub(super) fn for_each_ent_month_cube(
             {
                 ret_st = st;
             }
-            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut ec);
+            crate::f2::scope::exec::run::pg::scube_free(&mut ec);
             if ret_st != SiftStatus::Ok {
                 break;
             }

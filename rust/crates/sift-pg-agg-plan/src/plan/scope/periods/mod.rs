@@ -16,22 +16,36 @@ use core::mem::MaybeUninit;
 use core::ptr;
 
 use sift_host::SiftError;
-use sift_scope_plan::window_core::{
-    classify_month_group, classify_period_interval_op, eval_range_bounds, normalize_interval,
-    parse_time_grain, shift_ts_safe, time_type_ok, unwrap_date_cast_bound, unwrap_date_trunc_bound,
-};
-use sift_vec::scope_plan_ops::cover_engine::{
-    run_compile_member_cover, run_cover_semi, run_match_mat_cte, run_nested_arm, run_outer_join,
-    run_topk_in_reach, semi_ok_check,
-};
-use sift_vec::scope_plan_ops::periods_engine::{
-    is_period_values_label, run_compile_periods, run_period_case_label, run_period_col,
-    run_period_rel_rows, run_period_same_labels, run_periods_begin, run_try_periods,
-};
-use sift_vec::scope_plan_ops::periods_math::{
-    SpanNorm, TimeBound, TimeSpan, norm_span, period_label_type_ok,
-};
-use sift_vec::scope_plan_ops::rewrite_keyrels_host::run_try_key_rels;
+use sift_scope_plan::window::classify_month_group;
+use sift_scope_plan::window::classify_period_interval_op;
+use sift_scope_plan::window::eval_range_bounds;
+use sift_scope_plan::window::normalize_interval;
+use sift_scope_plan::window::parse_time_grain;
+use sift_scope_plan::window::shift_ts_safe;
+use sift_scope_plan::window::time_type_ok;
+use sift_scope_plan::window::unwrap_date_cast_bound;
+use sift_scope_plan::window::unwrap_date_trunc_bound;
+use sift_vec::scope_plan::cover_engine::run_compile_member_cover;
+use sift_vec::scope_plan::cover_engine::run_cover_semi;
+use sift_vec::scope_plan::cover_engine::run_match_mat_cte;
+use sift_vec::scope_plan::cover_engine::run_nested_arm;
+use sift_vec::scope_plan::cover_engine::run_outer_join;
+use sift_vec::scope_plan::cover_engine::run_topk_in_reach;
+use sift_vec::scope_plan::cover_engine::semi_ok_check;
+use sift_vec::scope_plan::periods_engine::is_period_values_label;
+use sift_vec::scope_plan::periods_engine::run_compile_periods;
+use sift_vec::scope_plan::periods_engine::run_period_case_label;
+use sift_vec::scope_plan::periods_engine::run_period_col;
+use sift_vec::scope_plan::periods_engine::run_period_rel_rows;
+use sift_vec::scope_plan::periods_engine::run_period_same_labels;
+use sift_vec::scope_plan::periods_engine::run_periods_begin;
+use sift_vec::scope_plan::periods_engine::run_try_periods;
+use sift_vec::scope_plan::periods_math::SpanNorm;
+use sift_vec::scope_plan::periods_math::TimeBound;
+use sift_vec::scope_plan::periods_math::TimeSpan;
+use sift_vec::scope_plan::periods_math::norm_span;
+use sift_vec::scope_plan::periods_math::period_label_type_ok;
+use sift_vec::scope_plan::rewrite_keyrels::run_try_key_rels;
 
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeSemi};
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
@@ -656,19 +670,18 @@ pub fn try_key_rels(
                         if unsafe { sift_agg_scope_compile_summary_rel(&mut p, extra, out_rel) } {
                             let keys_listed = p.spec.key_given && p.spec.key_array;
                             p.spec.key_rel = true;
-                            let ok =
-                                sift_vec::scope_plan_ops::rewrite_keyrels_host::side_keys_scope_ok(
-                                    pairs_attno(&p, u2p(pcol))? == p.leg.key,
-                                    rv1[0] as u32,
-                                    p.spec.key_type,
-                                    p.semi,
-                                    p.once,
-                                    p.spec.by_month,
-                                    p.spec.by_key,
-                                    p.spec.nkey_rel_groups,
-                                    keys_listed,
-                                    key_count_ok(&p, 1)?,
-                                );
+                            let ok = sift_vec::scope_plan::rewrite_keyrels::side_keys_scope_ok(
+                                pairs_attno(&p, u2p(pcol))? == p.leg.key,
+                                rv1[0] as u32,
+                                p.spec.key_type,
+                                p.semi,
+                                p.once,
+                                p.spec.by_month,
+                                p.spec.by_key,
+                                p.spec.nkey_rel_groups,
+                                keys_listed,
+                                key_count_ok(&p, 1)?,
+                            );
                             if ok {
                                 add_path_parts(list_make1(p2u(&p))?, input_rel, out_rel, extra)?;
                                 res[0] = 1;

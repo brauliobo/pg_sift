@@ -1,8 +1,8 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/cd_stamp.c`.
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_seg_corrupt;
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_preagg_cd_load_part(
     base_rel: *mut c_void,
@@ -13,7 +13,7 @@ unsafe fn sift_host_preagg_cd_load_part(
     att_bloom: u64,
 ) -> *mut c_void {
     unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_cd_load_part(
+        crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_load_part(
             base_rel,
             plan.cast(),
             part_id,
@@ -39,7 +39,7 @@ unsafe fn sift_host_preagg_cd_prior_granule(
     applied: SiftPreaggCdDigestC,
 ) -> *mut c_void {
     unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_cd_prior_granule(
+        crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_prior_granule(
             base_rel,
             entry,
             tail,
@@ -65,7 +65,7 @@ unsafe fn sift_host_preagg_cd_part_dv_deser(
     ng: u32,
 ) -> *const c_void {
     unsafe {
-        (crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_cd_part_dv_deser(
+        (crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_part_dv_deser(
             hdr, len, src_gen, src_dv_gen, dir, ng,
         ))
         .cast()
@@ -92,8 +92,8 @@ unsafe fn sift_granule_state_serialize(
     unsafe { crate::host::sift_granule_state_serialize(entries.cast(), count, hdr_flags, len_out) }
 }
 mod check;
-use crate::f2::preagg::derived_host_ops::sift_host_derived_dv_gran_ndead;
-use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::derived_run::sift_host_derived_dv_gran_ndead;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_dv_cov_check_stream;
 use crate::host::sift_dv_granule;
 use crate::host::sift_dvd_check_stream;
@@ -105,7 +105,7 @@ use core::ptr;
 use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
 use sift_abi::ffi::CSiftGranuleDesc;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_col_delta_gran_map;
 use crate::host::sift_granule_state_find;
@@ -119,7 +119,6 @@ use super::super::contrib_cd::{
     sift_rs_preagg_cd_upgrade_legacy, sift_rs_preagg_same_dictionary,
     sift_rs_preagg_sorted_u16_subset,
 };
-use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use super::super::derived_ledger_api::{
     record_granule_span, record_is_slice, record_slice_offset, sift_derived_lower,
     sift_derived_next_record,
@@ -128,6 +127,9 @@ use super::super::distinct::SiftDictEnc;
 use super::super::merge::{SiftCompactLineageSrcC, SiftPreaggMergeDictsC};
 use super::delta_merge::{sift_preagg_merge_parts, sift_preagg_section_open};
 use super::{CPreaggMergePart, CPreaggSectionOpener};
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
 
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_GSTATE_HAS_DELTA,

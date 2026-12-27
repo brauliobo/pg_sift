@@ -14,8 +14,8 @@ use sift_f2_scope_store::scope_open::{
 };
 use sift_host::SiftError;
 
-use super::over_core::CSiftMeasMask;
 use super::status_to_err;
+use crate::scope::store::over::core::CSiftMeasMask;
 
 const ROLLUPS_CAP: usize = 4;
 const DIMS_CAP: usize = 8;

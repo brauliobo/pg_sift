@@ -16,7 +16,7 @@ use crate::f2::gcache::{
     sift_r3_gc_g_refcnt, sift_r3_gc_locate_checked_try, to_bkey, to_fkey, to_loc,
 };
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
-use sift_pg_base::c_host::sift_host_free;
+use sift_pg_base::c::sift_host_free;
 
 /// Entrypoint for `sift_f2_gcache_frame_new`.
 pub fn sift_rs_f2_gcache_frame_new(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {

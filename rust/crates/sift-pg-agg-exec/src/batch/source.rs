@@ -2,7 +2,7 @@
 
 use crate::abi::agg::CSiftAggVexpr;
 use crate::consts::{TIMESTAMPOID, TIMESTAMPTZOID};
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::carry::CSiftAggBatch;
 use core::ffi::c_void;
 

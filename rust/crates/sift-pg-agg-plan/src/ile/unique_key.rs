@@ -14,10 +14,20 @@ use crate::guard::opt_slice;
 use crate::hooks::pg_op;
 use crate::ile_pg_entry;
 
-use super::pg_leaf::{
-    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_len,
-    list_nth, node_tag, nodes_equal, opexpr_binary, pg_free, ptr_u64, u64_ptr,
-};
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_SCALAR_ARRAY_OP;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::index_opt_keys;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::nodes_equal;
+use crate::ile::pg::opexpr_binary;
+use crate::ile::pg::pg_free;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 
@@ -192,7 +202,7 @@ pub fn unique_index_on(
             break;
         }
     }
-    crate::plan::host::pg_leaf::free_list(ixs)?;
+    crate::plan::host::pg::free_list(ixs)?;
     leaf::close_table(rel, ACCESS_SHARE_LOCK as u64)?;
     Ok(found)
 }
@@ -442,7 +452,7 @@ pub fn query_one_row_at_most_impl(q: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let relid = pg_op(22, ptr_u64(t), 0, 2)? as u32;
-    let qlist = if node_tag(quals)? == super::pg_leaf::TAG_LIST {
+    let qlist = if node_tag(quals)? == crate::ile::pg::TAG_LIST {
         quals
     } else {
         u64_ptr::<c_void>(pg_op(7, ptr_u64(quals), 0, 0)?)

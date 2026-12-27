@@ -8,7 +8,7 @@ use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 
 #[cfg(feature = "host-pg")]
 pub(crate) const OVF_PAYLOAD: u32 =
@@ -31,7 +31,7 @@ pub(crate) fn active_lock_reload_dir(
     use crate::abi::consts::EXCLUSIVE_LOCK;
     use crate::dml::c_prims::{ptr_at, rd_at, rel_off};
     use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
-    use crate::store::store_entry::sift_dir_reload;
+    use crate::store::entry::sift_dir_reload;
 
     let _ = crate::table::f2::pg::lock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
     // SAFETY: `st` is a valid `SiftTblRel` whose `cxt` and `dir` fields are readable/writable.

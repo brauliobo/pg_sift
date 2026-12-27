@@ -2,11 +2,11 @@
 //! (col-delta digest/rowbuf patching, granule read/passthrough/dict-encoding,
 //! delta element layout, CD-fold correction collection, and DV state management).
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_begin;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_repalloc;
+use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
 pub use sift_pg_agg_abi::externs::pnstrdup;
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_derived_predicate_pass(
     p: *const CDerivedPredicate,
@@ -16,7 +16,7 @@ unsafe fn sift_derived_predicate_pass(
     unknown: *mut bool,
 ) -> bool {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_pass(
+        crate::f2::preagg::pdl::derived_run::sift_derived_predicate_pass(
             p,
             base,
             rb.cast(),
@@ -87,8 +87,8 @@ unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel
     unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx.cast()) }
 }
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
-use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::part_helpers::{
+use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
+use crate::f2::preagg::part::{
     col_delta_patch_next as sift_col_delta_patch_next, pg_memctx_switch as MemoryContextSwitchTo,
 };
 use crate::host::sift_col_delta_gran_map;
@@ -112,7 +112,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::shared::CColIn;
 use crate::shared::CPreaggGran;
@@ -120,7 +120,6 @@ use crate::shared::SiftPartDesc;
 
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
-use super::super::derived_abi::SiftDerivedBuildPrefix;
 use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
@@ -133,6 +132,7 @@ use super::abi::{
 use super::build_read::{sift_preagg_physical_columns, sift_preagg_want_predicate};
 use super::stream_img::sift_preagg_image_codes;
 use super::{CPreaggDvGran, CPreaggDvPart};
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
 
 use crate::abi::consts::{
     SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_IS_NULL, SIFT_CHUNK_ELEMS,

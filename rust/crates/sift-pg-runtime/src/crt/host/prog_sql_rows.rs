@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             SiftStatus::Ok
         })();
 
-        super::leaf_q::prog_close_rel(rel.cast());
+        crate::crt::host::leaf::q::prog_close_rel(rel.cast());
 
         st
     }

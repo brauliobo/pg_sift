@@ -25,14 +25,19 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_create};
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::core::order_bound::sift_colk_unit_rows;
-use crate::maint::merge_exec::{
-    MergeRelInfoC, SIFT_BUDGET_MAINT_MEM, SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
-    SIFT_SEG_SCOPE, SIFT_WRITE_SHARED, merge_writer_budget, sift_cpg_mrg_rel_info,
-};
-use crate::maint::merge_orch::{
-    begin_colw_with_fill, sift_rs_maint_out_full, sift_rs_maint_scope_refill_pass,
-    sift_rs_maint_scope_run_write,
-};
+use crate::maint::merge::exec::MergeRelInfoC;
+use crate::maint::merge::exec::SIFT_BUDGET_MAINT_MEM;
+use crate::maint::merge::exec::SIFT_COL_CUT_MAX;
+use crate::maint::merge::exec::SIFT_SCOPE_MAX;
+use crate::maint::merge::exec::SIFT_SEG_ROOTS;
+use crate::maint::merge::exec::SIFT_SEG_SCOPE;
+use crate::maint::merge::exec::SIFT_WRITE_SHARED;
+use crate::maint::merge::exec::merge_writer_budget;
+use crate::maint::merge::exec::sift_cpg_mrg_rel_info;
+use crate::maint::merge::orch::begin_colw_with_fill;
+use crate::maint::merge::orch::sift_rs_maint_out_full;
+use crate::maint::merge::orch::sift_rs_maint_scope_refill_pass;
+use crate::maint::merge::orch::sift_rs_maint_scope_run_write;
 use crate::maint::pick::sift_rs_maint_segs_settle;
 use crate::maint::sift_rs_maint_segs_roots;
 use crate::order::merge::colk_merge_rs;
@@ -49,7 +54,7 @@ use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{ColSegWriter, sift_colw_rows, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 
-use crate::build::pg_choices_par::sift_colb_peak_note;
+use crate::build::pg::choices_par::sift_colb_peak_note;
 
 unsafe extern "C" fn sr_sample_next(at: u64, stride: u32) -> u64 {
     at.wrapping_add(1)
@@ -360,7 +365,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 return Ok(false);
             }
             let start = sift_cpg_now_ts();
-            let mut fc = crate::maint::merge_hooks::BeginScope {
+            let mut fc = crate::maint::merge::hooks::BeginScope {
                 arg0: (index).cast(),
                 arg1: (cx).cast(),
                 value0: rows,
@@ -376,7 +381,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             let mut fk_l: [c_int; SIFT_SCOPE_MAX] = [0; SIFT_SCOPE_MAX];
             for s in 0..ns {
                 let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-                let mut cc = crate::maint::merge_hooks::CloseScope {
+                let mut cc = crate::maint::merge::hooks::CloseScope {
                     arg0: (info.r.cast_mut()),
                     arg1: (cut.as_mut_ptr()).cast(),
                     number0: s as i64,
@@ -458,7 +463,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 pagg.lean = true;
                 sift_cpagg_spec_keep(&mut pagg, info.schema, info.scope_cols[s]);
                 let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-                let mut cc = crate::maint::merge_hooks::CloseScope {
+                let mut cc = crate::maint::merge::hooks::CloseScope {
                     arg0: (info.r.cast_mut()),
                     arg1: (cut.as_mut_ptr()).cast(),
                     number0: s as i64,
@@ -526,7 +531,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                         .filter(|e| e.pad == s as u32)
                         .map(|e| e.bytes)
                         .sum();
-                    let mut rc = crate::maint::merge_hooks::ReportScope {
+                    let mut rc = crate::maint::merge::hooks::ReportScope {
                         arg0: (index).cast(),
                         arg1: (info.r.cast_mut()),
                         number0: s as i64,
@@ -539,7 +544,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     rc.execute()?;
                 }
             }
-            let mut uc = crate::maint::merge_hooks::UpdateScope::default();
+            let mut uc = crate::maint::merge::hooks::UpdateScope::default();
             [uc.arg0, uc.arg1, uc.arg2, uc.arg3, uc.arg4, uc.arg5] = [
                 index.cast(),
                 sf,

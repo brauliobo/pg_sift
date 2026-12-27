@@ -113,11 +113,16 @@ pub struct CPointTailView {
     pub cd_cov_complete: bool,
 }
 
-use crate::pg_leaf::cd_exec::{
-    cdp_inc_v2_neg, cdp_load_dir_entries_try, cdp_note_build_run, cdp_note_matches,
-    cdp_read_data_try, cdp_read_dir_head_try, cdp_rel_loc, cdp_tv_info,
-    cdp_visit_page_try as sift_r3_cdp_visit_page_try, cdp_work_mem_kb,
-};
+use crate::leaf::cd_exec::cdp_inc_v2_neg;
+use crate::leaf::cd_exec::cdp_load_dir_entries_try;
+use crate::leaf::cd_exec::cdp_note_build_run;
+use crate::leaf::cd_exec::cdp_note_matches;
+use crate::leaf::cd_exec::cdp_read_data_try;
+use crate::leaf::cd_exec::cdp_read_dir_head_try;
+use crate::leaf::cd_exec::cdp_rel_loc;
+use crate::leaf::cd_exec::cdp_tv_info;
+use crate::leaf::cd_exec::cdp_visit_page_try as sift_r3_cdp_visit_page_try;
+use crate::leaf::cd_exec::cdp_work_mem_kb;
 
 #[inline]
 const fn fmix64(mut x: u64) -> u64 {
@@ -252,7 +257,7 @@ fn build_run(
                     }
                     last_row = rh;
                 }
-                crate::c_host::sift_host_free(recs);
+                crate::c::sift_host_free(recs);
             }
             if overflow {
                 break 'outer;
@@ -464,8 +469,8 @@ pub unsafe fn sift_rs_col_delta_point(
                 fn drop(&mut self) {
                     // SAFETY: frees temporary PG allocations.
                     unsafe {
-                        crate::c_host::sift_host_free(self.0);
-                        crate::c_host::sift_host_free(self.1);
+                        crate::c::sift_host_free(self.0);
+                        crate::c::sift_host_free(self.1);
                     }
                 }
             }

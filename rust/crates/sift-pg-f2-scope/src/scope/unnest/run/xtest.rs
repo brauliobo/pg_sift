@@ -341,8 +341,8 @@ pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
             "sift agg xtest: active={}/{} dict_grans={} str_grans={}",
             nact, xt.ntests, xt.dict_grans, xt.str_grans
         );
-        // SAFETY: emits DEBUG1 log via `c_host::sift_host_log`.
-        unsafe { crate::c_host::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
+        // SAFETY: emits DEBUG1 log via `c::sift_host_log`.
+        unsafe { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
         drop(xt);
     }
 }

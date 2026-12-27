@@ -5,7 +5,7 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
-pub use sift_pg_agg_abi::sys_root_cache_slot::PgMemCtxCallback;
+pub use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
 
 use sift_abi::HostMemCtx;
 
@@ -34,7 +34,7 @@ struct SiftSlotPin {
     slot: *mut SiftCacheSlot,
 }
 
-use crate::crt::entry_pg_ops::mcxt_register_cb;
+use crate::crt::entry::mcxt_register_cb;
 
 #[inline]
 unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {

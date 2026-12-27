@@ -11,9 +11,7 @@ use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf};
 use sift_host::SiftError;
 
 use super::status_to_err;
-use crate::c_host::{
-    sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_write,
-};
+use crate::c::{sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_write};
 
 use crate::f2::scope::common::SIFT_LZ4F_MAGIC; // "SLZ4"
 

@@ -6,12 +6,15 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
 
-use sift_f2_compact::vac_maint_exec::{
-    MaintStepCtx, MaintStepHost, run_maint_step, run_note_flushes,
-};
-use sift_f2_compact::vac_orch::{
-    CompactWalkHost, VacMaintCursor, VacPartInfo, maint_job_of, resolve_compact_policy,
-};
+use sift_f2_compact::vac::maint_exec::MaintStepCtx;
+use sift_f2_compact::vac::maint_exec::MaintStepHost;
+use sift_f2_compact::vac::maint_exec::run_maint_step;
+use sift_f2_compact::vac::maint_exec::run_note_flushes;
+use sift_f2_compact::vac::orch::CompactWalkHost;
+use sift_f2_compact::vac::orch::VacMaintCursor;
+use sift_f2_compact::vac::orch::VacPartInfo;
+use sift_f2_compact::vac::orch::maint_job_of;
+use sift_f2_compact::vac::orch::resolve_compact_policy;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -94,7 +97,7 @@ pub struct CW14MaintStepIn {
 const _: () = assert!(core::mem::size_of::<CW14VacOp>() == 64);
 const _: () = assert!(core::mem::size_of::<CSiftMaintCursor>() == 56);
 
-use crate::f2::storage::compact::exec_core::vac_maint_api::vac_maint_op_try;
+use crate::f2::storage::compact::runner::vac::maint_api::vac_maint_op_try;
 
 #[inline]
 pub(crate) fn entry_to_info(e: &CSiftPartitionEntry) -> VacPartInfo {

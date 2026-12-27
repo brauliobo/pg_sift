@@ -11,9 +11,9 @@ use sift_abi::pg::INT8OID;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 
-use crate::plan::tail::plan_ops::{
-    rows_dim_wide_ref_slot_rs, rows_upsert_col_key_rs, rows_upsert_dim_key_rs,
-};
+use crate::plan::tail::plan::rows_dim_wide_ref_slot_rs;
+use crate::plan::tail::plan::rows_upsert_col_key_rs;
+use crate::plan::tail::plan::rows_upsert_dim_key_rs;
 use sift_pg_agg_abi::agg::CSiftAggRowOut;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
@@ -26,20 +26,37 @@ use crate::plan::abi::rewrite::{
     SAGG_OUT_HEAP, SAGG_OUT_TOTAL, SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO, SIFT_AGG_ARM_TOPN,
     SIFT_AGG_ELEM_PRESENT, TIDOID, agg_ext_stream, agg_star_preserves_dim, zero_col,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton,
-    bms_next_member, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll, lappend,
-    lappend_oid, list_len, list_nth, list_to_vec, make_tlist_entry, make_var, palloc, run_pg,
-    tag_of, tlist_add,
-};
-use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_add_member;
+use crate::plan::bridge::pg::bms_copy;
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::bms_is_member;
+use crate::plan::bridge::pg::bms_is_subset;
+use crate::plan::bridge::pg::bms_make_singleton;
+use crate::plan::bridge::pg::bms_next_member;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_replace_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lappend_oid;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_tlist_entry;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::palloc;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::SAGG_OUT_KEY;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::node::explain::sift_agg_deparse_planning;
-use crate::plan::pb::exports::part2::sift_agg_score_col;
+use crate::plan::pb::exports::card::sift_agg_score_col;
 use crate::plan::pb::exports::sift_agg_arm_refused_by;
 use crate::plan::qual::exports::sift_agg_values_exact;
 use crate::plan::rewrites::plan_compile::{
@@ -48,7 +65,7 @@ use crate::plan::rewrites::plan_compile::{
 use crate::plan::star::plan::sift_agg_star_column;
 
 fn window_aggref(wf: u64) -> Result<u64, SiftError> {
-    let a = crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
+    let a = crate::plan::host::pg::make_or_copy(20, core::ptr::null_mut())? as u64;
     let w0 = node_get(39, wf, 0);
     let w1 = node_get(39, wf, 1);
     let (mut args, mut argtypes) = (0u64, 0u64);

@@ -34,9 +34,10 @@ use super::genkeys::{
 };
 use crate::plan::node::datum::CSiftBatchIter;
 use crate::plan::node::{pg_alloc_cx, pg_gucs, pg_realloc, rs_out, rs_void};
-use crate::plan::spill::ht_pg::{
-    gspill_free_res, gspill_iter_begin_res, gspill_iter_end_res, gspill_iter_next_res,
-};
+use crate::plan::spill::ht::gspill_free_res;
+use crate::plan::spill::ht::gspill_iter_begin_res;
+use crate::plan::spill::ht::gspill_iter_end_res;
+use crate::plan::spill::ht::gspill_iter_next_res;
 
 use crate::plan::consts::SIFT_AMEM_DIST_ID as SIFT_AMEM_DIST;
 use crate::plan::consts::SIFT_AMEM_GROUP_ID as SIFT_AMEM_GROUP;

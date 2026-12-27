@@ -16,7 +16,7 @@ pub(crate) use sift_f1_store::chunk_codec::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::core::{
     SIFT_COL_PAD, SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS, SIFT_COLENC_CC,
     SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SiftCChunkC, bit_test,

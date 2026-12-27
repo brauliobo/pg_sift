@@ -3,7 +3,7 @@
 
 use crate::hooks::sift_col_plan_cache_memo;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -25,11 +25,11 @@ use crate::ile::keys_src::sift_agg_table_spec_cost;
 use crate::ile::util::sift_agg_rel_card_leaf;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::cost::model::sift_card_scope_rows;
-use crate::plan::pb::core_bridge::sift_agg_cold_share;
-use crate::plan::pb::exports::part2::sift_agg_aggs_row_cost;
-use crate::plan::pb::exports::part2::sift_agg_index_parts;
-use crate::plan::pb::exports::part2::sift_agg_parts_open_cost;
-use crate::plan::pb::exports::part2::sift_agg_scan_price;
+use crate::plan::pb::core::sift_agg_cold_share;
+use crate::plan::pb::exports::card::sift_agg_aggs_row_cost;
+use crate::plan::pb::exports::card::sift_agg_index_parts;
+use crate::plan::pb::exports::card::sift_agg_parts_open_cost;
+use crate::plan::pb::exports::card::sift_agg_scan_price;
 use crate::plan::pb::exports::sift_agg_group_spill_cost;
 use crate::plan::rewrites::path_build::sift_agg_spec_collect_params;
 use crate::plan::s1::exports::sift_agg_spec_serial_why;
@@ -48,20 +48,20 @@ unsafe extern "C" {
 }
 
 pub fn eval_const(p0: u64, p1: u64) -> Result<u64, SiftError> {
-    let et = pg_leaf::expression_info(u2p(p1))?;
+    let et = pg::expression_info(u2p(p1))?;
     let (ty, tm, col) = (et.ty, et.typmod, et.collation);
-    pg_leaf::ast_set_op(u2p(p0))?;
+    pg::ast_set_op(u2p(p0))?;
     let ec = u2p(invoke::call!(CreateStandaloneExprContext, ptr)?);
-    let ei = pg_leaf::init_expr(u2p(p0), core::ptr::null_mut())?;
-    let ev = pg_leaf::eval_expr(ei, ec)?;
+    let ei = pg::init_expr(u2p(p0), core::ptr::null_mut())?;
+    let ev = pg::eval_expr(ei, ec)?;
     let (mut res, nl) = (ev.value, ev.is_null != 0);
-    let ti = pg_leaf::type_layout(ty as u32)?;
+    let ti = pg::type_layout(ty as u32)?;
     let (tl, bv) = (ti.len, ti.byval != 0);
     if !nl && !bv {
-        res = pg_leaf::copy_datum(res, 0, tl)?;
+        res = pg::copy_datum(res, 0, tl)?;
     }
     invoke::call!(FreeExprContext, void_ptr_bool, p2u(ec), 1)?;
-    Ok(p2u(pg_leaf::make_const(
+    Ok(p2u(pg::make_const(
         ty,
         tm,
         col,

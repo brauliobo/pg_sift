@@ -10,7 +10,6 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
 
-use super::plan_core::{add_group_path_impl, compile_on_impl, index_usable_impl};
 use crate::hooks::{
     sift_agg_part_prune_at_start, sift_agg_part_prune_plan, sift_store_caps_intersect,
     sift_store_ops_for_oid,
@@ -22,19 +21,29 @@ use crate::plan::abi::rewrite::{
     CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_VAR as TAG_VAR,
     agg_kind_distinct,
 };
-use crate::plan::bridge::pg_ops::{
-    copy_object, expr_kids, expr_replace_kids, list_len, list_make2, list_nth, list_to_vec, palloc,
-    run_pg, tag_of,
-};
-use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_replace_kids;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::palloc;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pt::PlanRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::ir::emit_cost::sift_agg_partition_rows_cost;
-use crate::plan::pb::exports::part2::sift_agg_reads_other_score;
+use crate::plan::pb::exports::card::sift_agg_reads_other_score;
 use crate::plan::pb::exports::sift_agg_plan_fact_ok;
+use crate::plan::rewrites::plan::add_group_path_impl;
+use crate::plan::rewrites::plan::compile_on_impl;
+use crate::plan::rewrites::plan::index_usable_impl;
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
 
@@ -119,7 +128,7 @@ fn pt_ext_dispatch(
             701 => {
                 if c == 1 {
                     let ix = in_u64[1];
-                    let ap = crate::plan::host::pg_leaf::make_or_copy(25, ix as *mut _)? as u64;
+                    let ap = crate::plan::host::pg::make_or_copy(25, ix as *mut _)? as u64;
                     let i0 = node_get(50, ix, 0);
                     let mut ok = true;
                     let indpred = var_to_top(i0[3], a, b, in_u64[0] as u32, &mut ok)?;
@@ -208,12 +217,12 @@ fn pt_ext_dispatch(
             },
             705 => match c {
                 0 => out[0] = node_get(55, 0, 1)[3],
-                1 => out[0] = crate::plan::host::pg_leaf::switch(a as *mut _) as u64,
+                1 => out[0] = crate::plan::host::pg::switch(a as *mut _) as u64,
                 2 => {
-                    let _ = crate::plan::host::pg_leaf::reset_context(a as *mut _)?;
+                    let _ = crate::plan::host::pg::reset_context(a as *mut _)?;
                 }
                 3 => {
-                    let _ = crate::plan::host::pg_leaf::delete_context(a as *mut _)?;
+                    let _ = crate::plan::host::pg::delete_context(a as *mut _)?;
                 }
                 _ => {
                     let nm = if b == 0 {
@@ -223,7 +232,7 @@ fn pt_ext_dispatch(
                     } else {
                         b"sift agg partition leaf\0".as_slice()
                     };
-                    let cx = crate::plan::host::pg_leaf::create_context(
+                    let cx = crate::plan::host::pg::create_context(
                         a as *mut _,
                         p2u(nm.as_ptr()) as *mut _,
                     )? as u64;
@@ -245,10 +254,10 @@ fn pt_ext_dispatch(
                         io_u8[..n].copy_from_slice(&pc.last_sig);
                     }
                 } else if c == 3 {
-                    let old = crate::plan::host::pg_leaf::switch(pc.sig_cx as *mut _) as u64;
+                    let old = crate::plan::host::pg::switch(pc.sig_cx as *mut _) as u64;
                     out[0] = copy_object(a)?;
                     out[1] = copy_object(b)?;
-                    let _ = crate::plan::host::pg_leaf::switch(old as *mut _);
+                    let _ = crate::plan::host::pg::switch(old as *mut _);
                 } else {
                     let sf = node_get(56, a, 0);
                     let p: *mut CAggPlan = if b != 0 { u2p(b) } else { &raw mut *pc.scratch };
@@ -355,7 +364,7 @@ fn pt_ext_dispatch(
                 if c < 0 {
                     if !f.index.is_null() {
                         let ix = p2u(f.index);
-                        let cp = crate::plan::host::pg_leaf::make_or_copy(25, ix as *mut _)? as u64;
+                        let cp = crate::plan::host::pg::make_or_copy(25, ix as *mut _)? as u64;
                         let i0 = node_get(50, ix, 0);
                         let i1 = node_get(50, ix, 1);
                         let ncolumns = (i0[1] & 0xFFFF) as usize;
@@ -374,7 +383,7 @@ fn pt_ext_dispatch(
                         ptr::copy_nonoverlapping(f.tab_att.cast::<u8>(), u2p::<u8>(cp), by);
                         f.tab_att = u2p(cp);
                     }
-                    let _ = crate::plan::host::pg_leaf::delete_context(b as *mut _)?;
+                    let _ = crate::plan::host::pg::delete_context(b as *mut _)?;
                     let _ = invoke::call!(
                         sift_agg_part_prune_plan,
                         void_ptr_ptr_ptr_ptr,

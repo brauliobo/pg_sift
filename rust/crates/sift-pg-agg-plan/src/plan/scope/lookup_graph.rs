@@ -15,10 +15,12 @@ use crate::plan::scope::pg_leaf::{
     cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, p2u, u2p,
 };
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
-use sift_scope_plan::lookup_core::{
-    LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups,
-    lookup_group_rows_clamp, lookup_total_cost,
-};
+use sift_scope_plan::lookup::LookupKeyCompileIn;
+use sift_scope_plan::lookup::LookupKeyCompileOut;
+use sift_scope_plan::lookup::compile_lookup_keys;
+use sift_scope_plan::lookup::finalize_lookups;
+use sift_scope_plan::lookup::lookup_group_rows_clamp;
+use sift_scope_plan::lookup::lookup_total_cost;
 
 pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_void) -> c_int {
     let mut col = -1;

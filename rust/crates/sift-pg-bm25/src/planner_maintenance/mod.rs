@@ -13,7 +13,7 @@ macro_rules! pg_function {
         #[inline]
         #[allow(unused_unsafe)]
         pub(crate) fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
-            super::pg_syms::pg_try(|| unsafe { $expr })
+            crate::planner_maintenance::pg_syms::pg_try(|| unsafe { $expr })
         }
     };
 }
@@ -23,16 +23,12 @@ pub mod exports_plan;
 pub mod hook_callbacks;
 pub mod hook_dispatch;
 pub mod maint;
-pub mod maintenance_ops;
+pub mod maintenance;
 pub mod pg_syms;
 pub mod plan;
-pub mod plan_ast;
-pub mod plan_attr;
-pub mod plan_build;
 pub mod plan_match;
-pub mod plan_path;
+pub mod planner;
 pub mod planner_costs;
-pub mod planner_ops;
 pub mod seg_sql;
 #[cfg(feature = "testing")]
 pub mod seg_test;
@@ -45,7 +41,7 @@ pub mod wbuf;
 pub mod wbuf_open;
 pub mod wbuf_stage;
 pub mod wread;
-pub mod write_buffer_ops;
+pub mod write_buffer;
 
 use core::ptr;
 

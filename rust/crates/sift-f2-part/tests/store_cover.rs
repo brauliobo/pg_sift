@@ -1,8 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use sift_f2_part::store_cover::{
-    PathCoverage, PathKey, PreaggPartRows, PreaggQuery, paths_covered, preagg_answered,
-};
+use sift_f2_part::store::cover::PathCoverage;
+use sift_f2_part::store::cover::PathKey;
+use sift_f2_part::store::cover::PreaggPartRows;
+use sift_f2_part::store::cover::PreaggQuery;
+use sift_f2_part::store::cover::paths_covered;
+use sift_f2_part::store::cover::preagg_answered;
 use sift_host::SiftError;
 
 type Res<T> = Result<T, SiftError>;

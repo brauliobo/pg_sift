@@ -1,6 +1,6 @@
 //! FFI entrypoints for Format 1 segment sets, HLL, key tables, and sorted runs (`seg/sets.c`).
 
-use crate::seg::seg_core::seg_read_impl;
+use crate::seg::core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;

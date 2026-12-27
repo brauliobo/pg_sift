@@ -5,7 +5,8 @@ use core::ffi::c_int;
 use core::ptr;
 use core::slice;
 
-use sift_planner::agg2_core::{star_closed_period_range, star_coalesce_ranges};
+use sift_planner::agg2::star_closed_period_range;
+use sift_planner::agg2::star_coalesce_ranges;
 
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI, SIFT_STAR_EXACT_KEY_BYTES,
@@ -13,7 +14,7 @@ use crate::plan::abi::star::{
     star_anti, star_exact_max, star_hash_bytes64, star_keeps_fact, star_mix64, star_period,
     star_range_list_max,
 };
-use crate::plan::bridge::pg_common::host_alloc_in;
+use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::consts::SSC_INT;
 use crate::plan::star::dense::sift_star_dense_next;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;

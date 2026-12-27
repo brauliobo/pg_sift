@@ -30,7 +30,7 @@ use sift_pg_agg_plan::plan::star::probe::{
     sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str,
 };
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::compact::hybrid_ops::CSiftZone;
+use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 
 use super::abi::{

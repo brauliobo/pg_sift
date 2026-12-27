@@ -379,7 +379,7 @@ struct GroupTagsCtx<'a> {
 }
 
 fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> Result<bool, SiftError> {
-    let c_valid = unsafe { crate::ks_host::sift_ks_top_xid_valid() };
+    let c_valid = unsafe { crate::ks::sift_ks_top_xid_valid() };
     if c_valid || (g.nkeys as usize) > GROUPS_MEMO_KEYS {
         return Ok(false);
     }
@@ -864,7 +864,7 @@ pub unsafe fn sift_rs_scope_journal_tagatt(
 /// # Safety
 /// `index` must be valid.
 pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Result<(), SiftError> {
-    let bc_upgrade = unsafe { crate::ks_host::sift_ks_binary_upgrade() };
+    let bc_upgrade = unsafe { crate::ks::sift_ks_binary_upgrade() };
     if bc_upgrade {
         return Ok(());
     }

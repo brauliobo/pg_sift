@@ -3,10 +3,10 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_f2_part::lookup_cache::assemble_derived_list_section;
-use sift_f2_part::lookup_dict::raw_cube_within_limit;
+use sift_f2_part::lookup::cache::assemble_derived_list_section;
+use sift_f2_part::lookup::dict::raw_cube_within_limit;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::guard::opt_slice;

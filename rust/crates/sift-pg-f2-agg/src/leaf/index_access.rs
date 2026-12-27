@@ -31,7 +31,7 @@ use crate::two::core::abi_ops::{
     pag_bins, pag_cell_size, pag_fact_bins, pag_fact_enum, pag_fact_enum_nn, pag_fact_meas,
     pag_fact_off, pag_measure,
 };
-use sift_pg_agg_abi::sys_root_nan_fold::sift_nan_next;
+use sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPart, CSiftPartDesc, CSiftPartTailView,
@@ -117,8 +117,8 @@ pub unsafe fn sift_f2as_pg_am_beginscan(
         wr_off(scan, 56, s); // opaque
         wr_off(
             scan,
-            sift_pg_table::pg_leaf::dispatch::pg_off::get(
-                sift_pg_table::pg_leaf::dispatch::pg_off::ISCAN_HITUPDESC,
+            sift_pg_table::leaf::dispatch::pg_off::get(
+                sift_pg_table::leaf::dispatch::pg_off::ISCAN_HITUPDESC,
             ),
             desc,
         ); // xs_hitupdesc

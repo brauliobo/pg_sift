@@ -5,10 +5,13 @@ use core::ffi::c_int;
 
 use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::posting::postw_logic::CGroupScore;
-use sift_bm25::posting::tf_ops::{
-    post_blob_len, post_bmw128_ub_params, post_bounds_span_plan, post_count_blkbound_rows,
-    post_cursor_buf_size, post_stream_preferred, post_validate_inline,
-};
+use sift_bm25::posting::tf::post_blob_len;
+use sift_bm25::posting::tf::post_bmw128_ub_params;
+use sift_bm25::posting::tf::post_bounds_span_plan;
+use sift_bm25::posting::tf::post_count_blkbound_rows;
+use sift_bm25::posting::tf::post_cursor_buf_size;
+use sift_bm25::posting::tf::post_stream_preferred;
+use sift_bm25::posting::tf::post_validate_inline;
 use sift_bm25::walk_verify::{
     CPartStats, verify_group_bounds, verify_live_legacy, verify_pos_record_meta,
     walk_finalize_parts,

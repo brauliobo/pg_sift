@@ -6,11 +6,7 @@ pub use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD};
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod externs;
 mod externs_rust;
-pub mod pg_build;
-pub mod pg_par;
-pub mod pg_par_val;
-pub mod pg_stream;
-pub mod pg_val;
+pub mod pg;
 pub(crate) use self::externs::{
     sift_r3_bs_abort_release_quiet, sift_r3_bs_agg_totals_begin_try,
     sift_r3_bs_agg_totals_finish_try, sift_r3_bs_alloc_grow_try, sift_r3_bs_allocset_create_try,

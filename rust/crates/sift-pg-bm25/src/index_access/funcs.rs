@@ -1,10 +1,13 @@
 //! SQL entrypoints for BM25 matching, query parsing/deparsing, highlighting,
 //! selectivity estimation, planner support, and build info.
 
-use crate::index_access::build_progress::{
-    build_info_srf_rs, keyed_indexes_rs, match_selectivity_rs, outfn_call_rs,
-    support_make_index_cond_rs, support_make_match_idx_rs, type_outfn_setup_rs,
-};
+use crate::index_access::build::progress::build_info_srf_rs;
+use crate::index_access::build::progress::keyed_indexes_rs;
+use crate::index_access::build::progress::match_selectivity_rs;
+use crate::index_access::build::progress::outfn_call_rs;
+use crate::index_access::build::progress::support_make_index_cond_rs;
+use crate::index_access::build::progress::support_make_match_idx_rs;
+use crate::index_access::build::progress::type_outfn_setup_rs;
 use crate::index_access::index_support::call_quiet_check_rs;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -16,16 +19,33 @@ use crate::analyze::{
     sift_analyzer_config_agrees, sift_analyzer_config_default, sift_analyzer_reset,
 };
 use crate::guard::opt_slice;
-use crate::index_access::host_system::{
-    Bm25aFuncArgs, Bm25aSupportInfo, bm25a_analyze_tokens_try, bm25a_analyzer_cfg_lookup_try,
-    bm25a_analyzer_create_try, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try,
-    bm25a_fcinfo_inspect, bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_limit,
-    bm25a_matchsel_extract_try, bm25a_mcxt_current, bm25a_mcxt_reset, bm25a_pfree,
-    bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
-    bm25a_query_weigh_try, bm25a_rel_oid_name_try, bm25a_release_varstats,
-    bm25a_run_in_subxact_try, bm25a_support_inspect_try, bm25a_support_sel_try,
-    bm25a_support_set_sel, bm25a_text_slice, bm25a_validate_fields_try,
-};
+use crate::index_access::host::system::Bm25aFuncArgs;
+use crate::index_access::host::system::Bm25aSupportInfo;
+use crate::index_access::host::system::bm25a_analyze_tokens_try;
+use crate::index_access::host::system::bm25a_analyzer_cfg_lookup_try;
+use crate::index_access::host::system::bm25a_analyzer_create_try;
+use crate::index_access::host::system::bm25a_cstring_to_text_try;
+use crate::index_access::host::system::bm25a_datum_detoast_text_try;
+use crate::index_access::host::system::bm25a_fcinfo_inspect;
+use crate::index_access::host::system::bm25a_fcinfo_set_extra;
+use crate::index_access::host::system::bm25a_key_equal_try;
+use crate::index_access::host::system::bm25a_limit;
+use crate::index_access::host::system::bm25a_matchsel_extract_try;
+use crate::index_access::host::system::bm25a_mcxt_current;
+use crate::index_access::host::system::bm25a_mcxt_reset;
+use crate::index_access::host::system::bm25a_pfree;
+use crate::index_access::host::system::bm25a_query_deparse_try;
+use crate::index_access::host::system::bm25a_query_match_doc_try;
+use crate::index_access::host::system::bm25a_query_parse_analyze_try;
+use crate::index_access::host::system::bm25a_query_weigh_try;
+use crate::index_access::host::system::bm25a_rel_oid_name_try;
+use crate::index_access::host::system::bm25a_release_varstats;
+use crate::index_access::host::system::bm25a_run_in_subxact_try;
+use crate::index_access::host::system::bm25a_support_inspect_try;
+use crate::index_access::host::system::bm25a_support_sel_try;
+use crate::index_access::host::system::bm25a_support_set_sel;
+use crate::index_access::host::system::bm25a_text_slice;
+use crate::index_access::host::system::bm25a_validate_fields_try;
 use crate::index_access::{
     check_stack_depth, pg_call, pg_ereport, register_box_drop, status_from_err, with_mcxt,
 };

@@ -15,7 +15,7 @@ pub use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 
 use sift_abi::HostMemCtx;
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 
 // BLCKSZ - SizeOfPageHeaderData - sizeof(SiftPageOpaqueData)
 
@@ -218,7 +218,7 @@ pub use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_pin_sync_growth, sift_f2d_xid_cache_snap_type, sift_f2d_xid_horizon_value,
 };
 
-pub use crate::f2::storage::root::stor_pg::{
+pub use crate::f2::storage::root::stor::{
     sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_dyn_deserialize_in_try,
     sift_f2d_format_version, sift_f2d_fsm_release_try, sift_f2d_mcxt_create,
     sift_f2d_meta_upgrade_minor_try, sift_f2d_pglz_compress, sift_f2d_pglz_decompress,

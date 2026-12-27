@@ -319,7 +319,7 @@ pub(crate) unsafe fn map_spec_nvec(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_stored_slot(
-    record: *const sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord,
+    record: *const sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord,
     g: u32,
 ) -> u32 {
     crate::two::core::abi_ops::stored_slot(record, g)

@@ -22,12 +22,22 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR,
     TAG_OPER_EXPR, zero_col,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_len, list_make1, list_make2,
-    list_nth, list_to_vec, make_var, run_pg, tag_of,
-};
-use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_equal;
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_concat;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pt::PlanRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;

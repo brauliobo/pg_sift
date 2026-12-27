@@ -11,9 +11,9 @@ use sift_f2_preagg::global_finish::{
 use sift_f2_preagg::quantile_walk::{global_covers, is_global_member, record_exact, sketch_column};
 
 use super::cond::SiftPreaggCondTerm;
-use super::derived_abi::SiftDerivedRecord;
-use super::derived_ops::decode_c_record;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::ops::decode_c_record;
 use crate::shared::SiftPreaggCubeDesc;
 
 /// A constant as `cond_stream.c` found it (`SiftCondLiteral`).

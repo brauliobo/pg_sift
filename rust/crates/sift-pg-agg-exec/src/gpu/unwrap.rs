@@ -11,9 +11,7 @@ use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::SiftErrBuf;
 use sift_gpu::unwrap::{BlobUnwrapOutcome, unwrap_codec_blob};
 
-use crate::c_host::{
-    sift_host_colz_available, sift_host_stringinfo_append, sift_host_zstd_decompress,
-};
+use crate::c::{sift_host_colz_available, sift_host_stringinfo_append, sift_host_zstd_decompress};
 
 #[inline]
 const fn unwrap_err_cstr(msg: &str) -> &'static CStr {

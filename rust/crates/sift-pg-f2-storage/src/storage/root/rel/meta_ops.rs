@@ -14,10 +14,10 @@ use sift_f2_wire::page::{
 use sift_host::SiftError;
 
 use crate::f2::manifest::core::sift_partdir_build_root;
-use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
-use crate::f2::manifest::fsm_core::sift_fsm_build_root;
-use crate::f2::manifest::mf_io::CSiftStructRead;
-use crate::f2::manifest::mf_rt_read::{
+use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
+use crate::f2::manifest::fsm::core::sift_fsm_build_root;
+use crate::f2::manifest::mf::io::CSiftStructRead;
+use crate::f2::manifest::mf::rt_read::{
     sift_struct_read_meta, struct_read_end_inner, struct_read_push_inner,
 };
 use crate::f2::manifest::pg_io::{
@@ -205,7 +205,7 @@ pub(crate) fn meta_upgrade_apply_inner(
     };
     if (add_compat & !cur.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
         drop(buf);
-        crate::f2::manifest::mf_rt_owners::require_owners_inner(rel)?;
+        crate::f2::manifest::mf::rt_owners::require_owners_inner(rel)?;
         return Ok(());
     }
     if cur.common.format_minor >= target_minor

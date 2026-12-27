@@ -1,17 +1,17 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/{ledger.c, ledger_retain.c,
 //! ledger_dir_v3.c}` (non-PG parts), backed by `#![forbid(unsafe_code)]` `sift-f2-derived`.
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_too_many_parts;
+pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_too_many_parts;
 
-pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
-pub(super) use crate::f2::preagg::derived_host_ops::{
+pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
+pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_build_guard_cx, sift_host_derived_mem_used, sift_host_derived_ops_kind,
     sift_host_derived_ops_reuse_check, sift_host_derived_repalloc_records,
     sift_host_derived_u64set_add_seen, sift_host_derived_u64set_free, sift_host_derived_u64set_has,
     sift_host_derived_u64set_new_retain,
 };
-pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
-pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
 pub mod chain_io;
 pub mod dir;
@@ -33,16 +33,19 @@ use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
 use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::host::host_alloc_bytes;
 
-use super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
-};
-use super::derived_budget::{sift_derived_budget_hit, sift_derived_progress_carried};
-use super::derived_io::SiftRecGetTryFn;
-use super::derived_io_read::{
-    SiftFinishSourceOutC, sift_rs_derived_finish_source, sift_rs_derived_granule_pos_io,
-    sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
-};
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedResumeCursor;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::budget::sift_derived_budget_hit;
+use crate::preagg::derived::budget::sift_derived_progress_carried;
+use crate::preagg::derived::io::SiftRecGetTryFn;
+use crate::preagg::derived::io_read::SiftFinishSourceOutC;
+use crate::preagg::derived::io_read::sift_rs_derived_finish_source;
+use crate::preagg::derived::io_read::sift_rs_derived_granule_pos_io;
+use crate::preagg::derived::io_read::sift_rs_derived_ledgers_equal_io;
+use crate::preagg::derived::io_read::sift_rs_derived_lower_io;
 
 const SIFT_DERIVED_MULTI_GEN: u8 = 2;
 use crate::f2::consts::{

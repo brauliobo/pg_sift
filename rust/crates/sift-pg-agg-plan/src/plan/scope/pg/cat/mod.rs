@@ -12,7 +12,7 @@ use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, host_op, new_node};
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -25,14 +25,14 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
     match code {
         8 => match b {
             0 => {
-                let v = pg_leaf::make_var(a, g(4) as i64, g(0), i64::from(g(1) as i32), g(2), 0)?;
+                let v = pg::make_var(a, g(4) as i64, g(0), i64::from(g(1) as i32), g(2), 0)?;
                 if g(3) != 0 {
                     fd_set_batch(v, [(FD_VAR_VARNOSYN, a), (FD_VAR_VARATTNOSYN, g(4))]);
                 }
                 out[0] = p2u(v);
             }
             1 => {
-                out[0] = p2u(pg_leaf::make_const(
+                out[0] = p2u(pg::make_const(
                     a,
                     i64::from(g(5) as i32),
                     g(0),
@@ -43,27 +43,21 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 )?);
             }
             2 => {
-                out[0] = p2u(pg_leaf::null_const(a, i64::from(g(0) as i32), g(1))?);
+                out[0] = p2u(pg::null_const(a, i64::from(g(0) as i32), g(1))?);
             }
             3 => {
-                out[0] = p2u(pg_leaf::make_string(u2p(a), 1)?);
+                out[0] = p2u(pg::make_string(u2p(a), 1)?);
             }
             4 => {
-                out[0] = p2u(pg_leaf::make_integer(a as i64)?);
+                out[0] = p2u(pg::make_integer(a as i64)?);
             }
-            5 => out[0] = p2u(pg_leaf::boolean_node(a)?),
-            6 => out[0] = p2u(pg_leaf::float_node(f64::from_bits(a))?),
+            5 => out[0] = p2u(pg::boolean_node(a)?),
+            6 => out[0] = p2u(pg::float_node(f64::from_bits(a))?),
             7 => {
-                out[0] = p2u(pg_leaf::relabel(
-                    u2p(a),
-                    g(0),
-                    i64::from(g(1) as i32),
-                    g(2),
-                    2,
-                )?);
+                out[0] = p2u(pg::relabel(u2p(a), g(0), i64::from(g(1) as i32), g(2), 2)?);
             }
             8 => {
-                out[0] = p2u(pg_leaf::target_entry(
+                out[0] = p2u(pg::target_entry(
                     u2p(a),
                     g(0) as i64,
                     core::ptr::null_mut(),
@@ -92,18 +86,18 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 out[0] = p2u(nt);
             }
             _ => {
-                pg_leaf::free(u2p(a))?;
+                pg::free(u2p(a))?;
             }
         },
         9 => match b {
-            0 => out[0] = pg_leaf::empty_target()? as u64,
-            1 => out[0] = pg_leaf::target_from_list(u2p(a))? as u64,
-            2 => out[0] = pg_leaf::copy_target(u2p(a))? as u64,
-            3 => out[0] = pg_leaf::join_rel(u2p(a), u2p(g(0)))? as u64,
-            4 => out[0] = pg_leaf::project_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
-            5 => out[0] = pg_leaf::sort_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)), -1.0)? as u64,
+            0 => out[0] = pg::empty_target()? as u64,
+            1 => out[0] = pg::target_from_list(u2p(a))? as u64,
+            2 => out[0] = pg::copy_target(u2p(a))? as u64,
+            3 => out[0] = pg::join_rel(u2p(a), u2p(g(0)))? as u64,
+            4 => out[0] = pg::project_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
+            5 => out[0] = pg::sort_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)), -1.0)? as u64,
             6 => {
-                out[0] = pg_leaf::custom_path(
+                out[0] = pg::custom_path(
                     u2p(a),
                     u2p(g(3)),
                     u2p(g(4)),
@@ -115,7 +109,7 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 )? as u64
             }
             7 => {
-                out[0] = pg_leaf::postgres_path(
+                out[0] = pg::postgres_path(
                     u2p(a),
                     u2p(g(0)),
                     u2p(g(1)),
@@ -124,7 +118,7 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                     f64::from_bits(g(4)),
                 )? as u64
             }
-            8 => out[0] = pg_leaf::copy_path(u2p(a))? as u64,
+            8 => out[0] = pg::copy_path(u2p(a))? as u64,
             9 => {
                 let cs = new_node(
                     22,
@@ -154,20 +148,20 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 );
                 out[0] = p2u(cs);
             }
-            10 => out[0] = pg_leaf::unique_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
+            10 => out[0] = pg::unique_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
             20 => {
-                pg_leaf::add_column(u2p(a), u2p(g(0)), 0)?;
+                pg::add_column(u2p(a), u2p(g(0)), 0)?;
             }
             21 => {
-                pg_leaf::cost_target(u2p(a), u2p(g(0)))?;
+                pg::cost_target(u2p(a), u2p(g(0)))?;
             }
             22 => {
-                pg_leaf::add_path(u2p(a), u2p(g(0)))?;
+                pg::add_path(u2p(a), u2p(g(0)))?;
             }
             23 => {
                 let glob = u2p(fd_get(u2p(a), FD_PLANNERINFO_GLOB));
                 let cur = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
-                let nw = pg_leaf::append_oid(cur, g(0))?;
+                let nw = pg::append_oid(cur, g(0))?;
                 fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(nw));
             }
             24 => fd_set_batch(
@@ -196,9 +190,9 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
         },
         16 => match g(7) {
             1 => {
-                pg_leaf::ast_change_vars(u2p(a), b, g(0), 0)?;
+                pg::ast_change_vars(u2p(a), b, g(0), 0)?;
             }
-            2 => out[0] = pg_leaf::walk_expr_children(u2p(a))? as u64,
+            2 => out[0] = pg::walk_expr_children(u2p(a))? as u64,
             3 => {
                 let mut rcx = ReadsRelCtx { rel: b as u32 };
                 let mut st = SiftStatus::Ok;
@@ -228,10 +222,10 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                     (-1i64) as u64
                 };
             }
-            5 => out[0] = pg_leaf::sort_expression(u2p(a), u2p(b))? as u64,
-            6 => out[0] = p2u(pg_leaf::ast_tle_by_resno(u2p(a), b as i64)),
+            5 => out[0] = pg::sort_expression(u2p(a), u2p(b))? as u64,
+            6 => out[0] = p2u(pg::ast_tle_by_resno(u2p(a), b as i64)),
             7 => {
-                let ap = pg_leaf::deparse(
+                let ap = pg::deparse(
                     u2p(a),
                     if b != 0 { b } else { g(0) },
                     u64::from(g(1) != 0),
@@ -275,16 +269,16 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
         },
         24 => match b {
             0 => {
-                let ap = pg_leaf::table_open(a, g(0) as i64)?;
+                let ap = pg::table_open(a, g(0) as i64)?;
                 out[0] = p2u(ap);
             }
             1 => {
-                let ap = pg_leaf::index_open(a, g(0) as i64)?;
+                let ap = pg::index_open(a, g(0) as i64)?;
                 out[0] = p2u(ap);
             }
             2 => out = cat_ops::rel_misc(6, a, g(0), 0)?,
             3 | 4 => {
-                let ap = pg_leaf::relation_open(a, g(0) as i64, u64::from(b == 4))?;
+                let ap = pg::relation_open(a, g(0) as i64, u64::from(b == 4))?;
                 out[0] = p2u(ap);
             }
             5 => {
@@ -293,9 +287,9 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
             }
             6..=8 => {
                 (match b - 6 {
-                    0 => pg_leaf::table_close,
-                    1 => pg_leaf::index_close,
-                    _ => pg_leaf::relation_close,
+                    0 => pg::table_close,
+                    1 => pg::index_close,
+                    _ => pg::relation_close,
                 })(u2p(a), g(0) as i64)?;
             }
             9 => {

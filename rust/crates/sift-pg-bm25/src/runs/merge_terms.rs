@@ -313,7 +313,7 @@ unsafe fn runs_merge_terms_rs(
                     if !mo.sw.is_null() {
                         status_ok(crate::writer::sift_rs_r3_segw_end_term(mo.sw.cast(), err))?;
                     } else {
-                        crate::runs::runs_api::runs_run_note_term(
+                        crate::runs::entry::runs_run_note_term(
                             mo.run,
                             tlen as c_int,
                             df,

@@ -4,7 +4,7 @@ use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn add_relation_paths(
     root: *mut c_void,
@@ -51,7 +51,7 @@ pub struct CostSettingsResult {
 
 pub fn cost_settings(spec: *mut c_void) -> Result<CostSettingsResult, SiftError> {
     let g7 = crate::plan::host::snapshot::store_settings();
-    let hm = pg_leaf::hash_limit()?;
+    let hm = pg::hash_limit()?;
     read_fields!(
         spec,
         rid = FD_SIFTAGGSPEC_RELID,
@@ -329,9 +329,9 @@ pub fn plan_index(plan: *mut c_void) -> Result<PlanIndexResult, SiftError> {
 }
 
 pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {
-    let rel = pg_leaf::table_open(relid, 0)?;
+    let rel = pg::table_open(relid, 0)?;
     let result = invoke::call!(sift_vis_nblocks, u32_ptr, p2u(rel))? as f64;
-    pg_leaf::table_close(rel, 0)?;
+    pg::table_close(rel, 0)?;
     Ok(result)
 }
 
@@ -409,25 +409,25 @@ pub fn column_estimate(
         0
     };
     let ty = if at > 0 {
-        pg_leaf::attribute_type(relid, at)?
+        pg::attribute_type(relid, at)?
     } else {
         0
     };
     if ty == 0 {
         return Ok(ColumnEstimateResult::default());
     }
-    let ti = pg_leaf::type_is_array(ty as u32)?;
+    let ti = pg::type_is_array(ty as u32)?;
     // Check type_is_range via TYPECACHE_RANGE_INFO (0x800)
-    let rg = pg_leaf::type_cache(ty, 0x800)?;
+    let rg = pg::type_cache(ty, 0x800)?;
     if rg.element_type != 0 {
         result = ColumnEstimateResult {
             kind: 1,
             ..Default::default()
         };
     } else if ti != 0 {
-        let v = pg_leaf::make_var(fd_get(rel.cast(), FD_RELOPTINFO_RELID), at, ty, -1, 0, 0)?;
-        let sa = pg_leaf::variable_stats(root, v, 0, 0.0)?;
-        let aw = pg_leaf::average_width(relid, at as u64)?;
+        let v = pg::make_var(fd_get(rel.cast(), FD_RELOPTINFO_RELID), at, ty, -1, 0, 0)?;
+        let sa = pg::variable_stats(root, v, 0, 0.0)?;
+        let aw = pg::average_width(relid, at as u64)?;
         result = ColumnEstimateResult {
             kind: 2,
             default_estimate: sa.default_estimate,
@@ -543,19 +543,19 @@ pub fn read_columns(
         rtg = FD_RELOPTINFO_RELTARGET
     );
     let mut f = if attno > 0 {
-        pg_leaf::bms_singleton(attno - low)?
+        pg::bms_singleton(attno - low)?
     } else {
         ptr::null_mut()
     };
     for i in 0..list_length(u2p(bri).cast()) as i64 {
         let ri = u2p(list_ptr(u2p(bri).cast(), i));
-        let vs = pg_leaf::ast_varattnos(u2p(fd_get(ri, FD_RESTRICTINFO_CLAUSE)), rid)?;
-        f = pg_leaf::bms_add_members(f, vs)?;
+        let vs = pg::ast_varattnos(u2p(fd_get(ri, FD_RESTRICTINFO_CLAUSE)), rid)?;
+        f = pg::bms_add_members(f, vs)?;
     }
-    let m = pg_leaf::ast_varattnos(u2p(fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)), rid)?;
+    let m = pg::ast_varattnos(u2p(fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)), rid)?;
     let m2 = if attno > 0 {
-        let mc = pg_leaf::bms_copy(m)?;
-        pg_leaf::bms_add_member(mc, attno - low)?
+        let mc = pg::bms_copy(m)?;
+        pg::bms_add_member(mc, attno - low)?
     } else {
         m
     };
@@ -574,8 +574,8 @@ pub fn read_columns(
 }
 
 pub fn compatible_types(left: *mut c_void, right: *mut c_void) -> Result<u64, SiftError> {
-    let t0 = pg_leaf::expression_info(left)?;
-    let t1 = pg_leaf::expression_info(right)?;
+    let t0 = pg::expression_info(left)?;
+    let t1 = pg::expression_info(right)?;
     Ok(u64::from(
         t0.ty == t1.ty || crate::plan::host::inlines::sift_int_pair(t0.ty, t1.ty),
     ))

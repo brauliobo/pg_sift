@@ -7,7 +7,7 @@ use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{
     SiftEntRouteHeaderC, SiftKeyRecC, SiftScopeAbsorbedC, SiftScopeGranRefC, SiftScopeL1NodeC,
     SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopeNewestC,
@@ -26,23 +26,24 @@ use crate::f2::cube::route::sift_ent_route_base_len;
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rs_f2a_scope_topk_get_ring};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
-use super::chunk_cow::sift_f2b_hook_scope_write;
 use super::ctree_flip::{sift_rs_f2b_handoff_gen_stays, sift_rs_f2b_mpost_extract_v3};
-use super::dims_lin_rt::sift_pg_mpost_build_layout;
 use super::hooks_exec::{sift_rs_f2b_handoff_patch_l1_node, sift_rs_f2b_handoff_remap_l0_slices};
-use super::lineage_remap::CSiftScopeGenSwap;
-use super::lineage_rewrite::{
-    sift_rs_f2b_handoff_rewrite_ent_route, sift_rs_f2b_handoff_rewrite_mpost,
-};
 use super::pairs_probe::CSiftScopePartMapEntry;
 use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_pg_invariant_fail, sift_pg_stringinfo_init};
-use super::store_structs::{
-    CGenMap, CScopePartMapEntry, CScopeWrite, sift_pg_gen_map_init, sift_pg_gen_map_put,
-};
 use super::{
     CSiftScopeSection, SIFT_L1_REL_OFF, SIFT_L2_HAS_TOPK, SIFT_SCOPE_META_MAGIC,
     SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_TOPK_WIDE,
 };
+use crate::scope::store::chunk::cow::sift_f2b_hook_scope_write;
+use crate::scope::store::dims::lin_rt::sift_pg_mpost_build_layout;
+use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
+use crate::scope::store::lineage::rewrite::sift_rs_f2b_handoff_rewrite_ent_route;
+use crate::scope::store::lineage::rewrite::sift_rs_f2b_handoff_rewrite_mpost;
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::CScopePartMapEntry;
+use crate::scope::store::types::CScopeWrite;
+use crate::scope::store::types::sift_pg_gen_map_init;
+use crate::scope::store::types::sift_pg_gen_map_put;
 
 use crate::f2::consts::{
     SEC_SCOPE_ABSORBED, SEC_SCOPE_HDR, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_PART_DIR,

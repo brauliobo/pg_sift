@@ -42,7 +42,7 @@ use std::ffi::CString;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::guard::run_ffi;
 use crate::hooks::pg_op;
 use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;

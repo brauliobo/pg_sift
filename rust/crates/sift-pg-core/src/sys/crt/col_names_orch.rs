@@ -10,7 +10,7 @@ use sift_col_am::col_names_orch::{
 };
 
 use super::cstr_or_empty;
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::guard::opt_slice;
 
 #[repr(C)]

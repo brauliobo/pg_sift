@@ -8,12 +8,23 @@ use sift_abi::xid::xid_is_normal;
 
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_maint::tomb::SIFT_TOMB_MEMO;
+use sift_maint::tomb::SNAPSHOT_ANY;
+use sift_maint::tomb::SNAPSHOT_DIRTY;
+use sift_maint::tomb::SNAPSHOT_MVCC;
+use sift_maint::tomb::SNAPSHOT_NON_VACUUMABLE;
+use sift_maint::tomb::SNAPSHOT_SELF;
+use sift_maint::tomb::VERDICT_DELETES;
+use sift_maint::tomb::VERDICT_KEEPS;
+use sift_maint::tomb::XID_ABORTED;
+use sift_maint::tomb::XID_COMMITTED;
+use sift_maint::tomb::XID_OPEN;
+use sift_maint::tomb::XID_UNKNOWN;
+use sift_maint::tomb::classify_mvcc_verdict;
+use sift_maint::tomb::has_deleted_in;
+use sift_maint::tomb::mark_deleted_blocks;
+use sift_maint::tomb::mark_deleted_offsets;
 use sift_maint::tomb_alg::tomb_range_span;
-use sift_maint::tomb_ops::{
-    SIFT_TOMB_MEMO, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC, SNAPSHOT_NON_VACUUMABLE,
-    SNAPSHOT_SELF, VERDICT_DELETES, VERDICT_KEEPS, XID_ABORTED, XID_COMMITTED, XID_OPEN,
-    XID_UNKNOWN, classify_mvcc_verdict, has_deleted_in, mark_deleted_blocks, mark_deleted_offsets,
-};
 
 use crate::common::invariant_err;
 use crate::guard::{opt_slice, opt_slice_mut};

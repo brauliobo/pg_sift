@@ -3,10 +3,12 @@
 
 #![cfg(feature = "testing")]
 
-use super::pg_host::{
-    sift_pg_manifest_read_range, sift_pg_plan_cache_get, sift_pg_rel_locator, sift_pg_w6a_md5_hex,
-    sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_si_append,
-};
+use crate::scope::store::pg::sift_pg_manifest_read_range;
+use crate::scope::store::pg::sift_pg_plan_cache_get;
+use crate::scope::store::pg::sift_pg_rel_locator;
+use crate::scope::store::pg::sift_pg_w6a_md5_hex;
+use crate::scope::store::pg::sift_pg_w6a_plan_ensure_hydrated;
+use crate::scope::store::pg::sift_pg_w6a_si_append;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -37,26 +39,27 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::sift_scope_storage_build;
-use super::cfg_api::sift_f2s_cfg_options;
-use super::cfg_structs::CScopeCfgFull;
-use super::dims_rt::sift_f2s_dims_of;
 use super::ent_cb_rt::sift_f2s_entity;
 use super::ent_rt::sift_f2s_parts_new;
 use super::named_parts::sift_f2s_named_parts;
 use super::ops_api::sift_f2s_parts_meta;
-use super::over_rt::sift_f2s_overlay_open;
 use super::pg_leaf::sift_pg_stringinfo_init;
 use super::scope_open_rt::sift_f2s_cfg_rings_of;
 use super::slot_abi::{CPlanSnapshot, CScopeSlotFull};
 use super::storage_api::{
     sift_scope_storage_open, sift_scope_storage_publish, sift_scope_storage_ref,
 };
-use super::store_abi::{CScopeOptions, CScopeStorageFull, with_refreshes};
-use super::store_host::{
-    scope_bytes_read as sift_scope_bytes_read, scope_root_at as sift_scope_root_at,
-};
-use super::store_structs::CManifestRead;
 use super::structs::{CScopeHandle, CScopeParts};
+use crate::scope::store::abi::CScopeOptions;
+use crate::scope::store::abi::CScopeStorageFull;
+use crate::scope::store::abi::with_refreshes;
+use crate::scope::store::cfg::api::sift_f2s_cfg_options;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::dims::rt::sift_f2s_dims_of;
+use crate::scope::store::over::rt::sift_f2s_overlay_open;
+use crate::scope::store::rt::scope_bytes_read as sift_scope_bytes_read;
+use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
+use crate::scope::store::types::CManifestRead;
 
 use crate::f2::consts::{
     SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHS, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1,
@@ -240,7 +243,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
             }
         }
         if !v3_months.is_null() {
-            crate::c_host::sift_host_free(v3_months);
+            crate::c::sift_host_free(v3_months);
         }
         if m.hdr.time_leaf >= 0 {
             let mut c = SiftScopeCubeAccC::default();
@@ -336,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
     if !m.chunk_reader.is_null() {
         let cr = m
             .chunk_reader
-            .cast::<super::chunk_tree_types::CScopeChunkReader>();
+            .cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
         let nchunks = unsafe { (*cr).hdr.nchunks };
         for c in 0..usize::from(nchunks) {
             let ch = unsafe { &*(*cr).chunks.add(c) };
@@ -476,7 +479,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         let mut ring_buf: [SiftScopeNewestC; 64] = core::mem::zeroed();
         let topk_got = sift_scope_topk_get(&meta, root, ring_buf.as_mut_ptr());
         let leaf0 = &*cube.leaf;
-        let mm = &*(&raw const meta.map_meas).cast::<super::cfg_structs::CScopeMapMeasures>();
+        let mm = &*(&raw const meta.map_meas)
+            .cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>();
         let map_n = mm.n;
         let map_bins = u8::from(mm.entry[0].has_bins);
         let ring_leaf = if meta.ntopk_rings > 1 {
@@ -644,7 +648,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
         let mut pe: crate::f2::cube::abi::SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
         let (mut pgen, mut pgran) = (0u64, 0u32);
         unsafe {
-            let _ = super::store_host::scope_part_at(m_ptr, 0, &mut pe);
+            let _ = crate::scope::store::rt::scope_part_at(m_ptr, 0, &mut pe);
             let owner = sift_v3_part_owner_at(m_ptr, 0);
             let _ = sift_v3_resolve_local(
                 m_ptr,

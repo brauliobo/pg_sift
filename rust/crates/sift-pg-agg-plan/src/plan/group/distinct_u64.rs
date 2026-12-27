@@ -10,7 +10,7 @@ pub use sift_planner::distinct_u64::{
 
 use crate::plan::common::{c_slice, c_slice_mut};
 
-pub use sift_pg_agg_exec::shared::plan_group_distinct_u64::SiftRsDistinctU64;
+pub use sift_pg_agg_exec::shared::plan::group_distinct_u64::SiftRsDistinctU64;
 
 /// Deduplicates non-zero `vals[..n]` into open-addressed `tab[..cap]` (`sift_du64_dedup_slice`).
 ///

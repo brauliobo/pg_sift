@@ -23,7 +23,7 @@ use crate::lock::esc::{
     sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_tmfd_set_xmax,
     sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
-use sift_pg_base::c_host::sift_host_limit_get;
+use sift_pg_base::c::sift_host_limit_get;
 
 fn take_page(
     dbid: u32,
@@ -181,7 +181,7 @@ fn take_intent(
                 c_int::from(l_snap.fast_slot),
                 mode,
                 epoch,
-                crate::pg_leaf::lock::fi_get_top_xid()?,
+                crate::leaf::lock::fi_get_top_xid()?,
             );
             if slot >= 0 {
                 ESC.with(|cell| {

@@ -5,13 +5,25 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::slice;
 
-use sift_agg_two::plan_helpers::{
-    TwoGenKeyMeta, star_keeps_fact, two_arm_raw_cost, two_arm_scope_cost, two_arm_stored_blend,
-    two_arm_stored_fallback_cost, two_bin_op_of_name, two_common_key_mask, two_covers_all,
-    two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_avail_mem,
-    two_gen_fits_generic_keys, two_gen_unkeyed_fits, two_guard_blocks_dim,
-    two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
-};
+use sift_agg_two::plan::TwoGenKeyMeta;
+use sift_agg_two::plan::star_keeps_fact;
+use sift_agg_two::plan::two_arm_raw_cost;
+use sift_agg_two::plan::two_arm_scope_cost;
+use sift_agg_two::plan::two_arm_stored_blend;
+use sift_agg_two::plan::two_arm_stored_fallback_cost;
+use sift_agg_two::plan::two_bin_op_of_name;
+use sift_agg_two::plan::two_common_key_mask;
+use sift_agg_two::plan::two_covers_all;
+use sift_agg_two::plan::two_explain_has_nonzero;
+use sift_agg_two::plan::two_ext_preserves_any_dim;
+use sift_agg_two::plan::two_gen_avail_mem;
+use sift_agg_two::plan::two_gen_fits_generic_keys;
+use sift_agg_two::plan::two_gen_unkeyed_fits;
+use sift_agg_two::plan::two_guard_blocks_dim;
+use sift_agg_two::plan::two_inner_spec_header_ok;
+use sift_agg_two::plan::two_map_inner_elem_agg;
+use sift_agg_two::plan::two_mapping_entity_dim;
+use sift_agg_two::plan::two_plan_header_ok;
 
 use crate::abi::bridges::sift_rs_two_xdim_keys_match;
 use crate::abi::spec::{

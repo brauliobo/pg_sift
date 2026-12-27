@@ -22,12 +22,21 @@ use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
 use crate::hooks::{sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
 use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
-use crate::plan::bridge::pg_common::host_alloc_in;
+use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::consts::OID_BOOL;
-use crate::plan::join::pg_leaf::{
-    CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, list_len,
-    list_nth, p_u64, pc_u64, pg_call, pg_call_ret, u64_p, u64_pm,
-};
+use crate::plan::join::pg::CSiftAggFoundFact;
+use crate::plan::join::pg::CSiftAggFoundStats;
+use crate::plan::join::pg::CSiftLookupReads;
+use crate::plan::join::pg::bms_add;
+use crate::plan::join::pg::bms_members;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_call;
+use crate::plan::join::pg::pg_call_ret;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;

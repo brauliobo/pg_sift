@@ -4,18 +4,13 @@
 mod abi;
 pub mod member;
 mod member_map;
-pub(crate) mod pg_scan_host;
+pub(crate) mod pg_scan;
 mod prepare;
 pub(crate) mod scan;
-pub(crate) mod scan_filter;
-pub mod scan_morsel;
-mod scan_pipe_setup;
-pub(crate) mod scan_run;
-pub(crate) mod scan_setup;
 
+pub use crate::scan::fill::scan::morsel::*;
 pub use abi::*;
 pub use prepare::*;
-pub use scan_morsel::*;
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -50,11 +45,14 @@ use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 
+use crate::scan::fill::pg_scan::set_inv_err;
+use crate::scan::fill::pg_scan::sift_f2e_pg_varlena_bytes;
+use crate::scan::fill::pg_scan::sift_pg_sf_batch_op;
+use crate::scan::fill::pg_scan::sift_pg_sf_bind_gates;
+use crate::scan::fill::pg_scan::sift_pg_sf_json_op;
+use crate::scan::fill::pg_scan::sift_pg_sf_quals_read;
+use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
 use member::{fill_member_impl, member_raise_impl};
-use pg_scan_host::{
-    set_inv_err, sift_f2e_pg_varlena_bytes, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
-    sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
-};
 
 use crate::consts::SAGG_JX_RAISES;
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;

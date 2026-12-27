@@ -25,7 +25,8 @@ use crate::scan::{
     check_status, filter_run_window_try, filter_tids_pg_try, palloc_try, palloc0_try, pfree_try,
     pred_is_bound, set_ones, tidbridge_probe_sb, unit_group_pg_try, vet_pg_try,
 };
-use crate::store_ops::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
+use crate::store_run::widescan::sift_colw_is_wide_pred;
+use crate::store_run::widescan::sift_rs_colw_filter;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::SiftSegEntryC;

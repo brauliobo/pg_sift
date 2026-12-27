@@ -19,10 +19,13 @@ use crate::csys::sql_status::{
 // 1. SQL Host Adapters & Direct C-ABI Entrypoints (`sql_host.c` -> Rust)
 // =========================================================================
 
-use super::sql_host::{
-    MAINTAIN_TYPES, PART_TYPES, SPACE_TYPES, STATUS_TYPES, check_desc_inner,
-    sift_sql_host_prevent_ro_or_recovery, sift_sql_host_text_datum,
-};
+use crate::crt::host::sql::MAINTAIN_TYPES;
+use crate::crt::host::sql::PART_TYPES;
+use crate::crt::host::sql::SPACE_TYPES;
+use crate::crt::host::sql::STATUS_TYPES;
+use crate::crt::host::sql::check_desc_inner;
+use crate::crt::host::sql::sift_sql_host_prevent_ro_or_recovery;
+use crate::crt::host::sql::sift_sql_host_text_datum;
 
 pub(crate) unsafe fn sift_crt_index_format(
     fcinfo: *mut sift_abi::HostCallInfo,

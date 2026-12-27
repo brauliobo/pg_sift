@@ -11,11 +11,15 @@ use sift_host::SiftError;
 
 use crate::analyze::sift_analyze_stemmer;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::index_access::host_system::{
-    Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick,
-    bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try,
-    bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
-};
+use crate::index_access::host::system::Bm25aLexRes;
+use crate::index_access::host::system::bm25a_palloc_try;
+use crate::index_access::host::system::bm25a_ts_cache_room;
+use crate::index_access::host::system::bm25a_ts_cache_tick;
+use crate::index_access::host::system::bm25a_ts_config_lenmap_try;
+use crate::index_access::host::system::bm25a_ts_dict_count_try;
+use crate::index_access::host::system::bm25a_ts_dict_lexize_try;
+use crate::index_access::host::system::bm25a_ts_regconfig_oid_try;
+use crate::index_access::host::system::bm25a_ts_register_hooks;
 use crate::index_access::{pg_call, pg_ereport};
 
 use crate::consts::{ERR_INVALID_PARAM, SIFT_STEM_TS};

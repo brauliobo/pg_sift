@@ -1,19 +1,26 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
-use sift_pg_f2_storage::storage::leaf_bridge::node_view;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::preagg::core::abi::{CPgEnvState, CPgNodeView, CPgRelInfo};
-use sift_pg_agg_plan::plan::bridge::pg_common::sift_agg_class;
+use sift_pg_agg_plan::plan::bridge::support::sift_agg_class;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
-use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs,
-    call_a, call_b, pg_mcxt_alloc, pg_pfree,
-};
+use sift_pg_f2_storage::storage::leaf::A_REL_META;
+use sift_pg_f2_storage::storage::leaf::A_REL_OPEN_CLOSE;
+use sift_pg_f2_storage::storage::leaf::A_STAT_PHASE;
+use sift_pg_f2_storage::storage::leaf::A_STORE_META;
+use sift_pg_f2_storage::storage::leaf::A_STR_NODE;
+use sift_pg_f2_storage::storage::leaf::A_TYPE_OP;
+use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
+use sift_pg_f2_storage::storage::leaf::call_a;
+use sift_pg_f2_storage::storage::leaf::call_b;
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
+use sift_pg_f2_storage::storage::leaf::pg_pfree;
 
 use crate::consts::NOT_EXPR;
 
@@ -37,7 +44,7 @@ pub(crate) fn sift_pg_pp_note_stat(which: c_int) {
 }
 
 pub(crate) fn sift_pg_pp_env(o: &mut CPgEnvState) {
-    let a = unsafe { leaf::primitives_pg::Catalog230::default().query() };
+    let a = unsafe { leaf::primitives::Catalog230::default().query() };
     *o = CPgEnvState {
         inval: a.value0,
         cid: a.oid0,
@@ -99,7 +106,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
     if rel.is_null() {
         return;
     }
-    let mut r0 = leaf::primitives_pg::RelationGetDescr {
+    let mut r0 = leaf::primitives::RelationGetDescr {
         arg0: rel.cast(),
         flag0: read_nblocks,
         ..Default::default()
@@ -107,7 +114,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
     if unsafe { r0.call(err) } != SiftStatus::Ok {
         return;
     }
-    let mut r1 = leaf::primitives_pg::Catalog::new(rel.cast());
+    let mut r1 = leaf::primitives::Catalog::new(rel.cast());
     if unsafe { r1.call(err) } != SiftStatus::Ok {
         return;
     }
@@ -168,7 +175,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
                 if call_a(A_REL_META, &mut a, err) != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
-                let mut l = leaf::primitives_pg::OidIsValid::new(oid, a.p[0]);
+                let mut l = leaf::primitives::OidIsValid::new(oid, a.p[0]);
                 if l.call(err) != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
@@ -187,14 +194,14 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
                 }
             }
             7 => {
-                let mut a = leaf::primitives_pg::RelationGetDescr212::new(arg, rel.cast());
+                let mut a = leaf::primitives::RelationGetDescr212::new(arg, rel.cast());
                 if a.call(err) != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
                 a.index1 as isize as *mut c_void
             }
             8 => {
-                let mut a = leaf::primitives_pg::OidIsValid216::new(
+                let mut a = leaf::primitives::OidIsValid216::new(
                     6,
                     s0.cast_mut().cast(),
                     s1.cast_mut().cast(),
@@ -212,11 +219,11 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
                     return ptr::null_mut();
                 }
                 let b = a.p[0];
-                let mut rm = leaf::primitives_pg::RelationGetDescr::new(b);
+                let mut rm = leaf::primitives::RelationGetDescr::new(b);
                 rm.call(err);
-                let mut adv = leaf::preaggregate_pg::AggIndexAdvice::new(b, rel.cast());
+                let mut adv = leaf::preaggregate::AggIndexAdvice::new(b, rel.cast());
                 let st = adv.call(err);
-                let mut cl = leaf::primitives_pg::RelationClose::new(b);
+                let mut cl = leaf::primitives::RelationClose::new(b);
                 cl.call(err);
                 if st == SiftStatus::Ok {
                     *s0.cast_mut().cast::<*mut c_void>() = adv.arg0;
@@ -334,21 +341,17 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 true
             }
             1 | 3 => {
-                let mut a = leaf::primitives_pg::DefaultBtreeOpfamily::new(7, b0, op == 1);
+                let mut a = leaf::primitives::DefaultBtreeOpfamily::new(7, b0, op == 1);
                 if a.call(err) != SiftStatus::Ok || a.oid0 == 0 {
                     *out1 = 0;
                     return false;
                 }
                 let fam = a.oid0;
-                let mut st_a = leaf::primitives_pg::AggQualPrivateStrategy::new(
-                    10,
-                    fam,
-                    a0,
-                    op == 1 || lim == 0,
-                );
+                let mut st_a =
+                    leaf::primitives::AggQualPrivateStrategy::new(10, fam, a0, op == 1 || lim == 0);
                 if op == 3 && lim == 0 {
                     // Only private strategy
-                    let mut pr = leaf::primitives_pg::AggQualPrivateStrategy {
+                    let mut pr = leaf::primitives::AggQualPrivateStrategy {
                         oid0: 10,
                         oid1: fam,
                         oid2: a0,
@@ -382,12 +385,12 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             }
             5 => {
                 if lim > 0 {
-                    let mut ni = leaf::primitives_pg::ArrayGetNitems::new(val);
+                    let mut ni = leaf::primitives::ArrayGetNitems::new(val);
                     if ni.call(err) != SiftStatus::Ok || ni.index0 > (lim as c_int) || ni.flag0 {
                         return false;
                     }
                 }
-                let mut da = leaf::primitives_pg::StoreDeconstructArray::new(a0, val);
+                let mut da = leaf::primitives::StoreDeconstructArray::new(a0, val);
                 if da.call(err) != SiftStatus::Ok {
                     return false;
                 }
@@ -470,7 +473,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             }
             7 => {
                 let (st, r) =
-                    leaf::preaggregate_pg::AggCellsVqualAbsentLeaf::new(out0).with_status(err);
+                    leaf::preaggregate::AggCellsVqualAbsentLeaf::new(out0).with_status(err);
                 if st == SiftStatus::Ok {
                     *out1 = r.index1;
                 }
@@ -490,19 +493,18 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 let pcoll = ru.collation;
                 let ptypmod = ru.typmod;
                 let mut ph_ok = false;
-                let (ph_st, ph_val) =
-                    sift_pg_f2_storage::storage::leaf_bridge::pg_placeholder_datum(
-                        ptype, true, &mut ph_ok, err,
-                    );
+                let (ph_st, ph_val) = sift_pg_f2_storage::storage::leaf::pg_placeholder_datum(
+                    ptype, true, &mut ph_ok, err,
+                );
                 if ph_st != SiftStatus::Ok || !ph_ok {
                     return false;
                 }
                 let ph = F2AggLeafArgs::default().us_arr([ph_val]);
-                let mut ti = leaf::primitives_pg::GetTyplenbyvalalign::new(ptype);
+                let mut ti = leaf::primitives::GetTyplenbyvalalign::new(ptype);
                 if ti.call(err) != SiftStatus::Ok {
                     return false;
                 }
-                let mut mc = leaf::primitives_pg::MakeConst::new(
+                let mut mc = leaf::primitives::MakeConst::new(
                     ptype,
                     pcoll,
                     if sa { -1 } else { ptypmod },
@@ -515,7 +517,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 }
                 let raw_u = node_view(rhs, false);
                 let replacement = if raw_u.kind != 9 {
-                    let mut rl = leaf::primitives_pg::MakeRelabelType::new(mc.arg0, rhs);
+                    let mut rl = leaf::primitives::MakeRelabelType::new(mc.arg0, rhs);
                     if rl.call(err) != SiftStatus::Ok {
                         return false;
                     }
@@ -532,8 +534,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 true
             }
             _ => {
-                let mut a =
-                    leaf::primitives_pg::PredicateImpliedBy::new(lim != 0, out0, out1.cast());
+                let mut a = leaf::primitives::PredicateImpliedBy::new(lim != 0, out0, out1.cast());
                 a.call(err) == SiftStatus::Ok && a.flag0
             }
         }

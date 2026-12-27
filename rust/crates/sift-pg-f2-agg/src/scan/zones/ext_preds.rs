@@ -17,11 +17,16 @@ use sift_abi::{HostRel, SiftErrBuf};
 use super::agg_zones::{col_def_is_wide, index_col};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
-use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, CF2ZoneClauseInfo, pg_list_nth, sift_f2e_pg_collate_is_c,
-    sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta,
-    sift_pg_zones_eval_op, sift_pg_zones_unpack_clause, sift_r3_pred_key_value_try,
-};
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
+use crate::scan::fill::pg_scan::CF2ZoneClauseInfo;
+use crate::scan::fill::pg_scan::pg_list_nth;
+use crate::scan::fill::pg_scan::sift_f2e_pg_collate_is_c;
+use crate::scan::fill::pg_scan::sift_f2e_pg_collation_ascii_lower;
+use crate::scan::fill::pg_scan::sift_f2e_pg_collation_deterministic;
+use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
+use crate::scan::fill::pg_scan::sift_pg_zones_eval_op;
+use crate::scan::fill::pg_scan::sift_pg_zones_unpack_clause;
+use crate::scan::fill::pg_scan::sift_r3_pred_key_value_try;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_f2_storage::storage::common::pg_rs_call;

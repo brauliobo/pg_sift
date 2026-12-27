@@ -10,7 +10,7 @@ use sift_f2_l0::rowbuf_algo::{
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
 

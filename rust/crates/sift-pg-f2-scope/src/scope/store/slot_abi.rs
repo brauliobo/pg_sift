@@ -1,22 +1,51 @@
-pub(crate) use super::pg_host::{
-    sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
-    sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps, sift_pg_w5a_cdi_read_tids,
-    sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info, sift_pg_w5a_dv_read_stream,
-    sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_granule_point_f8,
-    sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows, sift_pg_w5a_in_xact_xid,
-    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp,
-    sift_pg_w5a_latest_snap, sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_note_decoded,
-    sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir,
-    sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into,
-    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_read_ranges,
-    sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers, sift_pg_w5a_part_set_read_page,
-    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pdel_may_hit_part,
-    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_proj_em_inc,
-    sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new,
-    sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_store_f2_rel,
-    sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
-    sift_pg_w5a_xs_add, sift_pg_w5a_xs_bypass,
-};
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_batch_alloc;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_batch_room;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_build_col_map;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_changes;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_gran_remaps;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_read_tids;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_snapshot_map;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_col_map_info;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_dv_read_stream;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_dv_stamp;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_dv_visible_rows;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_granule_point_f8;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_granule_point_ints;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_href_rows;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_in_xact_xid;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_l0_bounds_wanted;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_l0_slab_read;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_l0_slab_stamp;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_latest_snap;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_mcxt_alloc_huge;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_note_decoded;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_note_window;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_pag_single_day_check;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_granule_dir;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_granule_hdrlen;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_granule_into;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_nonnull_rows;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_ranges;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_tstride;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_vers;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_set_read_page;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_pdel_idx_chain;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_pdel_idx_has;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_pdel_may_hit_part;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_pend_del_stamp;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_pending_dead_head;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_proj_em_inc;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_read_mask;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_rowbuf_copy_cells;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_rowbuf_new;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_rowbuf_reparent;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_snap_is_mvcc;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_store_f2_rel;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_store_time_cols;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_tier_host_prime;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_tstride_build;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_xs_add;
+pub(crate) use crate::scope::store::pg::sift_pg_w5a_xs_bypass;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 
@@ -30,11 +59,13 @@ use crate::shared::CSiftPartitionEntry;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use super::caches::CSiftScopeSpan;
-use super::cfg_structs::{CGranuleView, CRowBuf, CScopeCfgFull};
-use super::list_meas_rt::CVariantExcSummary;
-use super::over_core::CSiftMeasMask;
 use super::sibling_preagg_rt::CPreaggPart;
 use super::structs::{CScopeDv, CScopeParts, CScopeSlot};
+use crate::scope::store::cfg::structs::CGranuleView;
+use crate::scope::store::cfg::structs::CRowBuf;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::list::meas_rt::CVariantExcSummary;
+use crate::scope::store::over::core::CSiftMeasMask;
 
 pub(crate) use crate::shared::CSiftZone;
 
@@ -516,12 +547,12 @@ pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(
 
 pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
 
-pub(crate) use crate::f2::cube::api_core::sift_scope_build_em_live;
+pub(crate) use crate::f2::cube::api::sift_scope_build_em_live;
 
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
 
-pub(crate) use crate::f2::scope::store::list_decode_rt::scale_time as scale_time_i64;
+pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time as scale_time_i64;
 
 /// Ensures an owned child MemoryContext exists in `*slot` under `p`'s chunk context.
 pub(crate) unsafe fn ensure_parts_cx(
@@ -532,7 +563,7 @@ pub(crate) unsafe fn ensure_parts_cx(
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let slot = unsafe { parts_field::<*mut c_void>(p, slot_off) };
     if unsafe { *slot }.is_null() {
-        let parent = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
+        let parent = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
         let rs = unsafe {
             super::pg_leaf::sift_pg_mcxt_create(parent, name.as_ptr(), false, slot.cast(), err)
         };
@@ -549,7 +580,7 @@ pub(crate) unsafe fn reset_parts_gcx(
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let gcx_slot = unsafe { &mut (*p).gcx };
     if gcx_slot.is_null() {
-        let parent = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
+        let parent = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
         crate::check_status(unsafe {
             super::pg_leaf::sift_pg_mcxt_create(
                 parent,
@@ -560,7 +591,9 @@ pub(crate) unsafe fn reset_parts_gcx(
             )
         })?;
     } else {
-        crate::check_status(unsafe { super::delta_rt::sift_host_pg_mcxt_reset(*gcx_slot, err) })?;
+        crate::check_status(unsafe {
+            crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(*gcx_slot, err)
+        })?;
     }
     Ok(*gcx_slot)
 }
@@ -571,8 +604,11 @@ pub(crate) unsafe fn slot_part_open(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     let s = unsafe { &mut *s_ptr };
     if s.part.is_null() {
-        let old =
-            unsafe { super::pg_leaf::sift_pg_mcxt_switch(super::delta_rt::sift_pg_mcxt_of(p_ptr)) };
+        let old = unsafe {
+            super::pg_leaf::sift_pg_mcxt_switch(crate::scope::store::delta::rt::sift_pg_mcxt_of(
+                p_ptr,
+            ))
+        };
         let mut part = core::ptr::null_mut();
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call((*p_ptr).rel, |eb| {

@@ -13,18 +13,22 @@ use crate::plan::cost::scope::{sift_rs_scope_dim_set_elem_ok, sift_rs_scope_repa
 use crate::plan::qual::normalize::sift_rs_json_len_int4_const;
 
 use crate::hooks::sift_explain_wanted;
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::{
-    err_internal, leaf_q, list_len, list_nth, node_kind, planner_pg, strip_relabel_node,
-};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftAggLeaves;
+use crate::plan::bridge::support::err_internal;
+use crate::plan::bridge::support::leaf_q;
+use crate::plan::bridge::support::list_len;
+use crate::plan::bridge::support::list_nth;
+use crate::plan::bridge::support::node_kind;
+use crate::plan::bridge::support::strip_relabel_node;
 
 use crate::plan::fuse::scope::*;
 /* ---- 2. Scope Dim-Set & EXPLAIN Show ---- */
 
 pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) -> bool {
     let mut ok = false;
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 4];
         let _ = leaf_q(2, sa, si.as_mut_ptr().cast(), 8);
         let args = si[0] as usize as *const sift_abi::PgList;
@@ -36,7 +40,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
         let opno = si[1] as u32;
         let use_or = si[2] != 0;
         let icoll = si[3] as u32;
-        let mut a = planner_pg::AggScopeRuntimeStableExpr::default();
+        let mut a = planner::AggScopeRuntimeStableExpr::default();
 
         a.value0 = u64::from(opno);
         a.arg0 = l.cast_mut();
@@ -50,7 +54,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
         if a.number1 != want || a.value1 == 0 {
             return Ok(());
         }
-        let mut da = planner_pg::AggScopeScalarDim::default();
+        let mut da = planner::AggScopeScalarDim::default();
 
         da.arg0 = p;
         da.arg1 = l.cast_mut();
@@ -67,7 +71,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
             if list_len(fargs.cast()) != 1 || fi[2] != 0 || (fi[1] as u32) != TEXTOID {
                 return Ok(());
             }
-            let mut fa = planner_pg::FuncVolatile::default();
+            let mut fa = planner::FuncVolatile::default();
 
             fa.value0 = fi[0];
             fa.execute()?;
@@ -84,12 +88,12 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
             funcid = fi[0] as u32;
             collid = fi[3] as u32;
         }
-        let mut ea = planner_pg::GetElementType::default();
+        let mut ea = planner::GetElementType::default();
 
         ea.arg0 = r.cast_mut();
         ea.execute()?;
         let elem = ea.value0 as u32;
-        let mut ca = planner_pg::OidIsValid::default();
+        let mut ca = planner::OidIsValid::default();
 
         ca.value0 = u64::from(icoll);
         ca.execute()?;
@@ -101,7 +105,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
         if !sift_rs_scope_dim_set_elem_ok(dk, elem, icoll != 0, ca.value0 != 0) {
             return Ok(());
         }
-        let mut add = planner_pg::AggScopeAddDimFilter::default();
+        let mut add = planner::AggScopeAddDimFilter::default();
 
         add.number1 = i64::from(d);
         add.arg0 = p;
@@ -129,13 +133,13 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut u = 0;
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             let mut ci = [0u64; 4];
             let _ = leaf_q(2, c, ci.as_mut_ptr().cast(), 0);
             if ci[0] != 0 {
                 return Ok(());
             }
-            let mut a = planner_pg::GetElementType253::default();
+            let mut a = planner::GetElementType253::default();
 
             a.arg0 = c.cast_mut();
             a.execute()?;
@@ -155,7 +159,7 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
                         break;
                     }
                     if !*nulls.add(j) {
-                        let mut eq = planner_pg::DatumIsEqual::default();
+                        let mut eq = planner::DatumIsEqual::default();
 
                         eq.number1 = typlen;
                         eq.value0 = (*vals.add(i)) as u64;
@@ -182,7 +186,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
     ancestors: *mut c_void,
     es: *mut sift_abi::PgExplainState,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 9];
         let _ = leaf_q(6, s, si.as_mut_ptr().cast(), 5);
         let summary_oid = si[0] as u32;
@@ -196,7 +200,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
         let fallback = si[8] as usize as *const c_char;
 
         let summary = if summary_oid != 0 {
-            let mut oa = planner_pg::IndexOpen::default();
+            let mut oa = planner::IndexOpen::default();
 
             oa.value0 = u64::from(summary_oid);
             oa.execute()?;
@@ -205,7 +209,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             rel
         };
         let body = (|| -> Result<(), SiftError> {
-            let mut spa = planner_pg::ScopeSpecs::default();
+            let mut spa = planner::ScopeSpecs::default();
 
             spa.arg0 = summary;
             spa.execute()?;
@@ -216,7 +220,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             } else {
                 c"?".as_ptr()
             };
-            let mut fa = planner_pg::Psprintf::default();
+            let mut fa = planner::Psprintf::default();
 
             fa.arg0 = summary;
             fa.arg2 = name.cast_mut().cast();
@@ -236,7 +240,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 let cnt = unsafe { sift_agg_scope_const_keys(key) };
                 explain_int(c"Scope Key Count", i64::from(cnt), es)?;
             } else {
-                let mut da = planner_pg::DeparseExpression::default();
+                let mut da = planner::DeparseExpression::default();
 
                 da.arg0 = key.cast_mut();
                 da.arg1 = es;
@@ -264,7 +268,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             Ok(())
         })();
         if summary != rel {
-            let mut ca = planner_pg::IndexClose::default();
+            let mut ca = planner::IndexClose::default();
 
             ca.arg0 = summary;
             let _ = ca.execute();
@@ -284,7 +288,7 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
     unnest: bool,
     es: *mut sift_abi::PgExplainState,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 8];
         let _ = leaf_q(6, stats, si.as_mut_ptr().cast(), 9);
         let (vet_rows, vet_blocks, dead, vet_why, reread, grans, pz, ps) = (
@@ -304,7 +308,7 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
         // SAFETY: pure check.
         let wanted = unsafe { sift_explain_wanted(es) };
         if vet_rows > 0 && wanted {
-            let mut ha = planner_pg::AggExplainHeapChecks::default();
+            let mut ha = planner::AggExplainHeapChecks::default();
 
             ha.arg0 = es;
             ha.arg1 = vet_why;
@@ -335,7 +339,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
     clause: *const c_void,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         if node_kind(clause) != 4 {
             return Ok(());
         }
@@ -350,7 +354,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         let mut opno = oi[0] as u32;
         if node_kind(l) == 2 {
             core::mem::swap(&mut l, &mut r);
-            let mut ca = planner_pg::GetCommutator::default();
+            let mut ca = planner::GetCommutator::default();
 
             ca.value0 = u64::from(opno);
             ca.execute()?;
@@ -373,14 +377,14 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
             return Ok(());
         }
-        let mut sa = planner_pg::GetOpOpfamilyStrategy::default();
+        let mut sa = planner::GetOpOpfamilyStrategy::default();
 
         sa.value0 = u64::from(opno);
         sa.value1 = u64::from(INTEGER_BTREE_FAM_OID);
         sa.execute()?;
         let mut strat = sa.value0 as i32;
         if strat == 0 {
-            let mut na = planner_pg::GetNegator::default();
+            let mut na = planner::GetNegator::default();
 
             na.value0 = u64::from(opno);
             na.execute()?;
@@ -407,7 +411,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
             return Ok(());
         }
         let fargs = fi[4] as usize as *const sift_abi::PgList;
-        let mut da = planner_pg::AggDocChain::default();
+        let mut da = planner::AggDocChain::default();
 
         da.arg0 = list_nth(fargs.cast(), 0);
         da.arg1 = rel.cast_mut();
@@ -421,7 +425,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if leaf < 0 {
             return Ok(());
         }
-        let mut la = planner_pg::ListMake5::default();
+        let mut la = planner::ListMake5::default();
 
         la.number1 = i64::from(att);
         la.number2 = i64::from(leaf);
@@ -442,8 +446,8 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
     n: *mut i64,
 ) -> bool {
     let mut ok = false;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = planner_pg::MemoryContextAlloc::default();
+    crate::plan::bridge::support::pg_call(|| {
+        let mut a = planner::MemoryContextAlloc::default();
 
         a.arg0 = payload.cast_mut().cast();
         a.arg1 = cx;
@@ -463,8 +467,8 @@ pub unsafe extern "C" fn sift_agg_json_array_length_raise(
     len: u32,
     cx: *mut c_void,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = planner_pg::DirectFunctionCall1::default();
+    crate::plan::bridge::support::pg_call(|| {
+        let mut a = planner::DirectFunctionCall1::default();
 
         a.arg0 = payload.cast_mut().cast();
         a.arg1 = cx;

@@ -11,10 +11,13 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
-use crate::leaf::pg_leaf::{
-    RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind,
-    sift_f2as_pg_xid_cache_init, sift_r3_pg_cache_delete_context, sift_r3_pg_mcxt_switch,
-};
+use crate::leaf::pg::RELKIND_INDEX;
+use crate::leaf::pg::sift_f2agg_mcxt_create;
+use crate::leaf::pg::sift_f2as_pg_err_raise;
+use crate::leaf::pg::sift_f2as_pg_rel_kind;
+use crate::leaf::pg::sift_f2as_pg_xid_cache_init;
+use crate::leaf::pg::sift_r3_pg_cache_delete_context;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
 use crate::sink::child::sift_f2_pull_empty_children;
 use crate::sink::patch::{pull_close_cursors, pull_index_begin, pull_release_pin, pull_unit_impl};
 use crate::sink::slice::{

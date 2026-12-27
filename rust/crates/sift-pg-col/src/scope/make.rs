@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_scope_journal_managed(index: u32, out: *mut bool) -> Resul
 }
 
 fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result<c_int, SiftError> {
-    if unsafe { crate::ks_host::sift_ks_binary_upgrade() } {
+    if unsafe { crate::ks::sift_ks_binary_upgrade() } {
         return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
     }
     let c_att: i64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {

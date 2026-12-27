@@ -13,7 +13,7 @@ use sift_agg_vexpr::vexpr_plan::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, SIFT_VEXPR_MAX_ARGS};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;

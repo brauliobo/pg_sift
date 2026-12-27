@@ -35,11 +35,12 @@ pub struct TestF1OpsInfoC {
 }
 
 #[cfg(feature = "testing")]
-use crate::engine::pg_test_sql::{
-    sift_cpg_test_f1_filter_add_page, sift_cpg_test_f1_match_extract_tids,
-    sift_cpg_test_f1_match_scan, sift_cpg_test_f1_ops_info, sift_cpg_test_f1_topn_exec,
-    sift_cpg_test_f1_unnest_exec,
-};
+use crate::engine::pg::test_sql::sift_cpg_test_f1_filter_add_page;
+use crate::engine::pg::test_sql::sift_cpg_test_f1_match_extract_tids;
+use crate::engine::pg::test_sql::sift_cpg_test_f1_match_scan;
+use crate::engine::pg::test_sql::sift_cpg_test_f1_ops_info;
+use crate::engine::pg::test_sql::sift_cpg_test_f1_topn_exec;
+use crate::engine::pg::test_sql::sift_cpg_test_f1_unnest_exec;
 
 /* ---- SIFT_TESTING SQL harnesses (sift_test_f1_{ops,topn,unnest,match}) ---- */
 

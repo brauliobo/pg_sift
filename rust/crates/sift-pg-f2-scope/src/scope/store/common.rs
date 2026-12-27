@@ -1,6 +1,9 @@
 //! Shared ABI types, constants, and host wrappers for `f2::scope::store`.
 
-use super::{chunk_cow, chunk_planes_io, map_cells, scan_storage};
+use super::map_cells;
+use super::scan_storage;
+use crate::scope::store::chunk::cow;
+use crate::scope::store::chunk::planes_io;
 use sift_pg_base::host_result;
 
 use core::ffi::c_void;
@@ -9,7 +12,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -288,7 +291,7 @@ pub(crate) fn scope_write_meta(
 ) -> (u64, bool, bool, bool) {
     let (mut len, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
     // SAFETY: reads `SiftScopeWrite` header metadata.
-    unsafe { chunk_cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
+    unsafe { cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
     (len, hm, hmr, rr)
 }
 
@@ -325,10 +328,10 @@ pub(crate) fn scope_write_try_mark_reused(
     unsafe {
         let mut ok = false;
         call_eb(|eb| {
-            chunk_planes_io::sift_f2b_hook_write_mark_reused(out, old_off, len, tag, &mut ok, eb)
+            planes_io::sift_f2b_hook_write_mark_reused(out, old_off, len, tag, &mut ok, eb)
         })?;
         if ok {
-            chunk_planes_io::sift_f2b_hook_write_add_len(out, len);
+            planes_io::sift_f2b_hook_write_add_len(out, len);
         }
         Ok(ok)
     }
@@ -457,8 +460,9 @@ pub(crate) unsafe fn mcxt_create_child(
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     let parent = super::pg_leaf::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    let rs =
-        unsafe { super::pg_host::sift_pg_mcxt_create(parent, name.as_ptr(), exact, &mut cx, err) };
+    let rs = unsafe {
+        crate::scope::store::pg::sift_pg_mcxt_create(parent, name.as_ptr(), exact, &mut cx, err)
+    };
     if rs != SiftStatus::Ok {
         Err(rs)
     } else {
@@ -482,16 +486,16 @@ pub(crate) unsafe fn mcxt_create_switch(
     let old = unsafe {
         let cur = super::pg_leaf::sift_host_current_mcxt();
         sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
-            super::pg_host::sift_pg_mcxt_create(cur, name.as_ptr(), exact, &mut cx, eb)
+            crate::scope::store::pg::sift_pg_mcxt_create(cur, name.as_ptr(), exact, &mut cx, eb)
         });
-        super::pg_host::sift_pg_mcxt_switch(cx)
+        crate::scope::store::pg::sift_pg_mcxt_switch(cx)
     };
     (cx.cast(), old)
 }
 
 /// Builds a `CSiftMeasMask` with the lowest `nb` measure bits set.
 #[inline]
-pub(crate) const fn meas_mask_low_bits(nb: u32) -> super::over_core::CSiftMeasMask {
+pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::core::CSiftMeasMask {
     let w = if nb >= 128 {
         [u64::MAX, u64::MAX]
     } else if nb >= 64 {
@@ -499,7 +503,7 @@ pub(crate) const fn meas_mask_low_bits(nb: u32) -> super::over_core::CSiftMeasMa
     } else {
         [(1u64 << nb) - 1, 0]
     };
-    super::over_core::CSiftMeasMask { w }
+    crate::scope::store::over::core::CSiftMeasMask { w }
 }
 
 /// Allocates `bytes` (8-byte aligned) in `CurrentMemoryContext`, ignoring error details.
@@ -572,8 +576,8 @@ pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut c_void)
         // SAFETY: begins horizon read on `rel` and `summary`, rolling back `rel` on failure.
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
-                crate::try_status!(super::pg_host::sift_pg_horizon_vac_begin(rel, eb));
-                let s2 = super::pg_host::sift_pg_horizon_vac_begin(summary.cast(), eb);
+                crate::try_status!(crate::scope::store::pg::sift_pg_horizon_vac_begin(rel, eb));
+                let s2 = crate::scope::store::pg::sift_pg_horizon_vac_begin(summary.cast(), eb);
                 if s2 != SiftStatus::Ok {
                     crate::host::sift_horizon_vacuum_read_end(rel);
                     return s2;

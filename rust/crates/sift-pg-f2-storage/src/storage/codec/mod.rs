@@ -1,15 +1,7 @@
 //! Format 2 column codecs, column filters, JSON shredders, granules, and skip indices.
 
 pub mod blob;
-#[cfg(feature = "host-pg")]
-pub mod cfilt_cc;
-#[cfg(feature = "host-pg")]
-pub mod cfilt_kern;
-pub mod cfilt_simd;
-#[cfg(feature = "host-pg")]
-pub mod cfilt_types;
-#[cfg(feature = "host-pg")]
-pub mod cfilt_vert;
+pub mod cfilt;
 pub mod core;
 #[cfg(feature = "host-pg")]
 pub mod granule_float;

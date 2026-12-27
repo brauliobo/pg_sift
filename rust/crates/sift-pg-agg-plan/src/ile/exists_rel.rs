@@ -5,10 +5,11 @@
 use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION};
 use crate::ile::leaf;
-use crate::ile::pg_leaf::{remap_var, reset_subquery};
+use crate::ile::pg::remap_var;
+use crate::ile::pg::reset_subquery;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_INFROMCL, FD_RANGETBLENTRY_PERMINFOINDEX};
-use crate::plan::host::pg_leaf::bms_free;
+use crate::plan::host::pg::bms_free;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -26,13 +27,25 @@ use crate::hooks::pg_op;
 use crate::ile_pg_entry;
 use crate::plan::abi::join::CSiftAggJoinShape;
 
-use super::pg_leaf::{
-    MutAction, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, expr_type,
-    list_append, list_len, list_nth, node_tag, pg_globals, ptr_u64, tree_mutate, u64_ptr,
-};
-use super::pg_leaf::{TAG_ALT_SUBPLAN, TAG_SUBPLAN};
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl};
 use crate::abi::consts::{BMS_SINGLETON, JOIN_ANTI, PARAM_EXTERN};
+use crate::ile::pg::MutAction;
+use crate::ile::pg::TAG_ALT_SUBPLAN;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_PLACEHOLDER_VAR;
+use crate::ile::pg::TAG_SUBPLAN;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::pg_globals;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::tree_mutate;
+use crate::ile::pg::u64_ptr;
 
 fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, SiftError> {
     if n.is_null() {
@@ -479,7 +492,7 @@ pub fn exists_plain_rel_dim_impl(
         // SAFETY: `resid_out` is writable.
         unsafe { *resid_out = list_append(*resid_out, ri)? };
     }
-    let dim = super::pg_leaf::make_subquery_dim_rel(root, rel, relid, target, sub)?;
+    let dim = crate::ile::pg::make_subquery_dim_rel(root, rel, relid, target, sub)?;
     let spw = native::join_path_raw(2, ptr_u64(subpath), 0, 0, 0, 0, 0, 0, 0)?;
     let g = pg_globals()?;
     let tot = exists_rel_subquery_cost(

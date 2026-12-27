@@ -12,7 +12,7 @@ use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_col_am::spool::{stream_align_step, stream_narrow_u64_to_u32};
 
 use crate::abi::consts::{SEEK_SET, SIFT_PAGE_DATA_OFFSET, SIFT_PT_SEGHEADER};
-use crate::c_host::{sift_host_buffile_read_exact, sift_host_buffile_seek};
+use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::runtime::arena::{StackFmt, sift_util_raise};
 use crate::runtime::spool::{sift_spool_close, sift_spool_len, spool_read_try, spool_rewind_try};
 

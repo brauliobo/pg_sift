@@ -8,11 +8,16 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
-use crate::leaf::pg_leaf::{
-    CF2AggGran, cd_att_bit, key_row_present, rd_off, sift_f2as_pg_cdi_changes,
-    sift_f2as_pg_l0_slab_read, sift_f2as_pg_pin_aux, sift_f2as_pg_rowbuf_view,
-    sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
-};
+use crate::leaf::pg::CF2AggGran;
+use crate::leaf::pg::cd_att_bit;
+use crate::leaf::pg::key_row_present;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_cdi_changes;
+use crate::leaf::pg::sift_f2as_pg_l0_slab_read;
+use crate::leaf::pg::sift_f2as_pg_pin_aux;
+use crate::leaf::pg::sift_f2as_pg_rowbuf_view;
+use crate::leaf::pg::sift_f2as_pg_vet_fetch;
+use crate::leaf::pg::sift_f2as_pg_vet_mask;
 use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vis_part_settled;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPartMap;

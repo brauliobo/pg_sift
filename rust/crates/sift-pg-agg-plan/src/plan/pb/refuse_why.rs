@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -56,7 +56,7 @@ pub fn plan_has_rs(
             return Ok(true);
         }
     } else {
-        let kids = backend::core_ops::path_properties::extra_children(p.cast_mut())?;
+        let kids = backend::run::path_properties::extra_children(p.cast_mut())?;
 
         for i in 0..list_len(kids) {
             if plan_has_rs(list_nth(kids, i), subplans, test)? {
@@ -105,7 +105,7 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
 
         for a in &mut top {
             if a.name == "scope" {
-                let planned = backend::core_ops::path_properties::scope_planned(
+                let planned = backend::run::path_properties::scope_planned(
                     ps.cast_mut(),
                     a.scan.is_infinite(),
                 )?;
@@ -120,8 +120,7 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
                 a.used = if a.candidate_oid != 0 {
                     used_oids.contains(&a.candidate_oid)
                 } else {
-                    let am =
-                        pg_leaf::index_am(a.name.as_ptr().cast_mut().cast(), a.name.len() as u64)?;
+                    let am = pg::index_am(a.name.as_ptr().cast_mut().cast(), a.name.len() as u64)?;
                     used_ams.contains(&(am as u32))
                 };
                 if a.used && a.candidate_oid != 0 && !winners.iter().any(|w| w.name == a.name) {
@@ -178,12 +177,12 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
             continue;
         }
         let relid = rti.relid;
-        let (rel, rel_am, idx_list) = backend::core_ops::tail::relation_indexes(relid)?;
+        let (rel, rel_am, idx_list) = backend::run::tail::relation_indexes(relid)?;
         let mut found = rel_am == tbl_am;
         let mut close_err = Ok(());
         for j in 0..list_len(idx_list) {
             let ix = list_nth_oid(idx_list.cast(), j);
-            match pg_leaf::relation_am(ix as u64) {
+            match pg::relation_am(ix as u64) {
                 Ok(am) => {
                     if am as u32 == amoid {
                         found = true;
@@ -195,7 +194,7 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
                 }
             }
         }
-        crate::plan::host::pg_leaf::table_close(rel, 1)?;
+        crate::plan::host::pg::table_close(rel, 1)?;
         close_err?;
         if found {
             return Ok(true);
@@ -212,7 +211,7 @@ fn reads_index(p: *const c_void, amoid: u32) -> Result<bool, SiftError> {
     if tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN || tag == TAG_BITMAP_INDEX_SCAN {
         let pe = query::tail::plan_extra(p.cast_mut());
         let ix = pe.index_or_join;
-        let am = pg_leaf::relation_am(ix)? as u32;
+        let am = pg::relation_am(ix)? as u32;
         return Ok(am == amoid);
     }
     Ok(false)
@@ -285,7 +284,7 @@ fn why_index_arm(
         );
     }
     // Re-plan with enable_seqscan = off inside GUC nest level
-    let again = backend::core_ops::tail::replan(
+    let again = backend::run::tail::replan(
         raw,
         sql.cast_mut().cast(),
         ptypes.cast_mut(),
@@ -328,7 +327,7 @@ fn why_select(
     nparams: i32,
     params: *mut c_void,
 ) -> Result<(), SiftError> {
-    let placed = backend::core_ops::path_properties::scope_placed(ps.cast_mut())?;
+    let placed = backend::run::path_properties::scope_placed(ps.cast_mut())?;
     let placed_why = placed.cast::<c_char>();
     if !placed_why.is_null() {
         // SAFETY: `sift_agg_scope_placed` returns a NUL-terminated string.
@@ -343,14 +342,13 @@ fn why_select(
     }
     let had_arms = why_arms_rs(ps)?;
     let why_store = REFUSE.with(|r| r.borrow().why_store);
-    let count = backend::core_ops::path_properties::tuple_count(why_store)?;
+    let count = backend::run::path_properties::tuple_count(why_store)?;
     if !had_arms && count == 0 {
         why_index_arm(raw, sql, ps, ptypes, nparams, params)?;
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
-        let (unread_ptr, planned) =
-            backend::core_ops::path_properties::scope_unread(ps.cast_mut())?;
+        let (unread_ptr, planned) = backend::run::path_properties::scope_unread(ps.cast_mut())?;
         let unread_p = unread_ptr.cast::<c_char>();
         if !unread_p.is_null() {
             // SAFETY: NUL-terminated string from `sift_agg_scope_unread`.
@@ -373,7 +371,7 @@ fn why_select(
 }
 
 pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let [raw, sql, stmt, store, desc, cur_cx] = backend::core_ops::tail::explain_input(fcinfo)?;
+    let [raw, sql, stmt, store, desc, cur_cx] = backend::run::tail::explain_input(fcinfo)?;
     let sql = sql.cast::<c_char>();
 
     let saved_explain = {
@@ -392,7 +390,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
     let run_res = (|| -> Result<(), SiftError> {
         if node_tag(stmt) == TAG_EXECUTESTMT {
             let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
-                backend::core_ops::tail::prepared_plan(stmt, sql.cast())?;
+                backend::run::tail::prepared_plan(stmt, sql.cast())?;
             let qstr = qstr.cast::<c_char>();
             let mut inner_res = Ok(());
             for i in 0..list_len(stmt_list) {
@@ -405,11 +403,11 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
                     }
                 }
             }
-            let _ = backend::core_ops::tail::release_plan(cplan, estate.cast());
+            let _ = backend::run::tail::release_plan(cplan, estate.cast());
             inner_res
         } else {
             let again_raw = pg_copy_object(raw)?;
-            let stmts = backend::core_ops::tail::plan_queries(raw, sql.cast())?;
+            let stmts = backend::run::tail::plan_queries(raw, sql.cast())?;
 
             for i in 0..list_len(stmts) {
                 let ps = list_nth(stmts, i);
@@ -432,7 +430,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
 }
 
 pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let (store, desc) = backend::core_ops::path_properties::begin_explain(fcinfo)?;
+    let (store, desc) = backend::run::path_properties::begin_explain(fcinfo)?;
 
     let mut i: c_int = 1;
     loop {
@@ -452,7 +450,7 @@ pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftE
         } {
             break;
         }
-        backend::core_ops::path_properties::explain_row(
+        backend::run::path_properties::explain_row(
             store,
             desc,
             slug.cast_mut().cast(),
@@ -485,7 +483,7 @@ pub fn explain_take_rs() -> Result<*mut c_void, SiftError> {
     let res = (|| -> Result<*mut c_void, SiftError> {
         for i in 0..list_len(notes) {
             let note = list_nth(notes, i);
-            let (slug_ptr, coid) = backend::core_ops::path_properties::note_candidate(note)?;
+            let (slug_ptr, coid) = backend::run::path_properties::note_candidate(note)?;
             let slug_p = slug_ptr.cast::<c_char>();
 
             // SAFETY: `slug_p` is null or NUL-terminated.
@@ -568,7 +566,7 @@ fn emit_arm(
                 && a.candidate_oid != 0
             {
                 let wname_p =
-                    pg_leaf::relation_name(w.candidate_oid as u64)?.cast::<core::ffi::c_char>();
+                    pg::relation_name(w.candidate_oid as u64)?.cast::<core::ffi::c_char>();
                 let wname = cstr_opt(wname_p).unwrap_or("summary");
                 base_text = "another summary candidate was selected";
                 owned_detail = if want_detail {
@@ -613,11 +611,11 @@ fn emit_arm(
                 && let Some(a) = arm
                 && a.candidate_oid != 0
             {
-                pg_leaf::relation_name(a.candidate_oid as u64)?.cast::<core::ffi::c_char>()
+                pg::relation_name(a.candidate_oid as u64)?.cast::<core::ffi::c_char>()
             } else {
                 ptr::null_mut()
             };
-            backend::core_ops::path_properties::WhyRow {
+            backend::run::path_properties::WhyRow {
                 store: why_store,
                 desc: why_desc,
                 name: name.as_ptr().cast_mut().cast(),
@@ -645,7 +643,7 @@ fn emit_arm(
             name_c.extend_from_slice(name.as_bytes());
             name_c.push(0);
             let cand_lbl = sift_rs_refuse_candidate_label(name_c.as_ptr().cast());
-            let new_list = backend::core_ops::path_properties::RefusalNote {
+            let new_list = backend::run::path_properties::RefusalNote {
                 context: explain_cx,
                 list: REFUSE.with(|r| r.borrow().explained).cast(),
                 name: name.as_ptr().cast_mut().cast(),
@@ -670,7 +668,7 @@ fn emit_arm(
             && let Some(ref rsn) = reason
             && notice
         {
-            backend::core_ops::path_properties::RefusalNotice {
+            backend::run::path_properties::RefusalNotice {
                 slug: slug_p.cast_mut().cast(),
                 reason: rsn.as_ptr().cast_mut().cast(),
                 name: name.as_ptr().cast_mut().cast(),
@@ -700,7 +698,7 @@ pub fn report_arm(
         return Ok(());
     }
     if !used && why != AGG_REFUSE_NONE {
-        backend::core_ops::path_properties::record_refusal(why)?;
+        backend::run::path_properties::record_refusal(why)?;
     }
     emit_arm(name, why, detail, used, scan, normal, arm, winner)
 }

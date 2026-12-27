@@ -21,13 +21,18 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 
 use crate::eval_abi::{CSiftGroupCounts, CSiftPageMatch};
-use crate::index_access::host_build::{
-    Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aScanStats, bm25a_cscan_attr_append,
-    bm25a_cscan_begin_leaf_try, bm25a_cscan_count_slot_try, bm25a_cscan_count_tuples,
-    bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_fill_slot_try,
-    bm25a_cscan_rescan_leaf,
-};
-use crate::index_access::host_system::bm25a_limit;
+use crate::index_access::host::build::Bm25aCScanPlanInfo;
+use crate::index_access::host::build::Bm25aColDesc;
+use crate::index_access::host::build::Bm25aScanStats;
+use crate::index_access::host::build::bm25a_cscan_attr_append;
+use crate::index_access::host::build::bm25a_cscan_begin_leaf_try;
+use crate::index_access::host::build::bm25a_cscan_count_slot_try;
+use crate::index_access::host::build::bm25a_cscan_count_tuples;
+use crate::index_access::host::build::bm25a_cscan_epq_fetch_try;
+use crate::index_access::host::build::bm25a_cscan_exec_leaf_try;
+use crate::index_access::host::build::bm25a_cscan_fill_slot_try;
+use crate::index_access::host::build::bm25a_cscan_rescan_leaf;
+use crate::index_access::host::system::bm25a_limit;
 use crate::index_access::keyed_scan::{KeyedState, keyed_close, keyed_next, keyed_search};
 use crate::index_access::{block_sb, pack_tid, status_from_err};
 

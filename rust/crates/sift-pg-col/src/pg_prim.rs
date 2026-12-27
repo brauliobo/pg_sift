@@ -1,4 +1,4 @@
-//! Shared thin PostgreSQL C-API leaf primitives (`src/host_pg/col_pg_prim.c` + `primitives.c`).
+//! Shared thin PostgreSQL C-API leaf primitives (`host_pg/col_pg_prim.c` + `primitives.c`).
 
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};

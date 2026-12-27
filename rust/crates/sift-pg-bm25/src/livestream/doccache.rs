@@ -8,7 +8,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::host::pg_alloc;
 use crate::liveness::seg_live_rows_rs;

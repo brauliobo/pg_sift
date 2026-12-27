@@ -4,14 +4,14 @@
 use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg_host::TwoHostOp;
+use crate::shared::pg::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_alloc;
-use crate::shared::pg_host::CTgvIo;
+use crate::c::sift_host_alloc;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_MAX_KEYS, TWO_DIM_SPINE_LEFT, pg_bms_add_member, pg_bms_del_member,
     pg_bms_free, pg_bms_is_member, pg_bms_next_member, pg_bms_num_members, pg_expr_type_info,

@@ -5,10 +5,12 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_agg_vexpr::ast_host::PgAstHost;
-use sift_agg_vexpr::stream_ops::{
-    StreamDatumPlan, StreamKeyWidth, fill_stream_batch_sel, plan_stream_datum, stream_key_width,
-};
+use sift_agg_vexpr::ast::PgAstHost;
+use sift_agg_vexpr::stream::StreamDatumPlan;
+use sift_agg_vexpr::stream::StreamKeyWidth;
+use sift_agg_vexpr::stream::fill_stream_batch_sel;
+use sift_agg_vexpr::stream::plan_stream_datum;
+use sift_agg_vexpr::stream::stream_key_width;
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -22,9 +24,11 @@ use crate::pipe::stream_step::{
     CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, sift_stream_free,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::plan_bridge_ast::PgAstBridge;
-use crate::shared::plan_expr_lower::CSiftAggInput;
-use crate::shared::plan_node_stream::{CStreamAggSpec, CStreamBinSpec, CStreamValSpec};
+use crate::shared::plan::bridge_ast::PgAstBridge;
+use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::shared::plan::node_stream::CStreamAggSpec;
+use crate::shared::plan::node_stream::CStreamBinSpec;
+use crate::shared::plan::node_stream::CStreamValSpec;
 use crate::win::datebin::{CSiftNumAvg, sift_datebin_batch, sift_numavg_exact};
 use crate::win::partsort::CSiftAggBatch;
 use crate::win::tseries::CSiftDateBin;
@@ -633,7 +637,7 @@ unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftErro
     if !st.run.is_null() {
         unsafe {
             sift_stream_free(&raw mut (*st.run).se);
-            crate::c_host::sift_host_free(st.run);
+            crate::c::sift_host_free(st.run);
         }
     }
     if !st.src.is_null() {

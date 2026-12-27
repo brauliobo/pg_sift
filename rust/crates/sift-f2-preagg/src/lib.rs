@@ -32,16 +32,24 @@ pub mod merge_runs_exec;
 pub mod path;
 pub mod quantile_walk;
 pub mod reader;
-pub mod soa_codec;
-pub mod soa_fact;
-pub mod soa_float;
-pub mod soa_pack;
-pub mod soa_prune;
+pub mod soa;
 pub mod soa_read;
 pub mod spec;
 pub mod spec_parse;
 pub mod wire;
 
+pub use crate::soa::codec::decode_u64;
+pub use crate::soa::codec::encode_u64;
+pub use crate::soa::codec::put_bitmap;
+pub use crate::soa::pack::SIFT_PAG_SOA_MIN_CELLS;
+pub use crate::soa::pack::SIFT_SOA_SLICE_BLOCKS;
+pub use crate::soa::pack::SIFT_SOA_SLICE_ROW;
+pub use crate::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
+pub use crate::soa::pack::soa_gran_pack;
+pub use crate::soa::prune::DimBound;
+pub use crate::soa::prune::PreaggReadSpec;
+pub use crate::soa::prune::SoaBlockMeta;
+pub use crate::soa::prune::soa_try_skip;
 pub use assemble::gran_cell_count;
 pub use cond_stream::{CondOp, CondPred, CondTerm, CondValKind};
 pub use delta::subtract_cell;
@@ -52,12 +60,6 @@ pub use path::{
     validate_sketch_path,
 };
 pub use reader::PartDict;
-pub use soa_codec::{decode_u64, encode_u64, put_bitmap};
-pub use soa_pack::{
-    SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS,
-    soa_gran_pack,
-};
-pub use soa_prune::{DimBound, PreaggReadSpec, SoaBlockMeta, soa_try_skip};
 pub use soa_read::{PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into_soa};
 pub use spec::{
     cube_dims_subset, cube_state_caps, date_month, month_first_day, trunc_refines, trunc_stride,

@@ -7,9 +7,7 @@ use std::ffi::CString;
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{
-    sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_check_interrupts,
-};
+use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_check_interrupts};
 
 use super::pg_leaf::{
     debug1_str, sift_host_current_mcxt, sift_pg_damage_other_data, sift_pg_mcxt_allocated,

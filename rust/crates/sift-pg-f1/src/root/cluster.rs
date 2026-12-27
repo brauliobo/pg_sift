@@ -22,7 +22,8 @@ use crate::root::pg_callbacks::{
 };
 use crate::root::{SiftClusterZoneC, SiftLeafClustC};
 use crate::seg::SiftColSegmentC;
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl};
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::api::{SIFT_COLS_INT, SiftColSchema};
 

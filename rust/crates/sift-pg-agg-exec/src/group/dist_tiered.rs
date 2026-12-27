@@ -11,7 +11,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
-use crate::c_host::{sift_host_free, sift_host_limit_get};
+use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::common::{agg_col_class, alloc_pg_bytes, realloc_pg_bytes, vec_int_at, vec_is_valid};
 use crate::shared::exec_abi_vec::CSiftVec;
 

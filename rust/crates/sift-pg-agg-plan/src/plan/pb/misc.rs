@@ -5,7 +5,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -205,7 +205,7 @@ pub fn cut_desc_rs(buf: *mut c_void, a: *const c_void) -> Result<(), SiftError> 
     } else {
         return Ok(());
     };
-    backend::core_ops::append_bytes(buf, s.as_bytes())
+    backend::run::append_bytes(buf, s.as_bytes())
 }
 
 // ============================================================================
@@ -226,7 +226,7 @@ pub fn hybrid_par_shape_ok_rs(
     let ri = query::rel_info(rel.cast());
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
-    let secured = backend::core_ops::path_properties::secured(root.cast(), rel)?;
+    let secured = backend::run::path_properties::secured(root.cast(), rel)?;
     let (rtekind, relkind, inh, tablesample, security_quals) = (
         rti.kind,
         rti.relkind,
@@ -288,14 +288,14 @@ pub fn hybrid_par_can_parallel_rs(
     if !par_mode_ok || !consider_par {
         return Ok(false);
     }
-    let has_score = backend::core_ops::path_properties::has_score(root.cast(), rel)?;
+    let has_score = backend::run::path_properties::has_score(root.cast(), rel)?;
     if has_score {
         return Ok(false);
     }
-    Ok((pg_leaf::parallel_safe(root.cast(), queries.cast())? != 0)
-        && (pg_leaf::parallel_safe(root.cast(), quals)? != 0)
-        && (pg_leaf::parallel_safe(root.cast(), clauses.cast())? != 0)
-        && (pg_leaf::parallel_safe(root.cast(), reltarget_exprs.cast())? != 0))
+    Ok((pg::parallel_safe(root.cast(), queries.cast())? != 0)
+        && (pg::parallel_safe(root.cast(), quals)? != 0)
+        && (pg::parallel_safe(root.cast(), clauses.cast())? != 0)
+        && (pg::parallel_safe(root.cast(), reltarget_exprs.cast())? != 0))
 }
 
 pub fn hybrid_par_add_partial_rs(
@@ -314,12 +314,12 @@ pub fn hybrid_par_add_partial_rs(
     if max_par <= 0 || !consider_par {
         return Ok(());
     }
-    let nworkers = backend::core_ops::path_properties::parallel_workers(rel, text_ix, max_par)?;
+    let nworkers = backend::run::path_properties::parallel_workers(rel, text_ix, max_par)?;
     if nworkers <= 0 {
         return Ok(());
     }
     let (srows, sstart, stotal) = hybrid_par_scale(nworkers, leader_part, cost, rows);
-    backend::core_ops::path_properties::partial_path(
+    backend::run::path_properties::partial_path(
         rel,
         serial.cast_mut(),
         nworkers,
@@ -424,7 +424,7 @@ pub fn text_qual_of_rs(
         return Ok(false);
     }
     // Extract literal bytes via DatumGetTextPP + palloc copy
-    let (lit_bytes, lit_len) = backend::core_ops::tail::literal_bytes(r)?;
+    let (lit_bytes, lit_len) = backend::run::tail::literal_bytes(r)?;
 
     if kind == 1 || kind == 2 {
         query::node_fields::write_text_qual(
@@ -481,7 +481,7 @@ fn oldest_memo_slot(ring_ptr: *const c_void) -> Result<(*mut c_void, usize), Sif
 }
 
 pub fn scope_memo_publish_rs(slot: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError> {
-    let matches = backend::core_ops::path_properties::memo_matches(slot, cx)?;
+    let matches = backend::run::path_properties::memo_matches(slot, cx)?;
     Ok(matches)
 }
 
@@ -500,7 +500,7 @@ pub fn scope_memo_evict_oldest_rs(ctx: *mut c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let (context, _) = query::node_fields::memo_slot(slot.cast());
-    backend::core_ops::path_properties::clear_memo(context, slot, stride)?;
+    backend::run::path_properties::clear_memo(context, slot, stride)?;
     Ok(true)
 }
 
@@ -509,7 +509,7 @@ pub fn scope_memo_register_rs(registered: *mut bool, kind: *const c_void) -> Res
     if unsafe { *registered } {
         return Ok(());
     }
-    backend::core_ops::path_properties::register_cache(kind.cast_mut())?;
+    backend::run::path_properties::register_cache(kind.cast_mut())?;
     // SAFETY: caller passes valid `registered` bool pointer.
     unsafe { *registered = true };
     Ok(())

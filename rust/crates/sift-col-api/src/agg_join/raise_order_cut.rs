@@ -1,6 +1,5 @@
 //! Pure-Rust cut/param/sorted-beaten path analysis for `src/agg/join/raise_order.c`.
 
-use super::cut_param_ops::{PARAM_INFO_REQ, param_scan_covers_sf_rels};
 use super::host::AggJoinOp;
 use super::host::{
     JM_INNER_EQUI, JM_SEMI_EQUI, JoinHost, NTAG_AND, NTAG_OPEXPR, NTAG_OR, NTAG_ROWCOMPARE,
@@ -8,6 +7,8 @@ use super::host::{
     PTAG_HASH, PTAG_LIMIT, PTAG_MEMOIZE, PTAG_MERGE, PTAG_MERGE_APPEND, PTAG_NEST, PTAG_PROJ,
     PTAG_SORT, RelSet, star_preserves_dim,
 };
+use crate::agg_join::cut_param::PARAM_INFO_REQ;
+use crate::agg_join::cut_param::param_scan_covers_sf_rels;
 
 // Module-local ext ops for raise_order.c (shared between raise_order_cut and raise_order_ops)
 pub(crate) const RO_EXT_MEMOIZE_PARAMS: u32 = 240;

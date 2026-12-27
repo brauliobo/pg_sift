@@ -14,7 +14,8 @@ use crate::host::{
     sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_rel_needs_wal,
     sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
 };
-use crate::pg_leaf::cd_helpers::{sift_rs_cddir_apply_both, sift_rs_cdxl_apply};
+use crate::leaf::cd::helpers::sift_rs_cddir_apply_both;
+use crate::leaf::cd::helpers::sift_rs_cdxl_apply;
 
 use crate::cd::dir_cov_pg::SIFT_CDDIR_MAX_ENTRIES;
 use crate::common::SIFT_XL_CDDIR_NEW_PAGE;
@@ -85,7 +86,8 @@ pub struct CSiftColDeltaAnchor {
 
 const _: () = assert!(size_of::<CSiftColDeltaAnchor>() == 32);
 
-use crate::pg_leaf::cd_disk::{cdxl_damage_try, cdxl_part_gen_at};
+use crate::leaf::cd_disk::cdxl_damage_try;
+use crate::leaf::cd_disk::cdxl_part_gen_at;
 
 unsafe extern "C" {
     fn sift_r3_cdxl_append_try(
@@ -151,7 +153,7 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
     dbuf: c_int,
     b_ptr: *const CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
-    let flags = crate::pg_leaf::rel_flags(rel);
+    let flags = crate::leaf::rel_flags(rel);
     if unsafe { sift_f2_pg_rel_needs_wal(rel) } && (flags & 32) == 0 {
         let mut x = crate::types::CSiftXlog::default();
         unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;
@@ -291,7 +293,7 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut c_void, r: *mut c_
             )
         };
         let mut eb = SiftErrBuf::zeroed();
-        let _ = crate::c_host::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
+        let _ = crate::c::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
     }
 }
 
@@ -315,7 +317,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
         let mut loc = sift_abi::ffi::CRelFileLocator::default();
         let mut flags = 0u8;
 
-        crate::pg_leaf::sift_f2_pg_rel_info(
+        crate::leaf::sift_f2_pg_rel_info(
             rel,
             &mut loc,
             ptr::null_mut(),
@@ -467,7 +469,7 @@ pub unsafe extern "C" fn sift_cddir_xlog_append_desc(buf: *mut c_void, r: *mut c
             )
         };
         let mut eb = SiftErrBuf::zeroed();
-        let _ = crate::c_host::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
+        let _ = crate::c::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
     }
 }
 

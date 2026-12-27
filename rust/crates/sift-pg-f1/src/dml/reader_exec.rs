@@ -22,21 +22,21 @@ use crate::dml::c_prims::{
     CSiftColUnitRaw, CSiftColVisibility, CSiftTblScanState, MemoryContextSwitchTo, box_in_mcxt,
     col_off, dir_off, mcxt_create_default, mcxt_delete, ptr_at, rd_at, rel_off, src_off, wr_at,
 };
+use crate::dml::core::refresh_rs;
 use crate::dml::core_gscan::sift_rs_f1_reader_pick_part;
-use crate::dml::core_ops::refresh_rs;
 use crate::dml::core_orch::{sift_tbl_vers_build, tbl_rel_impl};
 use crate::dml::leaf::{CSiftTblSeg, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, SIFT_SRC_MAX_RDIMS};
 use crate::dml::reader_io::{rdr_vis_pg_cb, rdr_vis_sb_cb, unit_part_col};
-use crate::dml::scan_reader::{
-    CSiftWbufSpan, sift_rs_f1_reader_wbuf_has, sift_rs_f1_reader_wbuf_window,
-};
+use crate::dml::scan::reader::CSiftWbufSpan;
+use crate::dml::scan::reader::sift_rs_f1_reader_wbuf_has;
+use crate::dml::scan::reader::sift_rs_f1_reader_wbuf_window;
 use crate::dml::seg_layout::{layout_of_rs, schema_of_rs};
 use crate::dml::vac_exec::{auto_defrag_tick_rs, scan_note_rs};
 use crate::host::sift_col_def_typid;
 use crate::reader::sift_f1_units_pruned;
 use crate::scan::source::ops::sift_col_heap_sbs;
 use crate::store::types::CSiftSegEntry;
-use crate::store_ops::sel::sift_srcsel_rows_left;
+use crate::store_run::sel::sift_srcsel_rows_left;
 use crate::table::common::{
     TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };

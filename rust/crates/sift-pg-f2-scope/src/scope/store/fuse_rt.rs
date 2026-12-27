@@ -1,11 +1,15 @@
 //! Pure-Rust fused parallel scope build merge runtime orchestration
 //! (replaces 100% of `src/host_pg/f2_scope_pg_fuse_h.c`).
 
-use super::pg_host::{
-    sift_pg_dsa_alloc_copy, sift_pg_dsa_free_ptr, sift_pg_dsa_get_addr,
-    sift_pg_fuse_par_merge_plan, sift_pg_fuse_par_merge_worker, sift_pg_fuse_pm_view,
-    sift_pg_fuse_scope_check, sift_pg_mem_delete_release, sift_pg_par_barrier_step,
-};
+use crate::scope::store::pg::sift_pg_dsa_alloc_copy;
+use crate::scope::store::pg::sift_pg_dsa_free_ptr;
+use crate::scope::store::pg::sift_pg_dsa_get_addr;
+use crate::scope::store::pg::sift_pg_fuse_par_merge_plan;
+use crate::scope::store::pg::sift_pg_fuse_par_merge_worker;
+use crate::scope::store::pg::sift_pg_fuse_pm_view;
+use crate::scope::store::pg::sift_pg_fuse_scope_check;
+use crate::scope::store::pg::sift_pg_mem_delete_release;
+use crate::scope::store::pg::sift_pg_par_barrier_step;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -13,7 +17,7 @@ use std::ffi::CString;
 
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC};
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
@@ -31,24 +35,25 @@ use super::pg_leaf::{
 use super::spill_handoff::{
     CSiftScopePoolBudget, sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read,
 };
-use super::store_structs::{
-    CGenMap, sift_pg_buffile_close, sift_pg_f2_gate, sift_pg_mcxt_create_exact,
-};
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::sift_pg_buffile_close;
+use crate::scope::store::types::sift_pg_f2_gate;
+use crate::scope::store::types::sift_pg_mcxt_create_exact;
 
 use crate::abi::consts::INVALID_DSA_POINTER;
 
 use crate::f2::consts::SIFT_SCOPE_PAR_MERGE_MAX_SRC;
 
-use super::store_abi::CFuseScope;
+use crate::scope::store::abi::CFuseScope;
 
 /// Exact C ABI mirror of `FuseHdr` (104 bytes, flexible `scope[]` follows).
-use crate::f2::scope::store::store_abi::CFuseHdr;
+use crate::f2::scope::store::abi::CFuseHdr;
 
 /// Exact C ABI mirror of `FuseParSrcs` (56 bytes).
-use crate::f2::scope::store::store_abi::CFuseParSrcs;
+use crate::f2::scope::store::abi::CFuseParSrcs;
 
 /// Exact C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
-use crate::f2::scope::store::store_abi::CF2ScopeFuse;
+use crate::f2::scope::store::abi::CF2ScopeFuse;
 
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
@@ -84,7 +89,7 @@ const _: () = {
     assert!(offset_of!(CF2ScopeFuse, phase3) == 248);
 };
 
-use super::store_host::sift_pg_w6b_buffile_open_fs as sift_pg_fuse_open_file;
+use crate::scope::store::rt::sift_pg_w6b_buffile_open_fs as sift_pg_fuse_open_file;
 
 #[inline]
 unsafe fn sift_pg_atomic_max_u64(atom: *mut u64, val: u64) {

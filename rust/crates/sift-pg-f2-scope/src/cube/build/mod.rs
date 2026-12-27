@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_buffile_close, sift_host_check_interrupts};
+use crate::c::{sift_host_buffile_close, sift_host_check_interrupts};
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_HOMES_LACK, SIFT_SCOPE_BUILD_MEM_DEF, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP,
     SIFT_SCOPE_MIN_SLICE_ROWS, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_PURE_GRANULE,

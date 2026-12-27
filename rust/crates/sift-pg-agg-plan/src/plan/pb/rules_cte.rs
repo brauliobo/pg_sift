@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -13,7 +13,7 @@ use sift_planner::{
     const_key_all_sets_have, const_key_same_set_presence, rewrite_apply_role, rewrite_pass_at,
 };
 
-use crate::plan::tail::plan_ops::sift_rs_pt_notnull_relkind_ok;
+use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
 
 use super::rules::{
     agg_kind_rs, agg_kind_takes_col_rs, agg_kind_takes_rs, agg_kind_with_const_rs,
@@ -197,7 +197,7 @@ pub fn cte_rewrite_rs(
             let hit = match pass_id {
                 13 => super::gsets::factor_constants_rs(q)?,
                 21 => super::range_win::scope_rewrite_rs(q)?,
-                _ => backend::core_ops::path_properties::rewrite_pass(pass_id as u64, q)?,
+                _ => backend::run::path_properties::rewrite_pass(pass_id as u64, q)?,
             };
             if !hit {
                 continue;
@@ -220,7 +220,7 @@ pub fn cte_rewrite_rs(
         }
     }
     if dirty || (feats.base & (1 << 7)) != 0 {
-        if backend::core_ops::path_properties::rewrite_pass(99, q)? {
+        if backend::run::path_properties::rewrite_pass(99, q)? {
             priced = true;
         }
     }
@@ -233,7 +233,7 @@ pub fn cte_rewrite_rs(
 // ============================================================================
 
 fn const_key_grouping(ref_id: u32, c: *const c_void) -> Result<*mut c_void, SiftError> {
-    backend::core_ops::grouping_func(c.cast_mut(), ref_id)
+    backend::run::grouping_func(c.cast_mut(), ref_id)
 }
 
 fn const_of(mut e: *const c_void) -> *const c_void {
@@ -270,7 +270,7 @@ fn output_grouping(
         return Ok(ptr::null_mut());
     }
     let gf = const_key_grouping(ref_id, key)?;
-    let tm = pg_leaf::target_member(gf, scan_tlist.cast())?;
+    let tm = pg::target_member(gf, scan_tlist.cast())?;
     Ok(if tm.is_null() { ptr::null_mut() } else { gf })
 }
 
@@ -297,7 +297,7 @@ pub fn const_keys_as_written_rs(p: *const c_void) -> Result<bool, SiftError> {
         if k.is_null() {
             continue;
         }
-        let sg = backend::core_ops::sort_group_ref(target, i as i64);
+        let sg = backend::run::sort_group_ref(target, i as i64);
         if !output_grouping(gsets, sg as u32, k, scan_tlist.cast())?.is_null() {
             return Ok(false);
         }
@@ -322,7 +322,7 @@ fn key_bit_of(p: *const c_void, ref_id: u32) -> i32 {
 
 pub(super) fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
-    let tm = pg_leaf::target_member(gf.cast_mut(), api.scan_targets)?;
+    let tm = pg::target_member(gf.cast_mut(), api.scan_targets)?;
     if tm.is_null() {
         return Ok(true);
     }
@@ -401,7 +401,7 @@ pub(super) fn const_key_groupings_rs(
                 continue;
             }
             let sgc = list_nth(proc_gc.cast(), i);
-            let ge = pg_leaf::sort_expression(sgc, tlist.cast())?;
+            let ge = pg::sort_expression(sgc, tlist.cast())?;
             let c = const_of(ge);
             if c.is_null() {
                 continue;
@@ -471,7 +471,7 @@ pub(super) fn const_keys_output_rs(
         if gf.is_null() {
             continue;
         }
-        let b = backend::core_ops::grouped_key(gf, k.cast_mut())?;
+        let b = backend::run::grouped_key(gf, k.cast_mut())?;
         let mut out_expr = b;
         if node_tag(ti.expr) == TAG_PHV {
             let phv = pg_copy_object(ti.expr)?;
@@ -506,15 +506,15 @@ pub fn pt_list_dispatch_rs(
         1 => list_nth(l, b_val as i32) as usize as u64,
         2 => list_nth_int(l.cast(), b_val as i32) as i64 as u64,
         3 => list_nth_oid(l.cast(), b_val as i32) as u64,
-        4 => pg_leaf::list_member(l, b_val as usize as *mut c_void)?,
+        4 => pg::list_member(l, b_val as usize as *mut c_void)?,
         5 => u64::from(list_member_int(l.cast(), b_val as i64 as i32)),
         6 => u64::from(list_member_ptr(l.cast(), b_val as usize as *const c_void)),
         7 => pg_lappend(l, b_val as usize as *mut c_void)? as usize as u64,
-        11 => pg_leaf::concat(l, b_val as usize as *mut c_void)? as usize as u64,
-        12 => pg_leaf::copy_list(l)? as usize as u64,
-        14 => pg_leaf::copy_tail(l, b_val as i64)? as usize as u64,
+        11 => pg::concat(l, b_val as usize as *mut c_void)? as usize as u64,
+        12 => pg::copy_list(l)? as usize as u64,
+        14 => pg::copy_tail(l, b_val as i64)? as usize as u64,
         17 => {
-            let _ = pg_leaf::free_list(l)?;
+            let _ = pg::free_list(l)?;
             return Ok(());
         }
         18 => {
@@ -549,27 +549,27 @@ fn rel_att_notnull(rte: *const c_void, att: i16) -> Result<bool, SiftError> {
     let rti = query::rte_info(rte.cast_mut());
     let relid = rti.relid as u32;
     let inh = (rti.flags & 1) != 0;
-    let colname = pg_leaf::attribute_name(relid as u64, att as i64, 1)?.cast::<core::ffi::c_char>(); // get_attname(..., true)
+    let colname = pg::attribute_name(relid as u64, att as i64, 1)?.cast::<core::ffi::c_char>(); // get_attname(..., true)
     if colname.is_null() {
         return Ok(false);
     }
     let rels = if inh {
         backend::sift_range::inheritors(relid as u64)?
     } else {
-        pg_leaf::oid_list(relid as u64)?
+        pg::oid_list(relid as u64)?
     };
     for i in 0..list_len(rels) {
         let oid = list_nth_oid(rels.cast(), i);
-        let relkind = pg_leaf::relation_kind(oid as u64)? as c_char;
+        let relkind = pg::relation_kind(oid as u64)? as c_char;
         let catt = if oid == relid {
             att
         } else {
-            pg_leaf::attribute_number(oid as u64, colname.cast())? as i16
+            pg::attribute_number(oid as u64, colname.cast())? as i16
         };
         if !sift_rs_pt_notnull_relkind_ok(relkind, catt) {
             return Ok(false);
         }
-        if pg_leaf::lookup_not_null(u64::from(oid), i64::from(catt))? == 0 {
+        if pg::lookup_not_null(u64::from(oid), i64::from(catt))? == 0 {
             return Ok(false);
         }
     }
@@ -594,14 +594,13 @@ pub fn all_rewrite_ext(
 }
 
 fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
-    let (rel, att_ok, indexes) =
-        backend::core_ops::tail::not_null_indexes(relid as u64, attno as i64)?;
+    let (rel, att_ok, indexes) = backend::run::tail::not_null_indexes(relid as u64, attno as i64)?;
     let mut ok = false;
     let mut loop_err = Ok(());
     if att_ok {
         for i in 0..list_len(indexes) {
             let idxoid = list_nth_oid(indexes.cast(), i);
-            match pg_leaf::lookup_index(u64::from(idxoid), i64::from(attno)) {
+            match pg::lookup_index(u64::from(idxoid), i64::from(attno)) {
                 Ok(index) => {
                     if index.found != 0
                         && index.flags & 1 != 0
@@ -622,8 +621,8 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
             }
         }
     }
-    crate::plan::host::pg_leaf::free_list(indexes)?;
-    crate::plan::host::pg_leaf::table_close(rel, 1)?;
+    crate::plan::host::pg::free_list(indexes)?;
+    crate::plan::host::pg::table_close(rel, 1)?;
     loop_err?;
     Ok(ok)
 }

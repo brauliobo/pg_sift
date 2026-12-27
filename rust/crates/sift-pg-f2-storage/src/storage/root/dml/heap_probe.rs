@@ -103,13 +103,19 @@ pub struct HeapVisibilityProbe {
     pub vm_overflow_skips: u64,
 }
 
-use super::dml_prims::{
-    sift_f2s3_hp_apply_batch_try, sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try,
-    sift_f2s3_hp_end, sift_f2s3_hp_ended_try, sift_f2s3_hp_release_buf, sift_f2s3_hp_row_gone_try,
-    sift_f2s3_hp_tuplesort_next_try, sift_f2s3_hp_tuplesort_put_try,
-    sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try, sift_f2s3_hp_vm_check_try,
-    sift_f2s3_hp_vm_contains,
-};
+use crate::storage::root::dml::prims::sift_f2s3_hp_apply_batch_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_begin_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_build_gate_21_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_end;
+use crate::storage::root::dml::prims::sift_f2s3_hp_ended_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_release_buf;
+use crate::storage::root::dml::prims::sift_f2s3_hp_row_gone_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_tuplesort_next_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_tuplesort_put_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_tuplesort_reset_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_tuplesort_sort_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_vm_check_try;
+use crate::storage::root::dml::prims::sift_f2s3_hp_vm_contains;
 
 /// Rust-side stream span callback invoked by C `read_stream_next_buffer` during `sift_f2s3_hp_read_sorted_try`.
 #[unsafe(no_mangle)]

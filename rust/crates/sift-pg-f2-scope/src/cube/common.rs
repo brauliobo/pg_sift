@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::host::sift_host_alloc_huge;
 use crate::host::sift_host_realloc_huge;
 

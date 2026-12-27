@@ -51,7 +51,7 @@ use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_tak
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_excl_rows;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::meta::{
     SiftPreaggFamilyMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
     sift_preagg_family_meta_synth,

@@ -13,15 +13,20 @@ use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_ke
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 
-use crate::index_access::host_build::{
-    bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf,
-    bm25a_fb_plan_leaf_try, bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
-};
-use crate::index_access::host_system::{bm25a_is_utf8, bm25a_limit};
+use crate::entry::score_fallback::RsFbClause;
+use crate::entry::score_fallback::fb_clause_count_rs;
+use crate::entry::score_fallback::fb_clause_new_rs;
+use crate::entry::score_fallback::fb_clause_score_rs;
+use crate::entry::score_fallback::fb_clause_weigh_rs;
+use crate::index_access::host::build::bm25a_cscan_epq_fetch_try;
+use crate::index_access::host::build::bm25a_cscan_exec_leaf_try;
+use crate::index_access::host::build::bm25a_cscan_rescan_leaf;
+use crate::index_access::host::build::bm25a_fb_plan_leaf_try;
+use crate::index_access::host::build::bm25a_fb_publish_finish_try;
+use crate::index_access::host::build::bm25a_fb_publish_leaf_try;
+use crate::index_access::host::system::bm25a_is_utf8;
+use crate::index_access::host::system::bm25a_limit;
 use crate::index_access::{check_interrupts, pg_call, status_from_err};
-use crate::pg_score_fallback::{
-    RsFbClause, fb_clause_count_rs, fb_clause_new_rs, fb_clause_score_rs, fb_clause_weigh_rs,
-};
 use crate::query_match::RsDoc;
 
 const LIMIT_TERM_BYTES: c_int = 8;

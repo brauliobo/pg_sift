@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel};
-use sift_agg_exec::unnest_plan::WinOrdItem;
+use sift_agg_exec::unnest::plan::WinOrdItem;
 use sift_host::SiftError;
 
 use crate::abi::bridges::sift_rs_topn_sort_win_ord;

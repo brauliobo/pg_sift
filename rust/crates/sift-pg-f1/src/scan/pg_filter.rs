@@ -34,7 +34,8 @@ use crate::scan::{
     SiftColCountersC, bit_test,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::seg_core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
+use crate::seg::core_exports::sift_rs_cseg_unit_plan;
+use crate::seg::core_exports::sift_rs_cseg_unit_view;
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
 use crate::seg::unitbuf::sift_cseg_unit_release;
 use crate::seg::zone_prune::sift_rs_cseg_zone;

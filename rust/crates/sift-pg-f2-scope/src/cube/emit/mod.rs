@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_hash_bytes_ext};
+use crate::c::{sift_host_check_interrupts, sift_host_hash_bytes_ext};
 use crate::f2::cube::abi::{
     SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_DICT,
     SEC_SCOPE_DIMS_META, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_ENTITY_MONTH,

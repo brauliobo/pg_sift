@@ -2,22 +2,52 @@
 //! plus pure-Rust struct accessors and direct Rust-to-Rust dispatch replacing
 //! the C hooks of `f2_scope_pg_io.c` (and shared across `f2b_scope_ffi`).
 
-pub(crate) use super::pg_host::{
-    sift_pg_bms_add_member, sift_pg_call_sec_read, sift_pg_call_sec_read_raw,
-    sift_pg_call_write_append, sift_pg_call_write_at, sift_pg_call_write_mark,
-    sift_pg_call_write_mark_reused, sift_pg_call_write_stop, sift_pg_chunk_stats_add,
-    sift_pg_col_meta_caps, sift_pg_col_meta_read_tail, sift_pg_col_meta_tail_apply,
-    sift_pg_colz_require, sift_pg_corrupt, sift_pg_damage_other_data, sift_pg_debug1,
-    sift_pg_derived_append, sift_pg_frozen_fxid, sift_pg_fs_create, sift_pg_fs_open,
-    sift_pg_invariant_fail, sift_pg_manifest_new_gen, sift_pg_mcxt_allocated, sift_pg_mcxt_create,
-    sift_pg_mcxt_switch, sift_pg_opt_stats_set, sift_pg_opt_stream_verify_v2, sift_pg_pack_threads,
-    sift_pg_page_col_meta, sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open,
-    sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes,
-    sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_plan_scopes,
-    sift_pg_rel_and_store_meta, sift_pg_seg_corrupt, sift_pg_spill_op, sift_pg_spool_new_file,
-    sift_pg_stringinfo_init, sift_pg_stringinfo_init_set, sift_pg_syn_page_meta_ok,
-    sift_pg_uncommitted_track_part,
-};
+pub(crate) use crate::scope::store::pg::sift_pg_bms_add_member;
+pub(crate) use crate::scope::store::pg::sift_pg_call_sec_read;
+pub(crate) use crate::scope::store::pg::sift_pg_call_sec_read_raw;
+pub(crate) use crate::scope::store::pg::sift_pg_call_write_append;
+pub(crate) use crate::scope::store::pg::sift_pg_call_write_at;
+pub(crate) use crate::scope::store::pg::sift_pg_call_write_mark;
+pub(crate) use crate::scope::store::pg::sift_pg_call_write_mark_reused;
+pub(crate) use crate::scope::store::pg::sift_pg_call_write_stop;
+pub(crate) use crate::scope::store::pg::sift_pg_chunk_stats_add;
+pub(crate) use crate::scope::store::pg::sift_pg_col_meta_caps;
+pub(crate) use crate::scope::store::pg::sift_pg_col_meta_read_tail;
+pub(crate) use crate::scope::store::pg::sift_pg_col_meta_tail_apply;
+pub(crate) use crate::scope::store::pg::sift_pg_colz_require;
+pub(crate) use crate::scope::store::pg::sift_pg_corrupt;
+pub(crate) use crate::scope::store::pg::sift_pg_damage_other_data;
+pub(crate) use crate::scope::store::pg::sift_pg_debug1;
+pub(crate) use crate::scope::store::pg::sift_pg_derived_append;
+pub(crate) use crate::scope::store::pg::sift_pg_frozen_fxid;
+pub(crate) use crate::scope::store::pg::sift_pg_fs_create;
+pub(crate) use crate::scope::store::pg::sift_pg_fs_open;
+pub(crate) use crate::scope::store::pg::sift_pg_invariant_fail;
+pub(crate) use crate::scope::store::pg::sift_pg_manifest_new_gen;
+pub(crate) use crate::scope::store::pg::sift_pg_mcxt_allocated;
+pub(crate) use crate::scope::store::pg::sift_pg_mcxt_create;
+pub(crate) use crate::scope::store::pg::sift_pg_mcxt_switch;
+pub(crate) use crate::scope::store::pg::sift_pg_opt_stats_set;
+pub(crate) use crate::scope::store::pg::sift_pg_opt_stream_verify_v2;
+pub(crate) use crate::scope::store::pg::sift_pg_pack_threads;
+pub(crate) use crate::scope::store::pg::sift_pg_page_col_meta;
+pub(crate) use crate::scope::store::pg::sift_pg_par_pool_run;
+pub(crate) use crate::scope::store::pg::sift_pg_part_header_blk;
+pub(crate) use crate::scope::store::pg::sift_pg_part_open;
+pub(crate) use crate::scope::store::pg::sift_pg_part_open_desc;
+pub(crate) use crate::scope::store::pg::sift_pg_part_read_sec;
+pub(crate) use crate::scope::store::pg::sift_pg_part_read_sec_bytes;
+pub(crate) use crate::scope::store::pg::sift_pg_part_set_read_page_if_unset;
+pub(crate) use crate::scope::store::pg::sift_pg_part_write_one;
+pub(crate) use crate::scope::store::pg::sift_pg_plan_scopes;
+pub(crate) use crate::scope::store::pg::sift_pg_rel_and_store_meta;
+pub(crate) use crate::scope::store::pg::sift_pg_seg_corrupt;
+pub(crate) use crate::scope::store::pg::sift_pg_spill_op;
+pub(crate) use crate::scope::store::pg::sift_pg_spool_new_file;
+pub(crate) use crate::scope::store::pg::sift_pg_stringinfo_init;
+pub(crate) use crate::scope::store::pg::sift_pg_stringinfo_init_set;
+pub(crate) use crate::scope::store::pg::sift_pg_syn_page_meta_ok;
+pub(crate) use crate::scope::store::pg::sift_pg_uncommitted_track_part;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
@@ -28,11 +58,13 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{SiftScopePoolC, SiftScopeWriteC, StringInfoDataC};
 
-use super::chunk_cow::{CScopeCowDir, sift_rs_f2b_cow_read, sift_scope_cow_has_range};
-use super::chunk_tree_types::CScopeChunkReader;
-use super::cow_root::sift_rs_f2b_scope_extent_read;
 use super::impact_members::CScopeKeyRangeChunk;
 use super::{CScopeEmSpan, CSiftScopeSection, SIFT_SCOPE_EXTENT_BIT};
+use crate::scope::store::chunk::cow::CScopeCowDir;
+use crate::scope::store::chunk::cow::sift_rs_f2b_cow_read;
+use crate::scope::store::chunk::cow::sift_scope_cow_has_range;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_read;
 
 /// Exact C ABI layout of `SiftPartHeaderData` prefix up to `nrows`.
 #[repr(C)]
@@ -119,14 +151,14 @@ pub(crate) unsafe fn sift_pg_rel_locator_hash(
     hash_out: &mut u32,
 ) {
     unsafe {
-        super::store_structs::sift_pg_rel_locator_copy(rel, loc_out);
+        crate::scope::store::types::sift_pg_rel_locator_copy(rel, loc_out);
         *hash_out = sift_f2_rel_hash(rel);
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_pg_handoff_gate(kind: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { super::store_structs::sift_pg_f2_gate(if kind == 0 { 3 } else { 4 }, err) }
+    unsafe { crate::scope::store::types::sift_pg_f2_gate(if kind == 0 { 3 } else { 4 }, err) }
 }
 
 pub(crate) use sift_maint_objects as sift_pg_maint_objects;
@@ -205,16 +237,16 @@ pub fn debug2_str(msg: &str) {
         && let Ok(c) = CString::new(msg)
     {
         // SAFETY: `c` is a valid NUL-terminated string.
-        unsafe { super::pg_host::sift_pg_debug2(c.as_ptr()) };
+        unsafe { crate::scope::store::pg::sift_pg_debug2(c.as_ptr()) };
     }
 }
 
 pub fn debug2_enabled() -> bool {
-    cfg!(feature = "testing") && super::pg_host::sift_pg_debug2_enabled()
+    cfg!(feature = "testing") && crate::scope::store::pg::sift_pg_debug2_enabled()
 }
 
 pub fn usage_snap() -> [i64; 7] {
-    super::pg_host::sift_pg_usage_snap()
+    crate::scope::store::pg::sift_pg_usage_snap()
 }
 
 /* ---- Pure-Rust replacements for SiftScopeSection / SiftScopeWrite / CScopeChunkReader / SiftScopeSpill ---- */
@@ -413,8 +445,8 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
             let block = sift_abi::pg::BLCKSZ as u64;
             let blocks = (lo + len - 1) / block - lo / block + 1;
 
-            (*super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr()).packed_read_blocks +=
-                blocks as i64;
+            (*crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr())
+                .packed_read_blocks += blocks as i64;
         }
         if !r.cow.is_null() {
             return sift_rs_f2b_cow_read(r_ptr.cast(), off, len, dst, err);

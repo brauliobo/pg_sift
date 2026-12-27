@@ -56,7 +56,7 @@ pub struct CReadsPendingItem {
     pub paid: u64,
 }
 
-use super::entry_pg_ops::sift_catalog_write_ok;
+use crate::crt::entry::sift_catalog_write_ok;
 
 fn reads_add_oid(oid: u32, kind: i32, gen_id: u64, paid: u64) {
     if paid == 0 {

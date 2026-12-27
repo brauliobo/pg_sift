@@ -274,7 +274,7 @@ impl StepAccountant {
     }
 }
 
-/// Mirrors `sift_maint_skip_is_transient` in `src/core/maint/sched.h`.
+/// Mirrors `sift_maint_skip_is_transient` in `core/maint/sched.h`.
 pub(crate) const fn skip_is_transient(why: u32) -> bool {
     matches!(
         why,

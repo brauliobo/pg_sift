@@ -6,25 +6,53 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
-use sift_planner::join_shape_cost::{
-    chain_pair_eligible_packed, dim_load_cost, dim_lookup_cost, elem_keys_late_demote_mask,
-    outer_covered_ok, pick_cheaper_join_path, resolve_fact_probe_atts_flat, rows_shape_ok,
-};
-use sift_planner::join_shape_plan::{
-    BaseRelDesc, MakeDimsInput, RelSet, SHAPE_MAX_DIMS, SpecialJoinDesc, make_dims_plan,
-};
+use sift_planner::join::shape_cost::chain_pair_eligible_packed;
+use sift_planner::join::shape_cost::dim_load_cost;
+use sift_planner::join::shape_cost::dim_lookup_cost;
+use sift_planner::join::shape_cost::elem_keys_late_demote_mask;
+use sift_planner::join::shape_cost::outer_covered_ok;
+use sift_planner::join::shape_cost::pick_cheaper_join_path;
+use sift_planner::join::shape_cost::resolve_fact_probe_atts_flat;
+use sift_planner::join::shape_cost::rows_shape_ok;
+use sift_planner::join::shape_plan::BaseRelDesc;
+use sift_planner::join::shape_plan::MakeDimsInput;
+use sift_planner::join::shape_plan::RelSet;
+use sift_planner::join::shape_plan::SHAPE_MAX_DIMS;
+use sift_planner::join::shape_plan::SpecialJoinDesc;
+use sift_planner::join::shape_plan::make_dims_plan;
 
 use crate::hooks::{join_dim_rel_ok, join_dim_rel_readable};
 use crate::plan::abi::join::{
     CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
 };
 use crate::plan::consts::OID_BOOL;
-use crate::plan::join::pg_leaf::{
-    bms_copy, bms_del, bms_from_u32s, bms_is_member, bms_is_subset, bms_members, bms_num_members,
-    bms_overlap, bms_singleton, bms_union, list_append, list_concat_copy, list_len,
-    list_member_ptr, list_nth, p_u64, pc_u64, pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal,
-    pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::bms_copy;
+use crate::plan::join::pg::bms_del;
+use crate::plan::join::pg::bms_from_u32s;
+use crate::plan::join::pg::bms_is_member;
+use crate::plan::join::pg::bms_is_subset;
+use crate::plan::join::pg::bms_members;
+use crate::plan::join::pg::bms_num_members;
+use crate::plan::join::pg::bms_overlap;
+use crate::plan::join::pg::bms_singleton;
+use crate::plan::join::pg::bms_union;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_concat_copy;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_member_ptr;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_call_ret;
+use crate::plan::join::pg::pg_copy_object;
+use crate::plan::join::pg::pg_cost_gucs;
+use crate::plan::join::pg::pg_equal;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_plain_var;
+use crate::plan::join::pg::pg_pull_varnos;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 
 const ROLE_NONE: i32 = -3;
 use crate::plan::consts::{

@@ -3,16 +3,16 @@
 //! thin flat PG-API leaf primitives in `src/host_pg/f2_agg_pg_scope*.c`.
 
 pub mod abi;
-pub mod core_bridge;
-pub mod cube_ops;
+pub mod core;
+pub mod cube;
 pub mod dim_fetch;
-pub mod exec_bridge;
-pub mod execution_host;
-pub mod lookup_host;
+pub mod exec;
+pub mod execution;
+pub mod lookup;
 pub mod member_read;
-pub mod pg_leaf;
+pub mod pg;
 pub mod pg_ops;
-pub mod read_host;
+pub mod read;
 pub mod summary_read;
 pub mod time_days;
 pub mod time_member;
@@ -20,9 +20,9 @@ pub mod topk;
 pub mod topk_fetch;
 pub mod window;
 
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
+use ::core::ffi::c_void;
+use ::core::mem::size_of;
+use ::core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
@@ -40,18 +40,36 @@ use crate::f2::scope::exec::merge::{
 use crate::shared::CScopeSpec;
 use crate::shared::SiftScopeCubeAccC;
 
+use crate::scope::exec::run::core::apply_period_shift;
+use crate::scope::exec::run::core::month_window;
+use crate::scope::exec::run::core::scope_key_datum;
+use crate::scope::exec::run::core::scope_key_list;
+use crate::scope::exec::run::core::switch_cx;
+use crate::scope::exec::run::core::verify_member_cover;
+use crate::scope::exec::run::exec::add_row;
+use crate::scope::exec::run::exec::emit_row;
+use crate::scope::exec::run::exec::list_cube_run;
+use crate::scope::exec::run::exec::read_summary;
+use crate::scope::exec::run::pg::css_meta;
+use crate::scope::exec::run::pg::f2s_pg_rel_op;
+use crate::scope::exec::run::pg::f2s_pg_state_op;
+use crate::scope::exec::run::pg::list_len;
+use crate::scope::exec::run::pg::list_nth;
+use crate::scope::exec::run::pg::pg_mcxt_create;
+use crate::scope::exec::run::pg::pg_mcxt_delete;
+use crate::scope::exec::run::pg::pg_mcxt_reset;
+use crate::scope::exec::run::pg::rel_close;
+use crate::scope::exec::run::pg::rel_info;
+use crate::scope::exec::run::pg::rel_open;
+use crate::scope::exec::run::pg::scope_close;
+use crate::scope::exec::run::pg::scope_open_summary;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::scube_free;
+use crate::scope::exec::run::pg::scube_none;
+use crate::scope::exec::run::pg::state_tail;
+use crate::scope::exec::run::pg::tz_is_utc;
 use abi::{spec_has_agg_kind, spec_is_scalar};
-use core_bridge::{
-    apply_period_shift, month_window, scope_key_datum, scope_key_list, switch_cx,
-    verify_member_cover,
-};
 use dim_fetch::{collect_active_fks, dim_ext_needed, dim_prepare_common};
-use exec_bridge::{add_row, emit_row, list_cube_run, read_summary};
-use pg_leaf::{
-    css_meta, f2s_pg_rel_op, f2s_pg_state_op, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete,
-    pg_mcxt_reset, rel_close, rel_info, rel_open, scope_close, scope_open_summary, scope_view,
-    scube_free, scube_none, state_tail, tz_is_utc,
-};
 use topk::topk_run;
 
 #[derive(Copy, Clone)]
@@ -137,7 +155,7 @@ unsafe fn open_nth_source(
         st.kr_vals = ptr::null_mut();
         st.kr_nulls = ptr::null_mut();
 
-        let mut ctx: sift_pg_base::abi::engine::CErrCtx = core::mem::zeroed();
+        let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
         let rid = rel_info(st.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
 
@@ -250,7 +268,7 @@ unsafe fn read_one_source(
         let st = state_tail(st_ptr);
         let sc = os.sc;
         let saved_keys = st.keys_read;
-        let mut ctx: sift_pg_base::abi::engine::CErrCtx = core::mem::zeroed();
+        let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
         let rid = rel_info(os.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
 
@@ -302,7 +320,7 @@ unsafe fn read_one_source(
             } else {
                 0
             };
-            let mode = crate::f2::scope::store::delta_serve::sift_f2_scope_mode(sc);
+            let mode = crate::f2::scope::store::delta::serve::sift_f2_scope_mode(sc);
             if mode > st.mode {
                 st.mode = mode;
             }
@@ -529,7 +547,7 @@ unsafe fn close_sources(
 unsafe fn finish_run(
     st_ptr: *mut PgCustomScanState,
     from_summary: bool,
-    fallback: *const core::ffi::c_char,
+    fallback: *const ::core::ffi::c_char,
     open_cx: *mut HostMemCtx,
     period_cx: *mut HostMemCtx,
     old_cx: *mut HostMemCtx,
@@ -656,7 +674,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
         st.started = true;
 
         let mut from_summary = months_exact;
-        let mut fallback: *const core::ffi::c_char = if !from_summary {
+        let mut fallback: *const ::core::ffi::c_char = if !from_summary {
             c"the months of the summary are those of UTC, not of the session time zone".as_ptr()
         } else {
             ptr::null()

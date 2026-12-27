@@ -34,8 +34,9 @@ use crate::scan::unit::seg::{sift_rs_col_hf_open, sift_rs_segments_pin};
 use crate::scan::view_mem::{sift_rs_col_dv_open, sift_rs_scan_view_load};
 use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC};
 use crate::seg::SiftColSegmentC;
-use crate::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
-use crate::store::store_ops::CSiftDirSnapshot;
+use crate::seg::core_exports::sift_rs_cseg_close;
+use crate::seg::core_exports::sift_rs_cseg_open;
+use crate::store::ops::CSiftDirSnapshot;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC};
 use crate::tomb::iter::{sift_rs_f1_dv_next, sift_rs_f1_tomb_key_begin};
@@ -128,9 +129,8 @@ pub(crate) unsafe fn sb_append_try(
             crate::try_status!(unsafe { sift_cpg_palloc(cx, ncap, false, &mut raw, err) });
             raw
         } else {
-            let p = unsafe {
-                crate::c_host::sift_host_realloc(cur_buf.cast(), ptr::null_mut(), ncap, err)
-            };
+            let p =
+                unsafe { crate::c::sift_host_realloc(cur_buf.cast(), ptr::null_mut(), ncap, err) };
             if p.is_null() {
                 return if unsafe { (*err).status } != 0 {
                     SiftStatus::from_u32(unsafe { (*err).status })

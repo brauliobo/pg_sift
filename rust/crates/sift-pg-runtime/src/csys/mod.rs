@@ -8,7 +8,7 @@ pub mod par_pool;
 pub mod shm_dsmreg;
 pub mod sql_api;
 pub mod sql_status;
-pub mod store_ops;
+pub mod store;
 pub mod store_qual;
 pub mod vis;
 pub mod vis_entry;

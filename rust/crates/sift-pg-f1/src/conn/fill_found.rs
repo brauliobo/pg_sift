@@ -10,14 +10,17 @@ use crate::conn::{
     SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl, sift_conn_keys_free,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
-use crate::seg::seg_core_exports::sift_rs_col_dir_read;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
+use crate::seg::core::sift_r3_dir_segs;
+use crate::seg::core_exports::sift_rs_col_dir_read;
 
 const FILL_SCAN_NS_PER_PARENT_ROW: f64 = 130.0;
 const FILL_PROBE_NS_PER_KEY: f64 = 3500.0;
 
-use super::pg_ops::sift_r3_scope_maint_work_mem_kb;
-use crate::conn::pg_conn_walk::{sift_r3_conn_stamp_inserted_since, sift_r3_conn_wbuf_rows};
+use crate::conn::pg::dispatch::sift_r3_scope_maint_work_mem_kb;
+use crate::conn::pg::walk::sift_r3_conn_stamp_inserted_since;
+use crate::conn::pg::walk::sift_r3_conn_wbuf_rows;
 
 unsafe extern "C" {
     #[cfg(feature = "testing")]

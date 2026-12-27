@@ -6,7 +6,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_limit_get};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_limit_get};
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{
     CGranulePartDict, CPartDicts, CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD,

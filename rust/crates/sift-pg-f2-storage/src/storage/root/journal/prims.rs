@@ -8,7 +8,7 @@ use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_f2_wire::key_journal::Edit;
 
 use crate::f2::storage::abi::base::CRelFileLocator;
-pub use crate::f2::storage::root::journal::host_ops::{
+pub use crate::f2::storage::root::journal::host::{
     sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_check_drop_nn_try,
     sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_discover_specs_try,
     sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_shm_lookup,
@@ -193,7 +193,7 @@ pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, Sif
 pub type EditFn = unsafe extern "C" fn(*mut c_void, *const Edit);
 
 pub fn sift_f2s3_jrnl_test_add(tag: c_int, delta: u64) {
-    crate::f2::storage::root::journal::host_ops::jrnl_test_add_rs(tag, delta);
+    crate::f2::storage::root::journal::host::jrnl_test_add_rs(tag, delta);
 }
 
 fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool {
@@ -323,7 +323,7 @@ unsafe fn jrnl_write_page_inner(
         })?;
         let _ = pw.seal();
         if !is_hdr || inval {
-            crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_shm_inval_rs(
+            crate::f2::storage::root::journal::host::sift_f2s3_jrnl_shm_inval_rs(
                 sift_f2_pg_rel_locator(index),
             );
         }
@@ -360,8 +360,8 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
     h: &mut SiftKeyJrnlHeader,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
-    use crate::f2::manifest::fsm_rt_release::{
+    use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
+    use crate::f2::manifest::fsm::rt_release::{
         alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet,
     };
     use crate::f2::manifest::journal_pack::sift_f2_journal_init_page;

@@ -1,10 +1,12 @@
 //! Pure-Rust scope impact planning orchestration (split from `dj_rt.rs`).
 
-pub(crate) use super::pg_host::{
-    sift_pg_col_meta_manifest_version, sift_pg_cur_delta_and_bloom,
-    sift_pg_cur_lineage_handoff_extra, sift_pg_cur_lock_and_edits, sift_pg_dv_refresh_dirty,
-    sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
-};
+pub(crate) use crate::scope::store::pg::sift_pg_col_meta_manifest_version;
+pub(crate) use crate::scope::store::pg::sift_pg_cur_delta_and_bloom;
+pub(crate) use crate::scope::store::pg::sift_pg_cur_lineage_handoff_extra;
+pub(crate) use crate::scope::store::pg::sift_pg_cur_lock_and_edits;
+pub(crate) use crate::scope::store::pg::sift_pg_dv_refresh_dirty;
+pub(crate) use crate::scope::store::pg::sift_pg_plan_ensure_inputs;
+pub(crate) use crate::scope::store::pg::sift_pg_scope_dirty_fast;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -13,23 +15,24 @@ use std::collections::HashSet;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
-use crate::f2::preagg::derived_abi::SiftDerivedLedger;
+use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::shared::CSiftPartTailView;
 use crate::shared::CSiftPartitionEntry;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
-use super::chunk_tree_types::CScopeChunkReader;
 use super::impact_members::{
     CSiftScopeDirty, CSiftScopeImpactPlan, sift_f2s_mark_dirty_chunks, sift_f2s_sorted_members,
 };
 use super::impact_slice::{ImpactPartInfoC, sift_rs_f2b_impact_base, sift_rs_f2b_impact_pair};
-use super::refresh_budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::budget::sift_rs_f2b_diff_parts_with_mode;
 
 /* ---- impact_plan_run pure-Rust orchestration ---- */
 

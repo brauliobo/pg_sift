@@ -1,7 +1,9 @@
 //! Write-buffer insertion, staging, sealing, rotation, and `sift_aminsert`
 //! (migrated from `src/host_pg/bm25_wbuf.c`).
 
-use super::{hook_dispatch, host, write_buffer_ops};
+use super::hook_dispatch;
+use super::host;
+use crate::planner_maintenance::write_buffer;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -19,8 +21,8 @@ use super::wbuf_open::{wbuf_open_add, wbuf_stamp_summary};
 use super::wread::hdr_size;
 use crate::SiftSegEntry;
 
+use crate::dispatch::pg_check_interrupts;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host_ops::pg_check_interrupts;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 
 pub(super) use crate::consts::{
@@ -196,7 +198,7 @@ pub(crate) fn wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> Result<u6
     let fmt = new_format(index)?;
     let lim = limit_pages(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = write_buffer_ops::seal_lane(
+    let r = write_buffer::seal_lane(
         index,
         (&raw mut sealed).cast(),
         hdr_size(fmt) as u64,
@@ -213,7 +215,7 @@ pub(crate) fn wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> Result<u6
 pub(crate) fn wbuf_rotate(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = write_buffer_ops::rotate_lane(
+    let r = write_buffer::rotate_lane(
         index,
         (&raw mut sealed).cast(),
         hdr_size(fmt) as u64,
@@ -227,7 +229,7 @@ pub(crate) fn wbuf_rotate(index: *mut sift_abi::HostRel) -> Result<u64, SiftErro
 pub(crate) fn wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = write_buffer_ops::seal_lane(
+    let r = write_buffer::seal_lane(
         index,
         (&raw mut sealed).cast(),
         hdr_size(fmt) as u64,
@@ -254,12 +256,12 @@ pub(super) fn lock_open_tail(
         if h.seg_gen == 0 {
             let mut cfg = SiftAnalyzerConfig::zeroed();
             host_status!(
-                crate::host_ops::io_ops::pg_analyzer_cfg_from_index,
+                crate::dispatch::io::pg_analyzer_cfg_from_index,
                 index,
                 &raw mut cfg
             )?;
             let fmt = new_format(index)?;
-            let r = write_buffer_ops::open_lane(
+            let r = write_buffer::open_lane(
                 index,
                 h.tail.as_mut_ptr().cast(),
                 u64::from(cfg.hash),
@@ -270,7 +272,7 @@ pub(super) fn lock_open_tail(
             h.hdr = r.header as u32;
             h.format = r.format as u16;
         }
-        let r = write_buffer_ops::lock_tail(index, h.tail.as_mut_ptr().cast(), h.seg_gen)?;
+        let r = write_buffer::lock_tail(index, h.tail.as_mut_ptr().cast(), h.seg_gen)?;
         if r.buffer != 0 {
             return Ok((r.buffer as i32, r.lane as i32));
         }
@@ -531,7 +533,7 @@ fn write_doc(
                     fit.has_empty,
                 )?;
             }
-            write_buffer_ops::end_edit(index, ed.edit)?;
+            write_buffer::end_edit(index, ed.edit)?;
             break;
         }
         let fits_fresh = if store_pos {
@@ -571,7 +573,7 @@ fn write_doc(
                 );
             }
         }
-        let lr = write_buffer_ops::link_lane(
+        let lr = write_buffer::link_lane(
             index,
             (&raw mut pa).cast(),
             h.seg_gen,
@@ -590,7 +592,7 @@ fn write_doc(
             i += n_u;
         }
     }
-    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
+    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
     wbuf_open_add(&loc, h.seg_gen, 1, u64::from(dl))?;
     let fin = hook_dispatch::release_block(i64::from(cur))?;
     Ok((crossed, fin as u32))

@@ -1,11 +1,13 @@
 //! Live C-ABI cutover replacing `src/col/f2/l0/href.c`.
 
-mod dir_ops;
-pub(crate) use self::dir_ops::href_chain_read_impl;
-pub use self::dir_ops::{
-    sift_href_io_spare_fill, sift_href_io_spare_release, sift_r3_l0_href_append,
-    sift_r3_l0_href_append_deleting, sift_r3_l0_href_chain_read, sift_r3_l0_href_submit,
-};
+mod dir;
+pub(crate) use crate::storage::l0::ops::href::dir::href_chain_read_impl;
+pub use crate::storage::l0::ops::href::dir::sift_href_io_spare_fill;
+pub use crate::storage::l0::ops::href::dir::sift_href_io_spare_release;
+pub use crate::storage::l0::ops::href::dir::sift_r3_l0_href_append;
+pub use crate::storage::l0::ops::href::dir::sift_r3_l0_href_append_deleting;
+pub use crate::storage::l0::ops::href::dir::sift_r3_l0_href_chain_read;
+pub use crate::storage::l0::ops::href::dir::sift_r3_l0_href_submit;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -13,7 +15,7 @@ use core::ptr;
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{
+use crate::c::{
     sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
 };
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
@@ -56,7 +58,7 @@ pub const SIFT_L0_APPENDED: c_int = 0;
 pub const SIFT_L0_NO_ROOM: c_int = 1;
 pub const SIFT_L0_MOVED: c_int = 2;
 
-pub use crate::f2::storage::l0::ops::pg_slab::{
+pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0h_append_chain_try, sift_r3_l0h_append_deleting_try, sift_r3_l0h_gc_submit_href_try,
     sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try, sift_r3_l0h_io_rdunlock,
     sift_r3_l0h_io_rec_begin_try, sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try,

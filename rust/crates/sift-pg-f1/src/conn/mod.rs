@@ -1,15 +1,10 @@
 //! Format 1 connected indexes (`src/col/f1/conn/{conn,decl,fill,found,journal_ops,keys,probe}.c` cutover).
 
-pub mod conn_driver;
 pub mod decl;
+pub mod driver;
 pub mod fill_found;
 pub mod keys_probe;
-pub mod pg_conn_cpg;
-pub mod pg_conn_ops;
-pub mod pg_conn_walk;
-pub mod pg_fill;
-pub mod pg_ops;
-pub mod pg_probe;
+pub mod pg;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -62,11 +57,14 @@ const _: () = assert!(offset_of!(SiftConnTagsC, map) == 56);
 const _: () = assert!(size_of::<SiftConnSpecC>() == 32);
 const _: () = assert!(size_of::<SiftConnSpecsC>() == 72);
 
-pub(crate) use pg_conn_walk::{
-    sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes,
-    sift_r3_conn_tags_fill_cb, sift_r3_conn_walk_begin, sift_r3_conn_walk_end,
-    sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
-};
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_gen_of;
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_journal_info;
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_keymap_hashes;
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_tags_fill_cb;
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_walk_begin;
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_walk_end;
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_walk_next;
+pub(crate) use crate::conn::pg::walk::sift_r3_conn_xid_aborted;
 
 #[inline]
 fn xid_is_normal(x: u32) -> bool {

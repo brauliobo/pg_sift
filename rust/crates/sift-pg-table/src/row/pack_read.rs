@@ -21,7 +21,8 @@ use crate::row::pack::{
     SiftRowPackBlockEntryV2C, SiftRowPackCellC, SiftRowPackColC, SiftRowPackRowC, SiftStrCellC,
     block_crc, column_valid, null_bytes, raw_len_max,
 };
-use sift_pg_base::c_host::{sift_host_colz_available, sift_host_lz4_decompress};
+use sift_pg_base::c::sift_host_colz_available;
+use sift_pg_base::c::sift_host_lz4_decompress;
 
 /// Validates a `SiftRowPackHdr` + columns + CRC32C against `ncols`, `sec_len`, and `blk`.
 ///

@@ -211,7 +211,9 @@ const _: () = assert!(core::mem::size_of::<CP1ScopeCol>() == 312);
 const _: () = assert!(core::mem::size_of::<CBuildSharedCodecs>() == 13616);
 const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
 
-pub use crate::f2::storage::build::core::pg_build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
+pub use crate::f2::storage::build::core::pg::build::{
+    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in,
+};
 
 #[inline]
 unsafe fn sift_r3_host_mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {

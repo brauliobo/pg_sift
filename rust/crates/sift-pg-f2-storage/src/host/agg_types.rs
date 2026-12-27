@@ -12,7 +12,7 @@ pub use sift_pg_agg_exec::f2::proj::{
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::group::topk::CSiftAggTopKItem;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::plan_unnest_cursor::CSiftUnnestIn;
+pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::vexpr::eval::CSiftVexprMaskIn;
 pub use sift_pg_agg_exec::vexpr::expr_str::{CSiftAggCol, CSiftAggDerive};

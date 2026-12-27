@@ -29,9 +29,11 @@ use crate::root::choices_cube_exports::{
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 
-use crate::build::pg_choices_par::{
-    self, sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_help_row, sift_cpg_ch_leaf_name,
-};
+use crate::build::pg::choices_par;
+use crate::build::pg::choices_par::sift_cpg_ch_chunks;
+use crate::build::pg::choices_par::sift_cpg_ch_grp_reason;
+use crate::build::pg::choices_par::sift_cpg_ch_help_row;
+use crate::build::pg::choices_par::sift_cpg_ch_leaf_name;
 
 fn cstr_opt(p: *const c_char) -> &'static str {
     if p.is_null() {
@@ -108,7 +110,7 @@ impl DeriveState {
 
     fn stats(&mut self) -> Result<*const SiftColLeafStatsC, SiftError> {
         if self.ls.is_null() {
-            let mut c = pg_choices_par::Invalidate {
+            let mut c = choices_par::Invalidate {
                 arg0: self.index.cast(),
                 ..Default::default()
             };
@@ -119,7 +121,7 @@ impl DeriveState {
     }
 
     fn opt_str(&self, which: i64) -> Result<*const c_char, SiftError> {
-        let mut c = pg_choices_par::LayoutWidth {
+        let mut c = choices_par::LayoutWidth {
             arg0: self.index.cast(),
             number0: which,
             ..Default::default()
@@ -149,7 +151,7 @@ fn derive_all(
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut init = pg_choices_par::ReadOptions {
+        let mut init = choices_par::ReadOptions {
             arg0: index.cast(),
             ..Default::default()
         };
@@ -171,7 +173,7 @@ fn derive_all(
         let ko = d.opt_str(0)?;
         if let Some(aa) = after_auto(ko) {
             let aas = cstr_opt(aa);
-            let mut sc = pg_choices_par::ScopeKind {
+            let mut sc = choices_par::ScopeKind {
                 arg0: heap.cast(),
                 arg1: index.cast(),
                 ..Default::default()
@@ -201,14 +203,14 @@ fn derive_all(
             }
         }
         // 2. array_lengths
-        let mut al_c = pg_choices_par::LayoutOptions {
+        let mut al_c = choices_par::LayoutOptions {
             arg0: index.cast(),
             ..Default::default()
         };
         al_c.execute()?;
         d.add_nonempty(c"array-lengths", al_c.arg1.cast())?;
         // 3. paths
-        let mut pa_c = pg_choices_par::KeyOptions {
+        let mut pa_c = choices_par::KeyOptions {
             arg0: index.cast(),
             ..Default::default()
         };
@@ -255,7 +257,7 @@ fn derive_all(
             }
         }
         // 7. point_tid
-        let mut pt_c = pg_choices_par::FilterOptions {
+        let mut pt_c = choices_par::FilterOptions {
             arg0: index.cast(),
             ..Default::default()
         };
@@ -289,7 +291,7 @@ fn derive_all(
             }
         }
         // 8-9. order_arrays & order_layout
-        let mut oa_c = pg_choices_par::GroupOptions {
+        let mut oa_c = choices_par::GroupOptions {
             arg0: index.cast(),
             ..Default::default()
         };
@@ -364,7 +366,7 @@ fn derive_all(
             }
         }
         // 10. track
-        let mut tr_c = pg_choices_par::RowKey {
+        let mut tr_c = choices_par::RowKey {
             arg0: heap.cast(),
             arg1: index.cast(),
             ..Default::default()
@@ -393,7 +395,7 @@ fn derive_all(
         }
         // 11. key_cut_advice
         if !heap.is_null() {
-            let mut kc_c = pg_choices_par::KeyCut {
+            let mut kc_c = choices_par::KeyCut {
                 arg0: index.cast(),
                 ..Default::default()
             };
@@ -423,10 +425,10 @@ fn derive_all(
         }
         // 13-14. foreign_keys & hot_updates
         if !heap.is_null() {
-            let mut fk_c = sift_pg_base::pg_leaf!(pg_choices_par::HeapOptions; arg0: heap.cast(), arg1: index.cast());
+            let mut fk_c = sift_pg_base::pg_leaf!(choices_par::HeapOptions; arg0: heap.cast(), arg1: index.cast());
             fk_c.execute()?;
             d.add_nonempty(c"foreign-key-not-indexed", fk_c.arg2.cast())?;
-            let mut hu_c = sift_pg_base::pg_leaf!(pg_choices_par::IndexOptions; arg0: heap.cast(), arg1: index.cast());
+            let mut hu_c = sift_pg_base::pg_leaf!(choices_par::IndexOptions; arg0: heap.cast(), arg1: index.cast());
             hu_c.execute()?;
             let nh = hu_c.number0.max(0) as usize;
             let names = crate::guard::opt_slice(hu_c.arg2.cast::<*const c_char>(), nh);
@@ -445,7 +447,7 @@ fn derive_all(
         }
         // 15. caps
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
-            let mut cap_c = pg_choices_par::ParallelInfo {
+            let mut cap_c = choices_par::ParallelInfo {
                 arg0: index.cast(),
                 arg1: ((caps_add_cb as *const ()).cast_mut()).cast(),
                 arg2: (ptr::from_mut(&mut d)).cast(),
@@ -454,7 +456,7 @@ fn derive_all(
             cap_c.execute()?;
         }
         // scope minor
-        let mut sm_c = pg_choices_par::ScopeSpecs {
+        let mut sm_c = choices_par::ScopeSpecs {
             arg0: index.cast(),
             ..Default::default()
         };
@@ -483,7 +485,7 @@ pub(crate) fn choices_say_impl(
     unsafe {
         let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
         if build {
-            let mut sl = pg_choices_par::ExplainLayout {
+            let mut sl = choices_par::ExplainLayout {
                 arg0: heap.cast(),
                 arg1: index.cast(),
                 ..Default::default()
@@ -493,7 +495,7 @@ pub(crate) fn choices_say_impl(
         if found.is_empty() {
             return Ok(());
         }
-        let mut nm_c = pg_choices_par::ScopeLayout {
+        let mut nm_c = choices_par::ScopeLayout {
             arg0: index.cast(),
             ..Default::default()
         };
@@ -541,7 +543,7 @@ pub(crate) fn choices_say_impl(
                 &mut dneed,
             );
 
-            let mut say = pg_choices_par::FinalLayout {
+            let mut say = choices_par::FinalLayout {
                 arg0: index.cast(),
                 arg1: name.cast(),
                 arg2: head.as_mut_ptr().cast(),
@@ -567,7 +569,7 @@ pub(crate) fn choices_say_impl(
 }
 
 pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let mut op = pg_choices_par::OpenChoices {
+    let mut op = choices_par::OpenChoices {
         arg0: fcinfo.cast(),
         ..Default::default()
     };
@@ -576,7 +578,7 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
     let res = (|| -> Result<(), SiftError> {
         let (found, _, _) = derive_all(heap.cast(), index.cast(), SIFT_CHOICE_ALL)?;
         for f in &found {
-            let mut put = pg_choices_par::WriteChoice {
+            let mut put = choices_par::WriteChoice {
                 arg0: fcinfo.cast(),
                 arg1: f.row.cast_mut().cast(),
                 arg2: (f.value.as_ptr().cast_mut()).cast(),
@@ -592,7 +594,7 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
         }
         Ok(())
     })();
-    let mut cl = pg_choices_par::CloseChoices {
+    let mut cl = choices_par::CloseChoices {
         arg0: heap,
         arg1: index,
         ..Default::default()
@@ -603,7 +605,7 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
 }
 
 pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let mut h = pg_choices_par::ExplainOptions {
+    let mut h = choices_par::ExplainOptions {
         arg0: fcinfo.cast(),
         ..Default::default()
     };

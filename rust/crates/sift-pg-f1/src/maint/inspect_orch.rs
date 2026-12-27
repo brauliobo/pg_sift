@@ -3,10 +3,10 @@
 
 use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_open_impl;
-use crate::seg::seg_core::cseg_unit_impl;
-use crate::seg::seg_core_exports::cseg_live_rows;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
+use crate::seg::core::cseg_unit_impl;
+use crate::seg::core_exports::cseg_live_rows;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -20,11 +20,11 @@ use sift_host::SiftError;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_cstr_to_text;
 use crate::seg::SiftLiveAuditC;
+use crate::seg::core_exports::sift_rs_cseg_live_rows;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::maint_exports::sift_rs_cseg_reap_overflow;
 use crate::seg::pagg::sift_rs_cseg_preagg_bytes;
 use crate::seg::prune::sift_rs_cseg_preagg_units;
-use crate::seg::seg_core_exports::sift_rs_cseg_live_rows;
 use crate::seg::vers_live::{sift_rs_cseg_live_audit, sift_rs_cseg_live_repair};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftCDictC;

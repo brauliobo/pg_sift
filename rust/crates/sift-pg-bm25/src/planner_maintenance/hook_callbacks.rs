@@ -8,10 +8,12 @@ use sift_pg_base::sys::pg_layout;
 use sift_host::SiftError;
 
 use crate::SiftAnalyzerConfig;
-use crate::bm25_host::sift_agg_upper_paths;
-use crate::bm25_host::sift_query_touches_sift;
-use crate::bm25_host::{sift_agg_live_outer_paths, sift_agg_live_upper_paths};
-use crate::bm25_host::{sift_agg_refuse_enter_level, sift_agg_refuse_leave_level};
+use crate::bm25::sift_agg_live_outer_paths;
+use crate::bm25::sift_agg_live_upper_paths;
+use crate::bm25::sift_agg_refuse_enter_level;
+use crate::bm25::sift_agg_refuse_leave_level;
+use crate::bm25::sift_agg_upper_paths;
+use crate::bm25::sift_query_touches_sift;
 use crate::host::pg_mcxt_switch;
 
 use crate::planner_maintenance::pg_syms::{
@@ -19,7 +21,8 @@ use crate::planner_maintenance::pg_syms::{
     PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, makeConst,
     makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
-use crate::planner_maintenance::plan_ast::{list_len, list_nth};
+use crate::planner_maintenance::plan::ast::list_len;
+use crate::planner_maintenance::plan::ast::list_nth;
 use sift_abi::pg::INT8OID;
 use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
 
@@ -121,11 +124,11 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let idx = unsafe { *bv_raw.cast::<*mut sift_abi::HostRel>() };
         pg_try(|| unsafe {
-            crate::bm25_host::sift_store_verify(idx);
-            let snap = crate::bm25_host::sift_dir_read(idx);
+            crate::bm25::sift_store_verify(idx);
+            let snap = crate::bm25::sift_dir_read(idx);
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
             let mut cfg = SiftAnalyzerConfig::zeroed();
-            crate::pg_misc_api::sift_analyzer_config_from_index(idx, &mut cfg);
+            crate::entry::misc_api::sift_analyzer_config_from_index(idx, &mut cfg);
             host::check_options(
                 idx,
                 snap.cast(),
@@ -156,7 +159,7 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
             let keys = *fields.add(0);
             let rowcx = *fields.add(1);
             let rs_ctx = *fields.add(2);
-            crate::host_ops::pg_mcxt_reset(rowcx.cast());
+            crate::dispatch::pg_mcxt_reset(rowcx.cast());
             let t = crate::index_access::doc::sift_bm25_keys_doc(
                 keys,
                 values.cast(),
@@ -166,7 +169,7 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
             if !t.is_null() {
                 let mut ptr = ptr::null();
                 let mut len: c_int = 0;
-                crate::host_ops::pos_text_slice(t, &mut ptr, &mut len);
+                crate::dispatch::pos_text_slice(t, &mut ptr, &mut len);
                 let _ = crate::planner_maintenance::seg_verify::bm25_heap_check_doc_cb(
                     rs_ctx,
                     tid.cast(),

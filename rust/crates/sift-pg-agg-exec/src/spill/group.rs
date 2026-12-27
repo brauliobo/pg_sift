@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::{sift_host_alloc_huge, write_err_buf};
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::spill::group_abi::*;
 use crate::spill::group_ops::sift_rs_group_mem_check;
 

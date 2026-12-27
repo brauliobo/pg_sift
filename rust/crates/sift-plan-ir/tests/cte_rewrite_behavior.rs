@@ -5,20 +5,45 @@ use sift_abi::pg::INT2OID;
 use sift_abi::pg::TIMESTAMPTZOID;
 use std::collections::BTreeSet;
 
-use sift_plan_ir::cte_hoist::{
-    CTE_MAT_CORR_AGG_SUBLINK, CTE_MAT_HAS_LIMIT, CTE_MAT_HAS_QUERY, CTE_MAT_IS_INLINED,
-    CteSafeQueryGraph, CteUnnullableRef, DEFERRED_LOC_BASE, HOIST_HAS_AGG_OR_WIN,
-    HOIST_IS_ANY_SUBLINK, HOIST_IS_SELECT, HOIST_NO_CTES, HOIST_NO_MOD_CTE, HOIST_NO_OUTER_REF,
-    HOIST_NO_ROWMARKS, HOIST_NON_VOLATILE, SafeQueryDep, alloc_next_hoisted_id,
-    cte_needs_materialization, cte_sublink_hoistable, deferred_fence_hit_index,
-    deferred_fence_tag_loc, is_hoistable_cte_ref, resolve_uncond_reach_ctes,
-};
-use sift_plan_ir::cte_read_eval::{
-    TlistRaiseEntry, TlistRaiseOutcome, cte_body_filters, cte_inlined_ok, eval_exact_reader_update,
-    eval_expr_refs_rtis, eval_tlist_raising, float_agg_ok, is_float_arith_oid,
-    is_float_sum_avg_agg_oid, is_jsonb_srf_oid, is_passthrough_wrapper, lat_fence_needed,
-    postagg_mat_dep_eligible, query_keeps_rows, quiet_own_raises_eligible,
-};
+use sift_plan_ir::cte::hoist::CTE_MAT_CORR_AGG_SUBLINK;
+use sift_plan_ir::cte::hoist::CTE_MAT_HAS_LIMIT;
+use sift_plan_ir::cte::hoist::CTE_MAT_HAS_QUERY;
+use sift_plan_ir::cte::hoist::CTE_MAT_IS_INLINED;
+use sift_plan_ir::cte::hoist::CteSafeQueryGraph;
+use sift_plan_ir::cte::hoist::CteUnnullableRef;
+use sift_plan_ir::cte::hoist::DEFERRED_LOC_BASE;
+use sift_plan_ir::cte::hoist::HOIST_HAS_AGG_OR_WIN;
+use sift_plan_ir::cte::hoist::HOIST_IS_ANY_SUBLINK;
+use sift_plan_ir::cte::hoist::HOIST_IS_SELECT;
+use sift_plan_ir::cte::hoist::HOIST_NO_CTES;
+use sift_plan_ir::cte::hoist::HOIST_NO_MOD_CTE;
+use sift_plan_ir::cte::hoist::HOIST_NO_OUTER_REF;
+use sift_plan_ir::cte::hoist::HOIST_NO_ROWMARKS;
+use sift_plan_ir::cte::hoist::HOIST_NON_VOLATILE;
+use sift_plan_ir::cte::hoist::SafeQueryDep;
+use sift_plan_ir::cte::hoist::alloc_next_hoisted_id;
+use sift_plan_ir::cte::hoist::cte_needs_materialization;
+use sift_plan_ir::cte::hoist::cte_sublink_hoistable;
+use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
+use sift_plan_ir::cte::hoist::deferred_fence_tag_loc;
+use sift_plan_ir::cte::hoist::is_hoistable_cte_ref;
+use sift_plan_ir::cte::hoist::resolve_uncond_reach_ctes;
+use sift_plan_ir::cte::read_eval::TlistRaiseEntry;
+use sift_plan_ir::cte::read_eval::TlistRaiseOutcome;
+use sift_plan_ir::cte::read_eval::cte_body_filters;
+use sift_plan_ir::cte::read_eval::cte_inlined_ok;
+use sift_plan_ir::cte::read_eval::eval_exact_reader_update;
+use sift_plan_ir::cte::read_eval::eval_expr_refs_rtis;
+use sift_plan_ir::cte::read_eval::eval_tlist_raising;
+use sift_plan_ir::cte::read_eval::float_agg_ok;
+use sift_plan_ir::cte::read_eval::is_float_arith_oid;
+use sift_plan_ir::cte::read_eval::is_float_sum_avg_agg_oid;
+use sift_plan_ir::cte::read_eval::is_jsonb_srf_oid;
+use sift_plan_ir::cte::read_eval::is_passthrough_wrapper;
+use sift_plan_ir::cte::read_eval::lat_fence_needed;
+use sift_plan_ir::cte::read_eval::postagg_mat_dep_eligible;
+use sift_plan_ir::cte::read_eval::query_keeps_rows;
+use sift_plan_ir::cte::read_eval::quiet_own_raises_eligible;
 use sift_plan_ir::flat_rewrite::{
     AggEmptyKind, KeyEqInput, LateralWrapKind, OID_INT4, OID_INT8, SubselectDecorKind,
     check_key_equality, choose_lateral_wrap, classify_agg_empty, classify_subselect,

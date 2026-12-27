@@ -230,7 +230,7 @@ pub struct CCellsAggInfo {
 }
 
 use crate::preagg::core::pred::sift_agg_preagg_cell_passes;
-use sift_pg_f2_scope::preagg::api::am_bridge::sift_preagg_dist_values;
+use sift_pg_f2_scope::preagg::api::am::sift_preagg_dist_values;
 
 #[inline]
 fn f8_quiet(nan: f64) -> f64 {

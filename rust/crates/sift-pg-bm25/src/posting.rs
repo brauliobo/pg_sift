@@ -272,7 +272,7 @@ fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
 /// `l1`, `nib`, optional `list_restarts[..nlist_restart*24]`, and `pos_io` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tf_list_seek(
-    pos_io: &mut sift_bm25::posting::tf_ops::CTfPos,
+    pos_io: &mut sift_bm25::posting::tf::CTfPos,
     r: u32,
     list_restarts: *const u8,
     nlist_restart: u32,
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_rs_tf_list_seek(
         )
     };
     let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
-    match sift_bm25::posting::tf_ops::list_tf_seek(*pos, r, &restarts, l1_s, nib_s, nnib) {
+    match sift_bm25::posting::tf::list_tf_seek(*pos, r, &restarts, l1_s, nib_s, nnib) {
         Ok(p) => {
             *pos = p;
             true
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
     nib: *const u8,
     nnib: u32,
     elen: u64,
-    pos: sift_bm25::posting::tf_ops::CTfPos,
+    pos: sift_bm25::posting::tf::CTfPos,
     n: u32,
 ) -> c_int {
     let l1_bytes = ((pos.rank as usize) + (n as usize)).div_ceil(8);
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
             crate::guard::opt_slice(nib, (nnib as usize).div_ceil(2)),
         )
     };
-    sift_bm25::posting::tf_ops::tf_check_bounds(l1_s, nib_s, nnib, elen, pos, n)
+    sift_bm25::posting::tf::tf_check_bounds(l1_s, nib_s, nnib, elen, pos, n)
 }
 
 /// Seeks resident GROUPED TF stream to `(base + blk_rank)` (`tf.h:sift_post_block_tf`).
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     l1: *const u8,
     nib: *const u8,
     nnib: u32,
-    pos_out: &mut sift_bm25::posting::tf_ops::CTfPos,
+    pos_out: &mut sift_bm25::posting::tf::CTfPos,
 ) -> bool {
     let l1_bytes = ((base as usize) + (blk_rank as usize)).div_ceil(8);
     // SAFETY: caller guarantees valid slices and pointers.
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
             crate::guard::opt_slice(nib, (nnib as usize).div_ceil(2)),
         )
     };
-    match sift_bm25::posting::tf_ops::grouped_block_tf_seek(
+    match sift_bm25::posting::tf::grouped_block_tf_seek(
         base, n, blk_rank, gs_ref, gidx, cks, l1_s, nib_s, nnib,
     ) {
         Ok(p) => {
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
     // SAFETY: `list_restarts` covers `nlist_restart * 24` readable bytes.
     let raw = unsafe { crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24) };
     let restarts = decode_list_restarts(raw, nlist_restart as usize);
-    match sift_bm25::posting::tf_ops::list_restart_seek_plan(&restarts, tkey, cur_i, codec_len) {
+    match sift_bm25::posting::tf::list_restart_seek_plan(&restarts, tkey, cur_i, codec_len) {
         Ok(Some((off, prev, rr))) => {
             *codec_off_out = off;
             *prev_key_out = prev;
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
 /// # Safety
 /// `bounds[..n]`, `keys[..n]`, `score[..n]`, and `rows` (16 bytes per `BLKBOUND` group) must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
-    bounds: *mut sift_bm25::posting::tf_ops::CGroupBounds,
+    bounds: *mut sift_bm25::posting::tf::CGroupBounds,
     keys: *const u32,
     score: *const SiftGroupScore,
     rows: *const u8,
@@ -416,7 +416,7 @@ pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
             .filter(|s| (s.flags & SIFT_GS_BLKBOUND) != 0)
             .count();
         let rs = crate::guard::opt_slice(rows, nrows * SIFT_BLKS_PER_SB);
-        sift_bm25::posting::tf_ops::expand_bounds(ks, scs, rs, bs);
+        sift_bm25::posting::tf::expand_bounds(ks, scs, rs, bs);
     }
 }
 
@@ -474,7 +474,7 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
                 Some(p.offset_from(blob) as usize)
             }
         };
-        sift_bm25::posting::tf_ops::post_check_mem(
+        sift_bm25::posting::tf::post_check_mem(
             inf.df,
             inf.flags,
             inf.nnib,
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
 /// # Safety
 /// `bounds[..n]` writable; optional `gids[..n]` readable when non-null.
 pub unsafe extern "C" fn sift_rs_post_fill_uniform_bounds(
-    bounds: *mut sift_bm25::posting::tf_ops::CGroupBounds,
+    bounds: *mut sift_bm25::posting::tf::CGroupBounds,
     gids: *const u32,
     lo: u32,
     n: u32,
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn sift_rs_post_fill_uniform_bounds(
             },
         )
     };
-    sift_bm25::posting::tf_ops::fill_uniform_bounds(bs, gs, lo, max_bound);
+    sift_bm25::posting::tf::fill_uniform_bounds(bs, gs, lo, max_bound);
 }
 
 pub extern "C" fn sift_rs_post_fmt11_bytes(
@@ -525,5 +525,5 @@ pub extern "C" fn sift_rs_post_fmt11_bytes(
     nwin: u32,
     ntf_ckpts: u32,
 ) -> u64 {
-    sift_bm25::posting::tf_ops::post_fmt11_bytes(flags, nlist_restart, nwin, ntf_ckpts)
+    sift_bm25::posting::tf::post_fmt11_bytes(flags, nlist_restart, nwin, ntf_ckpts)
 }

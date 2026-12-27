@@ -33,10 +33,12 @@ use crate::cd::xlog::{
 use crate::common::rs_out;
 use sift_pg_core::sys::common::CFullTransactionId;
 
-use crate::pg_leaf::cd_fold::{
-    cd_cddir_cov_append_prep, cd_cov_format_page_gen, cd_invariant_fail, cd_page_init_seal,
-    cd_par_cdview_attach_set, cd_par_cdview_read,
-};
+use crate::leaf::cd_fold::cd_cddir_cov_append_prep;
+use crate::leaf::cd_fold::cd_cov_format_page_gen;
+use crate::leaf::cd_fold::cd_invariant_fail;
+use crate::leaf::cd_fold::cd_page_init_seal;
+use crate::leaf::cd_fold::cd_par_cdview_attach_set;
+use crate::leaf::cd_fold::cd_par_cdview_read;
 
 /* =========================================================================
  * 1. Compact, Xlog, Dir-Cov, Dir-IO direct C-ABI exports
@@ -206,7 +208,7 @@ pub unsafe extern "C" fn sift_col_delta_check(r: *mut c_void, e: *const c_void) 
     // SAFETY: delegates via `rs_void`.
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
-            crate::pg_leaf::cd_disk::cdxl_check_try(r.cast(), e)
+            crate::leaf::cd_disk::cdxl_check_try(r.cast(), e)
         })
     };
 }

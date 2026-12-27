@@ -3,31 +3,71 @@
 
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
-use sift_pg_agg_abi::sys_crt_entry_pg_ops::{
-    EntryCatalog, EntryCatalogDelete, EntryCatalogInsert, EntryCatalogUpdate, EntryCreateHeap,
-    EntryCreateTrigger, EntryDefineIndex, EntryDeleteDependency, EntryDeleteObject,
-    EntryExpressionDependency, EntryHash, EntryIndexState, EntryOptionName, EntryOwner, EntryQuote,
-    EntryRecordDependency, EntryReloptions, EntryResultSet, EntrySnapshot, EntryStats,
-    EntryVacuumError,
-};
+use sift_pg_agg_abi::sys::crt_entry::EntryCatalog;
+use sift_pg_agg_abi::sys::crt_entry::EntryCatalogDelete;
+use sift_pg_agg_abi::sys::crt_entry::EntryCatalogInsert;
+use sift_pg_agg_abi::sys::crt_entry::EntryCatalogUpdate;
+use sift_pg_agg_abi::sys::crt_entry::EntryCreateHeap;
+use sift_pg_agg_abi::sys::crt_entry::EntryCreateTrigger;
+use sift_pg_agg_abi::sys::crt_entry::EntryDefineIndex;
+use sift_pg_agg_abi::sys::crt_entry::EntryDeleteDependency;
+use sift_pg_agg_abi::sys::crt_entry::EntryDeleteObject;
+use sift_pg_agg_abi::sys::crt_entry::EntryExpressionDependency;
+use sift_pg_agg_abi::sys::crt_entry::EntryHash;
+use sift_pg_agg_abi::sys::crt_entry::EntryIndexState;
+use sift_pg_agg_abi::sys::crt_entry::EntryOptionName;
+use sift_pg_agg_abi::sys::crt_entry::EntryOwner;
+use sift_pg_agg_abi::sys::crt_entry::EntryQuote;
+use sift_pg_agg_abi::sys::crt_entry::EntryRecordDependency;
+use sift_pg_agg_abi::sys::crt_entry::EntryReloptions;
+use sift_pg_agg_abi::sys::crt_entry::EntryResultSet;
+use sift_pg_agg_abi::sys::crt_entry::EntrySnapshot;
+use sift_pg_agg_abi::sys::crt_entry::EntryStats;
+use sift_pg_agg_abi::sys::crt_entry::EntryVacuumError;
 use std::ffi::CString;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
-use super::entry_pg_ops::{
-    CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS,
-    DetermineTimeZoneOffset, ERRCODE_INVALID_PARAM_VAL, GetCurrentStatementStartTimestamp,
-    PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgReloptParseElt, PgTm, RELOPT_SAID, core_ereport,
-    core_limits, get_rel_name, get_rel_relam, get_rel_relkind, j2date, pg_get_timezone_offset,
-    pg_init_core, pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str,
-    sift_am_oid_is_derived, sift_analyze_validate_stemmer, sift_catalog_write_ok, sysconf,
-};
-#[cfg(feature = "testing")]
-use super::entry_pg_ops::{
-    sift_col_test_reloptions, sift_preagg_test_reloptions, sift_proj_test_reloptions,
-    sift_scope_test_reloptions,
-};
 use crate::crt::cachebudget_ops::{sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash};
+use crate::crt::entry::CATALOG_CELL;
+use crate::crt::entry::CObjectAddress;
+use crate::crt::entry::CSiftCatalog;
+use crate::crt::entry::CSiftOptions;
+use crate::crt::entry::DEFAULT_OPTS;
+use crate::crt::entry::DetermineTimeZoneOffset;
+use crate::crt::entry::ERRCODE_INVALID_PARAM_VAL;
+use crate::crt::entry::GetCurrentStatementStartTimestamp;
+use crate::crt::entry::PG_ERROR;
+use crate::crt::entry::PG_NOTICE;
+use crate::crt::entry::PgReloptEnumEltDef;
+use crate::crt::entry::PgReloptParseElt;
+use crate::crt::entry::PgTm;
+use crate::crt::entry::RELOPT_SAID;
+use crate::crt::entry::core_ereport;
+use crate::crt::entry::core_limits;
+use crate::crt::entry::get_rel_name;
+use crate::crt::entry::get_rel_relam;
+use crate::crt::entry::get_rel_relkind;
+use crate::crt::entry::j2date;
+use crate::crt::entry::pg_get_timezone_offset;
+use crate::crt::entry::pg_init_core;
+use crate::crt::entry::pg_next_dst_boundary;
+use crate::crt::entry::relopt_bool;
+use crate::crt::entry::relopt_int;
+use crate::crt::entry::relopt_real;
+use crate::crt::entry::relopt_str;
+use crate::crt::entry::sift_am_oid_is_derived;
+use crate::crt::entry::sift_analyze_validate_stemmer;
+use crate::crt::entry::sift_catalog_write_ok;
+#[cfg(feature = "testing")]
+use crate::crt::entry::sift_col_test_reloptions;
+#[cfg(feature = "testing")]
+use crate::crt::entry::sift_preagg_test_reloptions;
+#[cfg(feature = "testing")]
+use crate::crt::entry::sift_proj_test_reloptions;
+#[cfg(feature = "testing")]
+use crate::crt::entry::sift_scope_test_reloptions;
+use crate::crt::entry::sysconf;
 use crate::crt::host::pg_syms::sift_catalog_state;
 
 /* ---- Catalog cache, reloptions, and notices ---- */
@@ -772,7 +812,7 @@ pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
 pub(super) fn define_reloptions() {
     unsafe {
         let k = sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), 0, |out, err| {
-            super::entry_pg_ops::sift_register_relopt_kind(out, err)
+            crate::crt::entry::sift_register_relopt_kind(out, err)
         });
         sift_maint_register_options(k);
         relopt_real(
@@ -835,7 +875,7 @@ pub(super) fn define_reloptions() {
         relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", (crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()).cast_mut().cast(), LOCK_ACCESS_EXCL);
         relopt_int(k, c"prefix_index", c"Index the first 1..n characters of every word, so prefix queries of up to n characters need no expansion (0 = off, REINDEX to apply)", 0, 0, 15, LOCK_ACCESS_EXCL);
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |err| {
-            super::entry_pg_ops::sift_register_relopt_enum(k, c"analyzer".as_ptr(), c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr(), ANALYZER_NAMES.as_ptr().cast_mut(), c"Valid values are \"text\" and \"keyword\".".as_ptr(), LOCK_ACCESS_EXCL, err)
+            crate::crt::entry::sift_register_relopt_enum(k, c"analyzer".as_ptr(), c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr(), ANALYZER_NAMES.as_ptr().cast_mut(), c"Valid values are \"text\" and \"keyword\".".as_ptr(), LOCK_ACCESS_EXCL, err)
         });
         relopt_int(k, c"dead_rewrite_pct", c"Percent of dead documents above which maintenance rewrites a lone segment to drop them (100 never)", 25, 1, 100, LOCK_SHARE_UPD_EXCL);
         relopt_bool(k, c"vacuum_truncate", c"VACUUM gives the free blocks at the end of the index file back to the operating system (takes a brief exclusive lock when it can)", true, LOCK_SHARE_UPD_EXCL);

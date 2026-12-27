@@ -12,20 +12,14 @@ use sift_abi::SiftStatus;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_KIND, SIFT_ZONE_NONE};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeShapeC};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::{sift_f2s_without_absorbed, sift_pg_manifest_read_parts};
-use super::cfg_structs::{CF2Store, CPreaggCubesPrefix, CScopeCfgFull, sift_pg_preagg_part_open};
-use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
-use super::dims_ent_slot::{sift_rs_f2b_extract_replaced_rows, sift_rs_f2b_match_single_day_meas};
-use super::dims_slot_ent::sift_rs_f2b_single_day_time;
 use super::ent_rt::sift_f2s_parts_add;
-use super::over_core::CSiftMeasMask;
-use super::over_rt::sift_f2s_unseen_rows;
 use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch, sift_pg_part_read_sec_bytes};
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::sibling_preagg_rt::CPreaggPart;
@@ -42,8 +36,20 @@ use super::slot_abi::{
 use super::slot_rt::{
     sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact,
 };
-use super::store_structs::{CGenMap, CManifestRead};
 use super::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CPreaggCubesPrefix;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::sift_pg_preagg_part_open;
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::delta::rt::sift_pg_mcxt_of;
+use crate::scope::store::dims::ent_slot::sift_rs_f2b_extract_replaced_rows;
+use crate::scope::store::dims::ent_slot::sift_rs_f2b_match_single_day_meas;
+use crate::scope::store::dims::slot_ent::sift_rs_f2b_single_day_time;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::rt::sift_f2s_unseen_rows;
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::CManifestRead;
 
 use crate::f2::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_SMETA_L2_ONLY};
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
@@ -467,9 +473,9 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                 ));
                 #[cfg(feature = "testing")]
                 {
-                    let scan = &mut *s.scan.cast::<super::store_structs::CScopeCursor>();
+                    let scan = &mut *s.scan.cast::<crate::scope::store::types::CScopeCursor>();
                     if scan.windows == 0 || g == 0 {
-                        super::pg_host::sift_pg_w5a_inc_gdir_loads();
+                        crate::scope::store::pg::sift_pg_w5a_inc_gdir_loads();
                     }
                     scan.windows += 1;
                     scan.directory_bytes += bytes as u64;
@@ -562,7 +568,11 @@ unsafe fn slot_col_zones(
                     return SiftStatus::ErrOom;
                 }
                 #[cfg(feature = "testing")]
-                if let Some(scan) = s.scan.cast::<super::store_structs::CScopeCursor>().as_mut() {
+                if let Some(scan) = s
+                    .scan
+                    .cast::<crate::scope::store::types::CScopeCursor>()
+                    .as_mut()
+                {
                     scan.zone_bytes += len as u64;
                 }
                 *s.zones.add(phys as usize) = zp;

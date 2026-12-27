@@ -9,31 +9,47 @@ use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 
-use super::cfg_hooks::{
-    F2bScopeRefIdC, sift_rs_f2b_scope_refs_cas_match, sift_rs_f2b_scope_refs_superseded,
-};
-use super::cow_root::sift_rs_f2b_scope_part_blocks;
 use super::hooks_exec2::sift_rs_f2b_readiness_retired;
 use super::io_api::sift_f2s_unnamed_written;
-use super::misc_utils::sift_f2s_unnamed_named;
 use super::pack_open::{CSiftManifestScopeRef, sift_f2_scope_ref, sift_rs_f2b_scope_open_ref};
 use super::pg_leaf::{
     sift_host_pg_mcxt_delete, sift_pg_maint_objects, sift_pg_mcxt_switch, sift_pg_part_open,
 };
 use super::scan_storage::CSiftScopeStorage;
-use super::store_structs::{
-    CGenMap, CSecInput, CSiftExtent, sift_pg_base_readiness_eval, sift_pg_bridge_coverage,
-    sift_pg_bulk_run_eligible, sift_pg_f2_gate, sift_pg_fsm_note_orphans, sift_pg_fsm_release,
-    sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_hold_interrupts, sift_pg_horizon_vac_begin,
-    sift_pg_horizon_vac_end, sift_pg_index_ready_ok, sift_pg_manifest_commit_scopes,
-    sift_pg_manifest_read_scopes, sift_pg_meta_map, sift_pg_part_write_scope,
-    sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan, sift_pg_readiness_env,
-    sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
-};
+use crate::scope::store::cfg::hooks::F2bScopeRefIdC;
+use crate::scope::store::cfg::hooks::sift_rs_f2b_scope_refs_cas_match;
+use crate::scope::store::cfg::hooks::sift_rs_f2b_scope_refs_superseded;
+use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::CSecInput;
+use crate::scope::store::types::CSiftExtent;
+use crate::scope::store::types::sift_pg_base_readiness_eval;
+use crate::scope::store::types::sift_pg_bridge_coverage;
+use crate::scope::store::types::sift_pg_bulk_run_eligible;
+use crate::scope::store::types::sift_pg_f2_gate;
+use crate::scope::store::types::sift_pg_fsm_note_orphans;
+use crate::scope::store::types::sift_pg_fsm_release;
+use crate::scope::store::types::sift_pg_gen_map_init;
+use crate::scope::store::types::sift_pg_gen_map_put;
+use crate::scope::store::types::sift_pg_hold_interrupts;
+use crate::scope::store::types::sift_pg_horizon_vac_begin;
+use crate::scope::store::types::sift_pg_horizon_vac_end;
+use crate::scope::store::types::sift_pg_index_ready_ok;
+use crate::scope::store::types::sift_pg_manifest_commit_scopes;
+use crate::scope::store::types::sift_pg_manifest_read_scopes;
+use crate::scope::store::types::sift_pg_meta_map;
+use crate::scope::store::types::sift_pg_part_write_scope;
+use crate::scope::store::types::sift_pg_plan_cache_get;
+use crate::scope::store::types::sift_pg_plan_cache_get_plan;
+use crate::scope::store::types::sift_pg_readiness_env;
+use crate::scope::store::types::sift_pg_scope_am_owner;
+use crate::scope::store::types::sift_pg_scope_am_ref;
+use crate::scope::store::types::sift_pg_scope_am_ref_header;
+use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 
 use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_READY, SIFT_SCOPE_STALE, SIFT_SCOPEREF_HELD};
 use crate::f2::scope::common::{
@@ -128,7 +144,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
     SiftStatus::Ok
 }
 
-pub(crate) use super::store_structs::sift_pg_manifest_read_scopes as sift_f2b_hook_read_manifest_scopes;
+pub(crate) use crate::scope::store::types::sift_pg_manifest_read_scopes as sift_f2b_hook_read_manifest_scopes;
 
 unsafe fn refs_extents(
     rel: *mut HostRel,
@@ -467,7 +483,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             return SiftStatus::Ok;
         }
         let pl = &*pl_ptr.cast::<CPlanSnapshot>();
-        let (sc, old) = match super::store_structs::enter_temp_mcxt_vac(
+        let (sc, old) = match crate::scope::store::types::enter_temp_mcxt_vac(
             sum.cast(),
             c"sift scope bridge check".as_ptr(),
             err,

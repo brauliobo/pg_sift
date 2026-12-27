@@ -5,15 +5,18 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_agg_abi::pg_host::VexprHostOp;
+use sift_pg_agg_abi::host_rt::VexprHostOp;
 use sift_pg_base::host_result;
 
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::{HostMemCtx, SiftStatus};
-use sift_col_am::vexpr_ext_ops::{ExtFuncKind, ExtOpKind, classify_ext_func, classify_ext_op};
+use sift_col_am::vexpr_eval::ExtFuncKind;
+use sift_col_am::vexpr_eval::ExtOpKind;
+use sift_col_am::vexpr_eval::classify_ext_func;
+use sift_col_am::vexpr_eval::classify_ext_op;
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_alloc, sift_host_limit_get};
+use crate::c::{sift_host_alloc, sift_host_limit_get};
 use crate::guard::call_host;
 use crate::hooks::sift_in_set_build;
 use crate::hooks::sift_vx_strview;
@@ -26,7 +29,7 @@ use sift_pg_agg_abi::core_filter_eval::{CSiftInSet, CSiftPredValue};
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, CSiftVexprProg};
 use sift_pg_agg_abi::externs::vector_leaf;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
-use sift_pg_agg_abi::pg_host::CTgvIo;
+use sift_pg_agg_abi::host_rt::CTgvIo;
 use sift_pg_agg_abi::vector::CSiftStrView;
 use sift_pg_core::shred::SiftLikeNeedle;
 

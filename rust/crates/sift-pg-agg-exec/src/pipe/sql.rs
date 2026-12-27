@@ -34,14 +34,14 @@ fn read_local(cell: &'static std::thread::LocalKey<RefCell<Vec<i64>>>, idx: usiz
 
 use sift_abi::agg::{SAGG_GEN_PG, SAGG_OSA};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::approx_ops::{
-    approx_sketch_eligible, approx_vec_eligible, classify_approx_hash_kind,
-};
+use sift_agg_vexpr::approx::approx_sketch_eligible;
+use sift_agg_vexpr::approx::approx_vec_eligible;
+use sift_agg_vexpr::approx::classify_approx_hash_kind;
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::host::sift_agg_refusal_row;
 use crate::host::{
     sift_rs_stats_miss_get, sift_rs_stats_misses_count, sift_rs_stats_misses_reset,

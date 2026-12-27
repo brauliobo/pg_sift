@@ -1,13 +1,13 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_agg_abi::pg_host::VexprHostOp;
+use sift_pg_agg_abi::host_rt::VexprHostOp;
 
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftI128;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ext_ops::words_for_rows;
-use sift_col_am::vexpr_ext_ops::cmp_op_holds;
+use sift_agg_vexpr::ext::words_for_rows;
+use sift_col_am::vexpr_eval::cmp_op_holds;
 use sift_vec::VEC_WORDS;
 
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -17,10 +17,12 @@ use crate::hooks::{sift_like_shape_holds, sift_like_test};
 use crate::hooks::{
     sift_rs_vx_ext_str_concat, sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
 };
-use crate::plan::expr::vector_ops::{
-    sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead,
-    sift_rs_vx_like_ascii_ic, sift_rs_vx_str_substr, sift_rs_vx_vword,
-};
+use crate::plan::expr::vector::sift_rs_vx_before_fail;
+use crate::plan::expr::vector::sift_rs_vx_cmp_str_byte;
+use crate::plan::expr::vector::sift_rs_vx_drop_dead;
+use crate::plan::expr::vector::sift_rs_vx_like_ascii_ic;
+use crate::plan::expr::vector::sift_rs_vx_str_substr;
+use crate::plan::expr::vector::sift_rs_vx_vword;
 use sift_pg_agg_abi::core_vexpr::CSiftVecOp;
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::externs::{
@@ -30,7 +32,7 @@ use sift_pg_agg_abi::externs::{
 };
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
-use sift_pg_agg_abi::pg_host::CTgvIo;
+use sift_pg_agg_abi::host_rt::CTgvIo;
 
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;

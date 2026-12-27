@@ -16,13 +16,25 @@ use crate::shared::ExecCSiftAggSpec as CSiftAggSpec;
 use super::abi::{
     CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED,
 };
-use super::core_bridge::scope_key_datum;
-use super::pg_leaf::{
-    btree_close, btree_eq_col, btree_eval, btree_open, btree_probe, css_meta, datum_copy,
-    eval_expr, init_expr, list_int_pair, list_len, list_nth, pg_alloc, scope_view, slot_col,
-    tlist_varattno, type_ops,
-};
 use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
+use crate::scope::exec::run::core::scope_key_datum;
+use crate::scope::exec::run::pg::btree_close;
+use crate::scope::exec::run::pg::btree_eq_col;
+use crate::scope::exec::run::pg::btree_eval;
+use crate::scope::exec::run::pg::btree_open;
+use crate::scope::exec::run::pg::btree_probe;
+use crate::scope::exec::run::pg::css_meta;
+use crate::scope::exec::run::pg::datum_copy;
+use crate::scope::exec::run::pg::eval_expr;
+use crate::scope::exec::run::pg::init_expr;
+use crate::scope::exec::run::pg::list_int_pair;
+use crate::scope::exec::run::pg::list_len;
+use crate::scope::exec::run::pg::list_nth;
+use crate::scope::exec::run::pg::pg_alloc;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::slot_col;
+use crate::scope::exec::run::pg::tlist_varattno;
+use crate::scope::exec::run::pg::type_ops;
 
 const SCOPE_COL_TOPK_DIM: i32 = 2;
 

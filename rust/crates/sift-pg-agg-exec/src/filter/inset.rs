@@ -11,7 +11,7 @@ use sift_agg_exec::inset::{
 };
 
 use crate::abi::vec::SVEC_I32;
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::shared::exec_abi_vec::CSiftVec;
 
 #[allow(unused_imports)]

@@ -15,14 +15,20 @@ use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 pub(crate) use super::member_map::{fill_member_impl, member_raise_expr_impl, member_raise_impl};
-use super::pg_scan_host::{
-    CF2ScanRelMeta, mcxt_switch, pg_exec_simple, sift_f2e_pg_varlena_bytes,
-    sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_mem_jb_op, sift_pg_scan_exec_op,
-    sift_pg_scan_rel_meta, sift_pg_sf_json_op, sift_pg_sf_stat_op,
-};
 use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
 use crate::scan::batch::dict_code_rust;
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
+use crate::scan::fill::pg_scan::mcxt_switch;
+use crate::scan::fill::pg_scan::pg_exec_simple;
+use crate::scan::fill::pg_scan::sift_f2e_pg_varlena_bytes;
+use crate::scan::fill::pg_scan::sift_pg_mem_fetch_jsonb;
+use crate::scan::fill::pg_scan::sift_pg_mem_init_info;
+use crate::scan::fill::pg_scan::sift_pg_mem_jb_op;
+use crate::scan::fill::pg_scan::sift_pg_scan_exec_op;
+use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
+use crate::scan::fill::pg_scan::sift_pg_sf_json_op;
+use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
 use crate::source::pred::CColView;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;

@@ -3,11 +3,7 @@
 
 pub mod arena;
 pub mod cpu_api;
-pub mod maint_pick;
-pub mod maint_pick_aux;
-pub mod maint_policy;
-pub mod maint_reap;
-pub mod maint_sched;
+pub mod maint;
 pub mod pacer;
 pub mod qset;
 pub mod quarantine;

@@ -3,8 +3,8 @@
 
 #![allow(private_interfaces)]
 
-use super::pg_host::sift_pg_w4_v3_remap_run;
 use crate::scope::store::Phase;
+use crate::scope::store::pg::sift_pg_w4_v3_remap_run;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -22,33 +22,35 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::route_api::object::sift_scope_meta_open_range;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::cow_root::sift_f2s_obj_limit;
-use super::lineage_api::{
-    sift_f2s_handoff_build_object, sift_f2s_handoff_rewrite_ent_route,
-    sift_f2s_handoff_rewrite_mpost, sift_f2s_lineage_read,
-};
-use super::lineage_handoff::{
-    CLineageHandoffOut, CSiftHandoffAffPart, sift_rs_f2b_lineage_plan_map_exec,
-    sift_rs_f2b_lineage_plan_v3_exec,
-};
-use super::lineage_remap::{
-    CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap,
-    sift_f2s_lineage_map_holds,
-};
 use super::ops_api::sift_f2s_refresh_budget_attach;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::sift_host_current_mcxt;
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_debug1;
 use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog, sift_f2s_lineage_free};
-use super::refresh_budget::{
-    CSiftF2PartDiff, CSiftScopeNewPart, CSiftScopeRefreshBudget, sift_f2s_refresh_budget_prepare,
-};
 use super::scan_storage::CSiftScopeStorage;
 use super::spill_handoff::CSiftScopePoolBudget;
 use super::state::{CScopePartitionV3, CSiftScopePartMapEntry};
 use super::storage_api::{sift_f2s_publish_borrowed_object, sift_f2s_reserve_publication};
-use super::store_structs::CScopeWrite;
+use crate::scope::store::cow::root::sift_f2s_obj_limit;
+use crate::scope::store::lineage::api::sift_f2s_handoff_build_object;
+use crate::scope::store::lineage::api::sift_f2s_handoff_rewrite_ent_route;
+use crate::scope::store::lineage::api::sift_f2s_handoff_rewrite_mpost;
+use crate::scope::store::lineage::api::sift_f2s_lineage_read;
+use crate::scope::store::lineage::handoff::CLineageHandoffOut;
+use crate::scope::store::lineage::handoff::CSiftHandoffAffPart;
+use crate::scope::store::lineage::handoff::sift_rs_f2b_lineage_plan_map_exec;
+use crate::scope::store::lineage::handoff::sift_rs_f2b_lineage_plan_v3_exec;
+use crate::scope::store::lineage::remap::CScopeGenerationRunV3;
+use crate::scope::store::lineage::remap::CSiftHandoffRemap;
+use crate::scope::store::lineage::remap::CSiftLineageGranMap;
+use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
+use crate::scope::store::lineage::remap::sift_f2s_lineage_map_holds;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::budget::CSiftScopeNewPart;
+use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
+use crate::scope::store::refresh::budget::sift_f2s_refresh_budget_prepare;
+use crate::scope::store::types::CScopeWrite;
 
 use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
@@ -92,7 +94,7 @@ pub struct CScopeHandoffPlan {
     pub pool_budget: *mut CSiftScopePoolBudget,
 }
 
-use crate::f2::scope::store::store_structs::CScopeObjectOutput;
+use crate::f2::scope::store::types::CScopeObjectOutput;
 
 const _: () = {
     assert!(size_of::<CScopeHandoffPlan>() == 4584);
@@ -109,7 +111,7 @@ const _: () = {
     assert!(size_of::<CScopeObjectOutput>() == 1480);
 };
 
-use super::store_host::sift_pg_w4_maint_step_bytes;
+use crate::scope::store::rt::sift_pg_w4_maint_step_bytes;
 
 #[inline]
 fn sift_pg_w4_maint_mem_budget() -> u64 {

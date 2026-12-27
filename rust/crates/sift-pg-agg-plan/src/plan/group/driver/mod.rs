@@ -20,10 +20,18 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::group_ops::{
-    Acc, FoldErr, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index,
-    classify_acc_op, is_ext_call, is_gen_kind, spec_count_only, wide_slice_cap,
-};
+use sift_agg_vexpr::group::Acc;
+use sift_agg_vexpr::group::FoldErr;
+use sift_agg_vexpr::group::SAGG_COUNT;
+use sift_agg_vexpr::group::SAGG_COUNT_DISTINCT;
+use sift_agg_vexpr::group::SAGG_COUNT_STAR;
+use sift_agg_vexpr::group::acc_combine;
+use sift_agg_vexpr::group::agg_nan_op_index;
+use sift_agg_vexpr::group::classify_acc_op;
+use sift_agg_vexpr::group::is_ext_call;
+use sift_agg_vexpr::group::is_gen_kind;
+use sift_agg_vexpr::group::spec_count_only;
+use sift_agg_vexpr::group::wide_slice_cap;
 use sift_host::SiftError;
 use sift_simd::agg::hash1;
 
@@ -142,7 +150,7 @@ pub fn exact_float() -> bool {
 
 #[inline]
 pub fn nan_mask(op_idx: usize) -> u8 {
-    sift_pg_agg_abi::sys_root_nan_fold::sift_nan_next[op_idx & 3]
+    sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next[op_idx & 3]
         .load(core::sync::atomic::Ordering::Relaxed)
 }
 

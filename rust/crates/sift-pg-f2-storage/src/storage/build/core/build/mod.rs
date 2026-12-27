@@ -1,12 +1,11 @@
 //! Live C-ABI cutover replacing `src/col/f2/build/build.c`.
 
-#[path = "../build_exports.rs"]
-pub mod build_exports;
+pub mod exports;
 mod run;
 pub(crate) use self::run::build_sample_plan;
 use self::run::{build_ranges, flush_stage_work, serial_end, write_run};
 pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
-pub use build_exports::*;
+pub use crate::storage::build::core::build::exports::*;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -15,7 +14,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_realloc;
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::commit::{
@@ -364,7 +363,7 @@ pub use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_s
 pub use crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try;
 pub use crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try;
 
-pub use crate::f2::storage::build::core::pg_build::{
+pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try,
     sift_r3_bld_ambuild_prelude_try, sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try,
     sift_r3_bld_derived_view_end, sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try,

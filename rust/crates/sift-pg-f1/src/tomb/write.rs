@@ -16,11 +16,12 @@ use sift_pg_base::host_result;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_host::SiftError;
-use sift_maint::tomb_ops::{
-    PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, tomb_chan_same,
-};
+use sift_maint::tomb::PairJournalSummary;
+use sift_maint::tomb::SIFT_TOMB_CAP;
+use sift_maint::tomb::build_journal_summary;
+use sift_maint::tomb::tomb_chan_same;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::guard::{opt_slice, run_ffi};
 use crate::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
 use crate::store::store::{sift_rs_f1_dir_reload, sift_rs_f1_store_new_gen};

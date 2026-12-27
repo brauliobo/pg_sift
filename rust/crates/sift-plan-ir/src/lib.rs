@@ -7,26 +7,7 @@
 //! paired with opaque [`PgNodeId`] handles resolved by the thin C host emitter.
 
 pub mod agg2_time_bounds;
-pub mod cte_barrier_driver;
-pub mod cte_body_driver;
-pub mod cte_body_helpers;
-pub mod cte_fold_driver;
-pub mod cte_hoist;
-pub mod cte_hoist_driver;
-pub mod cte_hoist_fences;
-pub mod cte_join_order_driver;
-pub mod cte_join_pin_driver;
-pub mod cte_policy_driver;
-pub mod cte_projection_driver;
-pub mod cte_projection_prune;
-pub mod cte_props_driver;
-pub mod cte_props_series;
-pub mod cte_read_eval;
-pub mod cte_read_eval_driver;
-pub mod cte_read_eval_quiet;
-pub mod cte_scan_driver;
-pub mod cte_scope_driver;
-pub mod cte_window_driver;
+pub mod cte;
 pub mod decision;
 pub mod expr;
 pub mod flat_rewrite;

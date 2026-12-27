@@ -1,10 +1,12 @@
 //! Document assembly, unique key hashing, INCLUDE attributes, and DocText windowed
 //! fetching.
 
-use crate::index_access::build_progress::{
-    attr_src_alloc_rs, attr_src_close_rs, doc_deconstruct_array_rs, doctext_close_rs,
-    doctext_wcx_reset_rs, table_open_rs,
-};
+use crate::index_access::build::progress::attr_src_alloc_rs;
+use crate::index_access::build::progress::attr_src_close_rs;
+use crate::index_access::build::progress::doc_deconstruct_array_rs;
+use crate::index_access::build::progress::doctext_close_rs;
+use crate::index_access::build::progress::doctext_wcx_reset_rs;
+use crate::index_access::build::progress::table_open_rs;
 use crate::index_access::index_support::{doc_key_to_text_rs, doctext_open_rs};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -13,10 +15,10 @@ use sift_bm25::wbuf_pack::unpack_sorted_doc_head;
 use sift_host::SiftError;
 
 use crate::SiftTermFreq;
+use crate::entry::wbuf::sift_rs_bm25_unpack_doc_terms;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::index_access::host_system::*;
+use crate::index_access::host::system::*;
 use crate::index_access::{check_interrupts, pg_call, pg_ereport, unpack_tid, with_mcxt};
-use crate::pg_wbuf::sift_rs_bm25_unpack_doc_terms;
 use crate::seg_abi::{CSiftAttrSrc, SIFT_ATTR_MAXCOLS};
 
 use crate::consts::{ERR_PROGRAM_LIMIT, INDEX_MAX_KEYS};

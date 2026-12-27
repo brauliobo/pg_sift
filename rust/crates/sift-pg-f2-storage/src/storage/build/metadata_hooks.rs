@@ -53,12 +53,12 @@ struct CXidHorizonPrefix {
     horizon: u64,
 }
 
-use crate::f2::storage::root::stor_pg::sift_f2d_store_open_try;
+use crate::f2::storage::root::stor::sift_f2d_store_open_try;
 #[inline]
 unsafe fn sift_dict_code(dict: *const CDictEnc, p: *const c_char, len: u32) -> u32 {
     unsafe { crate::host::sift_dict_code(dict.cast(), p, len) }
 }
-use crate::f2::manifest::fm_leaf::sift_r3_cache_delete_context;
+use crate::f2::manifest::fm::sift_r3_cache_delete_context;
 
 #[inline]
 pub unsafe fn sift_f2d_current_mcxt() -> *mut HostMemCtx {
@@ -236,7 +236,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
             });
         }
         if st != SiftStatus::Ok {
-            crate::c_host::sift_host_free(rec);
+            crate::c::sift_host_free(rec);
             return st;
         }
         let mut mask = 0u16;
@@ -265,7 +265,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         }
 
         crate::f2::storage::granule::core::sift_exc_reader_close(&mut er);
-        crate::c_host::sift_host_free(rec);
+        crate::c::sift_host_free(rec);
         *tag_mask_out = mask;
         *flags_out = flags;
 
@@ -438,12 +438,12 @@ pub unsafe fn sift_f2d_dv_cursor_find(dc: *mut c_void, row: c_int) -> *const CDv
 
 #[inline]
 pub unsafe fn sift_f2d_limit_point_comp() -> c_int {
-    unsafe { crate::c_host::sift_host_limit_get(c"point_comp".as_ptr(), 4) as c_int }
+    unsafe { crate::c::sift_host_limit_get(c"point_comp".as_ptr(), 4) as c_int }
 }
 
 #[inline]
 pub unsafe fn sift_f2d_limit_point_cols() -> c_int {
-    unsafe { crate::c_host::sift_host_limit_get(c"point_cols".as_ptr(), 16) as c_int }
+    unsafe { crate::c::sift_host_limit_get(c"point_cols".as_ptr(), 16) as c_int }
 }
 
 pub unsafe fn sift_f2d_strinfo_append_zeros_try(
@@ -455,8 +455,7 @@ pub unsafe fn sift_f2d_strinfo_append_zeros_try(
     let mut rem = n.max(0) as usize;
     while rem > 0 {
         let take = rem.min(ZEROS.len());
-        let st =
-            unsafe { crate::c_host::sift_host_stringinfo_append(out, ZEROS.as_ptr(), take, err) };
+        let st = unsafe { crate::c::sift_host_stringinfo_append(out, ZEROS.as_ptr(), take, err) };
         sift_pg_base::try_status!(st);
         rem -= take;
     }

@@ -31,12 +31,21 @@ use super::bounds::{
     date_op_safe_impl, extract_date_range_impl, int_const_in_impl, int_op_overflows_impl,
     interval_day_bounds_impl, series_raises_impl, time_in_range_impl, ts_arg_safe_in_quals_impl,
 };
-use super::pg_leaf::{TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR};
-use super::pg_leaf::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_VAR, expr_type, list_len, list_nth, node_tag, pg_free, ptr_u64,
-    u64_ptr,
-};
 use super::safety::cast_raises_impl;
+use crate::ile::pg::TAG_CASE_EXPR;
+use crate::ile::pg::TAG_COERCE_VIA_IO;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_JSON_EXPR;
+use crate::ile::pg::TAG_NEXT_VALUE_EXPR;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::pg_free;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 const INT2ARRAYOID: u32 = 1005;
 use crate::abi::consts::INT4ARRAYOID;
@@ -711,7 +720,7 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
                 break;
             }
         }
-        crate::plan::host::pg_leaf::free_list(chs)?;
+        crate::plan::host::pg::free_list(chs)?;
         if found {
             return Ok(true);
         }

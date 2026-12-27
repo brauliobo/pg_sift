@@ -7,7 +7,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::eval_abi::{
     CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_fn, eval_call_page_step,

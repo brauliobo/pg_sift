@@ -17,7 +17,7 @@ use sift_ht::hash::{hash_bytes, hash1};
 
 use crate::abi::vec::{CSiftAggSlot64, CSiftGranuleDict, CSiftSaltedHT, PG_MAX_ALLOC_SIZE};
 use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_STRVIEW};
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::group::cmp::CSiftPackSpec;
 use crate::hash::table::{InsertKey, copy_key, ht_probe_insert, reserve_batch, upsert_lenpfx_lazy};
 use crate::shared::exec_abi_vec::CSiftVec;

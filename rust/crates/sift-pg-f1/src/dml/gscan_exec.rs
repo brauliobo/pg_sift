@@ -23,11 +23,11 @@ use crate::dml::promote_gscan::{
     sift_rs_f1_gnav_free, sift_rs_f1_gnav_last_idx, sift_rs_f1_gnav_new, sift_rs_f1_gnav_range,
 };
 use crate::dml::scan::CSiftTblBlockRow;
-use crate::dml::scan_exec::sift_tbl_filter_page_vers;
-use crate::dml::scan_reader::{
-    CItemPointer, sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_exc_find,
-    sift_rs_f1_gscan_win_rows,
-};
+use crate::dml::scan::exec::sift_tbl_filter_page_vers;
+use crate::dml::scan::reader::CItemPointer;
+use crate::dml::scan::reader::sift_rs_f1_gscan_block_start;
+use crate::dml::scan::reader::sift_rs_f1_gscan_exc_find;
+use crate::dml::scan::reader::sift_rs_f1_gscan_win_rows;
 use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
@@ -263,7 +263,7 @@ pub(crate) fn row_tuple_rs(
     unsafe { MemoryContextSwitchTo(old) };
     fill_res?;
     let relid = tbl_q(Q_REL_OID, g.rel.cast(), ptr::null(), 0);
-    let tup = crate::table::f2::tuple_ops::form_index_tuple(
+    let tup = crate::table::f2::tuple::form_index_tuple(
         g.desc,
         g.values.as_mut_ptr().cast(),
         g.isnull.as_mut_ptr().cast(),

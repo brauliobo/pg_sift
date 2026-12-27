@@ -16,7 +16,7 @@ use crate::dml::c_prims::{
     MemoryContextSwitchTo, mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off,
     wr_at,
 };
-use crate::dml::core_ops::dir_backpressure_rs;
+use crate::dml::core::dir_backpressure_rs;
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::leaf::{
     LOAD_MAX_GROUPS, LOAD_MAX_UNITS, LOAD_PARALLEL_BYTES, LOAD_PUBLISH, LOAD_RING_ROOM,
@@ -28,7 +28,7 @@ use crate::dml::seg_layout::{
 };
 use crate::host::sift_mem_budget_bytes;
 use crate::host::sift_wait_event;
-use crate::store::store_entry::sift_dir_reload;
+use crate::store::entry::sift_dir_reload;
 use crate::store::types::CSiftSegEntry;
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 
@@ -344,7 +344,7 @@ pub(crate) fn load_write_group_rs(
                 let mut col_row = [0u8; 32];
                 unsafe { MemoryContextSwitchTo(rowcx) };
                 let step = (|| -> Result<(), SiftError> {
-                    crate::table::f2::tuple_ops::deform_heap(
+                    crate::table::f2::tuple::deform_heap(
                         (&raw mut htd).cast(),
                         desc,
                         values.as_mut_ptr().cast(),

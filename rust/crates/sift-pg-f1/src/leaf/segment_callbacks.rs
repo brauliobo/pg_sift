@@ -118,24 +118,24 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
     unsafe {
         match id {
             0 => {
-                crate::conn::pg_ops::sift_conn_fill_end(b.cast());
+                crate::conn::pg::dispatch::sift_conn_fill_end(b.cast());
                 sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
                     crate::scope::fill::sift_rs_scope_fill_end(a.cast())
                 });
             }
             1 => {
                 pg_rs_call(ptr::null_mut(), |eb| {
-                    crate::conn::pg_ops::conn_fill_batch_rs(a.cast(), b.cast(), eb)
+                    crate::conn::pg::dispatch::conn_fill_batch_rs(a.cast(), b.cast(), eb)
                 });
             }
             2 => {
                 pg_rs_call(ptr::null_mut(), |eb| {
-                    crate::conn::pg_ops::conn_fill_end_rs(a.cast(), eb)
+                    crate::conn::pg::dispatch::conn_fill_end_rs(a.cast(), eb)
                 });
             }
             3 => {
                 seg_rs_call(a.cast(), |eb| {
-                    crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(a.cast(), u0, u1, u2, eb)
+                    crate::seg::core_exports::sift_rs_cseg_unit_fill(a.cast(), u0, u1, u2, eb)
                 });
             }
             _ => {

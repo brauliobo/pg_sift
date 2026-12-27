@@ -9,7 +9,7 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{
+use crate::c::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes, sift_host_limit_get,
 };
 use crate::f2::storage::abi::base::{CColIn, CColPromo};

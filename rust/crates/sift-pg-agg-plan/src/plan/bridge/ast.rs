@@ -5,11 +5,24 @@
 //! All PostgreSQL-throwing calls go through `sift_agg_root_pg_cb` (`SIFT_HOST_TRY`
 //! in `src/agg/lateral_keys.c`), guaranteeing zero `siglongjmp` across Rust frames.
 
-pub use sift_pg_agg_exec::shared::plan_bridge_ast::{
-    BMS_ADD_MEMBER, BMS_ADD_MEMBERS, BMS_COPY, BMS_DIFFERENCE, BMS_FREE, BMS_IS_MEMBER,
-    BMS_IS_SUBSET, BMS_NUM_MEMBERS, BMS_OVERLAP, BMS_SINGLETON, NF_HAS_PARAM, NF_MAY_RAISE,
-    NF_RINFOS_RAISE, NF_SUBPLANS, NF_VAR_CLAUSE, NF_VARS_LVL1, NF_VOLATILE, PgAstBridge,
-};
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_ADD_MEMBER;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_ADD_MEMBERS;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_COPY;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_DIFFERENCE;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_FREE;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_IS_MEMBER;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_IS_SUBSET;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_NUM_MEMBERS;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_OVERLAP;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_SINGLETON;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_HAS_PARAM;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_MAY_RAISE;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_RINFOS_RAISE;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_SUBPLANS;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_VAR_CLAUSE;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_VARS_LVL1;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_VOLATILE;
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::PgAstBridge;
 
 use sift_host::SiftError;
 
@@ -47,7 +60,7 @@ pub unsafe fn sift_agg_root_pg_cb(
 /// Forwards `PgAstHost` methods from a newtype wrapper `$ty(PgAstBridge)` to `self.0`.
 macro_rules! impl_pg_ast_host_forward {
     ($ty:ty) => {
-        impl sift_agg_vexpr::ast_host::PgAstHost for $ty {
+        impl sift_agg_vexpr::ast::PgAstHost for $ty {
             type Err = sift_host::SiftError;
 
             fn expr_kind(&mut self, n: u64) -> Result<u32, Self::Err> {
@@ -104,13 +117,13 @@ macro_rules! impl_pg_ast_host_forward {
             fn list_free(&mut self, l: u64) -> Result<(), Self::Err> {
                 self.0.list_free(l)
             }
-            fn var_info(&mut self, v: u64) -> Result<sift_agg_vexpr::ast_host::VarInfo, Self::Err> {
+            fn var_info(&mut self, v: u64) -> Result<sift_agg_vexpr::ast::VarInfo, Self::Err> {
                 self.0.var_info(v)
             }
             fn op_or_func_info(
                 &mut self,
                 n: u64,
-            ) -> Result<sift_agg_vexpr::ast_host::OpOrFuncInfo, Self::Err> {
+            ) -> Result<sift_agg_vexpr::ast::OpOrFuncInfo, Self::Err> {
                 self.0.op_or_func_info(n)
             }
             fn not_arg(&mut self, n: u64) -> Result<u64, Self::Err> {
@@ -159,7 +172,7 @@ macro_rules! impl_pg_ast_host_forward {
                 &mut self,
                 root: u64,
                 rte: u64,
-            ) -> Result<sift_agg_vexpr::ast_host::RteInfo, Self::Err> {
+            ) -> Result<sift_agg_vexpr::ast::RteInfo, Self::Err> {
                 self.0.rte_info(root, rte)
             }
             fn rtf_single_funcexpr(&mut self, functions: u64) -> Result<u64, Self::Err> {
@@ -182,7 +195,7 @@ pub(crate) use impl_pg_ast_host_forward;
 /// Forwards `LateralKeysHost` methods from a newtype wrapper `$ty(PgAstBridge)` to `self.0`.
 macro_rules! impl_lateral_keys_host_forward {
     ($ty:ty) => {
-        impl sift_agg_vexpr::lateral_keys_ops::LateralKeysHost for $ty {
+        impl sift_agg_vexpr::lateral_keys::LateralKeysHost for $ty {
             fn root_rel_array_size(&mut self, root: u64) -> Result<usize, Self::Err> {
                 self.0.root_rel_array_size(root)
             }
@@ -210,7 +223,7 @@ macro_rules! impl_lateral_keys_host_forward {
             fn rel_snap(
                 &mut self,
                 rel: u64,
-            ) -> Result<sift_agg_vexpr::lateral_keys_ops::RelSnap, Self::Err> {
+            ) -> Result<sift_agg_vexpr::lateral_keys::RelSnap, Self::Err> {
                 self.0.rel_snap(rel)
             }
             fn shape_meta(&mut self, sh: u64) -> Result<(u64, usize), Self::Err> {
@@ -220,7 +233,7 @@ macro_rules! impl_lateral_keys_host_forward {
                 &mut self,
                 sh: u64,
                 d: usize,
-            ) -> Result<sift_agg_vexpr::lateral_keys_ops::JoinDimSnap, Self::Err> {
+            ) -> Result<sift_agg_vexpr::lateral_keys::JoinDimSnap, Self::Err> {
                 self.0.shape_dim(sh, d)
             }
             fn shape_elem_key_rel(&mut self, sh: u64, relid: u32) -> Result<u64, Self::Err> {

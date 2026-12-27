@@ -551,7 +551,7 @@ fn log_par_done(nbatch: u32, nthreads: i32, kept: bool) {
             "the groups outgrew the stream: folded by the scan"
         }
     );
-    unsafe { crate::c_host::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
+    unsafe { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
 }
 
 /// Direct Rust-internal parallel unnest execution (replaces `sift_agg_unnest_par`).

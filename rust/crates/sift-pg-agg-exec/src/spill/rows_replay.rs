@@ -9,7 +9,7 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::{sift_host_alloc_huge, sift_host_realloc_huge, write_err_buf};
-use crate::c_host::{
+use crate::c::{
     sift_host_buffile_close, sift_host_buffile_seek, sift_host_check_interrupts, sift_host_free,
 };
 use crate::spill::group::sift_rs_group_reset_state;

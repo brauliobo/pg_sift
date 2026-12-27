@@ -15,7 +15,7 @@ use sift_shred::hash::sift_fib64;
 
 use crate::host::types::SiftCDictC;
 use crate::{host::types::CSiftShredNode, host::types::CSiftShredSpec};
-use sift_pg_core::{c_host::sift_host_alloc, c_host::sift_host_free, c_host::sift_host_realloc};
+use sift_pg_core::{c::sift_host_alloc, c::sift_host_free, c::sift_host_realloc};
 
 pub const SIFT_SHRED_MAX_STEPS: usize = 16;
 pub const MAX_FRAMES: usize = 2 * SIFT_SHRED_MAX_STEPS + 2;

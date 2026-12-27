@@ -34,15 +34,14 @@ pub struct CHeadMaskInfo {
     pub chain_mask: u32,
 }
 
-use crate::pg_leaf::cd_exec::{
-    cdi_fresh_entry_try as sift_r3_cdi_fresh_entry_try,
-    cdi_head_mask_read_try as sift_r3_cdi_head_mask_read_try,
-    cdi_load_map_pruned_try as sift_r3_cdi_load_map_pruned_try,
-    cdi_load_pruned_try as sift_r3_cdi_load_pruned_try,
-    cdi_part_att_bloom_try as sift_r3_cdi_part_att_bloom_try, cdi_plan_try as sift_r3_cdi_plan_try,
-    cdi_read_captured_try as sift_r3_cdi_read_captured_try,
-    cdi_stage_plan_try as sift_r3_cdi_stage_plan_try,
-};
+use crate::leaf::cd_exec::cdi_fresh_entry_try as sift_r3_cdi_fresh_entry_try;
+use crate::leaf::cd_exec::cdi_head_mask_read_try as sift_r3_cdi_head_mask_read_try;
+use crate::leaf::cd_exec::cdi_load_map_pruned_try as sift_r3_cdi_load_map_pruned_try;
+use crate::leaf::cd_exec::cdi_load_pruned_try as sift_r3_cdi_load_pruned_try;
+use crate::leaf::cd_exec::cdi_part_att_bloom_try as sift_r3_cdi_part_att_bloom_try;
+use crate::leaf::cd_exec::cdi_plan_try as sift_r3_cdi_plan_try;
+use crate::leaf::cd_exec::cdi_read_captured_try as sift_r3_cdi_read_captured_try;
+use crate::leaf::cd_exec::cdi_stage_plan_try as sift_r3_cdi_stage_plan_try;
 
 const _: () = {
     let _ = (

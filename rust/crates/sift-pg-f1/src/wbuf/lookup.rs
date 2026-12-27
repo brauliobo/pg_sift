@@ -14,7 +14,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
-use crate::c_host::sift_host_hash_bytes_ext;
+use crate::c::sift_host_hash_bytes_ext;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_realloc;
 use crate::common::{err_from_buf, invariant_err};

@@ -3,7 +3,7 @@
 #[cfg(feature = "host-pg")]
 pub mod host;
 #[cfg(feature = "host-pg")]
-pub mod ht_pg;
+pub mod ht;
 #[cfg(feature = "host-pg")]
 pub mod iter;
 #[cfg(feature = "host-pg")]

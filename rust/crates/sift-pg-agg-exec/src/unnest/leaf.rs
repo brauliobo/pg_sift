@@ -20,15 +20,27 @@ use sift_abi::pg::NUMERICOID;
 use sift_abi::pg::TEXTOID;
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 
-use sift_agg_exec::unnest_leaf::{
-    LEAF_HELD_OIDS, date_is_month_start, elem_fn_oid, extract_unit_month_inv, image_arr_kind,
-    month_unit_by_name, number_cast_read, numeric_cmp_op, path_has_hash_key, path_is_present,
-    path_matches_map_group, path_matches_member_leaf, path_matches_unnest_group,
-    unnest_input_of_joins, win_decode_frame_bits, win_encode_frame_bits, win_finish_total_cost,
-};
-use sift_agg_exec::unnest_plan::{
-    leaf_holds_type, month_unit_stride, shift_date, shift_interval_ok,
-};
+use sift_agg_exec::unnest::leaf::LEAF_HELD_OIDS;
+use sift_agg_exec::unnest::leaf::date_is_month_start;
+use sift_agg_exec::unnest::leaf::elem_fn_oid;
+use sift_agg_exec::unnest::leaf::extract_unit_month_inv;
+use sift_agg_exec::unnest::leaf::image_arr_kind;
+use sift_agg_exec::unnest::leaf::month_unit_by_name;
+use sift_agg_exec::unnest::leaf::number_cast_read;
+use sift_agg_exec::unnest::leaf::numeric_cmp_op;
+use sift_agg_exec::unnest::leaf::path_has_hash_key;
+use sift_agg_exec::unnest::leaf::path_is_present;
+use sift_agg_exec::unnest::leaf::path_matches_map_group;
+use sift_agg_exec::unnest::leaf::path_matches_member_leaf;
+use sift_agg_exec::unnest::leaf::path_matches_unnest_group;
+use sift_agg_exec::unnest::leaf::unnest_input_of_joins;
+use sift_agg_exec::unnest::leaf::win_decode_frame_bits;
+use sift_agg_exec::unnest::leaf::win_encode_frame_bits;
+use sift_agg_exec::unnest::leaf::win_finish_total_cost;
+use sift_agg_exec::unnest::plan::leaf_holds_type;
+use sift_agg_exec::unnest::plan::month_unit_stride;
+use sift_agg_exec::unnest::plan::shift_date;
+use sift_agg_exec::unnest::plan::shift_interval_ok;
 
 use crate::abi::spec::{
     CSiftAggExt, CSiftAggSpec, CSiftAggXDim, CSiftAggXElem, SIFT_AGG_XELEM_COLS,
@@ -39,7 +51,7 @@ use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_TEXT;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::plan::sift_agg_elem_late;
 use crate::win::datebin::CSiftWinxSpec;
 use crate::win::partsort::CSiftWinPsSpec;

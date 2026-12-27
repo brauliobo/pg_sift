@@ -1,7 +1,8 @@
 //! Write-buffer reader, VACUUM bulkdelete, and structural verification
 //! (migrated from `src/host_pg/bm25_wread.c`).
 
-use super::{host, write_buffer_ops};
+use super::host;
+use crate::planner_maintenance::write_buffer;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -13,12 +14,14 @@ use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_collect_page_docs, wbuf_ve
 use sift_host::SiftError;
 
 use crate::SiftSegEntry;
+use crate::dispatch::pg_alloc;
+use crate::dispatch::pg_check_interrupts;
+use crate::dispatch::pg_mcxt_current;
+use crate::dispatch::pg_pfree;
+use crate::dispatch::rs_drop_handle_now;
+use crate::dispatch::rs_register_drop_handle;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host_ops::{
-    pg_alloc, pg_check_interrupts, pg_mcxt_current, pg_pfree, rs_drop_handle_now,
-    rs_register_drop_handle,
-};
 
 use crate::consts::{
     SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_WIDE, SIFT_WBUFPAGE_DELETED,
@@ -443,7 +446,7 @@ pub(crate) fn verify_page_cb(
 pub(crate) fn wbuf_verify(index: *mut HostRel, entry: &SiftSegEntry) -> Result<u64, SiftError> {
     let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
-    let res = write_buffer_ops::verify_lane(
+    let res = write_buffer::verify_lane(
         index,
         core::ptr::from_ref(entry).cast_mut().cast(),
         r.cast(),
@@ -491,7 +494,7 @@ pub(crate) fn sql_test_wbuf_walk_calls(
     Ok(())
 }
 
-/* ---- Direct SiftStatus bridges for `bm25::host_ops::eval_ops` ---- */
+/* ---- Direct SiftStatus bridges for `bm25::host::eval_ops` ---- */
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_open_st(

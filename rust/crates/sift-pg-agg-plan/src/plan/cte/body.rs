@@ -3,24 +3,28 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use std::collections::BTreeSet;
 
 use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_plan_ir::cte_body_driver::{CalEndpointStep, CteBodyHost, EvalColStep};
-use sift_plan_ir::cte_fold_driver::run_fold_consts;
-use sift_plan_ir::cte_hoist_driver::run_body_only_hoist_where_raises;
-use sift_plan_ir::cte_projection_driver::run_projects_after_join;
-use sift_plan_ir::cte_props_driver::run_exists_same_srf;
-use sift_plan_ir::cte_read_eval_driver::{
-    run_col_evaluated_with_having, run_conds_on_folded, run_cte_inlined, run_cte_union_all,
-    run_reader_conds,
-};
+use sift_plan_ir::cte::body_driver::CalEndpointStep;
+use sift_plan_ir::cte::body_driver::CteBodyHost;
+use sift_plan_ir::cte::body_driver::EvalColStep;
+use sift_plan_ir::cte::fold_driver::run_fold_consts;
+use sift_plan_ir::cte::hoist_driver::run_body_only_hoist_where_raises;
+use sift_plan_ir::cte::projection_driver::run_projects_after_join;
+use sift_plan_ir::cte::props_driver::run_exists_same_srf;
+use sift_plan_ir::cte::read_eval_driver::run_col_evaluated_with_having;
+use sift_plan_ir::cte::read_eval_driver::run_conds_on_folded;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
+use sift_plan_ir::cte::read_eval_driver::run_reader_conds;
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_equal};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_equal;
 use crate::plan::consts::F_DATE_PL_INTERVAL;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
@@ -395,7 +399,7 @@ impl CteBodyHost for PgCteHost {
         let (_, k, _) = node_tags(p);
         let mut out = CalEndpointStep::default();
         if k == NK_CONST {
-            let ci = pg_leaf::constant_value(p as *mut _, 0)?;
+            let ci = pg::constant_value(p as *mut _, 0)?;
             if ci.is_null == 0 && ci.finite != 0 {
                 let ty = ci.ty as u32;
                 if ty == DATEOID {
@@ -412,7 +416,7 @@ impl CteBodyHost for PgCteHost {
             if pred(62, opno, 0, 0)? as u32 == F_DATE_PL_INTERVAL && p_list_len(args) == 2 {
                 let a1 = p_list_nth(args, 1);
                 if node_tags(a1).1 == NK_CONST && read::const_isnull(a1) == 0 {
-                    let b = pg_leaf::interval_bounds(a1 as *mut _)?;
+                    let b = pg::interval_bounds(a1 as *mut _)?;
                     if b.ok != 0 {
                         out.kind = 3;
                         out.val = b.lo;
@@ -454,7 +458,7 @@ impl CteBodyHost for PgCteHost {
         let p = clause.0;
         let (_, k, _) = node_tags(p);
         if k == NK_CONST {
-            let is_true = cte_leaf::is_true(p);
+            let is_true = cte::is_true(p);
             return (is_true, false, PgPtr::default());
         }
         if k == NK_NULLTEST

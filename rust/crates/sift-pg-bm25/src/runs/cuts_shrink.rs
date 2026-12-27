@@ -5,10 +5,13 @@
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::runs_ops::{
-    SampleHead, SampleStreamHost, compute_runs_cuts, encode_dump_docs, encode_dump_postings,
-    encode_dump_term, plan_shrink_runs,
-};
+use sift_bm25::runs::SampleHead;
+use sift_bm25::runs::SampleStreamHost;
+use sift_bm25::runs::compute_runs_cuts;
+use sift_bm25::runs::encode_dump_docs;
+use sift_bm25::runs::encode_dump_postings;
+use sift_bm25::runs::encode_dump_term;
+use sift_bm25::runs::plan_shrink_runs;
 use sift_host::SiftError;
 
 use crate::guard::{opt_slice, opt_slice_mut};

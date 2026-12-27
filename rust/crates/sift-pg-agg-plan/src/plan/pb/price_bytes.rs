@@ -5,7 +5,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
@@ -23,7 +23,6 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 
 use super::card::const_array_len_rs;
 use super::card_prune::card_undecided_rs;
-use super::core_bridge::{sift_agg_choose_workers, snapshot_cost_params};
 use super::cost::{card_leaf_rs, preagg_answered_rs};
 use super::cost_scan::{open_cost_rs, range_prune_rs};
 use super::cost_share::off_key_prune_rs;
@@ -34,6 +33,8 @@ use super::{
     node_tag, pg_copy_object, pg_expr_walk, pg_lappend,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
+use crate::plan::pb::core::sift_agg_choose_workers;
+use crate::plan::pb::core::snapshot_cost_params;
 
 const SIFT_WORD_BYTES: f64 = 8.0;
 const SIFT_ITEM_PTR_BYTES: f64 = 6.0;
@@ -163,9 +164,7 @@ fn one_col_bytes(
         && (leaf as u32) < sv.ncols
         && !ix.is_null()
     {
-        if let Some(stats) =
-            backend::core_ops::tail::array_column_stats(ix.cast_mut(), icol as i64)?
-        {
+        if let Some(stats) = backend::run::tail::array_column_stats(ix.cast_mut(), icol as i64)? {
             bytes += image_bytes_exact(
                 stats.distinct_count,
                 stats.width,
@@ -305,8 +304,8 @@ fn pg_qual_cost(
     let mut per_row = 0.0;
     for i in 0..list_len(pg_vquals.cast()) {
         let clause = list_nth(pg_vquals.cast(), i);
-        let qc = pg_leaf::qual_cost(clause, root.cast(), 0)?;
-        let ex = backend::core_ops::array_column_count(clause)?;
+        let qc = pg::qual_cost(clause, root.cast(), 0)?;
+        let ex = backend::run::array_column_count(clause)?;
         per_row += qc.per_tuple + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
     }
     Ok(per_row)
@@ -342,7 +341,7 @@ pub fn in_lists_cost(
         if len <= 1.0 {
             continue;
         }
-        let et = pg_leaf::expression_info(arg)?.ty;
+        let et = pg::expression_info(arg)?.ty;
         let ty = et as u32;
         if ty == NUMERICOID {
             continue;
@@ -389,7 +388,7 @@ fn match_walk(node: *mut c_void, ops: &mut f64) -> Result<bool, SiftError> {
     }
     if node_tag(node) == TAG_OPEXPR {
         let oi = query::tail::op_func_info(node);
-        let rest = pg_leaf::operator_info(oi.op_or_result_type)?.restriction;
+        let rest = pg::operator_info(oi.op_or_result_type)?.restriction;
         if rest == F_ARRAYCONTSEL {
             *ops += SIFT_PG_ARRAY_MATCH_OPS;
         } else if matches!(
@@ -425,7 +424,7 @@ fn pg_qual_rows_cost(
     let mut ops = 0.0;
     for i in 0..list_len(pg_vquals.cast()) {
         let own = pg_copy_object(list_nth(pg_vquals.cast(), i))?;
-        let ex = backend::core_ops::remap_columns(own, cols, relid as u64)?;
+        let ex = backend::run::remap_columns(own, cols, relid as u64)?;
         cols = ex.cast();
         let _ = match_walk(own, &mut ops)?;
         pg = pg_lappend(pg, own)?;
@@ -442,8 +441,7 @@ fn pg_qual_rows_cost(
         )?;
         ops += ja.weight;
     }
-    let sa =
-        pg_leaf::clauselist_selectivity(root.cast(), pg, relid as i64, 0, core::ptr::null_mut())?;
+    let sa = pg::clauselist_selectivity(root.cast(), pg, relid as i64, 0, core::ptr::null_mut())?;
     let gc = query::guc_costs();
     Ok(pg_qual_rows_cost_exact(sel, sa, ops, gc.operator_cost))
 }
@@ -581,7 +579,7 @@ fn fill_scan_price_inputs(
         b.pages,
         &p,
     );
-    let bu = pg_leaf::bms_union(filter.cast_mut().cast(), measure.cast_mut().cast())?;
+    let bu = pg::bms_union(filter.cast_mut().cast(), measure.cast_mut().cast())?;
     let gc = query::guc_costs();
     let qual_row = pg_qual_cost(root, pg_vquals)?
         + in_lists_cost(b.view, ix, index_cols, in_clauses.cast())?
@@ -647,7 +645,7 @@ pub fn agg_price_rs(
         let sel = if ri.tuples > 0.0 {
             ri.rows / ri.tuples
         } else {
-            let sa = pg_leaf::clauselist_selectivity(
+            let sa = pg::clauselist_selectivity(
                 root.cast(),
                 rli.restrictions.cast(),
                 ri.relid as i64,
@@ -686,9 +684,9 @@ pub fn agg_price_rs(
         b.surv = (b.surv * scale).max(1.0);
     }
     let rows_in_units = (b.f_prune * b.table_rows).max(b.surv);
-    let md = pg_leaf::bms_difference(read.cast(), filter.cast())?;
+    let md = pg::bms_difference(read.cast(), filter.cast())?;
     let measure = md;
-    let ml = pg_leaf::bms_del_members(measure_leaves_all.cast(), filter_leaves.cast())?;
+    let ml = pg::bms_del_members(measure_leaves_all.cast(), filter_leaves.cast())?;
     let measure_leaves = ml;
 
     let mut inp = fill_scan_price_inputs(

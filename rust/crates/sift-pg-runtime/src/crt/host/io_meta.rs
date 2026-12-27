@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_r3_host_verify_hwm(
     // SAFETY: reads metapage high_water under SHARE lock.
     unsafe {
         super::return_value(out_hwm, |result| {
-            super::leaf_op::verify_hwm(index.cast(), result, err)
+            crate::crt::host::leaf::op::verify_hwm(index.cast(), result, err)
         })
     }
 }
@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_r3_host_verify_read_seg_extents(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match super::outputs(|(result_p2, result_u0, result_u1, result_u2)| {
-            super::leaf_op::verify_seg_ext(
+            crate::crt::host::leaf::op::verify_seg_ext(
                 index.cast(),
                 s.cast_mut().cast(),
                 result_p2,
@@ -84,7 +84,12 @@ pub(crate) unsafe fn sift_r3_host_verify_read_wbuf_lanes(
 ) -> SiftStatus {
     // SAFETY: reads write-buffer header lane heads under `SIFT_HOST_TRY`.
     unsafe {
-        super::leaf_op::verify_wbuf_lanes(index.cast(), s.cast_mut().cast(), out_heads.cast(), err)
+        crate::crt::host::leaf::op::verify_wbuf_lanes(
+            index.cast(),
+            s.cast_mut().cast(),
+            out_heads.cast(),
+            err,
+        )
     }
 }
 
@@ -98,7 +103,13 @@ pub(crate) unsafe fn sift_r3_host_verify_wbuf_next(
     // SAFETY: reads next wbuf block under `SIFT_HOST_TRY`.
     unsafe {
         super::return_value(out_next, |result| {
-            super::leaf_op::verify_wbuf_next(index.cast(), u64::from(blk), gen_id, result, err)
+            crate::crt::host::leaf::op::verify_wbuf_next(
+                index.cast(),
+                u64::from(blk),
+                gen_id,
+                result,
+                err,
+            )
         })
     }
 }
@@ -167,7 +178,7 @@ pub(crate) unsafe fn sift_r3_host_verify_dir_read(
 #[inline]
 pub(crate) unsafe fn sift_r3_host_verify_dir_free(snap: *mut c_void) {
     // SAFETY: calls `sift_dir_free`.
-    unsafe { super::leaf_q::verify_dir_free(snap) };
+    unsafe { crate::crt::host::leaf::q::verify_dir_free(snap) };
 }
 
 #[repr(C)]
@@ -202,7 +213,7 @@ pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     };
     // SAFETY: extracts fields from `SiftDirSnapshot`.
     unsafe {
-        super::leaf_q::verify_snap_info(snap.cast(), (&raw mut info).cast());
+        crate::crt::host::leaf::q::verify_snap_info(snap.cast(), (&raw mut info).cast());
         *out_segs = info.segs;
         *out_nsegs = info.nsegs;
         *out_chain = info.chain;
@@ -322,7 +333,7 @@ pub(crate) unsafe fn sift_r3_host_palloc(
     // SAFETY: `palloc` under `SIFT_HOST_TRY`.
     unsafe {
         super::return_value(out_ptr, |result| {
-            super::leaf_op::palloc(bytes as u64, result, err)
+            crate::crt::host::leaf::op::palloc(bytes as u64, result, err)
         })
     }
 }
@@ -424,13 +435,13 @@ pub(crate) unsafe fn sift_r3_host_srun_resowner_enter(
 #[inline]
 pub(crate) unsafe fn sift_r3_host_srun_resowner_leave(old: *mut c_void) {
     // SAFETY: restores `CurrentResourceOwner`.
-    unsafe { super::leaf_q::resowner_leave(old) };
+    unsafe { crate::crt::host::leaf::q::resowner_leave(old) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_srun_resowner_release(owner: *mut c_void) {
     // SAFETY: releases and deletes ResourceOwner.
-    unsafe { super::leaf_q::resowner_release(owner) };
+    unsafe { crate::crt::host::leaf::q::resowner_release(owner) };
 }
 
 pub(crate) unsafe fn sift_r3_host_srun_buffile_create(
@@ -478,7 +489,7 @@ pub(crate) unsafe fn sift_r3_host_srun_buffile_read_exact(
 #[inline]
 pub(crate) unsafe fn sift_r3_host_srun_buffile_close_quiet(file: *mut c_void) {
     // SAFETY: closes BufFile ignoring errors.
-    unsafe { super::leaf_q::buffile_close_quiet(file) };
+    unsafe { crate::crt::host::leaf::q::buffile_close_quiet(file) };
 }
 
 pub(crate) unsafe fn sift_r3_host_srun_test_phase(
@@ -513,7 +524,7 @@ pub(crate) fn sift_r3_host_meta_new_format_journal() -> bool {
 
 #[inline]
 pub(crate) fn sift_r3_host_meta_test_create_f1() -> bool {
-    super::leaf_q::meta_test_f1() != 0
+    crate::crt::host::leaf::q::meta_test_f1() != 0
 }
 
 #[inline]
@@ -537,7 +548,7 @@ pub(crate) unsafe fn sift_r3_host_meta_rel_info(
     let mut info = CMetaRelInfoOut::default();
     // SAFETY: reads PG `Relation` header fields.
     unsafe {
-        super::leaf_q::meta_rel_info(rel.cast(), (&raw mut info).cast());
+        crate::crt::host::leaf::q::meta_rel_info(rel.cast(), (&raw mut info).cast());
         (
             *out_oid,
             *out_loc,
@@ -583,12 +594,15 @@ pub(crate) unsafe fn sift_r3_host_meta_peek_block0(
             };
             return SiftStatus::Ok;
         }
-        if !(super::leaf_q::struct_read_active() != 0)
-            && (super::leaf_q::plan_cache_peek((&raw const loc).cast(), out_peek.cast()) != 0)
+        if !(crate::crt::host::leaf::q::struct_read_active() != 0)
+            && (crate::crt::host::leaf::q::plan_cache_peek(
+                (&raw const loc).cast(),
+                out_peek.cast(),
+            ) != 0)
         {
             return SiftStatus::Ok;
         }
-        super::leaf_op::meta_peek_blk0(rel.cast(), out_peek.cast(), err)
+        crate::crt::host::leaf::op::meta_peek_blk0(rel.cast(), out_peek.cast(), err)
     }
 }
 
@@ -611,7 +625,7 @@ pub(crate) unsafe fn sift_r3_host_meta_inspect_ops_ptrs(
     let mut ptrs = [ptr::null::<c_void>(); 3];
     // SAFETY: reads static inspect ops vtable pointers.
     unsafe {
-        super::leaf_q::meta_ops_ptrs(ptrs.as_mut_ptr().cast());
+        crate::crt::host::leaf::q::meta_ops_ptrs(ptrs.as_mut_ptr().cast());
         *out_f2 = ptrs[0];
         *out_f1_tbl = ptrs[1];
         *out_f1_dir = ptrs[2];
@@ -625,12 +639,12 @@ pub(crate) fn sift_r3_host_api_am_is_derived(am: i32) -> bool {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_tbl_is_table(rel: *mut HostRel) -> bool {
-    unsafe { super::leaf_q::tbl_is_table(rel.cast()) != 0 }
+    unsafe { crate::crt::host::leaf::q::tbl_is_table(rel.cast()) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_col_is_index(rel: *mut HostRel) -> bool {
-    unsafe { super::leaf_q::col_is_index(rel.cast()) != 0 }
+    unsafe { crate::crt::host::leaf::q::col_is_index(rel.cast()) != 0 }
 }
 
 pub(crate) unsafe fn sift_r3_host_col_meta_note_failure(
@@ -767,7 +781,7 @@ pub unsafe extern "C" fn sift_maint_rescan_db() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let (oids_ptr, n): (*mut u32, usize) = match super::outputs(|(result_p0, result_u0)| {
-                super::leaf_op::rescan_begin_scan(result_p0, result_u0, eb)
+                crate::crt::host::leaf::op::rescan_begin_scan(result_p0, result_u0, eb)
             }) {
                 Ok((result_p0, result_u0)) => (result_p0.cast(), result_u0 as usize),
                 Err(st) => return st,
@@ -801,9 +815,9 @@ pub unsafe fn sift_meta_restart_maintenance(index: *mut HostRel, col: bool) {
     // SAFETY: restarts maintenance for derived, f2, or f1 index.
     unsafe {
         pg_rs_call(index, |eb| {
-            let is_der = super::pg_syms::sift_am_oid_is_derived(super::leaf_q_sql::sql_rel_am(
-                index.cast(),
-            ) as u32);
+            let is_der = super::pg_syms::sift_am_oid_is_derived(
+                crate::crt::host::leaf::q_sql::sql_rel_am(index.cast()) as u32,
+            );
             if is_der {
                 let mut wants = false;
                 st_try!(pg::sift_crt_pg_restart_derived(index, &mut wants, eb));

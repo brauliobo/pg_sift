@@ -1,7 +1,7 @@
 //! Pure-Rust preagg test oracle replacing ~540 LOC of oracle/tally logic
 //! previously in `src/host_pg/f2_preagg_pg_test.c` (`#[cfg(feature = "testing")]`).
 
-use crate::f2::preagg::pdl_pg::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
+use crate::f2::preagg::pdl::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
 #[inline]
 unsafe fn sift_part_open(
     rel: *mut sift_abi::HostRel,
@@ -24,7 +24,7 @@ unsafe fn sift_dv_read(
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16 {
     unsafe { crate::host::f2t_dir_rows(rel, p.cast()) }
 }
-use crate::f2::preagg::part_helpers::excl_union_u16 as sift_excl_union_u16;
+use crate::f2::preagg::part::excl_union_u16 as sift_excl_union_u16;
 use crate::host::sift_dv_granule;
 use crate::host::sift_granule_part_dict;
 use core::ffi::{c_char, c_int, c_void};
@@ -51,9 +51,9 @@ use crate::shared::SiftPreaggMeasure;
 use super::super::delta::SiftPreaggReadsC;
 use super::super::ops::SiftPartDictC;
 use super::abi::{CDv, CGranuleView, CPart, CStrCell};
-use super::am_bridge::sift_preagg_dist_values;
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_dist_read, sift_preagg_gran_read, sift_preagg_part_open};
+use crate::preagg::api::am::sift_preagg_dist_values;
 
 use crate::f2::consts::{
     SIFT_GDESC_PREAGG_SKIP, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,

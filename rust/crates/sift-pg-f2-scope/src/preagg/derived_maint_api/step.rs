@@ -1,13 +1,10 @@
 //! Direct Rust orchestration for `sift_derived_refresh`, `sift_derived_needs_refresh`,
 //! `sift_derived_wants_restart`, `sift_derived_step`, and `sift_derived_maintain` (`refresh.c`).
 
-pub(super) use crate::f2::preagg::derived_host_ops::{
-    sift_host_derived_alloc_build, sift_host_derived_bind_cleanup, sift_host_derived_bind_open,
-    sift_host_derived_build_guard_abort_quiet, sift_host_derived_build_guard_catch_finish,
-    sift_host_derived_build_guard_disarm, sift_host_derived_build_guard_init,
-    sift_host_derived_build_guard_ptr, sift_host_derived_identity,
-    sift_host_derived_ops_call_build, sift_host_derived_ops_has_build,
-    sift_host_derived_ops_refresh_needed,
+pub(super) use crate::f2::preagg::derived::maintenance::{
+    sift_host_derived_refresh_finish_obs, sift_host_derived_scope_snapshot_begin,
+    sift_host_derived_step_close, sift_host_derived_wants_restart_close,
+    sift_host_derived_wants_restart_open,
 };
 pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_derived_track_col_delta, sift_host_derived_backpressure,
@@ -24,21 +21,24 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_stat_add_rescanned, sift_host_derived_step_watch_rel,
     sift_host_derived_tail_shrink_standby,
 };
-pub(super) use crate::f2::preagg::derived_maintenance::{
-    sift_host_derived_refresh_finish_obs, sift_host_derived_scope_snapshot_begin,
-    sift_host_derived_step_close, sift_host_derived_wants_restart_close,
-    sift_host_derived_wants_restart_open,
+pub(super) use crate::f2::preagg::derived_run::{
+    sift_host_derived_alloc_build, sift_host_derived_bind_cleanup, sift_host_derived_bind_open,
+    sift_host_derived_build_guard_abort_quiet, sift_host_derived_build_guard_catch_finish,
+    sift_host_derived_build_guard_disarm, sift_host_derived_build_guard_init,
+    sift_host_derived_build_guard_ptr, sift_host_derived_identity,
+    sift_host_derived_ops_call_build, sift_host_derived_ops_has_build,
+    sift_host_derived_ops_refresh_needed,
 };
-pub(crate) use crate::f2::preagg::pdl_pg::derived_am::{
+pub(crate) use crate::f2::preagg::pdl::derived_am::{
     sift_derived_async_build, sift_derived_refresh_mode,
 };
-pub(crate) use crate::f2::preagg::pdl_pg::derived_bind::sift_derived_base_quarantined;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_step_open;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+pub(crate) use crate::f2::preagg::pdl::derived_bind::sift_derived_base_quarantined;
+pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_step_open;
+pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_maintain_close, sift_host_derived_maintain_open,
     sift_host_derived_rel_nblocks, sift_host_derived_rel_oid, sift_host_derived_wal_bytes,
 };
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_note_building, sift_host_derived_now_and_io, sift_host_derived_publish_hooks,
     sift_host_derived_run_with_try,
 };
@@ -57,11 +57,6 @@ use crate::host::sift_horizon_read_unguard;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::SiftPartDesc;
 
-use super::super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedResumeCursor,
-};
-use super::super::derived_budget::sift_derived_step_cap;
-use super::super::derived_demand::sift_derived_same_base;
 use super::super::derived_ledger_api::dir::{
     derived_ledger_write_cost, sift_derived_ledger_read, sift_derived_ledger_write,
     sift_derived_output_end, sift_derived_previous,
@@ -70,11 +65,6 @@ use super::super::derived_ledger_api::{
     CDerivedOutput, derived_cert_changed, derived_preserve_validated, derived_same_records,
 };
 use super::super::derived_plan_api::{derived_epochs_sufficient, derived_report_telemetry};
-use super::super::derived_refresh::{
-    sift_derived_defers_to_backpressure, sift_derived_effective_trigger,
-    sift_derived_needs_refresh_step, sift_derived_payload_unchanged, sift_derived_publish_needed,
-    sift_derived_schedule_due, sift_derived_watermark_stale,
-};
 pub(crate) use super::maint_step::sift_derived_needs_refresh;
 use super::refresh::{
     LAST_REFRESH_PAYLOAD_UNCHANGED, SCOPE_REFRESH_PHASE, SIFT_AM_PREAGG, SIFT_AM_PROJ,
@@ -86,6 +76,18 @@ use super::refresh::{
     sift_host_derived_maint_skip_snapshot, sift_host_derived_ops_kind, sift_maint_set_phase,
     sift_maint_stage, sift_maint_step_active, sift_spool_close, unchanged_sources_cb,
 };
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedResumeCursor;
+use crate::preagg::derived::budget::sift_derived_step_cap;
+use crate::preagg::derived::demand::sift_derived_same_base;
+use crate::preagg::derived::refresh::sift_derived_defers_to_backpressure;
+use crate::preagg::derived::refresh::sift_derived_effective_trigger;
+use crate::preagg::derived::refresh::sift_derived_needs_refresh_step;
+use crate::preagg::derived::refresh::sift_derived_payload_unchanged;
+use crate::preagg::derived::refresh::sift_derived_publish_needed;
+use crate::preagg::derived::refresh::sift_derived_schedule_due;
+use crate::preagg::derived::refresh::sift_derived_watermark_stale;
 
 pub(super) use crate::f2::consts::MAINT_STEP_GONE;
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;

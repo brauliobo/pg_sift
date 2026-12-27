@@ -103,9 +103,9 @@ pub struct CSiftAggKernels {
     pub _pad2: [*const c_void; 8],
 }
 
-pub use crate::shared::plan_abi_unnest::CSiftAggInCol;
+pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
 
-pub use crate::shared::plan_expr_lower::CSiftAggInput;
+pub use crate::shared::plan::expr_lower::CSiftAggInput;
 
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, size 41616).
 #[repr(C)]

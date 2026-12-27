@@ -23,12 +23,16 @@ use sift_pg_agg_abi::core_sip_pg::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_abi::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
 
-use super::pg_leaf::{
-    get_base_type, list_nth, list_nth_int, mcxt_switch, pg_alloc_in, ptr_u64, u64_ptr,
-};
 use super::sip_plan::{sift_agg_sip_begin_attrs, sip_add_key_col_impl, sip_covered_impl};
 use super::util::{rel_par_plan_impl, sift_agg_rel_open};
 use crate::abi::consts::{SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS, UUID_LEN};
+use crate::ile::pg::get_base_type;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::list_nth_int;
+use crate::ile::pg::mcxt_switch;
+use crate::ile::pg::pg_alloc_in;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 use crate::abi::consts::SIFT_SBBF_BLOCK_BYTES;
 use crate::abi::consts::SIFT_SIP_HDR_BYTES;
@@ -46,7 +50,7 @@ struct CSipParDsm {
     counters: [u64; 4],
 }
 
-use sift_pg_agg_abi::f2_agg_scan_batch_bridge::CSiftSourceParState;
+use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
 
 #[inline]
 fn empty_par_state() -> CSiftSourceParState {

@@ -64,7 +64,7 @@ impl Default for CVacSpoolIo {
     }
 }
 
-use crate::pg_leaf::am::vac_spool_io_try as sift_f2_vac_spool_io_try;
+use crate::leaf::am::vac_spool_io_try as sift_f2_vac_spool_io_try;
 
 const VEXPR_POOL_OPEN: c_int = 1;
 const VEXPR_CLOSE: c_int = 2;

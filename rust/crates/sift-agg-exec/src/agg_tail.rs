@@ -3,8 +3,8 @@
 //! exists_lookup,array_test,test_dim}.c`, `src/agg/topn/{node,tbl_src}.c`,
 //! `src/agg/par/{node_pg,exec_pg_ext}.c`).
 
-use crate::unnest_plan::SAGG_J_RANGE_SMALL;
-use crate::unnest_plan::SAGG_SRC_ATTR;
+use crate::unnest::plan::SAGG_J_RANGE_SMALL;
+use crate::unnest::plan::SAGG_SRC_ATTR;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID,

@@ -1,5 +1,5 @@
 //! Direct Rust C-ABI exports replacing the `PL_CALL` trampolines from
-//! `src/host_pg/agg_plan_pg_paths.c` (zero C LOC).
+//! `host_pg/agg_plan_pg_paths.c` (zero C LOC).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

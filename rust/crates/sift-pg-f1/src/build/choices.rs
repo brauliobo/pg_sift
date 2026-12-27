@@ -7,7 +7,7 @@ use sift_abi::HostRel;
 
 use crate::abi::bm::{SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SEEKORD};
 
-use crate::build::pg_build_spill::sift_r3_ch_scope_report;
+use crate::build::pg::spill::sift_r3_ch_scope_report;
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.

@@ -2,7 +2,7 @@
 pub mod tail;
 
 use crate::plan::host::inlines::read_fields;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{CStr, c_char, c_void};
 
 use sift_host::SiftError;
@@ -24,7 +24,7 @@ pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
 }
 
 pub fn path_whole_sub(p: *const c_void, mode: u64) -> Result<u64, SiftError> {
-    let ap = pg_leaf::unique_subpath(p.cast_mut())?;
+    let ap = pg::unique_subpath(p.cast_mut())?;
     if !ap.is_null() {
         return Ok(p2u(ap));
     }
@@ -71,7 +71,7 @@ pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
 
 pub fn expression_type(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
-    let ap = crate::plan::host::pg_leaf::expression_info(p)?;
+    let ap = crate::plan::host::pg::expression_info(p)?;
     Ok([ap.ty, ap.typmod as u64, ap.collation, 0])
 }
 pub fn variable(a: u64) -> Result<[u64; 4], SiftError> {
@@ -191,7 +191,7 @@ pub fn placeholder(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     let [ex, lvl] = fd_batch(p, [FD_PLACEHOLDERVAR_PHEXPR, FD_PLACEHOLDERVAR_PHLEVELSUP]);
     let ev = if b != 0 {
-        let ap = pg_leaf::placeholder_eval(u2p(b), p)?;
+        let ap = pg::placeholder_eval(u2p(b), p)?;
         p2u(ap)
     } else {
         0
@@ -199,10 +199,10 @@ pub fn placeholder(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     Ok([ex, lvl, ev, 0])
 }
 pub fn operator_info(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let ap = pg_leaf::operator_info(a)?;
+    let ap = pg::operator_info(a)?;
     let (oc, cm, st) = (ap.function, ap.commutator, ap.strict);
     let in_opf = if b != 0 {
-        let ap = pg_leaf::in_family(a, b)?;
+        let ap = pg::in_family(a, b)?;
         ap
     } else {
         0
@@ -223,9 +223,9 @@ pub fn target(a: u64) -> Result<[u64; 4], SiftError> {
 }
 pub fn sort_group(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
-    let ap = pg_leaf::sort_expression(p, u2p(b))?;
+    let ap = pg::sort_expression(p, u2p(b))?;
     let ex = p2u(ap);
-    let ap = pg_leaf::sort_tle(p, u2p(b))?;
+    let ap = pg::sort_tle(p, u2p(b))?;
     let tle = p2u(ap);
     let [so, rf] = fd_batch(
         p,
@@ -317,7 +317,7 @@ pub fn restriction(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let [cl, cj, hj, mop, ipd, pc, icl, cr] = fd_batch(p, JOIN_RESTRICTION_FIELDS);
     let rr = fd_get(p, FD_RESTRICTINFO_REQUIRED_RELIDS);
     let rpd = if b != 0 {
-        let ap = pg_leaf::pushed_down(p, u2p(b))?;
+        let ap = pg::pushed_down(p, u2p(b))?;
         ap
     } else {
         0

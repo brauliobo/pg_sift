@@ -13,9 +13,12 @@ use crate::dml::c_prims::{
     MemoryContextSwitchTo, col_off, dir_off, mcxt_create_default, mcxt_create_small, mcxt_delete,
     mcxt_reset, ptr_at, rd_at, rel_off, sift_key_from_tid, sift_key_to_tid, wr_at,
 };
-use crate::dml::core_ops::{
-    dir_pressure_rs, maint_lock_rs, read_wbuf_page_copy_rs, rec_tuple_rs, refresh_rs, wbuf_page_rs,
-};
+use crate::dml::core::dir_pressure_rs;
+use crate::dml::core::maint_lock_rs;
+use crate::dml::core::read_wbuf_page_copy_rs;
+use crate::dml::core::rec_tuple_rs;
+use crate::dml::core::refresh_rs;
+use crate::dml::core::wbuf_page_rs;
 use crate::dml::core_orch::sift_tbl_page_rec;
 use crate::dml::gcache::{
     CF1BulkPlan, sift_rs_f1_bulk_plan_final_vb, sift_rs_f1_bulk_plan_init,
@@ -175,7 +178,7 @@ fn deform_to_col_row(
     isn: &mut [bool],
     row: &mut [u8; col_off::ROW_SIZE],
 ) -> Result<(), SiftError> {
-    crate::table::f2::tuple_ops::deform_heap(
+    crate::table::f2::tuple::deform_heap(
         tup,
         desc,
         vals.as_mut_ptr().cast(),

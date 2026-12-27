@@ -8,11 +8,13 @@ use std::collections::{HashMap, VecDeque};
 use sift_shm::RelFileLocator;
 
 use crate::crt::dispatch::sift_xact_touch;
-use crate::shm::shm_tid::{
-    SIFT_SHM_TID_LEASES, sift_shm_tid_lease_acquire, sift_shm_tid_lease_idle,
-    sift_shm_tid_lease_release, sift_shm_tid_lease_set, sift_shm_tid_lease_wake,
-    sift_shm_tid_unleased,
-};
+use crate::shm::tid::SIFT_SHM_TID_LEASES;
+use crate::shm::tid::sift_shm_tid_lease_acquire;
+use crate::shm::tid::sift_shm_tid_lease_idle;
+use crate::shm::tid::sift_shm_tid_lease_release;
+use crate::shm::tid::sift_shm_tid_lease_set;
+use crate::shm::tid::sift_shm_tid_lease_wake;
+use crate::shm::tid::sift_shm_tid_unleased;
 use crate::table::common::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE, tbl_pg_void};
 
 pub use sift_pg_table::types::sift_tbl_vm_idle_leases;
@@ -116,7 +118,7 @@ thread_local! {
     static VM_LEASES: RefCell<VmLeaseState> = RefCell::new(VmLeaseState::new());
 }
 
-use crate::table::pg_leaf::vm::{
+use crate::table::leaf::vm::{
     vml_cx_drop as sift_pg_vml_cx_drop, vml_ensure_hooks_try as sift_pg_vml_ensure_hooks_try,
     vml_inval_hits as sift_pg_vml_inval_hits, vml_is_active as sift_pg_vml_is_active,
     vml_is_temp_or_recovery as sift_pg_vml_is_temp_or_recovery,

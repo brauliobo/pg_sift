@@ -18,7 +18,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::vec::CSiftBytes;
 use crate::abi::vec::CSiftStrView;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::distinct::key::{self, sift_dkey_reset};
 use crate::filter::eval::{CSiftInSet, CSiftPredValue};
 use crate::host::sift_col_decimal_to_w128;
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     let is_date = u32::from((*op).r#type) == SVEC_I32;
                     let zone = (*op)
                         .zone
-                        .cast::<crate::shared::sys_root_zoneoff::ZoneOff>();
+                        .cast::<crate::shared::sys::root_zoneoff::ZoneOff>();
                     if trunc {
                         let mut ts = [0i64; VEC_LEN];
                         let src = if is_date {

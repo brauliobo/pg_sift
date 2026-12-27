@@ -8,8 +8,9 @@ use sift_host::SiftError;
 
 use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, agg_xvec, anon_rec};
 use crate::host::{pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_exec_6, s1_exec_q, s1_tree_mut};
-use crate::shared::plan_consts::TAG_VAR;
-use crate::shared::plan_s1_host::{S1Io, s1_pg_call};
+use crate::shared::plan::consts::TAG_VAR;
+use crate::shared::plan::s1::S1Io;
+use crate::shared::plan::s1::s1_pg_call;
 use sift_pg_core::sys::crt::host_cb::pg_op;
 
 pub fn gen_mem_bytes_impl(ag_u64: u64) -> Result<u64, SiftError> {

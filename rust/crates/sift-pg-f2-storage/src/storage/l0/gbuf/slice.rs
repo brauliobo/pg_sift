@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::common::{corrupt_err, maxalign_u64};
 use crate::f2::storage::granule::part::CLazyGranule;
 use crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load;
-use crate::f2::storage::l0::del_ops::delete::sift_r3_del_part_section;
+use crate::f2::storage::l0::del::delete::sift_r3_del_part_section;
 use crate::f2::storage::l0::gbuf::{
     CByteRange, CGbufPtr, SEC_GRANULES, SIFT_GBUF_SLICE_BATCH_BYTES, SIFT_IOS_MAINT_SEQ,
     SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, sift_r3_gb_granule_open_part_try,

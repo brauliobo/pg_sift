@@ -9,16 +9,19 @@ use crate::pg::externs::{
     GetTopTransactionIdIfAny, LWLockInitialize, sift_shm_host_backoff_no_cfi,
     sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
-pub use crate::plan::quarantine::pg_ops::*;
+pub use crate::plan::quarantine::pg::*;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::num::NonZeroU32;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_pg_agg_abi::sys_crt_entry_pg_ops::{
-    EntryDatabase, EntryLocator, EntryMetaFormat, EntryQuarantineArea, EntryQuarantineSet,
-    EntryRelationInfo, EntryTablespace,
-};
+use sift_pg_agg_abi::sys::crt_entry::EntryDatabase;
+use sift_pg_agg_abi::sys::crt_entry::EntryLocator;
+use sift_pg_agg_abi::sys::crt_entry::EntryMetaFormat;
+use sift_pg_agg_abi::sys::crt_entry::EntryQuarantineArea;
+use sift_pg_agg_abi::sys::crt_entry::EntryQuarantineSet;
+use sift_pg_agg_abi::sys::crt_entry::EntryRelationInfo;
+use sift_pg_agg_abi::sys::crt_entry::EntryTablespace;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_quarantine::QUAR_ENTRIES;
@@ -33,10 +36,11 @@ use crate::hooks::{
     sift_cache_lru_remove,
 };
 use crate::plan::quarantine::sql::sift_rs_quar_rel_file_matches;
-use sift_pg_agg_abi::sys_crt_entry_pg_ops::{ERRCODE_OUT_OF_MEM, PgConfigEnumEntry};
-use sift_pg_agg_abi::sys_root_cache_lru::SiftCacheLru;
-use sift_pg_agg_abi::sys_root_cache_slot::PgMemCtxCallback;
-use sift_pg_agg_abi::sys_shm_quar_qset::CQSetView;
+use sift_pg_agg_abi::sys::crt_entry::ERRCODE_OUT_OF_MEM;
+use sift_pg_agg_abi::sys::crt_entry::PgConfigEnumEntry;
+use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru;
+use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
+use sift_pg_agg_abi::sys::shm_quar_qset::CQSetView;
 use sift_pg_base::abi::consts::PG_ERROR;
 use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView};
 
@@ -86,7 +90,7 @@ const _: () = assert!(core::mem::size_of::<CQuarShm>() == 275_248);
 pub struct CFlagMemo {
     pub index: u32,
     _pad: u32,
-    node: sift_pg_agg_abi::sys_root_cache_lru::SiftCacheLruNode,
+    node: sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLruNode,
     pub flagged: bool,
 }
 
@@ -148,8 +152,8 @@ thread_local! {
             kind: ptr::null(),
             cx: ptr::null_mut(),
             htab: ptr::null_mut(),
-            lru: sift_pg_agg_abi::sys_root_cache_lru::DListHead {
-                head: sift_pg_agg_abi::sys_root_cache_lru::DListNode {
+            lru: sift_pg_agg_abi::sys::root_cache_lru::DListHead {
+                head: sift_pg_agg_abi::sys::root_cache_lru::DListNode {
                     prev: ptr::null_mut(),
                     next: ptr::null_mut(),
                 },

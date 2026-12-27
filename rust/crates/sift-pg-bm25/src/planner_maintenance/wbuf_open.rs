@@ -1,7 +1,8 @@
 //! Lock-free DSM open write-buffer totals table and write-buffer header summaries
 //! (migrated from `src/host_pg/bm25_wread.c`).
 
-use super::{host, write_buffer_ops};
+use super::host;
+use crate::planner_maintenance::write_buffer;
 use core::cell::Cell;
 use core::hint::spin_loop;
 use core::ptr;
@@ -235,7 +236,7 @@ pub(crate) fn wbuf_stamp_summary(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
 ) -> Result<(), SiftError> {
-    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
+    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
     let r1 = host::read_lane(
         index,
         u64::from(entry.header_blk),
@@ -249,7 +250,7 @@ pub(crate) fn wbuf_stamp_summary(
     } else {
         None
     };
-    write_buffer_ops::unlock(r1.buffer)?;
+    write_buffer::unlock(r1.buffer)?;
     if let Some(ex) = already
         && (ex.flags & SIFT_WBUF_SUMMARY_SEALED) != 0
     {
@@ -282,7 +283,7 @@ pub(crate) fn wbuf_stamp_summary(
         }
         Ok(())
     })();
-    let _ = write_buffer_ops::unlock(r2.buffer);
+    let _ = write_buffer::unlock(r2.buffer);
     write_res?;
     wbuf_open_clear(&loc, entry.seg_gen)
 }
@@ -294,9 +295,9 @@ pub(crate) fn wbuf_summary(
     let r = host::read_header(index, u64::from(entry.header_blk), entry.seg_gen)?;
     let npages = r.pages;
     let have = unsafe { read_summary_from_page(r.data.cast(), r.used as usize) };
-    write_buffer_ops::unlock(r.buffer)?;
+    write_buffer::unlock(r.buffer)?;
     if entry.kind == SIFT_SEG_WBUF_OPEN {
-        let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
+        let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
         if let Some((ond, odl)) = wbuf_open_totals(&loc, entry.seg_gen)? {
             let (base_d, base_dl) = have.map_or((0, 0), |s| (s.ndocs, s.sum_dl));
             return Ok((base_d + ond, base_dl + odl, npages));

@@ -14,7 +14,7 @@ use sift_table_f2::col_delta::dir_cov::{self, CdCovItem, DIR_ENTRY_SIZE};
 pub use crate::cd::dir_cov_pg::{CSiftCdCovHdr, CSiftColDeltaDirEntry, CSiftColDeltaDirHdr};
 use crate::col_delta_abi::CSiftCdCoverage;
 use crate::host_helpers::{si_append, si_pad};
-use sift_pg_base::c_host::sift_host_stringinfo_len;
+use sift_pg_base::c::sift_host_stringinfo_len;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 /// C-ABI layout matching `SiftParCdViewHdr` (`src/table/f2/col_delta/ffi.h`, 16 bytes).

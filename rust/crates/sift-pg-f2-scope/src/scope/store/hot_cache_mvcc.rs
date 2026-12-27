@@ -15,8 +15,9 @@ use super::hot_cache::{
     sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in,
     sift_f2b_hook_slab_entry_copy_in, slot_live, sub_drop, with_hot,
 };
-use super::misc_utils::{sift_scope_xs, xs_on};
 use crate::host::sift_pin_cache_drop_if;
+use crate::scope::store::unnamed::sift_scope_xs;
+use crate::scope::store::unnamed::xs_on;
 use crate::shared::SiftCachePin;
 use crate::shared::SiftCacheSlot;
 use crate::shared::SiftPinCache;

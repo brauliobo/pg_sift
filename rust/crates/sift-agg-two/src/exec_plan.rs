@@ -1,8 +1,8 @@
 //! Pure-Rust two-level executor planning, arm-order/mode dispatch, paired-arm rollup verification,
 //! and arm-disjointness solver (`src/agg/two/{exec,exec_join,disjoint}.c`).
 
+use crate::plan::two_const_bitwise_ok;
 use crate::plan_cost::{DIM_KIND_INNER, DIM_KIND_LEFT, DIM_KIND_SPINE_LEFT};
-use crate::plan_helpers::two_const_bitwise_ok;
 
 /// `SiftTwoKeyKind` discriminants (`src/agg/two/ffi.h`).
 pub const STWO_KEY_ELEM: u8 = 1;

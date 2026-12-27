@@ -55,7 +55,7 @@ use crate::pg::externs::sift_rs_owned_drop;
 use crate::pg::externs::{GetCurrentTimestamp, IsTransactionState, get_hash_memory_limit, kill};
 use crate::pg::externs::{MemoryContextMemAllocated, MemoryContextReset, MyProcPid};
 use crate::shared::externs::{tuplesort_end, tuplestore_end};
-use crate::shared::f2_storage::ESRCH;
+use crate::shared::f2::storage::ESRCH;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 
 fn last_errno() -> c_int {

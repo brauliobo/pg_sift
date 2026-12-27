@@ -64,7 +64,7 @@ pub use sift_pg_bm25::pg_b::pg_syms::{
 
 pub use sift_pg_bm25::pg_a::host_a::sift_vis_nblocks;
 
-pub use sift_pg_bm25::pg_a::host_ranges::BufFileCreateTemp;
+pub use sift_pg_bm25::pg_a::host::ranges::BufFileCreateTemp;
 
 pub use sift_pg_agg_exec::abi::state::sift_agg_state_tail;
 

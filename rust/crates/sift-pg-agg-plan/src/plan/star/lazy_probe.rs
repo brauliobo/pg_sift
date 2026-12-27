@@ -17,7 +17,10 @@ use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR,
     star_hash_bytes64, star_mix64,
 };
-use crate::plan::bridge::pg_common::{bit_at, host_alloc_in, host_free_ptr, host_realloc_ptr};
+use crate::plan::bridge::support::bit_at;
+use crate::plan::bridge::support::host_alloc_in;
+use crate::plan::bridge::support::host_free_ptr;
+use crate::plan::bridge::support::host_realloc_ptr;
 use crate::plan::star::exec::{sift_rs_star_dim_free_buffers, sift_star_dim_init};
 use crate::plan::star::probe::sift_star_dict_hash;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I32, SVEC_I64};

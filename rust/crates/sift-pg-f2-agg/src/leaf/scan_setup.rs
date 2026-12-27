@@ -3,7 +3,8 @@ use core::ptr;
 
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_leaf::{CF2Batch, CSiftStoreScanOpts};
+use crate::leaf::pg::CF2Batch;
+use crate::leaf::pg::CSiftStoreScanOpts;
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_main, cbs_main2, f2_cur_mcxt, f2_op_err, f2_rel_close, f2_rel_fields,
     ptr_off_mut, rd_off, sift_f2as_consume, sift_f2as_filter_action, sift_f2as_recheck,
@@ -29,7 +30,7 @@ unsafe fn sift_col_delta_view_tail(
     plan: *const c_void,
     e: *const CSiftPartitionEntry,
 ) -> *const CSiftPartTailView {
-    unsafe { sift_pg_table::pg_leaf::cd_disk::sift_col_delta_view_tail(plan.cast(), e) }
+    unsafe { sift_pg_table::leaf::cd_disk::sift_col_delta_view_tail(plan.cast(), e) }
 }
 use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_star_joins_none;
 #[inline]

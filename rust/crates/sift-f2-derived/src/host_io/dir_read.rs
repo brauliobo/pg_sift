@@ -21,7 +21,10 @@ use crate::dir_codec::{
 };
 use crate::epoch_tree::inline_epoch_bytes;
 use crate::record::{DerivedRecord, INVALID_BLOCK_NUMBER, is_synthetic_gen};
-use crate::v4_leaf::{Lz4Codec, V4LeafReadMode, decode_v4_leaf, decode_v4_leaf_one};
+use crate::v4::Lz4Codec;
+use crate::v4::V4LeafReadMode;
+use crate::v4::decode_v4_leaf;
+use crate::v4::decode_v4_leaf_one;
 
 use super::epochs::{read_epoch_chain_io, read_epoch_tree_io};
 use super::{DerivedPageHost, corrupt_blk, open_derived_page, rec_key_fields};

@@ -15,7 +15,7 @@ use crate::abi::bm::{
     SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD, SIFT_CPOINT_VERSION_ROWS, SiftSectionRefC,
     sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
-use crate::c_host::{sift_host_buffile_close, sift_host_buffile_seek};
+use crate::c::{sift_host_buffile_close, sift_host_buffile_seek};
 use crate::common::corrupt_err;
 use crate::core::f1_limit;
 use crate::core::spool::{
@@ -30,15 +30,15 @@ use crate::seg_write::{
 };
 use crate::table::col::api::SIFT_COLT_NUMERIC;
 use crate::table::col::dict_ser::sift_cdict_blocks_extra;
+use crate::table::col::gorder::meta::{
+    SiftCGOrdPayC, SiftCGOrdZonesC, sift_cgord_ends, sift_cgord_layout_pick, sift_cgord_leaf_text,
+    sift_cgord_pay, sift_cgord_rows, sift_cgord_text_order, sift_cgord_text_ranks,
+};
+use crate::table::col::gorder::read::{SiftCGOrdHdrC, sift_cgord_has_seek, sift_cgord_head};
 use crate::table::col::gorder::{
     SiftBlobC, SiftCGOrdPlainC, sift_cgord_build_grouped, sift_rs_cgord_build,
     sift_rs_cgord_build_text,
 };
-use crate::table::col::gorder_meta::{
-    SiftCGOrdPayC, SiftCGOrdZonesC, sift_cgord_ends, sift_cgord_layout_pick, sift_cgord_leaf_text,
-    sift_cgord_pay, sift_cgord_rows, sift_cgord_text_order, sift_cgord_text_ranks,
-};
-use crate::table::col::gorder_read::{SiftCGOrdHdrC, sift_cgord_has_seek, sift_cgord_head};
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_build, sift_cpoint_build_tids};
 use crate::table::host_helpers::host_free;
 
@@ -157,8 +157,8 @@ fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
         }
         #[cfg(feature = "testing")]
         {
-            let choice =
-                crate::table::col::gorder_meta::sift_test_col_gorder_choice.load(Ordering::Relaxed);
+            let choice = crate::table::col::gorder::meta::sift_test_col_gorder_choice
+                .load(Ordering::Relaxed);
             if choice != 0 {
                 return choice == 1;
             }
@@ -608,7 +608,7 @@ unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
         let mut left = b.flen;
         while left > 0 {
             let n = (left as usize).min(BLOB_COPY);
-            unsafe { sift_pg_base::c_host::buffile_read_exact(b.file, buf.as_mut_ptr(), n) }?;
+            unsafe { sift_pg_base::c::buffile_read_exact(b.file, buf.as_mut_ptr(), n) }?;
             unsafe { sift_r3_sw_write(sw, buf.as_ptr().cast(), n) }?;
             left -= n as u64;
         }

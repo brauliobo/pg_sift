@@ -22,8 +22,8 @@ use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, scope_month_first}
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
-use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2::scope::store::list_meas_exec::CSiftScopeListMeasures;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::f2::scope::store::state::CSiftScopeListMeasure;
 use crate::shared::CSiftAggSpec;
 use crate::shared::CSiftF2Store;
@@ -37,7 +37,7 @@ use crate::f2::scope::exec::run::abi::{
     CSiftF2ScopeCfg, DIST_FALLBACK_MAX_MEMBERS, SIFT_SMETA_ENTITY_MONTH,
 };
 use crate::f2::scope::exec::run::dim_fetch::read_cube;
-use crate::f2::scope::exec::run::pg_leaf::{
+use crate::f2::scope::exec::run::pg::{
     PV_TWO_DIM, PV_TWO_FLAT, PV_TWO_PERIOD, PV_TWO_SPAN, PV_TWO_STAGE, f2s_pg_phase_visit,
     pg_mcxt_reset, scope_entity_month_cube, scope_view, scube_dset_ids, scube_free, scube_merge,
 };
@@ -148,7 +148,7 @@ pub(super) fn mm_set(m: &mut SiftMeasMaskC, slot: u32) {
     }
 }
 
-pub(super) use crate::f2::scope::exec::run::exec_bridge::mm_test;
+pub(super) use crate::f2::scope::exec::run::exec::mm_test;
 
 pub(super) fn find_scope_dim(cfg: &CSiftF2ScopeCfg, leaf: i32) -> i32 {
     for d in 0..usize::from(cfg.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {

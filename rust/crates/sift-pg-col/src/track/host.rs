@@ -166,7 +166,7 @@ pub unsafe fn sift_r3_th_table_open_nolock(
 }
 
 pub unsafe fn sift_r3_th_cci(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::ks_host::sift_ks_advance_command(err) }
+    unsafe { crate::ks::sift_ks_advance_command(err) }
 }
 
 pub unsafe fn sift_r3_th_may_make_heap_check(
@@ -223,7 +223,7 @@ pub unsafe fn sift_r3_th_depend_index(
         *out = 0;
         let mut arr = ptr::null_mut();
         let mut n = 0;
-        crate::try_status!(crate::ks_host::sift_ks_scan_dependencies(
+        crate::try_status!(crate::ks::sift_ks_scan_dependencies(
             2620,
             trigger,
             !legacy,
@@ -235,8 +235,8 @@ pub unsafe fn sift_r3_th_depend_index(
             err,
         ));
         for &oid in sift_pg_base::guard::opt_slice(arr, n as usize) {
-            let mut qk = crate::ks_host::KsRelation::default();
-            crate::try_status!(crate::ks_host::sift_ks_relation(oid, &mut qk, err));
+            let mut qk = crate::ks::KsRelation::default();
+            crate::try_status!(crate::ks::sift_ks_relation(oid, &mut qk, err));
             if qk.found && qk.kind == b'i' {
                 *out = oid;
                 break;
@@ -287,8 +287,8 @@ pub unsafe fn sift_r3_th_ric_find_origin(
             if oid == copy || seen_slice.contains(&oid) {
                 continue;
             }
-            let mut qk = crate::ks_host::KsRelation::default();
-            crate::try_status!(crate::ks_host::sift_ks_relation(oid, &mut qk, err));
+            let mut qk = crate::ks::KsRelation::default();
+            crate::try_status!(crate::ks::sift_ks_relation(oid, &mut qk, err));
             if !qk.found || qk.am != am {
                 continue;
             }

@@ -14,7 +14,7 @@ use sift_ht::hash::hash1;
 use sift_vec::VEC_LEN;
 
 use crate::abi::vec::CSiftAggSlot64;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::abi::agg::CSiftKeyDict;

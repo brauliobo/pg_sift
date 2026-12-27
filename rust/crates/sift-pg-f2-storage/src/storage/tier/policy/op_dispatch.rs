@@ -11,13 +11,13 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::storage::abi::structs::CSiftCompactCut;
 use crate::f2::storage::abi::{
     SIFT_PARTENTRY_HAS_COL_DELTA, sift_f2_pg_next_full_xid, sift_f2st_phase_visit,
 };
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::exec_core::pg_try::{part_has_col_delta, pg_try, pg_try_into_err};
+use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try, pg_try_into_err};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
 use crate::f2::storage::tier::cache::CSiftTierCache;
@@ -473,13 +473,13 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     a.u2 = meta.common.ro_compat_flags;
                     a.i0 = meta.common.compat_flags as i64;
                     if a.n0 == 1 {
-                        a.p0 = crate::f2::manifest::mf_rt_aux::sift_manifest_read_tier(
+                        a.p0 = crate::f2::manifest::mf::rt_parts::sift_manifest_read_tier(
                             a.rel, &meta, &mut a.n1,
                         )
                         .cast();
                     } else if a.n0 == 2 {
                         a.u0 = a.i1 as u64;
-                        a.b0 = crate::f2::manifest::mf_rt_aux::sift_manifest_find_tier(
+                        a.b0 = crate::f2::manifest::mf::rt_parts::sift_manifest_find_tier(
                             a.rel,
                             &meta,
                             a.u0,
@@ -487,7 +487,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                             a.p1.cast(),
                         );
                     } else if a.n0 == 3 {
-                        a.n1 = crate::f2::manifest::mf_rt_aux::sift_manifest_find_tier_batch(
+                        a.n1 = crate::f2::manifest::mf::rt_parts::sift_manifest_find_tier_batch(
                             a.rel,
                             &meta,
                             a.p0.cast(),
@@ -509,7 +509,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                 }
                 12 => {
                     let anc = if ((*a.e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                        crate::f2::manifest::mf_rt_aux::sift_manifest_read_col_delta(
+                        crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(
                             a.rel,
                             a.e.cast(),
                         )
@@ -536,7 +536,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                         );
                     if a.b0 && a.n1 > 0 {
                         nrel =
-                            crate::f2::storage::compact::exec_core::drop_api::sift_drop_wide_extents(
+                            crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
                                 a.rel,
                                 a.store,
                                 (*a.e).part_id as u32,
@@ -552,7 +552,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     a.n2 = nrel;
                 }
                 14 => {
-                    crate::f2::storage::compact::exec_core::drop_api::sift_drop_clear_vm(
+                    crate::f2::storage::compact::runner::drop_api::sift_drop_clear_vm(
                         a.rel,
                         a.p0.cast(),
                         a.n0,
@@ -581,7 +581,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                         nrelease: a.i0 as c_int,
                         ..Default::default()
                     };
-                    let _ = crate::f2::manifest::mf_rt_write::sift_manifest_commit(a.rel, &ed);
+                    let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(a.rel, &ed);
                     if a.b2 {
                         sift_derived_request_for_base(a.rel.cast());
                     }
@@ -593,7 +593,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                         at: a.i0,
                         ..zeroed()
                     };
-                    let _ = crate::f2::storage::compact::exec_core::compact_api::sift_partition_compact_opts(
+                    let _ = crate::f2::storage::compact::runner::compact_api::sift_partition_compact_opts(
                         a.rel,
                         (*a.e).part_id,
                         (*a.e).key_lo.as_ptr(),

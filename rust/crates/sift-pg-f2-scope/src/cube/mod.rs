@@ -7,8 +7,8 @@
 
 pub mod abi;
 pub mod absorbed;
+pub mod api;
 pub mod api_build;
-pub mod api_core;
 pub mod api_io;
 pub mod assemble;
 pub mod assemble_em;

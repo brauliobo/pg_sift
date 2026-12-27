@@ -4,7 +4,9 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::group_ops::{Acc, fsum_add, fsum_combine};
+use sift_agg_vexpr::group::Acc;
+use sift_agg_vexpr::group::fsum_add;
+use sift_agg_vexpr::group::fsum_combine;
 
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{

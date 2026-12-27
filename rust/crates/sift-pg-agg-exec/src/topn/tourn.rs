@@ -5,14 +5,14 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::{
     sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish,
     sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step,
     sift_rs_tourn_progress, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats,
     sift_rs_tourn_theta,
 };
-use crate::shared::plan_order_tournament::SiftRsTournament;
+use crate::shared::plan::order_tournament::SiftRsTournament;
 use sift_pg_core::sys::runtime::shm_morsel::CMorselQueue;
 use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_theta_load, sift_morsel_theta_raise};
 use sift_planner::tourn_sched::{

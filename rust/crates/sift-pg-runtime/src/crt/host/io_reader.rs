@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match super::outputs(|(result_p0, result_p1, result_p2)| {
-            super::leaf_op_io::sr_init_env(
+            crate::crt::host::leaf::op_io::sr_init_env(
                 i64::from(nextents),
                 result_p0,
                 result_p1,
@@ -72,12 +72,12 @@ pub(crate) fn sift_r3_host_sr_eff_io_concurrency() -> i32 {
 
 #[inline]
 pub(crate) fn sift_r3_host_sr_test_ahead_cold() -> bool {
-    super::leaf_q::sr_test_ahead_cold() != 0
+    crate::crt::host::leaf::q::sr_test_ahead_cold() != 0
 }
 
 #[inline]
 pub(crate) fn sift_r3_host_sr_prefetch_limit() -> usize {
-    super::leaf_q::sr_prefetch_lim() as usize
+    crate::crt::host::leaf::q::sr_prefetch_lim() as usize
 }
 
 #[inline]
@@ -97,7 +97,7 @@ pub(crate) fn sift_r3_host_sr_release_buf(buf: i32) {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_stream_end(sr: *mut CStreamReader) {
-    unsafe { super::leaf_q::sr_stream_end(sr.cast()) };
+    unsafe { crate::crt::host::leaf::q::sr_stream_end(sr.cast()) };
 }
 
 pub(crate) unsafe fn sift_r3_host_sr_stream_begin(
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::leaf_op_io::sr_stream_begin(
+        crate::crt::host::leaf::op_io::sr_stream_begin(
             sr.cast(),
             u64::from(first),
             u64::from(end),
@@ -126,7 +126,7 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_next(
 ) -> SiftStatus {
     match unsafe {
         super::outputs(|(result_i0, result_u0)| {
-            super::leaf_op_io::sr_stream_next(sr.cast(), result_i0, result_u0, err)
+            crate::crt::host::leaf::op_io::sr_stream_next(sr.cast(), result_i0, result_u0, err)
         })
     } {
         Ok((result_i0, result_u0)) => {
@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_r3_host_sr_read_range(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::leaf_op_io::sr_read_range(
+        crate::crt::host::leaf::op_io::sr_read_range(
             sr.cast_mut().cast(),
             u64::from(first),
             u64::from(end),
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_r3_host_sr_copy_stream(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::leaf_op_io::sr_copy_stream(
+        crate::crt::host::leaf::op_io::sr_copy_stream(
             sr.cast(),
             dst.cast(),
             u64::from(first),
@@ -196,7 +196,13 @@ pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_ptr, |result| {
-            super::leaf_op_io::sr_lock_check(sr.cast(), in_off as u64, len as u64, result, err)
+            crate::crt::host::leaf::op_io::sr_lock_check(
+                sr.cast(),
+                in_off as u64,
+                len as u64,
+                result,
+                err,
+            )
         })
     }
 }
@@ -210,7 +216,7 @@ pub(crate) unsafe fn sift_r3_host_sr_read_ranges(
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_reads, |result| {
-            super::leaf_op_io::sr_read_ranges(
+            crate::crt::host::leaf::op_io::sr_read_ranges(
                 sr.cast_mut().cast(),
                 r.cast_mut().cast(),
                 i64::from(n),
@@ -228,7 +234,7 @@ pub(crate) unsafe fn sift_r3_host_sr_multi_wave(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::leaf_op_io::sr_multi_wave(
+        crate::crt::host::leaf::op_io::sr_multi_wave(
             sr.cast_mut().cast(),
             blks.cast_mut().cast(),
             i64::from(n),

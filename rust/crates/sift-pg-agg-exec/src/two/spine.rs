@@ -5,15 +5,15 @@ use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_oid;
 use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg_host::TwoHostOp;
+use crate::shared::pg::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{PgList, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_alloc;
-use crate::shared::pg_host::CTgvIo;
+use crate::c::sift_host_alloc;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::{
     CTwoDim, CTwoPlan, TWO_DIM_INNER, TWO_DIM_SEMI, pg_bms_add_member, pg_bms_is_member,
     pg_bms_next_member, pg_lappend, pg_lappend_int, pg_lappend_oid, pg_node_op, pg_pull_vars,

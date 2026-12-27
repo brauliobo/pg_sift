@@ -9,5 +9,5 @@ pub mod misc;
 pub mod osa_order;
 pub mod qual_contains;
 pub mod qual_pipeline;
-pub mod shred_host_ops;
+pub mod shred;
 pub mod test_harnesses;

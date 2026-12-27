@@ -5,10 +5,10 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
 use sift_abi::HostMemCtx;
-use sift_agg_vexpr::exec_ops::effective_group_topk;
+use sift_agg_vexpr::exec::effective_group_topk;
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_hash_bytes_ext, sift_host_limit_get};
+use crate::c::{sift_host_hash_bytes_ext, sift_host_limit_get};
 use crate::hooks::sift_agg_spec_path_avgs;
 use crate::hooks::sift_agg_topk_run_end;
 use crate::hooks::sift_cache_cx_bytes;

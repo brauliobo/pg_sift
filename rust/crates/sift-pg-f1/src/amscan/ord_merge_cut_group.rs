@@ -12,7 +12,7 @@ use crate::amscan::{
     SIFT_GORD_CHECK, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdMergeC, SiftOrdPendC,
     cgord_str_order_try, gdead_stat_add, noskip_enabled,
 };
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 
 const GORD_PEND_MAX: i64 = 1 << 20;
 use crate::scan::gorder::{

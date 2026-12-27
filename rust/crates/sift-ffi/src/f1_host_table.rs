@@ -25,14 +25,14 @@ macro_rules! pg_services {
 }
 
 pg_services! {
-    crate::agg::plan::bridge::pg_common => [sift_agg_class],
+    crate::agg::plan::bridge::support => [sift_agg_class],
     sift_pg_col::am::orchestration => [sift_rs_col_is_scope_journal],
     crate::agg::plan::maint::entry => [
         promote_locked, sift_index_quarantined, sift_maint_inputs, sift_mops_of,
         sift_mops_rewrite_ex,
     ],
     crate::agg::plan::node::misc => [sift_agg_spec_cubeable],
-    crate::agg::plan::pb::exports::part3 => [sift_agg_json_float_int],
+    crate::agg::plan::pb::exports::join => [sift_agg_json_float_int],
     crate::agg::plan::qual::exports => [sift_agg_bq_text],
     crate::agg::plan::quarantine::orch => [sift_index_known_out],
     crate::agg::plan::scope::col_keys => [sift_keymap_type, sift_member_hash_bytes],
@@ -45,7 +45,7 @@ pg_services! {
     crate::agg::plan::unnest::pairs => [sift_un_month_column],
     crate::agg::plan::unnest::path_filter => [sift_agg_unnest_path_recheck_rows],
     crate::agg::plan::unnest::test_eval => [sift_agg_elem_leaf_pred, sift_agg_ext_required_elems],
-    crate::f2::manifest::fm_leaf => [sift_r3_cache_delete_context],
+    crate::f2::manifest::fm => [sift_r3_cache_delete_context],
     crate::f2::scope::unnest::run::host => [sift_agg_spec_vatt_col],
     sift_pg_runtime::crt::cachebudget_evict => [
         sift_cache_limit_bytes, sift_cache_register, sift_cache_scan_bytes, sift_cache_tick,
@@ -63,7 +63,7 @@ pg_services! {
     ],
     sift_pg_runtime::crt::host::io_stream => [sift_wt_abort],
     sift_pg_runtime::crt::host::runtime => [sift_horizon_removable],
-    sift_pg_runtime::crt::host::shm_budget_host => [sift_shm_register_before_exit],
+    sift_pg_runtime::crt::host::shm_budget => [sift_shm_register_before_exit],
     sift_pg_runtime::crt::memtrack => [
         sift_mem_budget_bytes, sift_mem_init_sub, sift_mem_maint_kb, sift_mem_pressure,
         sift_mem_trim_os, sift_mem_used,
@@ -78,7 +78,7 @@ pg_services! {
         sift_col_marks_note, sift_col_marks_take, sift_cwbuf_decoded_note, sift_reads_pending,
         sift_scans_paid,
     ],
-    sift_pg_runtime::crt::small_pg => [sift_wait_event],
+    sift_pg_runtime::crt::small => [sift_wait_event],
     sift_pg_runtime::crt::sortruns => [
         sift_rs_r3_srun_add, sift_rs_r3_srun_cur_chunk, sift_rs_r3_srun_cur_init,
         sift_rs_r3_srun_cur_peek, sift_rs_r3_srun_range, sift_srun_cur_seek, sift_srun_init,
@@ -95,7 +95,7 @@ pg_services! {
     sift_pg_runtime::csys::vis => [
         sift_rs_vis_begin, sift_rs_vis_blocks_allvisible, sift_rs_vis_range_allvisible,
     ],
-    sift_pg_runtime::maint::core_ops => [sift_maint_unlock],
+    sift_pg_runtime::maint::core => [sift_maint_unlock],
     sift_pg_runtime::maint::pace_crash => [sift_maint_standby_info],
     sift_pg_runtime::maint::pacer => [sift_pacer_note_lock_yield],
     sift_pg_runtime::maint::vacuum => [sift_vacuum_rewrite_cap],

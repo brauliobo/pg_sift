@@ -14,13 +14,21 @@ use sift_abi::pg::FLOAT8OID;
 use sift_abi::pg::TEXTOID;
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 
-use sift_agg_exec::unnest_emit::unnest_slot_holds;
-use sift_agg_exec::unnest_plan_exec::{
-    cells_f2_input_ok, cells_spec_header_ok, cells_vqual_array_oid_ok, exec_has_count_rows,
-    exec_path_avg_bounds_ok, exec_path_avg_needs_check, exec_rewrite_count_rows,
-    unnest_bin_type_ok, unnest_col_pred, unnest_fn_late, unnest_match_type, unnest_native_map_cost,
-    unnest_pairs_cost, unnest_reread_cost,
-};
+use sift_agg_exec::unnest::emit::unnest_slot_holds;
+use sift_agg_exec::unnest::plan_exec::cells_f2_input_ok;
+use sift_agg_exec::unnest::plan_exec::cells_spec_header_ok;
+use sift_agg_exec::unnest::plan_exec::cells_vqual_array_oid_ok;
+use sift_agg_exec::unnest::plan_exec::exec_has_count_rows;
+use sift_agg_exec::unnest::plan_exec::exec_path_avg_bounds_ok;
+use sift_agg_exec::unnest::plan_exec::exec_path_avg_needs_check;
+use sift_agg_exec::unnest::plan_exec::exec_rewrite_count_rows;
+use sift_agg_exec::unnest::plan_exec::unnest_bin_type_ok;
+use sift_agg_exec::unnest::plan_exec::unnest_col_pred;
+use sift_agg_exec::unnest::plan_exec::unnest_fn_late;
+use sift_agg_exec::unnest::plan_exec::unnest_match_type;
+use sift_agg_exec::unnest::plan_exec::unnest_native_map_cost;
+use sift_agg_exec::unnest::plan_exec::unnest_pairs_cost;
+use sift_agg_exec::unnest::plan_exec::unnest_reread_cost;
 
 use crate::abi::spec::{
     CSiftAggCall, CSiftAggExt, CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS,

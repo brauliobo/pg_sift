@@ -113,7 +113,7 @@ fn buffile_write_raw(
     data: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::c_host::buffile_write(out, data, len) }
+    unsafe { sift_pg_base::c::buffile_write(out, data, len) }
 }
 
 /// # Safety

@@ -2,9 +2,9 @@
 //! (`maint/{dvfold,net}.c`).
 
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_live_impl;
-use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_live_impl;
+use crate::seg::core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
@@ -22,7 +22,7 @@ use crate::table::col::gorder::StringInfoDataC;
 
 use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::consts::SIFT_MAX_EXTENTS;
-use crate::dml::scan_reader::SIFT_COL_UNIT_MAX_ROWS;
+use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
 
 use sift_abi::ffi::CSiftExtent;
 

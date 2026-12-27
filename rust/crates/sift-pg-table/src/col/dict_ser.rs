@@ -13,10 +13,12 @@ use sift_codec::{CcAlg, CcMode, CcPolicy, CcScan, encode_strs, scan_lz4};
 use crate::col::dict::{SiftCDictC, cdict_len};
 use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::si_append;
-use sift_pg_base::c_host::{
-    CAbiHost, sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes_ext,
-    sift_host_lz4_compress, sift_host_zstd_compress,
-};
+use sift_pg_base::c::CAbiHost;
+use sift_pg_base::c::sift_host_colz_available;
+use sift_pg_base::c::sift_host_colz_bound;
+use sift_pg_base::c::sift_host_hash_bytes_ext;
+use sift_pg_base::c::sift_host_lz4_compress;
+use sift_pg_base::c::sift_host_zstd_compress;
 
 pub const DICT_PLAIN: u32 = 0;
 pub const DICT_STRS: u32 = 1;

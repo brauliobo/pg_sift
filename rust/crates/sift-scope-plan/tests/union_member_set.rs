@@ -1,4 +1,6 @@
-use sift_scope_plan::union_probe_core::{Membership, member_lookup, probes_before_load};
+use sift_scope_plan::union_probe::Membership;
+use sift_scope_plan::union_probe::member_lookup;
+use sift_scope_plan::union_probe::probes_before_load;
 
 #[test]
 fn member_lookup_prefers_changed_members() {

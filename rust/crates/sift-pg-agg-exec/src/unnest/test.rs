@@ -8,11 +8,17 @@ use core::slice;
 use sift_abi::agg::SVEC_F64;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest_test::{
-    RowTestsScratch, advance_lookup_on_retry, apply_res_pred_to_keep, bitset_and_range,
-    bitset_fill_range, bitset_or_range, build_matched_mask, dim_pay_vec_type_code,
-    find_first_pass_or_late_err, init_chunk_mask, rebase_offsets,
-};
+use sift_agg_exec::unnest::test::RowTestsScratch;
+use sift_agg_exec::unnest::test::advance_lookup_on_retry;
+use sift_agg_exec::unnest::test::apply_res_pred_to_keep;
+use sift_agg_exec::unnest::test::bitset_and_range;
+use sift_agg_exec::unnest::test::bitset_fill_range;
+use sift_agg_exec::unnest::test::bitset_or_range;
+use sift_agg_exec::unnest::test::build_matched_mask;
+use sift_agg_exec::unnest::test::dim_pay_vec_type_code;
+use sift_agg_exec::unnest::test::find_first_pass_or_late_err;
+use sift_agg_exec::unnest::test::init_chunk_mask;
+use sift_agg_exec::unnest::test::rebase_offsets;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::spec::{CSiftAggExt, CSiftAggXCmp, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS};

@@ -9,7 +9,7 @@ use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -42,12 +42,12 @@ use crate::ile::util::sift_agg_index_addr_frac;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::cost::model::sift_card_mean;
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
-use crate::plan::pb::exports::part2::sift_agg_card_leaf;
-use crate::plan::pb::exports::part2::sift_agg_cte_root;
-use crate::plan::pb::exports::part2::sift_agg_lead_heap_att;
-use crate::plan::pb::exports::part2::sift_agg_reads_other_score;
-use crate::plan::pb::exports::part3::sift_agg_range_join_list_vals;
-use crate::plan::pb::exports::part3::sift_agg_scope_spec_unpack;
+use crate::plan::pb::exports::card::sift_agg_card_leaf;
+use crate::plan::pb::exports::card::sift_agg_cte_root;
+use crate::plan::pb::exports::card::sift_agg_lead_heap_att;
+use crate::plan::pb::exports::card::sift_agg_reads_other_score;
+use crate::plan::pb::exports::join::sift_agg_range_join_list_vals;
+use crate::plan::pb::exports::join::sift_agg_scope_spec_unpack;
 use crate::plan::pb::exports::sift_agg_const_array_len;
 use crate::plan::qual::exports::sift_agg_bq_pg_clauses;
 use crate::plan::qual::exports::sift_agg_json_member;
@@ -94,11 +94,11 @@ pub fn card_col_stats(
 }
 
 pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
-    let tc = pg_leaf::type_cache(u64::from(ty), 0x200)?;
+    let tc = pg::type_cache(u64::from(ty), 0x200)?;
     if tc.btree_family == 0 {
         return Ok(0);
     }
-    let om = pg_leaf::family_member(tc.btree_family, tc.input_type, tc.input_type, strat)?;
+    let om = pg::family_member(tc.btree_family, tc.input_type, tc.input_type, strat)?;
     Ok(om)
 }
 
@@ -173,9 +173,9 @@ pub fn strip_operands(
     left: *mut c_void,
     right: *mut c_void,
 ) -> Result<StripOperandsResult, SiftError> {
-    let p0 = pg_leaf::ast_strip_relabel(left);
+    let p0 = pg::ast_strip_relabel(left);
     let p1 = if !right.is_null() {
-        pg_leaf::ast_strip_relabel(right)
+        pg::ast_strip_relabel(right)
     } else {
         ptr::null_mut()
     };
@@ -215,7 +215,7 @@ pub fn derived_sources(scan: *mut c_void) -> Result<DerivedSourcesResult, SiftEr
             if !sc.is_null() {
                 let soid = fd_get(sc, FD_SCOPESPEC_SUMMARY_OID);
                 if soid != 0 {
-                    so = pg_leaf::append_oid(so, soid)?;
+                    so = pg::append_oid(so, soid)?;
                 }
             }
         }
@@ -252,7 +252,7 @@ pub fn c_collation(collation: u64) -> Result<u64, SiftError> {
 }
 
 pub fn format_one_index(index_id: u64) -> Result<u64, SiftError> {
-    let ap = pg_leaf::index_relation(index_id, 0)?;
+    let ap = pg::index_relation(index_id, 0)?;
     invoke::call!(sift_tbl_is_f1_oid, bool_u32, ap)
 }
 
@@ -267,9 +267,9 @@ pub fn scannable(relid: u64) -> Result<u64, SiftError> {
 }
 
 pub fn index_owned(index: *mut c_void) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::rewrites::plan_core::index_owned_impl(p2u(index))?,
-    ))
+    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(
+        p2u(index),
+    )?))
 }
 
 pub fn unforced_cost(cost: f64) -> Result<f64, SiftError> {
@@ -460,7 +460,7 @@ pub fn set_call_kind(
     let sep = if fd_get(separator, FD_CONST_CONSTISNULL) != 0 {
         0
     } else {
-        let ap = pg_leaf::packed_bytes(fd_get(separator, FD_CONST_CONSTVALUE))?;
+        let ap = pg::packed_bytes(fd_get(separator, FD_CONST_CONSTVALUE))?;
         p2u(ap.packed)
     };
     fd_set(call, FD_SIFTAGGCALL_SEP, sep);
@@ -499,7 +499,7 @@ pub fn refused_at(plan: *mut c_void, expr: *mut c_void, reason: u64) -> Result<u
 }
 
 pub fn inheritors(relid: u64) -> Result<*mut c_void, SiftError> {
-    let ap = pg_leaf::inheritors(relid, 1)?;
+    let ap = pg::inheritors(relid, 1)?;
     Ok(ap)
 }
 
@@ -507,7 +507,7 @@ pub fn flatten_join_vars(
     node: *mut c_void,
     relations: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let host = crate::plan::bridge::pt_bridge::PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
+    let host = crate::plan::bridge::pt::PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     Ok(u2p(sift_cost::plan_tail::shared_reduce::flatten_join_vars(
         &host,
         p2u(node),
@@ -584,7 +584,7 @@ pub fn hashed_column(
                 cv = FD_CONST_CONSTVALUE
             );
             if (fl & 512) != 0 && cnl == 0 && (cty == 25 || cty == 1043) {
-                let dt = pg_leaf::packed_bytes(cv)?;
+                let dt = pg::packed_bytes(cv)?;
                 let h = invoke::call!(sift_mstats_hash_bytes, u64_ptr_u32, p2u(dt.data), dt.len)?;
                 return Ok(HashedColumnResult {
                     matched: 1,
@@ -618,9 +618,9 @@ pub fn json_column(
 ) -> Result<JsonColumnResult, SiftError> {
     let e = expr;
     let ix = index;
-    let is_not = pg_leaf::ast_is_not(e) != 0;
+    let is_not = pg::ast_is_not(e) != 0;
     let not_arg = if is_not {
-        pg_leaf::ast_not_arg(e)
+        pg::ast_not_arg(e)
     } else {
         ptr::null_mut()
     };
@@ -631,15 +631,15 @@ pub fn json_column(
     if itag == 9 {
         let [args, opno] = fd_batch(inn, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
         if list_length(u2p(args).cast()) == 2 {
-            let oa = pg_leaf::operator_info(opno)?;
+            let oa = pg::operator_info(opno)?;
             let a2 = u2p(list_ptr(u2p(args).cast(), 1));
             // F_JSONB_EXISTS == 4047
             if oa.function == 4047
                 && node_tags(a2, false).1 == 7
                 && read::const_isnull(a2 as u64) == 0
             {
-                dc = pg_leaf::ast_strip_relabel(u2p(list_ptr(u2p(args).cast(), 0)));
-                let ta = pg_leaf::text_cstring(read::const_value(a2 as u64))?;
+                dc = pg::ast_strip_relabel(u2p(list_ptr(u2p(args).cast(), 0)));
+                let ta = pg::text_cstring(read::const_value(a2 as u64))?;
                 ky = ta;
             }
         }
@@ -661,7 +661,7 @@ pub fn json_column(
                 p2u(&raw mut k)
             )? != 0
             {
-                dc = pg_leaf::ast_strip_relabel(v.cast_mut());
+                dc = pg::ast_strip_relabel(v.cast_mut());
                 ky = k.cast_mut().cast();
             }
         }
@@ -690,8 +690,8 @@ pub fn json_column(
                 )?);
                 let features = inspect::features(ops);
                 if (features.json & (1 << 14)) != 0 {
-                    let ks = pg_leaf::make_string(ky, 1)?;
-                    let kl = pg_leaf::list1(ks)?;
+                    let ks = pg::make_string(ky, 1)?;
+                    let kl = pg::list1(ks)?;
                     let ins = [ioid, 0, (cl + 1) as u64, p2u(kl)];
                     let mut ka = SiftApArgs::default();
                     ka.u[0] = 7;

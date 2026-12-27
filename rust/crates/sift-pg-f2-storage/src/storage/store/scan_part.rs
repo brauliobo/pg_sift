@@ -16,11 +16,6 @@ use crate::f2::storage::part::vis::{
 };
 use crate::host::sift_f2_tid_range_excludes;
 
-use super::pg_ops::{
-    pg_col_delta_granule, pg_exc_blocks_pred, pg_invoke_sink, pg_pin_dv_granule,
-    pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_release, pg_pin_tidx,
-    pg_pin_zones, pg_pin_zones_for_phys, pg_snap_is_mvcc,
-};
 use super::scan_filter::{store_filter_part_init, store_granule_prune_impl};
 use super::scan_rows::{granule_batch, part_order_granules};
 use super::scan_views::{store_part_dicts_answer, store_scan_init_phys};
@@ -31,6 +26,18 @@ use super::types::{
     StoreMcxtGuard, cd_att_bit, pg_alloc, pg_alloc0, pg_check_interrupts, pg_free, pin_gdir,
     run_store, scan_mask_empty,
 };
+use crate::storage::store::pg::pg_col_delta_granule;
+use crate::storage::store::pg::pg_exc_blocks_pred;
+use crate::storage::store::pg::pg_invoke_sink;
+use crate::storage::store::pg::pg_pin_dv_granule;
+use crate::storage::store::pg::pg_pin_ensure_read_page;
+use crate::storage::store::pg::pg_pin_exc;
+use crate::storage::store::pg::pg_pin_open_and_attach;
+use crate::storage::store::pg::pg_pin_release;
+use crate::storage::store::pg::pg_pin_tidx;
+use crate::storage::store::pg::pg_pin_zones;
+use crate::storage::store::pg::pg_pin_zones_for_phys;
+use crate::storage::store::pg::pg_snap_is_mvcc;
 
 use super::op_dispatch::{cmap_direct_col as sift_cmap_direct_col, pdel_has as sift_pdel_idx_has};
 
@@ -433,8 +440,10 @@ fn part_next_granule_id(p: &mut CSiftStorePart) -> Result<Option<u32>, SiftError
         while r.span < r.nspans {
             let hi = (*r.spans.items.add(r.span as usize))[1];
             if r.has_cands {
-                let cn_next =
-                    super::filter_pg::next_candidate((&raw mut r.cands).cast(), u64::from(r.g))?;
+                let cn_next = crate::storage::store::filter::next_candidate(
+                    (&raw mut r.cands).cast(),
+                    u64::from(r.g),
+                )?;
                 let cand_g = cn_next as u32;
                 if cand_g < hi {
                     r.g = cand_g + 1;

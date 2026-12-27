@@ -24,10 +24,15 @@ use super::{
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_host_pg_mcxt_create_small,
-    sift_host_pg_mcxt_delete, sift_pg_card_op, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
-};
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
+use crate::scan::fill::pg_scan::ScanRelation;
+use crate::scan::fill::pg_scan::mcxt_cur;
+use crate::scan::fill::pg_scan::mcxt_switch;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_create_small;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
+use crate::scan::fill::pg_scan::sift_pg_card_op;
+use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
+use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
 use crate::stats::card_shm::{
     CCardShmKey, CSiftPlanCardPart, CSiftSampleGranule, card_shm_load_impl, card_shm_make_key_impl,
     card_shm_store_impl,

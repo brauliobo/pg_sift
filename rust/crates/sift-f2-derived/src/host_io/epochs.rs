@@ -17,7 +17,7 @@ use crate::ledger_ops::{
     plan_epoch_tree_layout,
 };
 use crate::record::INVALID_BLOCK_NUMBER;
-use crate::v4_leaf::Lz4Codec;
+use crate::v4::Lz4Codec;
 
 use super::{DerivedPageHost, corrupt_blk, flush_batch, open_derived_page, seal_derived_page};
 

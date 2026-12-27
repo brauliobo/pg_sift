@@ -14,7 +14,7 @@ pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
 pub use crate::pg::externs::UnlockReleaseBuffer;
 pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
 pub(crate) use crate::pg::mcxt::mcxt_switch as MemoryContextSwitchTo;
-pub(crate) use crate::store::store_abi::sift_dir_version;
+pub(crate) use crate::store::abi::sift_dir_version;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
 
 unsafe extern "C" {

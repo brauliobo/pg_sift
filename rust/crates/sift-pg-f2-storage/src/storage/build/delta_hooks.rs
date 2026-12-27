@@ -64,7 +64,7 @@ unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
     static sift_format_24_compat: c_int;
 }
-use crate::f2::storage::compact::exec_core::f2cv_op::sift_transform_has_preagg;
+use crate::f2::storage::compact::runner::f2cv_op::sift_transform_has_preagg;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_compact_join_outputs_try(
@@ -108,7 +108,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                             joined_cur: &mut CSiftPartDesc,
                             done_cur: &mut bool|
              -> SiftStatus {
-                crate::f2::storage::compact::exec_core::sift_rs_compact_join_parts(
+                crate::f2::storage::compact::runner::sift_rs_compact_join_parts(
                     rel,
                     part_id,
                     at.as_ptr(),
@@ -319,7 +319,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let tier = d.flags & tier_mask;
             let mut ep = 0i64;
             if (i > 0
-                && !crate::f2::storage::compact::exec_core::sift_compact_part_follows(
+                && !crate::f2::storage::compact::runner::sift_compact_part_follows(
                     at[i - 1].cast(),
                     at[i].cast(),
                 ))
@@ -362,7 +362,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         let at_void: Vec<*const c_void> = at.iter().map(|p| p.cast()).collect();
         let mut joinable = false;
         let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::compact::exec_core::sift_rs_compact_parts_joinable(
+            crate::f2::storage::compact::runner::sift_rs_compact_parts_joinable(
                 rel,
                 src.as_ptr().cast(),
                 at_void.as_ptr(),

@@ -1,9 +1,10 @@
 //! UNIQUE sift index probing, locking, twin discovery, and build-time duplicate
 //! detection.
 
-use crate::index_access::build_progress::{
-    unique_end_rs, unique_lock_tid_rs, unique_raise_dup_rs, unique_wait_rs,
-};
+use crate::index_access::build::progress::unique_end_rs;
+use crate::index_access::build::progress::unique_lock_tid_rs;
+use crate::index_access::build::progress::unique_raise_dup_rs;
+use crate::index_access::build::progress::unique_wait_rs;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use std::collections::HashSet;
@@ -14,24 +15,45 @@ use sift_host::SiftError;
 
 use crate::SiftSegEntry;
 use crate::analyze::sift_term_hash;
+use crate::entry::doc_api::sift_bm25_unique_term;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
 use crate::index_access::doc::keys_unique_impl;
-use crate::index_access::host_system::{
-    Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, bm25a_am_scan_get_key,
-    bm25a_analyzer_cfg_from_index_try, bm25a_doc_keys_init_try, bm25a_index_info,
-    bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
-    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_phase_visit,
-    bm25a_unique_dir_entry, bm25a_unique_dir_read_try, bm25a_unique_fetch_begin_try,
-    bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try, bm25a_unique_probe_row_try,
-    bm25a_unique_prober_open_try, bm25a_unique_seg_close, bm25a_unique_seg_open_try,
-    bm25a_unique_tsort_begin_try, bm25a_unique_tsort_end, bm25a_unique_tsort_next_try,
-    bm25a_unique_tsort_perform_try, bm25a_unique_tsort_put_try, bm25a_work_mem_kb,
-};
+use crate::index_access::host::system::Bm25aDirMeta;
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::index_access::host::system::Bm25aProbeRowOut;
+use crate::index_access::host::system::Bm25aScanKey;
+use crate::index_access::host::system::bm25a_am_scan_get_key;
+use crate::index_access::host::system::bm25a_analyzer_cfg_from_index_try;
+use crate::index_access::host::system::bm25a_doc_keys_init_try;
+use crate::index_access::host::system::bm25a_index_info;
+use crate::index_access::host::system::bm25a_mcxt_current;
+use crate::index_access::host::system::bm25a_mcxt_delete;
+use crate::index_access::host::system::bm25a_mcxt_mem_allocated;
+use crate::index_access::host::system::bm25a_mcxt_reset;
+use crate::index_access::host::system::bm25a_mcxt_set_parent;
+use crate::index_access::host::system::bm25a_mem_sample;
+use crate::index_access::host::system::bm25a_palloc_try;
+use crate::index_access::host::system::bm25a_pfree;
+use crate::index_access::host::system::bm25a_phase_visit;
+use crate::index_access::host::system::bm25a_unique_dir_entry;
+use crate::index_access::host::system::bm25a_unique_dir_read_try;
+use crate::index_access::host::system::bm25a_unique_fetch_begin_try;
+use crate::index_access::host::system::bm25a_unique_fetch_end;
+use crate::index_access::host::system::bm25a_unique_fetch_row_values_try;
+use crate::index_access::host::system::bm25a_unique_probe_row_try;
+use crate::index_access::host::system::bm25a_unique_prober_open_try;
+use crate::index_access::host::system::bm25a_unique_seg_close;
+use crate::index_access::host::system::bm25a_unique_seg_open_try;
+use crate::index_access::host::system::bm25a_unique_tsort_begin_try;
+use crate::index_access::host::system::bm25a_unique_tsort_end;
+use crate::index_access::host::system::bm25a_unique_tsort_next_try;
+use crate::index_access::host::system::bm25a_unique_tsort_perform_try;
+use crate::index_access::host::system::bm25a_unique_tsort_put_try;
+use crate::index_access::host::system::bm25a_work_mem_kb;
 use crate::index_access::{
     check_interrupts, guarded_call, pack_tid, pg_call, register_box_drop, unpack_tid, with_mcxt,
 };
-use crate::pg_doc_api::sift_bm25_unique_term;
 use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
 use crate::seg_abi::CSiftSegment;
 
@@ -108,7 +130,7 @@ fn scan_seg_candidates(
             }
         }
         unsafe {
-            crate::bm25_host::sift_sr_unlock((&raw mut (*seg.cast::<CSiftSegment>()).sr).cast());
+            crate::bm25::sift_sr_unlock((&raw mut (*seg.cast::<CSiftSegment>()).sr).cast());
         }
         check_interrupts()?;
         sb = gid + 1;

@@ -5,7 +5,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -130,7 +130,7 @@ pub fn note_normal_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<(), SiftEr
     let cx = mc;
     let need_reg = NORMAL_RELS.with(|r| r.borrow().cx != cx);
     if need_reg {
-        pg_leaf::on_reset(cx, backend::pb_cb(5), cx)?;
+        pg::on_reset(cx, backend::pb_cb(5), cx)?;
         NORMAL_RELS.with(|r| {
             let mut st = r.borrow_mut();
             st.rels.clear();
@@ -185,7 +185,7 @@ pub fn arm_plan_note_rs(
 
         let mut note = String::new();
         if has_scan {
-            let rname_p = pg_leaf::relation_name(idx_oid)?.cast::<core::ffi::c_char>();
+            let rname_p = pg::relation_name(idx_oid)?.cast::<core::ffi::c_char>();
             let rname = super::cstr_opt(rname_p).unwrap_or("");
             let gran = (rows_in_units / granule_rows.max(1.0)).ceil();
             note.push_str(&format!(
@@ -330,7 +330,7 @@ pub fn tid_qual_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError>
 
 fn float_special_factor(n: *const c_void) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_CONST {
-        return Ok(!(pg_leaf::ast_has_vars(n.cast_mut())? != 0)); // !contain_var_clause
+        return Ok(!(pg::ast_has_vars(n.cast_mut())? != 0)); // !contain_var_clause
     }
     let ci = query::const_info(n.cast_mut());
     if ci.is_null != 0 {
@@ -352,7 +352,7 @@ pub fn float_factor_sum_rs(a: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let oi = query::tail::op_func_info(op);
-    let func = pg_leaf::operator_info(oi.op_or_result_type)?.function; // get_opcode
+    let func = pg::operator_info(oi.op_or_result_type)?.function; // get_opcode
     if !matches!(
         func,
         F_FLOAT4MUL | F_FLOAT8MUL | F_FLOAT48MUL | F_FLOAT84MUL
@@ -384,7 +384,7 @@ fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
     };
     let ti = query::tail::tle_info(list_nth(args, 0));
     let si = query::tail::sgc_info(list_nth(aggdistinct, 0));
-    let et = pg_leaf::expression_info(ti.expr)?.ty;
+    let et = pg::expression_info(ti.expr)?.ty;
     if aggtype != typid
         || list_nth_oid(aggargtypes.cast(), 0) != typid
         || (et as u32) != typid
@@ -394,10 +394,10 @@ fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
     {
         return Ok(None);
     }
-    if pg_leaf::operator_info(si.eq_op)?.function != eq {
+    if pg::operator_info(si.eq_op)?.function != eq {
         return Ok(None);
     }
-    if si.sort_op != 0 && pg_leaf::operator_info(si.sort_op)?.function != lt {
+    if si.sort_op != 0 && pg::operator_info(si.sort_op)?.function != lt {
         return Ok(None);
     }
     Ok(Some(k))
@@ -416,10 +416,10 @@ pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftErr
         let aggfilter = ai.filter;
         let aggargtypes = ai.arg_types;
 
-        let name_p = pg_leaf::function_info(aggfnoid)?
+        let name_p = pg::function_info(aggfnoid)?
             .name
             .cast::<core::ffi::c_char>(); // get_func_name
-        let ns = pg_leaf::function_info(aggfnoid)?.namespace as u32; // get_func_namespace
+        let ns = pg::function_info(aggfnoid)?.namespace as u32; // get_func_namespace
         let ad = backend::sift_range::aggregate_direction(a.cast_mut())?;
         let argdir = ad as i32;
         if argdir >= 0 {

@@ -2,44 +2,50 @@
 //! Direct Rust host hooks for `tbc_rest_ffi::maint_*`, 4-heap index, 4-tier picker,
 //! admission, worker lifecycle, dead-PID reaper, heat decay, tail cursors, and clean stamps.
 
-use super::maintenance_pg::{self, Request};
+use crate::maint::pg;
+use crate::maint::pg::Request;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
-use crate::runtime::maint_pick::sift_rs_maint_pick;
-use crate::runtime::maint_pick_aux::{
+use crate::runtime::maint::pick::sift_rs_maint_pick;
+use crate::runtime::maint::pick_admit::{
     sift_rs_maint_admission, sift_rs_maint_admission_blocker, sift_rs_maint_due_soon_idx,
     sift_rs_maint_has_due_p0, sift_rs_maint_needs_worker, sift_rs_maint_pick_derived_incr,
 };
-use crate::runtime::maint_reap::{
+use crate::runtime::maint::reap::{
     CReapClaimOut, CReapOwners, sift_rs_maint_collect_owner_pids, sift_rs_maint_heat,
     sift_rs_maint_heat_decay_due, sift_rs_maint_heat_note, sift_rs_maint_kind_backoff_us,
     sift_rs_maint_reap_dead, sift_rs_maint_worker_clear_starting, sift_rs_maint_worker_free,
     sift_rs_maint_worker_has_earlier, sift_rs_maint_worker_retire_excess,
     sift_rs_maint_worker_retire_throttled, sift_rs_maint_worker_started,
 };
-use crate::runtime::maint_sched::{
+use crate::runtime::maint::sched::{
     CMaintCleanStamp, CMaintShmemView, CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
     sift_rs_maint_clean_get, sift_rs_maint_clean_set, sift_rs_maint_evict_victim,
     sift_rs_maint_idx_init, sift_rs_maint_idx_insert, sift_rs_maint_idx_remove,
     sift_rs_maint_tail_get, sift_rs_maint_tail_set,
 };
-use crate::shm::maint_claim::{
-    sift_maint_complete, sift_maint_db_purge, sift_rs_maint_claim_next,
-    sift_rs_maint_other_db_waits,
-};
-use crate::shm::maint_db::{
-    sift_maint_db_connect_failed, sift_maint_db_dir_acquire, sift_maint_db_dir_release,
-    sift_maint_rel_hold_wakes,
-};
-use crate::shm::maint_kick::sift_maint_dispatch;
-use crate::shm::maint_sched::{sift_maint_requeue, sift_maint_unclaim};
-use crate::shm::maint_snapshot::sift_maint_tally_end;
-use crate::shm::maint_types::{
-    CMaintAdmission, CMaintClaim, CMaintDeferDbs, CMaintFullView, CMaintHost, CMaintTicket,
-    SIFT_MAINT_COALESCED_SHARDS, SIFT_TIER_P0,
-};
+use crate::shm::maint::claim::sift_maint_complete;
+use crate::shm::maint::claim::sift_maint_db_purge;
+use crate::shm::maint::claim::sift_rs_maint_claim_next;
+use crate::shm::maint::claim::sift_rs_maint_other_db_waits;
+use crate::shm::maint::db::sift_maint_db_connect_failed;
+use crate::shm::maint::db::sift_maint_db_dir_acquire;
+use crate::shm::maint::db::sift_maint_db_dir_release;
+use crate::shm::maint::db::sift_maint_rel_hold_wakes;
+use crate::shm::maint::kick::sift_maint_dispatch;
+use crate::shm::maint::sched::sift_maint_requeue;
+use crate::shm::maint::sched::sift_maint_unclaim;
+use crate::shm::maint::snapshot::sift_maint_tally_end;
+use crate::shm::maint::types::CMaintAdmission;
+use crate::shm::maint::types::CMaintClaim;
+use crate::shm::maint::types::CMaintDeferDbs;
+use crate::shm::maint::types::CMaintFullView;
+use crate::shm::maint::types::CMaintHost;
+use crate::shm::maint::types::CMaintTicket;
+use crate::shm::maint::types::SIFT_MAINT_COALESCED_SHARDS;
+use crate::shm::maint::types::SIFT_TIER_P0;
 
 use super::runtime::sift_maint_table;
 use super::{
@@ -276,7 +282,7 @@ pub unsafe extern "C" fn sift_maint_run(
                 && !*yielded
                 && sift_rs_maint_claim_next(m, host, db, true, true, &mut c)
             {
-                let mut sa = maintenance_pg::SiftMaintStepFn {
+                let mut sa = pg::SiftMaintStepFn {
                     arg0: (step.cast_mut()),
                     arg1: (&raw mut c).cast(),
                     arg2: (arg),
@@ -285,7 +291,7 @@ pub unsafe extern "C" fn sift_maint_run(
                 sa.execute()?;
                 let _ = sift_maint_complete(m, host, &c, sa.value1 as u32);
                 if let Some(pace_fn) = h.pace {
-                    let mut pa = maintenance_pg::SiftPacerTier {
+                    let mut pa = pg::SiftPacerTier {
                         arg0: ((pace_fn as usize) as *mut c_void),
                         number1: i64::from(c.tier),
                     };
@@ -477,7 +483,7 @@ pub unsafe extern "C" fn sift_maint_worker_started(
             p[3].cast(),
             (*p[1].cast::<AtomicU32>()).load(Ordering::Relaxed) != 0,
             (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32,
-            crate::runtime::maint_reap::CWorkerTicket {
+            crate::runtime::maint::reap::CWorkerTicket {
                 worker: t.worker,
                 generation: t.generation,
                 pool: t.pool,
@@ -747,7 +753,7 @@ pub unsafe extern "C" fn sift_maint_reap(
             let nreaped = sift_rs_maint_reap_dead(
                 p[14].cast(),
                 p[3].cast(),
-                &mut (*p[13].cast::<crate::shm::maint_types::CMaintStats>()).lease_lapsed,
+                &mut (*p[13].cast::<crate::shm::maint::types::CMaintStats>()).lease_lapsed,
                 p[46].cast(),
                 p[47].cast(),
                 p[16].cast(),

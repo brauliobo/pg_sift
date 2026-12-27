@@ -4,7 +4,7 @@
 
 use crate::plan::host::inlines::{host_op, read_fields};
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 use sift_host::SiftError;
 
@@ -62,35 +62,35 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 let settings = crate::plan::host::snapshot::planner_settings();
                 out[0] = p2u(settings.current_context);
             }
-            1 => out[0] = p2u(pg_leaf::switch(u2p(a))),
-            2 => out[0] = p2u(pg_leaf::create_context(u2p(a), u2p(g(0)))?),
+            1 => out[0] = p2u(pg::switch(u2p(a))),
+            2 => out[0] = p2u(pg::create_context(u2p(a), u2p(g(0)))?),
             3 => {
-                pg_leaf::delete_context(u2p(a))?;
+                pg::delete_context(u2p(a))?;
             }
-            4 => out[0] = p2u(pg_leaf::context_alloc(u2p(a), g(0))?),
-            5 => out[0] = p2u(pg_leaf::context_zero(u2p(a), g(0))?),
+            4 => out[0] = p2u(pg::context_alloc(u2p(a), g(0))?),
+            5 => out[0] = p2u(pg::context_zero(u2p(a), g(0))?),
             6 => {
-                let ap = pg_leaf::route_callback()?;
+                let ap = pg::route_callback()?;
                 let cb = ap;
-                pg_leaf::on_reset(u2p(a), cb, u2p(a))?;
+                pg::on_reset(u2p(a), cb, u2p(a))?;
             }
-            7 => out[0] = p2u(pg_leaf::huge_zero(u2p(a), g(0))?),
-            _ => out[0] = p2u(pg_leaf::own(u2p(a), u2p(g(0)), u2p(g(1)))?),
+            7 => out[0] = p2u(pg::huge_zero(u2p(a), g(0))?),
+            _ => out[0] = p2u(pg::own(u2p(a), u2p(g(0)), u2p(g(1)))?),
         },
         16 => match g(7) {
-            0 => out[0] = p2u(pg_leaf::init_node(u2p(a), u2p(b), g(0) as i64)?),
-            1 => pg_leaf::end_node(u2p(a))?,
-            2 => pg_leaf::rescan(u2p(a))?,
-            3 => out[0] = p2u(pg_leaf::proc_node(u2p(a))?.slot),
-            4 => out[0] = p2u(pg_leaf::init_expr(u2p(a), u2p(b))?),
-            5 => out[0] = p2u(pg_leaf::init_qual(u2p(a), u2p(b))?),
+            0 => out[0] = p2u(pg::init_node(u2p(a), u2p(b), g(0) as i64)?),
+            1 => pg::end_node(u2p(a))?,
+            2 => pg::rescan(u2p(a))?,
+            3 => out[0] = p2u(pg::proc_node(u2p(a))?.slot),
+            4 => out[0] = p2u(pg::init_expr(u2p(a), u2p(b))?),
+            5 => out[0] = p2u(pg::init_qual(u2p(a), u2p(b))?),
             6 => {
-                let v = pg_leaf::eval_switch(u2p(a), u2p(b))?;
+                let v = pg::eval_switch(u2p(a), u2p(b))?;
                 out = [v.value, v.is_null, v.ty, 0];
             }
-            7 => out[0] = pg_leaf::exec_qual(u2p(a), u2p(b), u2p(g(0)))?,
-            8 => pg_leaf::runtime_keys(u2p(a), u2p(b), g(0) as i64)?,
-            9 => pg_leaf::custom_rescan(u2p(a))?,
+            7 => out[0] = pg::exec_qual(u2p(a), u2p(b), u2p(g(0)))?,
+            8 => pg::runtime_keys(u2p(a), u2p(b), g(0) as i64)?,
+            9 => pg::custom_rescan(u2p(a))?,
             _ => {}
         },
         17 => match b {
@@ -126,22 +126,22 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 if a == 0 {
                     out[0] = 1;
                 } else {
-                    let ap = pg_leaf::slot_info(u2p(a), 0)?;
+                    let ap = pg::slot_info(u2p(a), 0)?;
                     out = [ap.is_null, ap.natts, p2u(ap.values), p2u(ap.nulls)];
                 }
             }
             4 => {
                 if a != 0 {
-                    let ap = pg_leaf::slot_info(u2p(a), 0)?;
+                    let ap = pg::slot_info(u2p(a), 0)?;
                     out[0] = p2u(ap.desc);
                 }
                 if g(0) != 0 {
-                    let ap = pg_leaf::result_count(u2p(g(0)))?;
+                    let ap = pg::result_count(u2p(g(0)))?;
                     out[1] = ap;
                 }
             }
             5 | 6 => {
-                let ap = pg_leaf::scope_shell(u2p(a), u2p(g(1)), i64::from(g(0) != 0))?;
+                let ap = pg::scope_shell(u2p(a), u2p(g(1)), i64::from(g(0) != 0))?;
                 out[0] = p2u(ap);
             }
             7 => {
@@ -164,13 +164,13 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
         },
         18 => match b {
             0 => {
-                pg_leaf::clear_tuple(u2p(a))?;
+                pg::clear_tuple(u2p(a))?;
             }
-            1 => out[0] = pg_leaf::store_virtual(u2p(a))? as u64,
-            2 => out[0] = pg_leaf::copy_slot(u2p(a), u2p(g(0)))? as u64,
-            3 => out[0] = pg_leaf::project(u2p(a))? as u64,
+            1 => out[0] = pg::store_virtual(u2p(a))? as u64,
+            2 => out[0] = pg::copy_slot(u2p(a), u2p(g(0)))? as u64,
+            3 => out[0] = pg::project(u2p(a))? as u64,
             4 => {
-                pg_leaf::slot_info(u2p(a), 1)?;
+                pg::slot_info(u2p(a), 1)?;
             }
             5 => fd_set_batch(
                 u2p(a),
@@ -180,16 +180,16 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                 ],
             ),
             6 => {
-                let ap = pg_leaf::slot_attr(u2p(a), g(0) as i64)?;
+                let ap = pg::slot_attr(u2p(a), g(0) as i64)?;
                 out[0] = ap.value;
                 out[1] = ap.is_null;
             }
             10 => out[0] = fd_get(u2p(a), FD_EXPLAINSTATE_ANALYZE),
             11 => {
-                pg_leaf::explain_text(u2p(a), u2p(g(0)), u2p(g(1)))?;
+                pg::explain_text(u2p(a), u2p(g(0)), u2p(g(1)))?;
             }
             12 => {
-                pg_leaf::explain_integer(u2p(a), u2p(g(0)), g(1) as i64)?;
+                pg::explain_integer(u2p(a), u2p(g(0)), g(1) as i64)?;
             }
             13 => {
                 crate::plan::host::inlines::pgstat_count_index_scan(u2p(a))?;

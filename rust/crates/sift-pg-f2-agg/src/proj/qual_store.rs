@@ -19,8 +19,9 @@ use crate::leaf::pg_req::{
     sift_f2as_numeric_leaf, sift_f2as_parse_scope, sift_f2as_policy, sift_f2as_raise_error,
     sift_f2as_schema_create, sift_f2as_skip_decl, sift_f2as_type_oid, wr_off,
 };
-pub use crate::proj::qual_ops::*;
-use crate::source::store_schema_ops::{sift_f2_attr_lossless_str, sift_f2_store_attr_leaves};
+pub use crate::proj::qual::*;
+use crate::source::store_schema::sift_f2_attr_lossless_str;
+use crate::source::store_schema::sift_f2_store_attr_leaves;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;

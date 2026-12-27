@@ -18,7 +18,7 @@ use sift_gpu::{
     sift_gpu_chunk_key as gpu_chunk_key_rs,
 };
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::f2::prefetch::CGranuleDesc;
 use crate::host::agg::sift_gpu_blob_unwrap;
 use crate::host::types::CPartDesc;

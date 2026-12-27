@@ -12,12 +12,14 @@ use sift_f2_scope_store::ctree_flip_exec::{
     handoff_gen_stays, mpost_extract_v3_partmap, parse_ctree_directory, validate_ctree_hdr_prefix,
 };
 
-use super::chunk_tree_types::{CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange};
 use super::host_palloc;
 use super::impact_members::CScopeKeyRangeChunk;
-use super::lineage_remap::CSiftScopeGenSwap;
 use super::state::{CSiftScopePartMapEntry, alloc_copy_host};
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::chunk::tree_types::CScopeChunkTreeHdr;
+use crate::scope::store::chunk::tree_types::CScopePackedRange;
+use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 
 /// Exact C ABI mirror of `F2bFlipSpan` (24 bytes) in `f2b_pg_hooks12_ext.c`.
 #[repr(C)]

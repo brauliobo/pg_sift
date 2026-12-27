@@ -17,7 +17,8 @@ use sift_col_am::dictcache::DictKey;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 
-use crate::types_host::{RETIRE_RING_CUR, SiftCLensC};
+use crate::types::RETIRE_RING_CUR;
+use crate::types::SiftCLensC;
 use sift_abi::col::{
     SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE, SIFT_COLT_ENUM, SIFT_COLT_FLOAT4,
     SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_INTERVAL,

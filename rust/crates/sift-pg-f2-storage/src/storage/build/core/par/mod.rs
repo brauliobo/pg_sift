@@ -206,7 +206,7 @@ pub unsafe fn sift_r3_par_worker_end(w: *mut CParWorker) {
     unsafe { sift_par_worker_end(w.cast()) };
 }
 
-pub use crate::f2::storage::build::core::pg_par_val::{
+pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_par_add_worker_batches, sift_r3_par_barrier_arrive_try, sift_r3_par_barrier_await_try,
     sift_r3_par_barrier_init, sift_r3_par_barrier_lead_try, sift_r3_par_beginscan_parallel_try,
     sift_r3_par_bulk_file_private, sift_r3_par_commit_tranche_try, sift_r3_par_common_init,

@@ -14,11 +14,13 @@ use sift_abi::format::{
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_f2_scope::preagg::derived_abi::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord};
-use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
+use sift_pg_f2_scope::preagg::derived::abi::SiftConnStamp;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLedger;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
-use sift_pg_f2_storage::storage::compact::hybrid_ops::CSiftZone;
+use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggPart, CPreaggSpan};
 
 // ---- Pure inline cell / layout / arithmetic helpers ----
@@ -699,7 +701,7 @@ pub unsafe fn dlp_set_mvcc_cached(dlp: *mut SiftDerivedListPart, v: bool) {
 
 #[inline]
 pub unsafe fn dlh_entity_stamp_mut(
-    h: *mut sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
+    h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
     // SAFETY: `offsetof(SiftDerivedListHdr, entity_stamp) == 40`.
     unsafe { h.byte_add(40).cast::<SiftConnStamp>() }
@@ -707,7 +709,7 @@ pub unsafe fn dlh_entity_stamp_mut(
 
 #[inline]
 pub unsafe fn dlh_lookup_stamp_mut(
-    h: *mut sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
+    h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
     // SAFETY: `offsetof(SiftDerivedListHdr, lookup_stamp) == 88`.
     unsafe { h.byte_add(88).cast::<SiftConnStamp>() }
@@ -715,21 +717,21 @@ pub unsafe fn dlh_lookup_stamp_mut(
 
 #[inline]
 pub unsafe fn dlh_lookup_relid(
-    h: &sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
+    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> u32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, lookup_relid) == 56`.
     unsafe { *(h as *const _ as *const u8).add(56).cast::<u32>() }
 }
 
 #[inline]
-pub unsafe fn dlh_fk_leaf(h: &sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr) -> i32 {
+pub unsafe fn dlh_fk_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, fk_leaf) == 104` (int16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(104).cast::<i16>() })
 }
 
 #[inline]
 pub unsafe fn dlh_list_group1(
-    h: &sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
+    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, list_group1) == 106` (uint16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(106).cast::<u16>() })
@@ -737,21 +739,21 @@ pub unsafe fn dlh_list_group1(
 
 #[inline]
 pub unsafe fn dlh_bypass_leaf(
-    h: &sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
+    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, bypass_leaf) == 108` (int16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(108).cast::<i16>() })
 }
 
 #[inline]
-pub unsafe fn dlh_n_out(h: &sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr) -> usize {
+pub unsafe fn dlh_n_out(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> usize {
     // SAFETY: `offsetof(SiftDerivedListHdr, n_out) == 110` (uint16).
     usize::from(unsafe { *(h as *const _ as *const u8).add(110).cast::<u16>() }).min(2)
 }
 
 #[inline]
 pub unsafe fn dlh_raw_key_leaf(
-    h: &sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
+    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> [i32; 2] {
     // SAFETY: `offsetof(SiftDerivedListHdr, raw_key_leaf) == 112` (int16[2]).
     let a = unsafe { *(h as *const _ as *const u8).add(112).cast::<[i16; 2]>() };
@@ -760,7 +762,7 @@ pub unsafe fn dlh_raw_key_leaf(
 
 #[inline]
 pub unsafe fn dlh_out_attnum(
-    h: &sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListHdr,
+    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> [i16; 2] {
     // SAFETY: `offsetof(SiftDerivedListHdr, out_attnum) == 116` (int16[2]).
     unsafe { *(h as *const _ as *const u8).add(116).cast::<[i16; 2]>() }

@@ -91,12 +91,12 @@ impl RemapPages {
         }
         if !self.page.is_null() {
             // SAFETY: frees PG allocation.
-            unsafe { crate::c_host::sift_host_free(self.page) };
+            unsafe { crate::c::sift_host_free(self.page) };
             self.page = ptr::null_mut();
         }
         if !self.resident.is_null() {
             // SAFETY: frees PG allocation.
-            unsafe { crate::c_host::sift_host_free(self.resident) };
+            unsafe { crate::c::sift_host_free(self.resident) };
             self.resident = ptr::null_mut();
         }
         self.offset = -1;

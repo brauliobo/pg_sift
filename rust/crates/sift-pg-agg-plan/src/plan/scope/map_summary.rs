@@ -15,9 +15,10 @@ use crate::plan::scope::lookup_map::map_each::{
 use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, p2u, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use sift_host::SiftError;
-use sift_scope_plan::map_each_core::{
-    MapMeasCand, finalize_map_each, map_bin_cmp_mask, prepare_map_slots,
-};
+use sift_scope_plan::map_each::MapMeasCand;
+use sift_scope_plan::map_each::finalize_map_each;
+use sift_scope_plan::map_each::map_bin_cmp_mask;
+use sift_scope_plan::map_each::prepare_map_slots;
 
 /// Candidate measure descriptor for `prepare_map_slots`.
 #[derive(Clone, Copy, Debug, Default)]

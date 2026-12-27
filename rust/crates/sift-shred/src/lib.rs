@@ -10,7 +10,7 @@ pub mod dyn_jsonb;
 mod dyn_types;
 mod dyn_wire;
 pub mod hash;
-pub mod host_ops;
+pub mod host;
 pub mod jsonb;
 mod jsonb_enc;
 pub mod like_needle;

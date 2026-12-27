@@ -1,10 +1,12 @@
 //! BM25 full-text engine: analysis, postings, ranking, its SIMD kernels and its PostgreSQL C-ABI.
 
+pub(crate) use sift_pg_base::c;
+pub(crate) use sift_pg_base::guard;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
-pub(crate) use sift_pg_base::{c_host, guard, try_status};
+pub(crate) use sift_pg_base::try_status;
 
-pub mod bm25_host;
+pub mod bm25;
 pub mod bm25_kern;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod bm25_kern_avx2;
@@ -12,6 +14,11 @@ mod bm25_kern_avx2;
 mod bm25_kern_avx512;
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod bm25_kern_neon;
+pub mod dispatch;
+pub mod entry;
+pub mod eval_direct;
+pub mod rank;
+pub mod rank_direct;
 
 pub mod abi;
 pub mod bitmap_abi;
@@ -38,12 +45,10 @@ pub mod dict_read_api;
 pub mod eval;
 pub mod eval_abi;
 pub mod eval_api;
-pub mod eval_host_rs;
 pub mod fielddl_api;
 pub mod fst;
 pub mod fst_api;
 pub mod host;
-pub mod host_ops;
 #[cfg(feature = "host-pg")]
 pub mod index_access;
 pub mod inv;
@@ -61,22 +66,6 @@ pub mod par_api;
 pub mod planner_maintenance;
 #[cfg(feature = "host-pg")]
 pub use {index_access as pg_a, planner_maintenance as pg_b};
-#[cfg(feature = "host-pg")]
-pub mod pg_build_plan;
-#[cfg(feature = "host-pg")]
-pub mod pg_cache_api;
-#[cfg(feature = "host-pg")]
-pub mod pg_doc_api;
-#[cfg(feature = "host-pg")]
-pub mod pg_helpers;
-#[cfg(feature = "host-pg")]
-pub mod pg_highlight;
-#[cfg(feature = "host-pg")]
-pub mod pg_misc_api;
-#[cfg(feature = "host-pg")]
-pub mod pg_score_fallback;
-#[cfg(feature = "host-pg")]
-pub mod pg_wbuf;
 pub mod phrase_api;
 pub mod pos_api;
 pub mod pos_driver;
@@ -97,8 +86,6 @@ pub mod query_match;
 pub mod rank_abi;
 pub mod rank_api;
 pub mod rank_bounds;
-pub mod rank_core;
-pub mod rank_host_rs;
 pub mod rank_search;
 pub mod rank_stream;
 pub mod runs;

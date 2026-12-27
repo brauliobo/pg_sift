@@ -13,7 +13,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcKind, CcPolicy, CcScan, CcScanSum, encode_chunk, encode_strs, f8_from_key};
 use sift_host::SiftError;
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::core::chunk::{bitmap_count, decode_chunk_i64_inner, decode_strs_inner};
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, SIFT_COL_DICT_MAX_ENTRY, SIFT_COLC_KINDS,

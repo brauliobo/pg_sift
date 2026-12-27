@@ -3,7 +3,7 @@
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-pub use sift_pg_agg_exec::shared::plan_expr_acc_wide::SiftAggAcc;
+pub use sift_pg_agg_exec::shared::plan::expr_acc_wide::SiftAggAcc;
 const _: () = assert!(core::mem::size_of::<SiftAggAcc>() == 32);
 
 /// Populates `err` with the exact PostgreSQL wide-accumulator overflow error

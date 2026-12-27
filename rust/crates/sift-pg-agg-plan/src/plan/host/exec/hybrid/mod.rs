@@ -3,7 +3,7 @@
 pub use crate::hooks::key_value;
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
@@ -288,7 +288,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             );
             let flags = fl as u32;
             let sz = if flags & (SK_SEARCHARRAY | SK_ISNULL) == SK_SEARCHARRAY {
-                pg_leaf::array_info(arg)?.count as u64
+                pg::array_info(arg)?.count as u64
             } else {
                 0
             };
@@ -370,7 +370,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             )?;
             if ty == 25 || ty == 1043 {
                 let cv = unsafe { &mut *a.p[1].cast::<ApColValue>() };
-                let dst = pg_leaf::context_alloc(a.p[2], u64::from(cv.len.max(1)))?;
+                let dst = pg::context_alloc(a.p[2], u64::from(cv.len.max(1)))?;
                 unsafe {
                     ptr::copy_nonoverlapping(
                         cv.v as usize as *const u8,
@@ -398,10 +398,10 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     fd_set(a.p[2], FD_SIFTARRQUERY_HAS_NULL, 1);
                     *a = SiftApArgs::default().with_u(&[1]);
                 } else {
-                    let old = pg_leaf::switch(a.p[4]);
+                    let old = pg::switch(a.p[4]);
                     let kd = fd_get(a.p[2], FD_SIFTARRQUERY_KIND);
                     let added = if kd == u64::from(SIFT_ARR_TEXT) {
-                        let ta = pg_leaf::packed_bytes(val)?;
+                        let ta = pg::packed_bytes(val)?;
                         invoke::call!(
                             sift_arr_query_add,
                             bool_ptr_ptr_int_i64_ptr,
@@ -427,7 +427,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             p3
                         )?
                     };
-                    let _ = pg_leaf::switch(old);
+                    let _ = pg::switch(old);
                     a.u[0] = 1;
                     a.u[1] = u64::from(added == 0);
                 }
@@ -435,7 +435,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(array_free_iterator, void_ptr, p1)?;
                 let [n, hn] = fd_batch(a.p[2], [FD_SIFTARRQUERY_N, FD_SIFTARRQUERY_HAS_NULL]);
                 if a.u[2] == 0 && n > 0 {
-                    let seen = pg_leaf::context_zero(a.p[3], n * 4)?;
+                    let seen = pg::context_zero(a.p[3], n * 4)?;
                     fd_set(a.p[2], FD_SIFTARRQUERY_SEEN, p2u(seen));
                 }
                 *a = SiftApArgs::default().with_u(&[n, hn, struct_size(SZ_SIFTARRQUERY)]);
@@ -444,16 +444,16 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         9 if a.u[1] == 0 => {
             let cx = hybrid_context(c"sift hybrid bound selectivity")?;
-            let old = pg_leaf::switch(cx);
+            let old = pg::switch(cx);
             let mk = |id: u64| -> Result<*mut c_void, SiftError> {
-                pg_leaf::make_or_copy(id, core::ptr::null_mut())
+                pg::make_or_copy(id, core::ptr::null_mut())
             };
             let q = mk(1)?; // Query
             let glob = mk(39)?; // PlannerGlobal
             let r = mk(35)?; // PlannerInfo
             let jd = mk(40)?; // JoinDomain
             let rte = mk(2)?; // RangeTblEntry
-            let jds = pg_leaf::list1(jd)?;
+            let jds = pg::list1(jd)?;
             let es = u2p(fd_get(a.p[0], FD_PLANSTATE_STATE));
             let bp = fd_get(es, FD_ESTATE_ES_PARAM_LIST_INFO);
             fd_set(glob, FD_PLANNERGLOBAL_BOUNDPARAMS, bp);
@@ -485,7 +485,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ],
             );
             fd_set(rte, FD_RANGETBLENTRY_INFROMCL, 1);
-            let rtbl = pg_leaf::list1(rte)?;
+            let rtbl = pg::list1(rte)?;
             fd_set(q, FD_QUERY_RTABLE, p2u(rtbl));
             invoke::call!(
                 addRTEPermissionInfo,
@@ -495,7 +495,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             )?;
             invoke::call!(setup_simple_rel_arrays, void_ptr, p2u(r))?;
             invoke::call!(build_simple_rel, ptr_ptr_int_ptr, p2u(r), 1, 0)?;
-            let cl_cp = pg_leaf::make_or_copy(0, a.p[2])?;
+            let cl_cp = pg::make_or_copy(0, a.p[2])?;
             let est = invoke::call!(estimate_expression_value, ptr_ptr_ptr, p2u(r), p2u(cl_cp))?;
             let sel = f64::from_bits(invoke::call!(
                 clauselist_selectivity,
@@ -506,7 +506,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 0,
                 0
             )?);
-            let _ = pg_leaf::switch(old);
+            let _ = pg::switch(old);
             invoke::call!(MemoryContextDelete, void_ptr, p2u(cx))?;
             a.d[0] = sel;
             Ok(true)
@@ -523,7 +523,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let nblk = invoke::call!(sift_vis_nblocks, u32_ptr, p3)?;
                 let nsb = (nblk + sbp - 1) / sbp;
                 let tmp = hybrid_context(c"sift hybrid par dir")?;
-                let old = pg_leaf::switch(tmp);
+                let old = pg::switch(tmp);
                 let ist = u2p(invoke::call!(
                     sift_state_open,
                     ptr_ptr_ptr,
@@ -554,7 +554,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     len as u64
                 )?;
                 invoke::call!(sift_state_close, void_ptr, p2u(ist))?;
-                let _ = pg_leaf::switch(old);
+                let _ = pg::switch(old);
                 invoke::call!(MemoryContextDelete, void_ptr, p2u(tmp))?;
             }
             Ok(true)
@@ -578,7 +578,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         9 if a.u[1] == 3 => {
             let hp = hybrid_fields(a.p[0]);
             let (owner, eng) = (hp.owner, hp.eng);
-            let old = pg_leaf::switch(a.p[4]);
+            let old = pg::switch(a.p[4]);
             invoke::call!(
                 sift_agg_par_launched,
                 void_ptr_ptr_ptr,
@@ -615,7 +615,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     0
                 )?);
             }
-            let _ = pg_leaf::switch(old);
+            let _ = pg::switch(old);
             a.p[3] = run;
             // Delegate only the PG_TRY-guarded `sift_agg_par_next` with `ap_cur_par_shell` to C
             Ok(false)

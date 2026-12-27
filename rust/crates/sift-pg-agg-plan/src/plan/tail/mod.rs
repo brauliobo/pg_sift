@@ -15,7 +15,7 @@ pub mod order_push;
 #[cfg(feature = "host-pg")]
 pub mod placeholder;
 #[cfg(feature = "host-pg")]
-pub mod plan_ops;
+pub mod plan;
 #[cfg(feature = "host-pg")]
 pub mod rows_out;
 #[cfg(feature = "host-pg")]

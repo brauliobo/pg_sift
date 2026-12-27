@@ -60,7 +60,7 @@ thread_local! {
     static SPILL: RefCell<SpillState> = RefCell::new(SpillState::default());
 }
 
-/// Safe non-longjmping BufFile host operations supplied by `src/host_pg/table_f2_pg.c`.
+/// Safe non-longjmping BufFile host operations supplied by `host_pg/table_f2_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSpillHostOps {

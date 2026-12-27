@@ -117,7 +117,7 @@ unsafe extern "C" {
         collations: *const u32,
         nulls_first: *const bool,
         tuple_ctx_out: *mut *mut c_void,
-        key: *mut sift_pg_agg_exec::shared::plan_order_bsort::BsFirstKey,
+        key: *mut sift_pg_agg_exec::shared::plan::order_bsort::BsFirstKey,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }

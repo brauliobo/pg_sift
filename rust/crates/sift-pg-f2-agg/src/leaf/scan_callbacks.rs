@@ -25,7 +25,8 @@ use crate::source::store_ops_prefetch::{
     sift_r3_rs_store_prefetch_advance, sift_r3_rs_store_prefetch_close,
     sift_r3_rs_store_prefetch_morsel, sift_r3_rs_store_prefetch_window,
 };
-use crate::source::store_schema_ops::{sift_r3_rs_ops_leaf_holds, sift_r3_rs_ops_sorted_by};
+use crate::source::store_schema::sift_r3_rs_ops_leaf_holds;
+use crate::source::store_schema::sift_r3_rs_ops_sorted_by;
 use crate::source::table_arms::{
     sift_r3_rs_agg_fold_batch_scored, sift_r3_rs_agg_fold_begin, sift_r3_rs_agg_fold_end,
     sift_r3_rs_agg_scan_table,

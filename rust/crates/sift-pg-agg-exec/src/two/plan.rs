@@ -7,7 +7,7 @@ use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_ptr;
 use crate::abi::pg_sys::cpu_operator_cost;
 use crate::abi::pg_sys::cpu_tuple_cost;
-use crate::shared::pg_host::TwoHostOp;
+use crate::shared::pg::TwoHostOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -16,7 +16,7 @@ use sift_pg_base::sys::pg_layout;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::{
     CTwoPlan, TWO_ARM_RAW, TWO_ARM_STORED, pg_bms_free, pg_bms_next_member, pg_lappend,
     pg_lappend_int, pg_list_concat, pg_list_copy, pg_list_free, two_call, two_pg_ptr_call,

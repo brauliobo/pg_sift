@@ -29,7 +29,7 @@ use sift_sketches::hll::{
     hash_i64,
 };
 
-use crate::c_host::{CAbiHost, sift_host_alloc, sift_host_free};
+use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 
 const LINEAR_CUTOVER: f64 = 3.5;
 

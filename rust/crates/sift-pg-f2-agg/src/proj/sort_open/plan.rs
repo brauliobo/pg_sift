@@ -10,7 +10,8 @@ use core::ptr;
 
 use sift_abi::pg::{BYTEAOID, NUMERICOID};
 use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::scan::scan_plan::{sort_plan_path_costs, sort_plan_store_att};
+use sift_f2_agg::scan::plan::sort_plan_path_costs;
+use sift_f2_agg::scan::plan::sort_plan_store_att;
 
 use super::plan_compile::{pack_sort_spec, rel_descr};
 use crate::preagg::core::abi::{
@@ -27,10 +28,10 @@ use crate::proj::sort_ios::{
     CSortIosCols, sift_r3_rs_sort_bound_fixed, sift_r3_rs_sort_plan_limit,
 };
 use crate::source::store_ops_prefetch::sift_agg_proj_sort_offered;
-use crate::source::store_schema_ops::{
-    sift_r3_rs_proj_am_base_index, sift_r3_rs_proj_am_indexes, sift_r3_rs_proj_am_pick,
-    sift_r3_rs_proj_index_advice,
-};
+use crate::source::store_schema::sift_r3_rs_proj_am_base_index;
+use crate::source::store_schema::sift_r3_rs_proj_am_indexes;
+use crate::source::store_schema::sift_r3_rs_proj_am_pick;
+use crate::source::store_schema::sift_r3_rs_proj_index_advice;
 use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftProjColumns, CSiftProjKey, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
 };

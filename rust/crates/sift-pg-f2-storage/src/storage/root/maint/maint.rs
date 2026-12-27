@@ -11,7 +11,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{LeafCensusC, census_granule_hdrs, plan_granule_hdr_ranges_gdir};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart};
 use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::granule::part::SIFT_GRANULE_MAGIC;

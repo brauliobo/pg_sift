@@ -1,7 +1,10 @@
 //! BM25 SIFT_TESTING SQL harnesses and build memory/phase-gate test hooks
 //! (migrated from `src/host_pg/bm25_seg_test.c` and `src/host_pg/bm25_test.c`).
 
-use super::{hook_dispatch, host, sql_workers, write_buffer_ops};
+use super::hook_dispatch;
+use super::host;
+use super::sql_workers;
+use crate::planner_maintenance::write_buffer;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -16,10 +19,11 @@ use super::{COL_CSTR, COL_I32, COL_I64, COL_RAW, pg_emit_row, pg_result_row};
 use crate::SiftTermInfo;
 use crate::blob::sift_blob_check;
 use crate::consts::{PG_BLCKSZ_U64, SIFT_MAX_OFFSET, SIFT_TERM_INLINE, SIFT_TERM_POS};
+use crate::dispatch::io::pg_dir_segs;
+use crate::dispatch::pg_mcxt_reset;
+use crate::dispatch::pg_mcxt_switch;
+use crate::dispatch::seg::seg_sr_read;
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::pg_dir_segs;
-use crate::host_ops::seg_ops::seg_sr_read;
-use crate::host_ops::{pg_mcxt_reset, pg_mcxt_switch};
 use crate::liveness::sift_rs_r3_seg_lookup;
 use crate::seg_abi::{CSiftAttrBlock, CSiftDocChunk, SIFT_BLK_PAGES, SIFT_SB_PAGES};
 use crate::segment::{
@@ -331,7 +335,7 @@ pub(crate) fn sql_test_bm25_upgrade_format(
     } else {
         Ok(())
     };
-    let _ = write_buffer_ops::close_index(index, true);
+    let _ = write_buffer::close_index(index, true);
     res?;
     unsafe { *out = u64::from(upgraded) };
     Ok(())
@@ -426,7 +430,7 @@ pub(crate) fn sql_test_blob_op(
                 }
                 Ok(None)
             })();
-            let _ = write_buffer_ops::close_index(index, false);
+            let _ = write_buffer::close_index(index, false);
             match res? {
                 Some(d) => {
                     *out = d;
@@ -444,7 +448,7 @@ pub(crate) fn sql_test_blob_op(
                 }
             }
         }
-        let r = write_buffer_ops::blob_stats(fcinfo)?;
+        let r = write_buffer::blob_stats(fcinfo)?;
         const BLOB_STATS_KINDS: [u8; 2] = [COL_I64, COL_I64];
         let d = pg_result_row(fcinfo, &BLOB_STATS_KINDS, &[r.posts, r.total], &[false; 2])?;
 

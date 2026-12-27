@@ -10,7 +10,7 @@ use sift_host::SiftError;
 use sift_vec::VEC_WORDS;
 
 use crate::abi::vec::{SVEC_F64, SVEC_NUM64, SVEC_NUM128};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::host::sift_shape_winx;
 use crate::unnest::leaf::CSiftAggWinx;
 use crate::win::datebin::{CSiftWinxFunc, CSiftWinxVal};
@@ -40,7 +40,7 @@ use crate::host::{
     sift_agg_vexpr_filter, sift_agg_vexpr_quals, sift_numavg_datum,
 };
 use crate::pg::externs::{pfree, work_mem};
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::vexpr::dkey::{sift_vexpr_ctx_free, sift_vexpr_ctx_new};
 use crate::win::func::win_pg_catalog_name;
 

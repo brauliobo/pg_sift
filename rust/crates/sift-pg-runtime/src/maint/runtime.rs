@@ -2,20 +2,25 @@
 //! DSM table attach/configure, GUC assign hooks, server host callbacks,
 //! step accounting & progress bridge, worker main loop, and launcher main loop.
 
-use super::maintenance_pg::{self, Request};
+use crate::maint::pg;
+use crate::maint::pg::Request;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_legacy_active};
-use crate::shm::maint_db::{sift_maint_effective_max, sift_maint_mode};
-use crate::shm::maint_kick::sift_maint_dispatch;
-use crate::shm::maint_sched::sift_maint_enqueue;
-use crate::shm::maint_snapshot::sift_maint_recent;
-use crate::shm::maint_types::{
-    CMaintClaim, CMaintRecent, CMaintReq, CMaintTicket, SIFT_ENQ_COALESCED, SIFT_ENQ_UNAVAILABLE,
-};
+use crate::shm::maint::db::sift_maint_effective_max;
+use crate::shm::maint::db::sift_maint_mode;
+use crate::shm::maint::kick::sift_maint_dispatch;
+use crate::shm::maint::sched::sift_maint_enqueue;
+use crate::shm::maint::snapshot::sift_maint_recent;
+use crate::shm::maint::types::CMaintClaim;
+use crate::shm::maint::types::CMaintRecent;
+use crate::shm::maint::types::CMaintReq;
+use crate::shm::maint::types::CMaintTicket;
+use crate::shm::maint::types::SIFT_ENQ_COALESCED;
+use crate::shm::maint::types::SIFT_ENQ_UNAVAILABLE;
 use sift_pg_agg_plan::plan::maint::inspect::CMaintDiag;
 use sift_pg_agg_plan::plan::maint::orch_ext::{
     sift_maint_async_enabled, sift_rs_sched_cfg_set, sift_rs_sched_effective_cap,
@@ -125,7 +130,7 @@ pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
         RT.with(|r| r.borrow_mut().table_tried = true);
         let mut tbl = ptr::null_mut();
         pg_call(|| {
-            let mut a = maintenance_pg::DsmTry {
+            let mut a = pg::DsmTry {
                 arg1: (c"sift_maint".as_ptr().cast_mut()).cast(),
                 ..Default::default()
             };
@@ -229,7 +234,7 @@ pub unsafe extern "C" fn sift_maint_check_async(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = maintenance_pg::GucMalloc {
+        let mut a = pg::GucMalloc {
             value1: 0,
             value2: core::mem::size_of::<c_int>() as u64,
         };
@@ -289,7 +294,7 @@ pub(super) fn reload_config() -> bool {
         return false;
     }
     pg_call(|| {
-        let mut a = maintenance_pg::ProcessConfigFile { value1: 0 };
+        let mut a = pg::ProcessConfigFile { value1: 0 };
         a.execute()
     });
     true
@@ -530,7 +535,7 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
     let mut reset_off = false;
     if !lreg && !m.is_null() {
         pg_call(|| {
-            let mut a = maintenance_pg::Strcmp::default();
+            let mut a = pg::Strcmp::default();
             a.execute()?;
             reset_off = a.value1 != 0;
             Ok(())

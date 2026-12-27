@@ -12,18 +12,40 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::live_rows_mask;
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_delete};
-use crate::leaf::pg_leaf::{
-    CF2AggGran, CF2AggGranState, CSiftTidIndexEntry, SIFT_COL_TID_IDX, cd_patch_iter_empty,
-    cd_patch_next, cdi_gran_remaps, dvd_part_takes, pdel_may_hit, rd_off, sift_f2agg_mcxt_create,
-    sift_f2as_pg_cd_view_tail, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_patch_granule,
-    sift_f2as_pg_cdi_remap_tids, sift_f2as_pg_cdi_snapshot_map, sift_f2as_pg_col_rel,
-    sift_f2as_pg_dv_mask64, sift_f2as_pg_f2_rel, sift_f2as_pg_f2agg_pin_attach,
-    sift_f2as_pg_gran_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
-    sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_open,
-    sift_f2as_pg_rel_close_pair, sift_f2as_pg_rel_open_pair, sift_f2as_pg_stage_plan_init,
-    sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end, sift_f2as_pg_xid_cache_init,
-    sift_r3_pg_mcxt_switch, wr_off,
-};
+use crate::leaf::pg::CF2AggGran;
+use crate::leaf::pg::CF2AggGranState;
+use crate::leaf::pg::CSiftTidIndexEntry;
+use crate::leaf::pg::SIFT_COL_TID_IDX;
+use crate::leaf::pg::cd_patch_iter_empty;
+use crate::leaf::pg::cd_patch_next;
+use crate::leaf::pg::cdi_gran_remaps;
+use crate::leaf::pg::dvd_part_takes;
+use crate::leaf::pg::pdel_may_hit;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2agg_mcxt_create;
+use crate::leaf::pg::sift_f2as_pg_cd_view_tail;
+use crate::leaf::pg::sift_f2as_pg_cdi_changes;
+use crate::leaf::pg::sift_f2as_pg_cdi_patch_granule;
+use crate::leaf::pg::sift_f2as_pg_cdi_remap_tids;
+use crate::leaf::pg::sift_f2as_pg_cdi_snapshot_map;
+use crate::leaf::pg::sift_f2as_pg_col_rel;
+use crate::leaf::pg::sift_f2as_pg_dv_mask64;
+use crate::leaf::pg::sift_f2as_pg_f2_rel;
+use crate::leaf::pg::sift_f2as_pg_f2agg_pin_attach;
+use crate::leaf::pg::sift_f2as_pg_gran_read;
+use crate::leaf::pg::sift_f2as_pg_lazy_gran_load;
+use crate::leaf::pg::sift_f2as_pg_lazy_gran_open;
+use crate::leaf::pg::sift_f2as_pg_pending_head;
+use crate::leaf::pg::sift_f2as_pg_pin_aux;
+use crate::leaf::pg::sift_f2as_pg_pin_open;
+use crate::leaf::pg::sift_f2as_pg_rel_close_pair;
+use crate::leaf::pg::sift_f2as_pg_rel_open_pair;
+use crate::leaf::pg::sift_f2as_pg_stage_plan_init;
+use crate::leaf::pg::sift_f2as_pg_vet_begin;
+use crate::leaf::pg::sift_f2as_pg_vet_end;
+use crate::leaf::pg::sift_f2as_pg_xid_cache_init;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
+use crate::leaf::pg::wr_off;
 use crate::sink::image::CSiftStrCell;
 use crate::source::pred::CColView;
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
@@ -693,7 +715,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
             let (part, dir) = ((*pin).part, (*pin).gdir);
             let ngranules = (*part).hdr.ngranules;
             let tv = sift_f2as_pg_cd_view_tail(plan, e);
-            let mver = rd_off::<u64>(plan, crate::leaf::pg_leaf::OFF_PLAN_MVER);
+            let mver = rd_off::<u64>(plan, crate::leaf::pg::OFF_PLAN_MVER);
             let xc = c.byte_add(OFF_CTX_XC);
             let cd = sift_f2as_pg_cdi_snapshot_map(index.cast(), e, tv, mver, part, xc, err);
             sift_r3_pg_mcxt_switch(old);

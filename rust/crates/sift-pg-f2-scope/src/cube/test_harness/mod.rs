@@ -40,11 +40,12 @@ unsafe fn sift_f2a_test_probed_pairmap(
             true,
             32 * 1024,
         );
-        let rows = crate::f2::scope::store::cow_api::sift_scope_spool_new((&raw mut mem).cast(), 1);
+        let rows =
+            crate::f2::scope::store::cow::api::sift_scope_spool_new((&raw mut mem).cast(), 1);
         for &p in sift_pg_base::guard::opt_slice(pairs, n as usize) {
-            crate::f2::scope::store::cow_api::sift_scope_spool_put(rows, p.member, p.key);
+            crate::f2::scope::store::cow::api::sift_scope_spool_put(rows, p.member, p.key);
         }
-        let keys = crate::f2::scope::store::cow_api::sift_scope_spool_sort(rows);
+        let keys = crate::f2::scope::store::cow::api::sift_scope_spool_sort(rows);
         let pm = crate::f2::scope::store::storage_api::sift_f2s_pair_pages(
             rows.cast(),
             keys.cast(),

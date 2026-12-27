@@ -3,20 +3,28 @@
 //! vacuum rel-hold PG hooks, ProcessUtility drain hook, worker build check, startup
 //! rescan worker, and SQL `sift.promote()` / `sift.merge()`.
 
-use super::maintenance_pg::{self, Request};
+use crate::maint::pg;
+use crate::maint::pg::Request;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
-use crate::shm::maint_claim::sift_maint_complete;
-use crate::shm::maint_db::sift_maint_rel_held_locked;
-use crate::shm::maint_snapshot::{sift_maint_note_job_err, sift_maint_note_skip};
-use crate::shm::maint_types::{
-    CMaintClaim, CMaintHost, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK,
-    SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_GONE,
-    SIFT_TIER_P2,
-};
+use crate::shm::maint::claim::sift_maint_complete;
+use crate::shm::maint::db::sift_maint_rel_held_locked;
+use crate::shm::maint::snapshot::sift_maint_note_job_err;
+use crate::shm::maint::snapshot::sift_maint_note_skip;
+use crate::shm::maint::types::CMaintClaim;
+use crate::shm::maint::types::CMaintHost;
+use crate::shm::maint::types::SIFT_MK_BM25_MERGE;
+use crate::shm::maint::types::SIFT_MK_DERIVED_REFRESH;
+use crate::shm::maint::types::SIFT_MK_QUARANTINE_MARK;
+use crate::shm::maint::types::SIFT_MK_TAIL_SHRINK;
+use crate::shm::maint::types::SIFT_MSTEP_BUSY;
+use crate::shm::maint::types::SIFT_MSTEP_DEFERRED;
+use crate::shm::maint::types::SIFT_MSTEP_DONE;
+use crate::shm::maint::types::SIFT_MSTEP_GONE;
+use crate::shm::maint::types::SIFT_TIER_P2;
 use sift_pg_agg_plan::plan::maint::entry::{
     sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash,
     sift_quarantine_mark,
@@ -95,7 +103,7 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
                 return true;
             }
             pg_call(|| {
-                let mut a = maintenance_pg::ProcessConfigFile { value1: 0 };
+                let mut a = pg::ProcessConfigFile { value1: 0 };
                 a.execute()
             });
         }
@@ -155,7 +163,7 @@ pub fn sift_maint_step_cap_yield() -> bool {
     };
     if waits {
         pg_call(|| {
-            let mut a = maintenance_pg::SiftDamageOtherData {
+            let mut a = pg::SiftDamageOtherData {
                 number1: 7,
                 ..Default::default()
             };
@@ -220,7 +228,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                 let ops = sift_mops_of(rel);
                 let mut is_ok = false;
                 if !ops.is_null() {
-                    let mut ia = maintenance_pg::IsIndex {
+                    let mut ia = pg::IsIndex {
                         arg0: (ops.cast_mut()),
                         arg1: (rel).cast(),
                         ..Default::default()
@@ -234,7 +242,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                         "is not an index that is merged in the background",
                     ));
                 }
-                let mut fa = maintenance_pg::MetaPeekFormat {
+                let mut fa = pg::MetaPeekFormat {
                     arg0: (rel).cast(),
                     ..Default::default()
                 };
@@ -246,7 +254,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
             }
             let derived = sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32);
             out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
-                let mut reclaim = maintenance_pg::DerivedReclaim {
+                let mut reclaim = pg::DerivedReclaim {
                     arg0: (rel).cast(),
                     arg1: (claim.cast_mut()).cast(),
                     ..Default::default()
@@ -254,7 +262,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                 reclaim.execute()?;
                 reclaim.value1 as u32
             } else {
-                let mut step = maintenance_pg::MaintStorageStep {
+                let mut step = pg::MaintStorageStep {
                     arg0: (rel).cast(),
                     arg1: (claim.cast_mut()).cast(),
                     ..Default::default()
@@ -269,7 +277,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
 }
 
 fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
-    let mut a = maintenance_pg::IndexGetRelation {
+    let mut a = pg::IndexGetRelation {
         number1: i64::from(sift_maint_step_lock(c.kind, c.part_id)),
         value1: u64::from(c.rel),
         ..Default::default()
@@ -312,51 +320,51 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
         }
         let mut step = SIFT_MSTEP_GONE;
         pg_call(|| {
-            let mut tx = maintenance_pg::SetCurrentStatementStartTimestamp::default();
+            let mut tx = pg::SetCurrentStatementStartTimestamp::default();
             tx.execute()?;
             if c.kind == SIFT_MK_DERIVED_REFRESH {
                 if cold && !cold_admit(&c) {
-                    let mut tx = maintenance_pg::CommitTransactionCommand::default();
+                    let mut tx = pg::CommitTransactionCommand::default();
                     tx.execute()?;
                     step = SIFT_MSTEP_DEFERRED;
                     return Ok(());
                 }
-                let mut tx = maintenance_pg::PushActiveSnapshot::default();
+                let mut tx = pg::PushActiveSnapshot::default();
                 tx.execute()?;
                 let wal0 = wal_bytes_now();
-                let mut da = maintenance_pg::DerivedStep {
+                let mut da = pg::DerivedStep {
                     value1: 0,
                     value2: u64::from(c.rel),
                 };
                 da.execute()?;
                 step = da.value1 as u32;
                 let yielded = sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded();
-                let mut usage = maintenance_pg::Elog252 {
+                let mut usage = pg::Elog252 {
                     number1: i64::from(yielded),
                     value1: u64::from(c.rel),
                     value2: wal_bytes_now().saturating_sub(wal0),
                 };
                 usage.execute()?;
-                let mut tx = maintenance_pg::PopActiveSnapshot::default();
+                let mut tx = pg::PopActiveSnapshot::default();
                 tx.execute()?;
-                let mut tx = maintenance_pg::CommitTransactionCommand::default();
+                let mut tx = pg::CommitTransactionCommand::default();
                 tx.execute()?;
                 return Ok(());
             }
             if !lock_claim_relations(&c)? {
                 sift_pacer_note_lock_yield(c.rel);
-                let mut tx = maintenance_pg::CommitTransactionCommand::default();
+                let mut tx = pg::CommitTransactionCommand::default();
                 tx.execute()?;
                 step = SIFT_MSTEP_BUSY;
                 return Ok(());
             }
             if cold && !cold_admit(&c) {
-                let mut tx = maintenance_pg::CommitTransactionCommand::default();
+                let mut tx = pg::CommitTransactionCommand::default();
                 tx.execute()?;
                 step = SIFT_MSTEP_DEFERRED;
                 return Ok(());
             }
-            let mut oa = maintenance_pg::TryRelationOpen {
+            let mut oa = pg::TryRelationOpen {
                 value1: 0,
                 value2: u64::from(c.rel),
             };
@@ -365,10 +373,10 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
             if !rel.is_null() {
                 let pushed = c.kind != SIFT_MK_QUARANTINE_MARK;
                 if pushed {
-                    let mut tx = maintenance_pg::PushActiveSnapshot::default();
+                    let mut tx = pg::PushActiveSnapshot::default();
                     tx.execute()?;
                 }
-                let mut ga = maintenance_pg::TestMaintSnapshotGate {
+                let mut ga = pg::TestMaintSnapshotGate {
                     number1: i64::from(c.kind),
                 };
                 ga.execute()?;
@@ -376,16 +384,16 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                     step = sift_maint_relation_step(rel.cast(), claim);
                 }
                 if pushed {
-                    let mut tx = maintenance_pg::PopActiveSnapshot::default();
+                    let mut tx = pg::PopActiveSnapshot::default();
                     tx.execute()?;
                 }
-                let mut ca = maintenance_pg::RelationClose {
+                let mut ca = pg::RelationClose {
                     arg0: (rel),
                     number1: 0,
                 };
                 ca.execute()?;
             }
-            let mut tx = maintenance_pg::CommitTransactionCommand::default();
+            let mut tx = pg::CommitTransactionCommand::default();
             tx.execute()
         });
         step
@@ -467,29 +475,29 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
         return;
     }
     pg_call(|| {
-        let mut tx = maintenance_pg::SetCurrentStatementStartTimestamp::default();
+        let mut tx = pg::SetCurrentStatementStartTimestamp::default();
         tx.execute()?;
         if lock_claim_relations(&c)? {
-            let mut oa = maintenance_pg::TryRelationOpen {
+            let mut oa = pg::TryRelationOpen {
                 value1: 0,
                 value2: u64::from(c.rel),
             };
             oa.execute()?;
             let rel = oa.value1 as usize as *mut c_void;
             if !rel.is_null() {
-                let mut report = maintenance_pg::MaintStorageFailed {
+                let mut report = pg::MaintStorageFailed {
                     arg0: (rel),
                     arg1: (err.cast_mut()),
                 };
                 report.execute()?;
-                let mut close = maintenance_pg::RelationClose {
+                let mut close = pg::RelationClose {
                     arg0: (rel),
                     ..Default::default()
                 };
                 close.execute()?;
             }
         }
-        let mut tx = maintenance_pg::CommitTransactionCommand::default();
+        let mut tx = pg::CommitTransactionCommand::default();
         tx.execute()
     });
 }

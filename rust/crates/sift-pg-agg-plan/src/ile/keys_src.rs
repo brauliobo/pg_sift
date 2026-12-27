@@ -18,10 +18,18 @@ use crate::ile_pg_entry;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 
-use super::pg_leaf::{TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN};
-use super::pg_leaf::{list_len, list_nth, node_tag, pg_alloc_in, pg_globals, ptr_u64, u64_ptr};
 use super::safety::{index_complete_impl, query_has_rls_root_impl, rel_security_ok_impl};
 use super::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
+use crate::ile::pg::TAG_INDEX_ONLY_SCAN;
+use crate::ile::pg::TAG_INDEX_SCAN;
+use crate::ile::pg::TAG_SEQ_SCAN;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::pg_alloc_in;
+use crate::ile::pg::pg_globals;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::SIFT_OPEN_OPS;

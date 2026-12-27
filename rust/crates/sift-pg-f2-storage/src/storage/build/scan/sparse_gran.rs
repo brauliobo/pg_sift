@@ -190,7 +190,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                     time_stride_prune(&pairs, ppr.stride_lo, ppr.stride_hi, &mut active[..nwords]);
 
                 sift_scan_pg_stat(STAT_STRIDES_PRUNED, pruned);
-                crate::c_host::sift_host_free(sop.p0);
+                crate::c::sift_host_free(sop.p0);
             }
         } else {
             let mut sop = CScanOp {

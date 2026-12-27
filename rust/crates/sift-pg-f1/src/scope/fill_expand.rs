@@ -7,7 +7,7 @@ use sift_pg_base::host_result;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::common::{check_host_st, regrow_huge_in};
 use crate::scope::SiftScopePairC;
 use crate::scope::fill::{

@@ -203,7 +203,7 @@ unsafe fn stage_for_target(
     tid_ptr: *const c_void,
     is_update: bool,
 ) -> Result<(), sift_host::SiftError> {
-    use crate::f2::storage::l0::ops::stage_part::sift_r3_stage_take_update;
+    use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_take_update;
     use crate::f2::storage::l0::ops::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
     let mut errctx = [0u64; 25];
     let mut oc = leaf::RootStageOpen::default();
@@ -486,7 +486,7 @@ pub(super) unsafe fn trk_trigger_rust(
                     if lc.ready {
                         setup_target(ctx.cx, idx.cast(), tg_rel.cast(), &mut ctx.own)?;
                     }
-                    use crate::f2::storage::root::journal::host_ops::sift_jrnl_index_oids;
+                    use crate::f2::storage::root::journal::host::sift_jrnl_index_oids;
                     let mut oids = core::ptr::null_mut();
                     let noids = sift_pg_base::guard::host_out(0, |output, eb| {
                         sift_jrnl_index_oids(tg_rel.cast(), &mut oids, output, eb)
@@ -607,7 +607,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let mut d = 0u64;
                     let mut l = 0u64;
                     sift_f2s3_write_cells_take_rs(c, &mut d, &mut l);
-                    use crate::f2::storage::root::maint::maint_sql::{F2eField, emit_fields};
+                    use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                     let fs = [F2eField::i64(d as i64), F2eField::i64(l as i64)];
                     *out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
                 }
@@ -647,9 +647,10 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                         5 => c"gone",
                         _ => c"other",
                     };
-                    sift_pg_base::host_result!(
-                        crate::f2::storage::root::maint::maint_sql::f2e_text(name.as_ptr(), out)
-                    )?;
+                    sift_pg_base::host_result!(crate::f2::storage::root::maint::sql::f2e_text(
+                        name.as_ptr(),
+                        out
+                    ))?;
                 }
                 #[cfg(feature = "testing")]
                 6 => {
@@ -678,7 +679,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     leaf::f2r_close_heap(heap);
                     let m = m?;
                     let h = heard == Some(0);
-                    use crate::f2::storage::root::maint::maint_sql::{F2eField, emit_fields};
+                    use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                     let fs = [F2eField::xid(m.track_xid), F2eField::bool(h)];
                     *out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
                 }

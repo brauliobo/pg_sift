@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_part_section;
 use crate::shared::CPartIn;
@@ -20,7 +20,6 @@ use crate::shared::SiftPreaggCubeDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::corr::sift_rs_preagg_combine_cell;
-use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_ledger_api::{sift_derived_get, sift_derived_record};
 use super::super::distinct::SiftDictEnc;
 use super::super::merge::{
@@ -42,6 +41,8 @@ use super::delta_merge::{
 };
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CPreaggMergePart, CPreaggMergeRead, CPreaggSectionOpener};
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
 
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
 

@@ -230,10 +230,11 @@ fn bool_text(b: i64) -> CSiftStrView {
     }
 }
 
-use crate::leaf::pg_leaf::{
-    sift_f2as_pg_gran_exc_payload, sift_f2as_pg_gran_read, sift_f2as_pg_vec_cursor_decode,
-    sift_f2as_pg_vec_cursor_key_present, sift_f2as_pg_vec_cursor_open,
-};
+use crate::leaf::pg::sift_f2as_pg_gran_exc_payload;
+use crate::leaf::pg::sift_f2as_pg_gran_read;
+use crate::leaf::pg::sift_f2as_pg_vec_cursor_decode;
+use crate::leaf::pg::sift_f2as_pg_vec_cursor_key_present;
+use crate::leaf::pg::sift_f2as_pg_vec_cursor_open;
 use crate::sink::core::pull_unholdable_impl;
 use crate::sink::patch::{pull_patch_col, pull_patch_mask, rowbuf_key_present, rowbuf_payload};
 use sift_pg_f2_storage::storage::abi::structs::CSiftRowBuf;

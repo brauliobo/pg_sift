@@ -518,7 +518,7 @@ pub(super) unsafe fn journal_drop_one(arg_index: u64, eb: *mut SiftErrBuf) -> Si
     if edge_heap != heap || used {
         return unsafe { sift_r3_lock_unlock_oid_try(heap, ACCESS_EXCLUSIVE_LOCK, eb) };
     }
-    unsafe { crate::ks_host::sift_ks_drop_relation(idx, eb) }
+    unsafe { crate::ks::sift_ks_drop_relation(idx, eb) }
 }
 
 pub(super) unsafe fn journal_rel_index_list(
@@ -571,7 +571,7 @@ pub(super) unsafe fn journal_cand_check(
         }
         ok = ic_res != 0;
     }
-    if ok && !unsafe { crate::ks_host::sift_ks_binary_upgrade() } {
+    if ok && !unsafe { crate::ks::sift_ks_binary_upgrade() } {
         let quar = unsafe { crate::host::agg::sift_index_quarantined(idx) };
         if quar {
             ok = false;

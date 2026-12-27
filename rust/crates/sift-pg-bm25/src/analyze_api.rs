@@ -19,7 +19,7 @@ use crate::analyze_doc::{
     SiftSourceTerm, sift_rs_analyze_doc, sift_rs_analyze_emit_word,
     sift_rs_analyzer_expand_prefixes,
 };
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop,
 };
@@ -36,10 +36,12 @@ pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u
 /// C-ABI callback matching `SiftTermEmit` in `src/bm25/query/query.h`.
 pub type SiftTermEmitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
-use crate::host_ops::{
-    sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_term_emit_try,
-    sift_bm25_host_text_read_try, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
-};
+use crate::dispatch::sift_bm25_host_check_encoding;
+use crate::dispatch::sift_bm25_host_options_read;
+use crate::dispatch::sift_bm25_host_term_emit_try;
+use crate::dispatch::sift_bm25_host_text_read_try;
+use crate::dispatch::sift_bm25_host_ts_begin;
+use crate::dispatch::sift_bm25_host_ts_open;
 
 #[inline]
 unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {

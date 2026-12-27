@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-pub(crate) use sift_pg_agg_abi::f2_agg_scan_batch_bridge::CSiftSourceParState;
+pub(crate) use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
 
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COL_CMP_IN;
@@ -21,11 +21,13 @@ use super::bridge_run::{
 use super::{bound_preds_rust, source_ruled_out_rust};
 use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
 use crate::scan::fill::SIFT_VEC_ALIGN;
-use crate::scan::fill::pg_scan_host::{
-    get_typlenbyval_pg, mcxt_switch, pg_estate_info, sift_f2_key_leaf, sift_f2agg_mcxt_create,
-};
+use crate::scan::fill::pg_scan::get_typlenbyval_pg;
+use crate::scan::fill::pg_scan::mcxt_switch;
+use crate::scan::fill::pg_scan::pg_estate_info;
+use crate::scan::fill::pg_scan::sift_f2_key_leaf;
+use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
 use crate::scan::fill::scan::CSiftParPartRef;
-use crate::scan::fill::scan_setup::col_def_value_lanes;
+use crate::scan::fill::scan::setup::col_def_value_lanes;
 use crate::source::pred::CColView;
 use crate::source::table_arms::{sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_zones};
 use crate::stats::card_mstats::card::CSiftPlanSnapshot;
@@ -67,7 +69,7 @@ pub(crate) use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
 
 pub(crate) use sift_pg_agg_exec::abi::win_topn::CSiftAggSkipStats;
 
-pub(crate) use sift_pg_agg_exec::shared::plan_fuse_scope::CSiftF2TimeWin;
+pub(crate) use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftF2TimeWin;
 
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/ffi.h`, 136 bytes).
 pub(crate) use sift_pg_base::abi::sift_types::CSiftF2Spans;

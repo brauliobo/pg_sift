@@ -1,10 +1,10 @@
 //! Guarded PG host leaf imports and ergonomic Rust helpers for `preagg_core_ffi`.
 
-pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_am::sift_derived_part_id;
+pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_part_id;
 
 #[inline]
 pub(crate) fn sift_derived_kind(amoid: u32) -> u32 {
-    unsafe { (sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_derived_kind(amoid)) as _ }
+    unsafe { (sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_kind(amoid)) as _ }
 }
 pub(crate) use crate::leaf::ops::{
     copy_predicate, copy_relname, pg_string_value, sift_f2e_pg_bms_is_member,
@@ -25,14 +25,19 @@ use super::abi::{
 pub(crate) use crate::common::err_failed as has_err;
 use crate::common::host_alloc_in;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use sift_pg_f2_scope::preagg::derived_abi::{
-    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-};
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLedger;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLinkHeader;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-use sift_pg_f2_storage::storage::leaf_bridge::{self, A_LIST_OP, A_MCXT_CREATE, F2AggLeafArgs};
-pub(crate) use sift_pg_f2_storage::storage::leaf_bridge::{
-    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int, pg_list_nth_oid,
-};
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::A_LIST_OP;
+use sift_pg_f2_storage::storage::leaf::A_MCXT_CREATE;
+use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
+pub(crate) use sift_pg_f2_storage::storage::leaf::pg_list_free;
+pub(crate) use sift_pg_f2_storage::storage::leaf::pg_list_len;
+pub(crate) use sift_pg_f2_storage::storage::leaf::pg_list_nth;
+pub(crate) use sift_pg_f2_storage::storage::leaf::pg_list_nth_int;
+pub(crate) use sift_pg_f2_storage::storage::leaf::pg_list_nth_oid;
 use sift_pg_table::col::api::SiftColSchema;
 
 pub(crate) const PG_SNAPSHOT_MVCC: u32 = 0;
@@ -46,9 +51,8 @@ pub(crate) struct CSiftPreaggCdDigest {
 }
 
 pub(crate) use crate::leaf::pg_context::sift_r3_pg_count_index_scan;
-pub(crate) use sift_pg_f2_storage::storage::root::stor_pg::{
-    sift_derived_proj_orderable, sift_f2_pin_unhold,
-};
+pub(crate) use sift_pg_f2_storage::storage::root::stor::sift_derived_proj_orderable;
+pub(crate) use sift_pg_f2_storage::storage::root::stor::sift_f2_pin_unhold;
 
 unsafe extern "C" {
     #[link_name = "sift_f2agg_mcxt_create"]
@@ -59,7 +63,7 @@ unsafe extern "C" {
     ) -> *mut HostMemCtx;
 
 }
-pub(crate) use sift_pg_base::c_host::sift_host_check_interrupts;
+pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
 
 pub(crate) use sift_pg_base::pg::externs::bms_next_member;
 
@@ -589,7 +593,7 @@ pub(crate) fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
 #[inline]
 pub(crate) unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: MemoryContextSwitchTo is non-throwing.
-    unsafe { leaf_bridge::pg_mcxt_switch(cx) }
+    unsafe { leaf::pg_mcxt_switch(cx) }
 }
 
 #[inline]
@@ -625,7 +629,7 @@ pub(crate) unsafe fn pg_alloc_aligned(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: guarded aligned alloc.
-    unsafe { leaf_bridge::pg_mcxt_alloc(ptr::null_mut(), sz, align, false, err) }
+    unsafe { leaf::pg_mcxt_alloc(ptr::null_mut(), sz, align, false, err) }
 }
 
 #[inline]

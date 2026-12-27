@@ -4,11 +4,12 @@ use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_cost::star_dim_cost::{
-    star_dense_est_calc, star_hash_table_bytes, star_min_hash_bytes_calc, star_table_est_calc,
-};
+use sift_cost::star::dim_cost::star_dense_est_calc;
+use sift_cost::star::dim_cost::star_hash_table_bytes;
+use sift_cost::star::dim_cost::star_min_hash_bytes_calc;
+use sift_cost::star::dim_cost::star_table_est_calc;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_interrupt_pending, sift_host_limit_get};
+use crate::c::{sift_host_check_interrupts, sift_host_interrupt_pending, sift_host_limit_get};
 use crate::hooks::sift_distinct_f64_bits;
 
 use crate::plan::abi::star::{
@@ -16,7 +17,9 @@ use crate::plan::abi::star::{
     star_dense_bits, star_dense_row, star_dense_shape, star_mix64, star_pay_null, star_period,
     star_preserves_dim, star_row_null_key, star_rows_equal,
 };
-use crate::plan::bridge::pg_common::{host_alloc_in, host_free_ptr, host_realloc_ptr};
+use crate::plan::bridge::support::host_alloc_in;
+use crate::plan::bridge::support::host_free_ptr;
+use crate::plan::bridge::support::host_realloc_ptr;
 use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};
 use crate::plan::star::dense::{
     arena_grown_of, sift_star_dense_finish, sift_star_dense_free, sift_star_dense_next,

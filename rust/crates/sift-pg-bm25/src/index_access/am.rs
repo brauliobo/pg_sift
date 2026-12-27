@@ -1,6 +1,8 @@
 //! PostgreSQL `IndexAmRoutine` scan orchestration.
 
-use crate::index_access::build_progress::{am_bitmap_open_rs, scan_close_state_rs, table_open_rs};
+use crate::index_access::build::progress::am_bitmap_open_rs;
+use crate::index_access::build::progress::scan_close_state_rs;
+use crate::index_access::build::progress::table_open_rs;
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -8,14 +10,29 @@ use sift_pg_base::host_result;
 
 use crate::SiftQuery;
 use crate::eval_abi::CSiftPageMatch;
-use crate::index_access::host_system::{
-    Bm25aIndexInfo, Bm25aScanKey, bm25a_am_build_query_try, bm25a_am_iter_begin_try,
-    bm25a_am_iter_end, bm25a_am_iter_next_try, bm25a_am_scan_alloc_try, bm25a_am_scan_copy_keys,
-    bm25a_am_scan_get_key, bm25a_am_scan_meta, bm25a_am_scan_opaque, bm25a_am_scan_set_tid,
-    bm25a_am_tbm_add_page_try, bm25a_am_tbm_add_tuples_try, bm25a_index_info, bm25a_mcxt_current,
-    bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_now_us, bm25a_rs_own_try, bm25a_rs_owned_drop,
-    bm25a_table_close, bm25a_vis_nblocks_try,
-};
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::index_access::host::system::Bm25aScanKey;
+use crate::index_access::host::system::bm25a_am_build_query_try;
+use crate::index_access::host::system::bm25a_am_iter_begin_try;
+use crate::index_access::host::system::bm25a_am_iter_end;
+use crate::index_access::host::system::bm25a_am_iter_next_try;
+use crate::index_access::host::system::bm25a_am_scan_alloc_try;
+use crate::index_access::host::system::bm25a_am_scan_copy_keys;
+use crate::index_access::host::system::bm25a_am_scan_get_key;
+use crate::index_access::host::system::bm25a_am_scan_meta;
+use crate::index_access::host::system::bm25a_am_scan_opaque;
+use crate::index_access::host::system::bm25a_am_scan_set_tid;
+use crate::index_access::host::system::bm25a_am_tbm_add_page_try;
+use crate::index_access::host::system::bm25a_am_tbm_add_tuples_try;
+use crate::index_access::host::system::bm25a_index_info;
+use crate::index_access::host::system::bm25a_mcxt_current;
+use crate::index_access::host::system::bm25a_mcxt_delete;
+use crate::index_access::host::system::bm25a_mcxt_reset;
+use crate::index_access::host::system::bm25a_now_us;
+use crate::index_access::host::system::bm25a_rs_own_try;
+use crate::index_access::host::system::bm25a_rs_owned_drop;
+use crate::index_access::host::system::bm25a_table_close;
+use crate::index_access::host::system::bm25a_vis_nblocks_try;
 use crate::index_access::{pg_call, pg_ereport, unpack_tid, with_mcxt};
 
 use crate::consts::ERR_FEATURE_NOT_SUPPORTED;

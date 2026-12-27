@@ -28,14 +28,15 @@ use crate::root::relation_access::{
     relops_pagg_hash_rs,
 };
 use crate::seg::SiftColLeafStatsC;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use crate::seg::pagg_super_exports::{sift_rs_cseg_super_rollups, sift_rs_cseg_super_sets_count};
 use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_zone_sample};
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::zone_prune::sift_rs_cseg_leaf_stats;
 use crate::table::col::api::SiftColSchema;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::maint::merge_exec::SIFT_SEG_ROOTS;
+use crate::maint::merge::exec::SIFT_SEG_ROOTS;
 use crate::seg::SIFT_COL_ZONE_SAMPLE;
 const PRE_CENSUS_UNITS: c_int = 16;
 

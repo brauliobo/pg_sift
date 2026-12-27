@@ -13,7 +13,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_colz_available};
+use crate::c::{sift_host_check_interrupts, sift_host_colz_available};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, sift_colz_decompress, sift_r3_mcxt_current,
 };

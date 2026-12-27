@@ -103,7 +103,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         full.extend_from_slice(&payload);
         // Align to 8 bytes matching `sift_sb_pad8(out)` (check existing `out->len` too!).
         crate::try_status!(si_append(out, &full, err));
-        let cur_len = crate::c_host::sift_host_stringinfo_len(out) as usize;
+        let cur_len = crate::c::sift_host_stringinfo_len(out) as usize;
         let pad = (8 - (cur_len & 7)) & 7;
         if pad > 0 {
             let zeros = [0u8; 8];

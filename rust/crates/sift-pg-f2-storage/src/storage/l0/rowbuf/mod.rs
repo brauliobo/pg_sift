@@ -320,7 +320,7 @@ pub unsafe fn sift_r3_rb_str_arena_copy(
 #[inline]
 pub unsafe fn sift_r3_rb_row_cap() -> i64 {
     // SAFETY: reads `rowbuf_rows` limit via `sift_host_limit_get`.
-    unsafe { crate::c_host::sift_host_limit_get(c"rowbuf_rows".as_ptr(), 26_843_545) }
+    unsafe { crate::c::sift_host_limit_get(c"rowbuf_rows".as_ptr(), 26_843_545) }
 }
 
 /// Returns the effective `rowbuf_elems` limit.
@@ -330,7 +330,7 @@ pub unsafe fn sift_r3_rb_row_cap() -> i64 {
 #[inline]
 pub unsafe fn sift_r3_rb_elem_cap() -> u64 {
     // SAFETY: reads `rowbuf_elems` limit via `sift_host_limit_get`.
-    unsafe { crate::c_host::sift_host_limit_get(c"rowbuf_elems".as_ptr(), 134_217_727) as u64 }
+    unsafe { crate::c::sift_host_limit_get(c"rowbuf_elems".as_ptr(), 134_217_727) as u64 }
 }
 
 /// Returns the effective `f2_granule_rows` limit.
@@ -340,7 +340,7 @@ pub unsafe fn sift_r3_rb_elem_cap() -> u64 {
 #[inline]
 pub unsafe extern "C" fn sift_r3_rb_granule_rows() -> c_int {
     // SAFETY: reads `f2_granule_rows` limit via `sift_host_limit_get`.
-    unsafe { crate::c_host::sift_host_limit_get(c"f2_granule_rows".as_ptr(), 8192) as c_int }
+    unsafe { crate::c::sift_host_limit_get(c"f2_granule_rows".as_ptr(), 8192) as c_int }
 }
 
 /// Converts a scaled `int64` numeric into a PostgreSQL varlena `Datum` pointer and byte length.
@@ -420,7 +420,7 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
             nnonnull: cref.nnonnull,
         };
         let st2 = if len > 0 {
-            crate::c_host::sift_host_stringinfo_append(s.cast(), ptr, len, err)
+            crate::c::sift_host_stringinfo_append(s.cast(), ptr, len, err)
         } else {
             SiftStatus::Ok
         };

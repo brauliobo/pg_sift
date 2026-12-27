@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
 use crate::engine::gorder::{GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
 
-use crate::engine::pg_gorder_op;
+use crate::engine::pg::gorder_op;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_gwalk_exec(
@@ -29,7 +29,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let res = (|| -> Result<bool, SiftError> {
         let mut spec: GWalkRunSpec = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut c = pg_gorder_op::BeginWalk {
+        let mut c = gorder_op::BeginWalk {
             arg0: sh.cast_mut(),
             arg1: heap.cast(),
             arg2: index.cast(),
@@ -47,7 +47,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
         let reader = c.arg2;
         let mut answered = false;
         let run_r = unsafe { sift_rs_f1_gwalk_run(&spec, host, cbs, w_out, &mut answered) };
-        let mut ec = pg_gorder_op::EndWalk {
+        let mut ec = gorder_op::EndWalk {
             arg0: host,
             arg1: reader,
             flag0: keep.is_null(),
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
 ) -> Result<(), SiftError> {
     let mut answered = false;
     let caller = unsafe { sift_cpg_mcxt_current() };
-    let mut try_gord = pg_gorder_op::OrderKeys {
+    let mut try_gord = gorder_op::OrderKeys {
         arg0: spec.cast_mut(),
         arg1: index.cast(),
         arg2: keys,
@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
         let cx = unsafe { create_context(caller, c"sift f1 gorder", false) }?;
         let mut w: GWalkWinnersOut = unsafe { MaybeUninit::zeroed().assume_init() };
         let r = (|| -> Result<(), SiftError> {
-            let mut pc = pg_gorder_op::PrepareRows {
+            let mut pc = gorder_op::PrepareRows {
                 arg0: cx.cast(),
                 arg1: spec.cast_mut(),
                 arg2: index.cast(),
@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
             unsafe {
                 sift_rs_f1_gwalk_exec(cx, sh_p, heap, index, snap, keep_p, &mut w, &mut answered)
             }?;
-            let mut ec = pg_gorder_op::ReleaseRows {
+            let mut ec = gorder_op::ReleaseRows {
                 arg0: rows,
                 arg1: stats,
                 arg2: (&raw mut w).cast(),
@@ -125,7 +125,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
     if !answered {
         let cx = unsafe { create_context(caller, c"sift f1 rows", false) }?;
         let r = (|| -> Result<(), SiftError> {
-            let mut fc = pg_gorder_op::FinishOrder {
+            let mut fc = gorder_op::FinishOrder {
                 arg0: cx.cast(),
                 arg1: spec.cast_mut(),
                 arg2: rows,

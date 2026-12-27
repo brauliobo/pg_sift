@@ -13,11 +13,11 @@ use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
 #[inline]
 pub unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::l0::uniq::CRelFileLocator) {
     // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc) };
+    unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
 }
 
-use crate::f2::storage::l0::ops::pg_slab::sift_r3_l0c_manifest_publish_try;
-use crate::f2::storage::l0::ops::pg_stage::{
+use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_manifest_publish_try;
+use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_maint_here_available, sift_r3_sf_note_direct_l1,
 };
 
@@ -113,12 +113,12 @@ pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
             let data =
                 unsafe { (*si_p.cast::<crate::f2::storage::abi::granule::CStringInfoData>()).data };
             if !data.is_null() {
-                unsafe { crate::c_host::sift_host_free(data) };
+                unsafe { crate::c::sift_host_free(data) };
             }
-            unsafe { crate::c_host::sift_host_free(si_p) };
+            unsafe { crate::c::sift_host_free(si_p) };
         }
     }
-    unsafe { crate::c_host::sift_host_free(sbufs) };
+    unsafe { crate::c::sift_host_free(sbufs) };
 }
 
 #[allow(clippy::too_many_arguments)]

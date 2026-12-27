@@ -11,7 +11,7 @@ pub(crate) mod prelude {
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
-    pub(crate) use crate::c_host::sift_host_free;
+    pub(crate) use crate::c::sift_host_free;
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::dml::core_orch::sift_tbl_rel;
     pub(crate) use crate::host::sift_log_maint;
@@ -25,7 +25,7 @@ pub(crate) mod prelude {
         sift_rs_r3_store_segment_blocks_since,
     };
     pub(crate) use crate::lane::ops::{lane_hdr_ptr, lane_head_ptr};
-    pub(crate) use crate::seg::seg_core_exports::sift_cseg_dir_units;
+    pub(crate) use crate::seg::core_exports::sift_cseg_dir_units;
     pub(crate) use crate::store::eng::tbl_seg_load_rs;
     pub(crate) use crate::store::host::{
         GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE,
@@ -42,16 +42,19 @@ pub(crate) mod prelude {
         CF1DirSummary, sift_rs_f1_inspect_dir_summary, sift_rs_f1_inspect_progress_total,
         sift_rs_f1_inspect_status_bytes,
     };
+    pub(crate) use crate::store::ops::CSiftDirChange;
+    pub(crate) use crate::store::ops::CSiftDirSnapshot;
+    pub(crate) use crate::store::ops::dir_read_rs;
+    pub(crate) use crate::store::ops::dir_update_rs;
+    pub(crate) use crate::store::ops::meta_update_rs;
+    pub(crate) use crate::store::ops::sift_dir_free;
+    pub(crate) use crate::store::ops::store_free_stats_rs;
     pub(crate) use crate::store::relocate::{
         sift_rs_f1_store_relocate, sift_rs_f1_store_shift, sift_store_relocated_block,
     };
     pub(crate) use crate::store::shrink_layout::sift_rs_f1_store_shrink;
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::space_ops::sift_maint_space_worth;
-    pub(crate) use crate::store::store_ops::{
-        CSiftDirChange, CSiftDirSnapshot, dir_read_rs, dir_update_rs, meta_update_rs,
-        sift_dir_free, store_free_stats_rs,
-    };
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::tomb::ops::sift_tomb_entries;
     pub(crate) use crate::tomb::write::CPairJournalPageSummaryV1;

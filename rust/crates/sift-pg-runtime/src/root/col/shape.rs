@@ -49,7 +49,7 @@ unsafe fn sift_col_sel_count(sel: *mut SiftColSel) -> u32 {
     unsafe { crate::f1::scan::source::ops::sift_col_sel_count(sel.cast()) }
 }
 
-use crate::col::types_host::{
+use crate::col::types::{
     sift_flip7_col_unit_def_shape, sift_flip7_shape_decide, sift_flip7_shape_elem_key,
     sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info, sift_flip7_shape_range_deser,
     sift_flip7_shape_range_elem_oid,

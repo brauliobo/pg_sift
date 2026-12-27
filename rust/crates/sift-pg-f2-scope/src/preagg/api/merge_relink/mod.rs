@@ -2,16 +2,16 @@
 //! `fallback_corr_run`, `merge_lookup_parts`, and `sift_host_preagg_run_*_try`
 //! from `src/host_pg/f2_preagg_pg_merge.c`.
 
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_with_stage_guard;
+use crate::f2::preagg::pdl::preagg::sift_host_with_stage_guard;
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
 use crate::host::sift_part_read_section;
 
-use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+use crate::f2::preagg::api::am::sift_part_open_desc;
 use crate::f2::preagg::api::build_idx::sift_part_write;
-use crate::f2::preagg::lookup_deps::sift_lookup_spec_sig;
-use crate::f2::preagg::lookup_host_rs::{
+use crate::f2::preagg::lookup::deps::sift_lookup_spec_sig;
+use crate::f2::preagg::lookup::orch::{
     sift_derived_list_view_cache, sift_lookup_deps_note_written,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -41,18 +41,10 @@ use crate::shared::CSiftCompactLineageView;
 use crate::shared::SiftPartDesc;
 
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
-use super::super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
-};
-use super::super::derived_budget::sift_derived_progress_copied;
 use super::super::derived_ledger_api::{
     record_is_slice, sift_derived_append, sift_derived_granule_record,
 };
 use super::super::distinct::SiftDictEnc;
-use super::super::lookup_deps::SiftDerivedListPart;
-use super::super::lookup_read_api::{
-    sift_derived_list_close, sift_derived_list_matches_view, sift_derived_list_open,
-};
 use super::super::merge::{SiftDerivedRecMetaC, SiftPreaggMergeDictsC};
 use super::CPreaggMergePart;
 use super::abi::{
@@ -72,6 +64,15 @@ use super::merge_runs::{
     sift_merge_lookup_check_slot, sift_merge_lookup_headers_match, sift_merge_lookup_plan_begin,
     sift_merge_lookup_plan_end,
 };
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::budget::sift_derived_progress_copied;
+use crate::preagg::lookup::deps::SiftDerivedListPart;
+use crate::preagg::lookup::read_api::sift_derived_list_close;
+use crate::preagg::lookup::read_api::sift_derived_list_matches_view;
+use crate::preagg::lookup::read_api::sift_derived_list_open;
 
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,

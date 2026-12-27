@@ -14,10 +14,21 @@ use crate::hooks::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
 use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::join::lookup_found::explain_lookup_reads;
-use crate::plan::join::pg_leaf::{
-    list_append, list_copy, list_len, list_make_ptrs, list_nth, mcxt_delete, mcxt_reset, p_u64,
-    pc_u64, pg_copy_object, pg_drop_owned_slot, pg_own_box, pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_copy;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_make_ptrs;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::mcxt_delete;
+use crate::plan::join::pg::mcxt_reset;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_copy_object;
+use crate::plan::join::pg::pg_drop_owned_slot;
+use crate::plan::join::pg::pg_own_box;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use sift_pg_agg_abi::acc::CSiftAggCol;
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};

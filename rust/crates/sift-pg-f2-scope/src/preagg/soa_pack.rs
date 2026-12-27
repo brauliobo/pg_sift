@@ -7,7 +7,9 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_f2_preagg::compact::pack_granule;
-use sift_f2_preagg::soa_pack::{SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_SEEK_BLOCKS, soa_gran_pack};
+use sift_f2_preagg::soa::pack::SIFT_PAG_SOA_MIN_CELLS;
+use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
+use sift_f2_preagg::soa::pack::soa_gran_pack;
 use sift_f2_preagg::wire::{
     PreaggCell, PreaggCubeDesc, SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY,
     SIFT_PAG_HAS_DIM_NULLS_ZERO, SIFT_PAG_HAS_PACKED_DIST, SIFT_PAG_NULLS_HAS_ZERO,

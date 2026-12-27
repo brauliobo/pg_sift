@@ -6,13 +6,18 @@
 use core::ffi::c_void;
 
 use sift_host::SiftError;
-use sift_plan_ir::cte_window_driver::{CteWindowHost, WinTleInfo, run_window_subquery_props};
+use sift_plan_ir::cte::window_driver::CteWindowHost;
+use sift_plan_ir::cte::window_driver::WinTleInfo;
+use sift_plan_ir::cte::window_driver::run_window_subquery_props;
 use sift_plan_ir::pg_ast::{PgPtr, list_ptrs};
 
 use crate::guard::opt_slice_mut;
-use crate::plan::pb::backend::core_ops::path_properties as pg;
+use crate::plan::pb::backend::run::path_properties as pg;
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, from_ptr, req_mut, to_ptr};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::from_ptr;
+use crate::plan::bridge::pg_ast::req_mut;
+use crate::plan::bridge::pg_ast::to_ptr;
 
 impl CteWindowHost for PgCteHost {
     fn has_outer_ref(&mut self, n: PgPtr) -> Result<bool, SiftError> {

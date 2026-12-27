@@ -3,16 +3,19 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use sift_host::SiftError;
-use sift_plan_ir::cte_join_pin_driver::{
-    CteJoinPinHost, PinOriginSnap, PinRteAliasInfo, PinSublinkInfo, parse_scan_origin_id,
-};
-use sift_plan_ir::cte_props_driver::run_series_query_safe;
-use sift_plan_ir::cte_read_eval_driver::run_cte_union_all;
+use sift_plan_ir::cte::join_pin_driver::CteJoinPinHost;
+use sift_plan_ir::cte::join_pin_driver::PinOriginSnap;
+use sift_plan_ir::cte::join_pin_driver::PinRteAliasInfo;
+use sift_plan_ir::cte::join_pin_driver::PinSublinkInfo;
+use sift_plan_ir::cte::join_pin_driver::parse_scan_origin_id;
+use sift_plan_ir::cte::props_driver::run_series_query_safe;
+use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_contain_volatile;
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_values_query_quiet_direct,
 };
@@ -58,7 +61,7 @@ impl CteJoinPinHost for PgCteHost {
         pred(150, shell, q.0, q_sz)?;
         fd_set(shell, FD_Q_RTABLE, 0)?;
         let r = pred(15, shell, 0, 0)? != 0;
-        pg_leaf::free(shell as *mut _)?;
+        pg::free(shell as *mut _)?;
         Ok(r)
     }
 

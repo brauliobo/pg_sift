@@ -14,7 +14,7 @@ use sift_planner::plan_rewrites::{
 };
 
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::bridge::pg_common::host_alloc_in;
+use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::expr::numeric::sift_vn_derive_restore;
 use sift_pg_agg_abi::agg::{CSiftAggRowOut, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};

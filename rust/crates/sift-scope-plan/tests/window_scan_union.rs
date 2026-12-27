@@ -1,30 +1,96 @@
 //! Unit tests for `sift_scope_plan::{window_core, scan_core, union_probe_core}`.
 
-use sift_scope_plan::scan_core::{
-    SAGG_AVG, SAGG_BOOL_AND, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SAGG_MAX, SAGG_MIN, SAGG_SUM, ScanGroupCell, ScanRunVerdict, ScanSerialReason, ScanWeightMode,
-    build_extra_sel, decrement_weights, eval_scan_groups, fmix64, fold_agg_plan,
-    member_pairs_count, scale_fsum_cols, scale_i64_to_i128, scan_begin_parallel_cfg,
-    scan_run_verdict, scan_spec_scalable, scan_weight_mode, sorted_member_contains,
-    source_scan_price, use_hash_filter, weigh_rows_sorted, weight_capacity,
-};
-use sift_scope_plan::union_probe_core::{
-    FN_INT2EQ, FN_INT4EQ, FN_INT8EQ, JT_INNER, JT_SEMI, JT_UNIQUE_INNER, JT_UNIQUE_OUTER, OID_INT2,
-    OID_INT4, OID_INT8, ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry,
-    check_union_probe_cost, estimate_union_probe_rows, find_index_attno, i64_eq_func,
-    i64_fits_type, orient_union_semi_join, plan_pair_probe,
-};
-use sift_scope_plan::window_core::{
-    BOUND_UTC_ONLY, BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL,
-    FN_DATE_MI_INTERVAL, FN_DATE_PL_INTERVAL, FN_DATE_TIMESTAMP, FN_DATE_TIMESTAMPTZ,
-    FN_INTERVAL_PL_TIMESTAMP, FN_TIMESTAMPTZ_PL_INTERVAL, GRAIN_DAY, GRAIN_MONTH, GRAIN_QUARTER,
-    GRAIN_WEEK, GRAIN_YEAR, OID_DATE, OID_TIMESTAMP, OID_TIMESTAMPTZ, PG_DATEVAL_NOBEGIN,
-    PG_DATEVAL_NOEND, PG_DT_NOBEGIN, PG_DT_NOEND, USECS_PER_DAY, WindowBoundItem,
-    classify_month_group, classify_period_interval_op, date_plus_one, eval_range_bounds,
-    normalize_interval, parse_time_grain, pg_days_to_ymd, pg_ymd_to_days, shift_ts_safe,
-    time_type_ok, ts_is_month_start, ts_unit_bounds, unwrap_date_cast_bound,
-    unwrap_date_trunc_bound, windows_whole_units,
-};
+use sift_scope_plan::scan::SAGG_AVG;
+use sift_scope_plan::scan::SAGG_BOOL_AND;
+use sift_scope_plan::scan::SAGG_COUNT;
+use sift_scope_plan::scan::SAGG_COUNT_DISTINCT;
+use sift_scope_plan::scan::SAGG_COUNT_STAR;
+use sift_scope_plan::scan::SAGG_GROUPING;
+use sift_scope_plan::scan::SAGG_MAX;
+use sift_scope_plan::scan::SAGG_MIN;
+use sift_scope_plan::scan::SAGG_SUM;
+use sift_scope_plan::scan::ScanGroupCell;
+use sift_scope_plan::scan::ScanRunVerdict;
+use sift_scope_plan::scan::ScanSerialReason;
+use sift_scope_plan::scan::ScanWeightMode;
+use sift_scope_plan::scan::build_extra_sel;
+use sift_scope_plan::scan::decrement_weights;
+use sift_scope_plan::scan::eval_scan_groups;
+use sift_scope_plan::scan::fmix64;
+use sift_scope_plan::scan::fold_agg_plan;
+use sift_scope_plan::scan::member_pairs_count;
+use sift_scope_plan::scan::scale_fsum_cols;
+use sift_scope_plan::scan::scale_i64_to_i128;
+use sift_scope_plan::scan::scan_begin_parallel_cfg;
+use sift_scope_plan::scan::scan_run_verdict;
+use sift_scope_plan::scan::scan_spec_scalable;
+use sift_scope_plan::scan::scan_weight_mode;
+use sift_scope_plan::scan::sorted_member_contains;
+use sift_scope_plan::scan::source_scan_price;
+use sift_scope_plan::scan::use_hash_filter;
+use sift_scope_plan::scan::weigh_rows_sorted;
+use sift_scope_plan::scan::weight_capacity;
+use sift_scope_plan::union_probe::FN_INT2EQ;
+use sift_scope_plan::union_probe::FN_INT4EQ;
+use sift_scope_plan::union_probe::FN_INT8EQ;
+use sift_scope_plan::union_probe::JT_INNER;
+use sift_scope_plan::union_probe::JT_SEMI;
+use sift_scope_plan::union_probe::JT_UNIQUE_INNER;
+use sift_scope_plan::union_probe::JT_UNIQUE_OUTER;
+use sift_scope_plan::union_probe::OID_INT2;
+use sift_scope_plan::union_probe::OID_INT4;
+use sift_scope_plan::union_probe::OID_INT8;
+use sift_scope_plan::union_probe::ScopeIndexOidCache;
+use sift_scope_plan::union_probe::UnionProbeMemoCache;
+use sift_scope_plan::union_probe::UnionProbeMemoEntry;
+use sift_scope_plan::union_probe::check_union_probe_cost;
+use sift_scope_plan::union_probe::estimate_union_probe_rows;
+use sift_scope_plan::union_probe::find_index_attno;
+use sift_scope_plan::union_probe::i64_eq_func;
+use sift_scope_plan::union_probe::i64_fits_type;
+use sift_scope_plan::union_probe::orient_union_semi_join;
+use sift_scope_plan::union_probe::plan_pair_probe;
+use sift_scope_plan::window::BOUND_UTC_ONLY;
+use sift_scope_plan::window::BT_EQUAL;
+use sift_scope_plan::window::BT_GREATER;
+use sift_scope_plan::window::BT_GREATER_EQUAL;
+use sift_scope_plan::window::BT_LESS;
+use sift_scope_plan::window::BT_LESS_EQUAL;
+use sift_scope_plan::window::FN_DATE_MI_INTERVAL;
+use sift_scope_plan::window::FN_DATE_PL_INTERVAL;
+use sift_scope_plan::window::FN_DATE_TIMESTAMP;
+use sift_scope_plan::window::FN_DATE_TIMESTAMPTZ;
+use sift_scope_plan::window::FN_INTERVAL_PL_TIMESTAMP;
+use sift_scope_plan::window::FN_TIMESTAMPTZ_PL_INTERVAL;
+use sift_scope_plan::window::GRAIN_DAY;
+use sift_scope_plan::window::GRAIN_MONTH;
+use sift_scope_plan::window::GRAIN_QUARTER;
+use sift_scope_plan::window::GRAIN_WEEK;
+use sift_scope_plan::window::GRAIN_YEAR;
+use sift_scope_plan::window::OID_DATE;
+use sift_scope_plan::window::OID_TIMESTAMP;
+use sift_scope_plan::window::OID_TIMESTAMPTZ;
+use sift_scope_plan::window::PG_DATEVAL_NOBEGIN;
+use sift_scope_plan::window::PG_DATEVAL_NOEND;
+use sift_scope_plan::window::PG_DT_NOBEGIN;
+use sift_scope_plan::window::PG_DT_NOEND;
+use sift_scope_plan::window::USECS_PER_DAY;
+use sift_scope_plan::window::WindowBoundItem;
+use sift_scope_plan::window::classify_month_group;
+use sift_scope_plan::window::classify_period_interval_op;
+use sift_scope_plan::window::date_plus_one;
+use sift_scope_plan::window::eval_range_bounds;
+use sift_scope_plan::window::normalize_interval;
+use sift_scope_plan::window::parse_time_grain;
+use sift_scope_plan::window::pg_days_to_ymd;
+use sift_scope_plan::window::pg_ymd_to_days;
+use sift_scope_plan::window::shift_ts_safe;
+use sift_scope_plan::window::time_type_ok;
+use sift_scope_plan::window::ts_is_month_start;
+use sift_scope_plan::window::ts_unit_bounds;
+use sift_scope_plan::window::unwrap_date_cast_bound;
+use sift_scope_plan::window::unwrap_date_trunc_bound;
+use sift_scope_plan::window::windows_whole_units;
 
 #[test]
 fn window_calendar_and_interval_math() {

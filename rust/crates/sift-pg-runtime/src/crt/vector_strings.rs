@@ -5,12 +5,14 @@ use core::ffi::{c_int, c_void};
 use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_col_am::vexpr_ext_ops::{fold_ascii_case, has_high_byte};
+use sift_col_am::vexpr_eval::fold_ascii_case;
+use sift_col_am::vexpr_eval::has_high_byte;
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::guard::{opt_slice, opt_slice_mut};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
-use sift_pg_agg_plan::plan::expr::vector_ops::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
+use sift_pg_agg_plan::plan::expr::vector::sift_rs_vx_concat_valid;
+use sift_pg_agg_plan::plan::expr::vector::sift_rs_vx_vword;
 
 #[inline]
 fn make_strview(bytes: &[u8], ptr: *const u8) -> CSiftStrView {

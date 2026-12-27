@@ -11,28 +11,45 @@ use std::collections::HashSet;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::f2::preagg::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use super::INVALID_BLOCK_NUMBER;
-use super::cfg_hooks::{sift_rs_f2b_cow_dir_any_moved, sift_rs_f2b_cow_dir_patch_headers};
-use super::chunk_cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open};
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{
     sift_host_pg_mcxt_delete, sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open,
     sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_section,
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
-use super::store_structs::{
-    CSecInput, CSiftExtent, CSiftPartMove, sift_pg_col_meta_high_water, sift_pg_derived_get,
-    sift_pg_derived_ledger_account_part, sift_pg_derived_ledger_write_below,
-    sift_pg_derived_move_idle_tail, sift_pg_derived_part_hi_block,
-    sift_pg_derived_part_touches_tail, sift_pg_derived_tail_cut, sift_pg_derived_tail_take_extents,
-    sift_pg_fsm_alloc_below, sift_pg_fsm_meta_move_set, sift_pg_fsm_move_meta_below,
-    sift_pg_fsm_release, sift_pg_part_move_tail_guarded, sift_pg_read_next_fxid,
-    sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut, sift_pg_uncommitted_abort_quiet,
-    sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
-};
+use crate::scope::store::cfg::hooks::sift_rs_f2b_cow_dir_any_moved;
+use crate::scope::store::cfg::hooks::sift_rs_f2b_cow_dir_patch_headers;
+use crate::scope::store::chunk::cow::CScopeCowDir;
+use crate::scope::store::chunk::cow::CScopeCowSpan;
+use crate::scope::store::chunk::cow::sift_rs_f2b_cow_encode;
+use crate::scope::store::chunk::cow::sift_rs_f2b_cow_open;
+use crate::scope::store::types::CSecInput;
+use crate::scope::store::types::CSiftExtent;
+use crate::scope::store::types::CSiftPartMove;
+use crate::scope::store::types::sift_pg_col_meta_high_water;
+use crate::scope::store::types::sift_pg_derived_get;
+use crate::scope::store::types::sift_pg_derived_ledger_account_part;
+use crate::scope::store::types::sift_pg_derived_ledger_write_below;
+use crate::scope::store::types::sift_pg_derived_move_idle_tail;
+use crate::scope::store::types::sift_pg_derived_part_hi_block;
+use crate::scope::store::types::sift_pg_derived_part_touches_tail;
+use crate::scope::store::types::sift_pg_derived_tail_cut;
+use crate::scope::store::types::sift_pg_derived_tail_take_extents;
+use crate::scope::store::types::sift_pg_fsm_alloc_below;
+use crate::scope::store::types::sift_pg_fsm_meta_move_set;
+use crate::scope::store::types::sift_pg_fsm_move_meta_below;
+use crate::scope::store::types::sift_pg_fsm_release;
+use crate::scope::store::types::sift_pg_part_move_tail_guarded;
+use crate::scope::store::types::sift_pg_read_next_fxid;
+use crate::scope::store::types::sift_pg_tail_blocks_from;
+use crate::scope::store::types::sift_pg_tail_write_below_cut;
+use crate::scope::store::types::sift_pg_uncommitted_abort_quiet;
+use crate::scope::store::types::sift_pg_uncommitted_track_extents;
+use crate::scope::store::types::sift_pg_uncommitted_track_part_guard;
 
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR};
 

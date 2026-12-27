@@ -8,7 +8,7 @@ pub mod join_inputs;
 use crate::plan::host::inlines::{host_op, new_node, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -22,7 +22,7 @@ use crate::plan::host::client::{
     node_tags, pull_vars, read,
 };
 use crate::plan::host::fields::*;
-use sift_agg_vexpr::pipe_ops::PIPE_SERIES_DIM;
+use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
 
 use crate::hooks::sift_agg_join_is_sip_path;
 use crate::hooks::sift_agg_join_need_block;
@@ -40,9 +40,9 @@ use crate::ile::call_raises_ops::agg_btree_pair_user_proc;
 use crate::ile::call_raises_ops::agg_type_user_compared;
 use crate::ile::safety::agg_planned_rinfos_may_raise;
 use crate::ile::safety::agg_rinfos_may_raise;
-use crate::plan::pb::exports::part3::sift_agg_resolve_tz;
+use crate::plan::pb::exports::join::sift_agg_resolve_tz;
 use crate::plan::qual::filter::sift_agg_index_qual;
-use crate::plan::rewrites::plan_core::sift_agg_scan_paths;
+use crate::plan::rewrites::plan::sift_agg_scan_paths;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
 use crate::plan::unnest::path::sift_agg_unnest_path_doc;
 use crate::plan::unnest::path::sift_agg_unnest_path_members;
@@ -86,7 +86,7 @@ pub fn member_flags(
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
-        fl = pg_leaf::append(fl, q)?;
+        fl = pg::append(fl, q)?;
     }
     Ok(fl)
 }
@@ -116,7 +116,7 @@ pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
             }
         }
     }
-    let tc = pg_leaf::type_cache(ty, 0x200)?;
+    let tc = pg::type_cache(ty, 0x200)?;
     Ok(tc.btree_family)
 }
 
@@ -129,7 +129,7 @@ impl NativeType {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let ti = pg_leaf::type_len(a.type_id as u32)?;
+        let ti = pg::type_len(a.type_id as u32)?;
         a.supported = u64::from(crate::plan::node::datum::type_native(a.type_id as u32)? || ti > 0);
 
         Ok(())
@@ -230,7 +230,7 @@ impl SeriesPlan {
                     return Ok(());
                 }
             }
-            let kx = pg_leaf::append(u2p(fd_get(xs, FD_SIFTAGGEXT_KEXPR)), e)?;
+            let kx = pg::append(u2p(fd_get(xs, FD_SIFTAGGEXT_KEXPR)), e)?;
             fd_set(xs, FD_SIFTAGGEXT_KEXPR, p2u(kx));
             let rz = if root != 0 {
                 u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
@@ -336,12 +336,12 @@ impl JoinInputs {
         for i in 0..n {
             let on = crate::plan::host::client::list_oid(u2p(sop).cast(), i);
             let e = u2p(list_ptr(u2p(sre).cast(), i));
-            let et = pg_leaf::expression_info(e)?;
-            let hc = pg_leaf::hash_operators(on)?;
+            let et = pg::expression_info(e)?;
+            let hc = pg::hash_operators(on)?;
             let eq = hc.rhs;
-            let tc = pg_leaf::type_cache(et.ty, 1)?;
+            let tc = pg::type_cache(et.ty, 1)?;
             let det = if et.collation != 0 {
-                let da = pg_leaf::deterministic(et.collation as u32)?;
+                let da = pg::deterministic(et.collation as u32)?;
                 da != 0
             } else {
                 true
@@ -385,7 +385,7 @@ impl SemiJoin {
             FD_PATHTARGET_EXPRS,
         ));
         for i in 0..list_length(rtex.cast()) as i64 {
-            if pg_leaf::list_member(sre, u2p(list_ptr(rtex.cast(), i)))? == 0 {
+            if pg::list_member(sre, u2p(list_ptr(rtex.cast(), i)))? == 0 {
                 return Ok(());
             }
         }
@@ -393,23 +393,23 @@ impl SemiJoin {
         if invoke::call!(sift_agg_rels_have_index, bool_ptr_ptr, p2u(rt), p2u(rids))? == 0 {
             return Ok(());
         }
-        let ks = pg_leaf::make_or_copy(26, core::ptr::null_mut())?;
-        let et = pg_leaf::empty_target()?;
+        let ks = pg::make_or_copy(26, core::ptr::null_mut())?;
+        let et = pg::empty_target()?;
         let krt = et;
         for i in 0..list_length(sre.cast()) as i64 {
-            pg_leaf::add_column(krt, u2p(list_ptr(sre.cast(), i)), 0)?;
+            pg::add_column(krt, u2p(list_ptr(sre.cast(), i)), 0)?;
         }
-        pg_leaf::cost_target(rt, krt)?;
+        pg::cost_target(rt, krt)?;
         fd_set_batch(
             ks,
             [
                 (FD_RELOPTINFO_RELOPTKIND, 4),
-                (FD_RELOPTINFO_RELIDS, p2u(pg_leaf::bms_copy(rids)?)),
+                (FD_RELOPTINFO_RELIDS, p2u(pg::bms_copy(rids)?)),
                 (FD_RELOPTINFO_RELTARGET, p2u(krt)),
             ],
         );
-        let sb = pg_leaf::make_or_copy(35, rt)?;
-        let q = pg_leaf::make_or_copy(1, u2p(read::planner_parse(rt as u64)))?;
+        let sb = pg::make_or_copy(35, rt)?;
+        let q = pg::make_or_copy(1, u2p(read::planner_parse(rt as u64)))?;
         for fields in [
             [
                 FD_QUERY_GROUPCLAUSE,
@@ -452,7 +452,7 @@ impl SemiJoin {
         if fd_get(ks, FD_RELOPTINFO_PATHLIST) == 0 {
             return Ok(());
         }
-        pg_leaf::cheapest(ks)?;
+        pg::cheapest(ks)?;
         let (ou, inn) = if a.join_type == sift_pg_sys::pg_layout().join_unique_inner as u64 {
             (
                 u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
@@ -503,10 +503,10 @@ impl SemiJoin {
             } else {
                 continue;
             }
-            cl = pg_leaf::append(cl, ri)?;
+            cl = pg::append(cl, ri)?;
         }
         if !cl.is_null() {
-            let hj = pg_leaf::hashjoin_path(
+            let hj = pg::hashjoin_path(
                 rt,
                 jr,
                 0,
@@ -519,7 +519,7 @@ impl SemiJoin {
                 u2p(rlist),
                 core::ptr::null_mut(),
             )?;
-            pg_leaf::add_path(jr, hj)?;
+            pg::add_path(jr, hj)?;
         }
 
         Ok(())
@@ -592,7 +592,7 @@ impl Equivalences {
                     && crate::plan::host::client::bitmap(u2p(er).cast())
                         .subset(crate::plan::host::client::bitmap(rl.cast()))
                 {
-                    cl = pg_leaf::append(cl, u2p(ex))?;
+                    cl = pg::append(cl, u2p(ex))?;
                     inn += 1;
                 }
             }
@@ -611,7 +611,7 @@ impl Equivalences {
                         || crate::plan::host::client::bitmap(u2p(rr).cast())
                             .subset(crate::plan::host::client::bitmap(rl.cast())))
                 {
-                    cl = pg_leaf::append(cl, u2p(r_cl))?;
+                    cl = pg::append(cl, u2p(r_cl))?;
                 }
             }
             if inn >= 2 || (inn > 0 && hc != 0) {

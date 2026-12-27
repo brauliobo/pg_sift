@@ -13,7 +13,7 @@ use sift_cost::join_plan::{
     classify_other_clause, eval_equivalence_class, join_can_place_key, join_subqual_cost_ok,
     jsonb_array_key_types_ok,
 };
-use sift_cost::star_cost::STAR_MAX_DIMS;
+use sift_cost::star::cost::STAR_MAX_DIMS;
 use sift_host::SiftError;
 
 use crate::hooks::{
@@ -25,13 +25,35 @@ use crate::plan::abi::join::{
     CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_KEYS,
 };
 use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
-use crate::plan::join::pg_leaf::{
-    C_COLLATION_OID, CSiftAggKey, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP,
-    bms_intersect, bms_is_member, bms_is_subset, bms_mask_u64x4, bms_members, bms_num_members,
-    bms_singleton, list_append, list_concat_unique_ptr, list_len, list_nth, list_nth_oid, p_u64,
-    pc_u64, pg_equal, pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var,
-    pg_pull_var_clause, pg_pull_varnos, pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::C_COLLATION_OID;
+use crate::plan::join::pg::CSiftAggKey;
+use crate::plan::join::pg::F_JSONB_BUILD_ARRAY_ANY;
+use crate::plan::join::pg::FIRST_NORMAL_OID;
+use crate::plan::join::pg::TEXT_EQUAL_OP;
+use crate::plan::join::pg::bms_intersect;
+use crate::plan::join::pg::bms_is_member;
+use crate::plan::join::pg::bms_is_subset;
+use crate::plan::join::pg::bms_mask_u64x4;
+use crate::plan::join::pg::bms_members;
+use crate::plan::join::pg::bms_num_members;
+use crate::plan::join::pg::bms_singleton;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_concat_unique_ptr;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::list_nth_oid;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_equal;
+use crate::plan::join::pg::pg_expr_type;
+use crate::plan::join::pg::pg_expr_type_mod_coll;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_plain_var;
+use crate::plan::join::pg::pg_pull_var_clause;
+use crate::plan::join::pg::pg_pull_varnos;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 
 pub use crate::plan::consts::SAGG_J_SEMI_EQUI;
 pub use crate::plan::consts::SIFT_AGG_REFUSE_JSON_ORDER;

@@ -18,9 +18,9 @@ use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_PROMO;
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
 
-use crate::pg_leaf::ddl::{
-    ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try,
-};
+use crate::leaf::ddl::ddl_before_try;
+use crate::leaf::ddl::ddl_build_col_map_try as sift_r3_ddl_build_col_map_try;
+use crate::leaf::ddl::ddl_define_leaves_try;
 
 #[inline]
 const fn align8(n: usize) -> usize {
@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
     unsafe {
         let len_us = len as usize;
         if schema.is_null() || len_us < 4 {
-            return Err(crate::pg_leaf::aux::damage_other(
+            return Err(crate::leaf::aux::damage_other(
                 "the schema section of a part of a sift_table is shorter than its header",
             ));
         }
@@ -57,7 +57,7 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
         if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
             off = align8(off);
             if off + 2 > len_us {
-                return Err(crate::pg_leaf::aux::damage_other(
+                return Err(crate::leaf::aux::damage_other(
                     "the schema section of a part of a sift_table is shorter than its promotions",
                 ));
             }
@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
         }
         off = align8(off);
         if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
-            return Err(crate::pg_leaf::aux::damage_other(
+            return Err(crate::leaf::aux::damage_other(
                 "the schema section of a part of a sift_table is shorter than its columns",
             ));
         }

@@ -154,8 +154,8 @@ fn merge_dist_star(
 
         for (m, &cell_val) in cell_idx.iter().enumerate().take(n as usize) {
             let ci = cell_val as usize;
-            if sift_pg_base::c_host::sift_host_interrupt_pending() {
-                let _ = sift_pg_base::c_host::sift_host_check_interrupts(
+            if sift_pg_base::c::sift_host_interrupt_pending() {
+                let _ = sift_pg_base::c::sift_host_check_interrupts(
                     sift_abi::SiftErrBuf::uninit_header().as_mut_ptr(),
                 );
             }
@@ -466,8 +466,8 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
 
         let mut ncells: c_int = 0;
         for c in 0..v.gran_ncells {
-            if sift_pg_base::c_host::sift_host_interrupt_pending() {
-                let _ = sift_pg_base::c_host::sift_host_check_interrupts(
+            if sift_pg_base::c::sift_host_interrupt_pending() {
+                let _ = sift_pg_base::c::sift_host_check_interrupts(
                     sift_abi::SiftErrBuf::uninit_header().as_mut_ptr(),
                 );
             }

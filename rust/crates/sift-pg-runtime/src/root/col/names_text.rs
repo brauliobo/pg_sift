@@ -10,7 +10,7 @@ use sift_pg_table::host_helpers::host_strdup_bytes;
 
 pub use sift_pg_col::host::types::{SiftNameChange, SiftNameKind};
 
-use crate::col::names_host::{
+use crate::col::names::{
     sift_flip7_names_connect_text, sift_flip7_names_list_lookup_text, sift_flip7_names_pairs_text,
     sift_flip7_names_renamed_options_walk, sift_flip7_names_scope_text,
     sift_flip7_quote_identifier,

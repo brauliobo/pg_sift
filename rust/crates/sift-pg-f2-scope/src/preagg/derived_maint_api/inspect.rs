@@ -1,11 +1,11 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/inspect.c`.
 
-use crate::f2::preagg::pdl_pg::derived_am::sift_derived_part_id;
-use crate::f2::preagg::pdl_pg::derived_ops::{
+use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
+use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg,
 };
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
@@ -32,21 +32,21 @@ unsafe fn sift_host_derived_status_run_pg(
     ) -> *const c_char,
 ) {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_status_run_pg(
+        crate::f2::preagg::pdl::derived_run::sift_host_derived_status_run_pg(
             row, heap, base, index, read_cb, due_cb,
         )
     }
 }
-use crate::f2::preagg::derived_host_ops::{
-    sift_host_derived_base_has_rel, sift_host_derived_bound, sift_host_derived_identity,
-    sift_host_derived_pstrdup,
-};
+use crate::f2::preagg::derived::maintenance::sift_host_derived_inspect_meta_info;
 use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_inspect_check_dirty, sift_host_derived_inspect_close_lplanner,
     sift_host_derived_inspect_dirty_exact, sift_host_derived_scope_pairs_changed,
 };
-use crate::f2::preagg::derived_maintenance::sift_host_derived_inspect_meta_info;
-use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::derived_run::{
+    sift_host_derived_base_has_rel, sift_host_derived_bound, sift_host_derived_identity,
+    sift_host_derived_pstrdup,
+};
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -56,22 +56,22 @@ use sift_f2_derived::record::is_synthetic_gen;
 use sift_f2_derived::status::SiftDerivedDirty;
 
 use super::step::sift_derived_needs_refresh;
-use crate::c_host::sift_host_free;
-use crate::f2::preagg::derived_abi::{
+use crate::c::sift_host_free;
+use crate::f2::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord, SiftDerivedResumeCursor,
 };
-use crate::f2::preagg::derived_demand::sift_derived_same_base;
-use crate::f2::preagg::derived_epochs::sift_derived_epoch_pages;
-use crate::f2::preagg::derived_ledger_api::dir::{
-    sift_derived_ledger_first, sift_derived_ledger_read,
-};
-use crate::f2::preagg::derived_ledger_api::sift_derived_get;
-use crate::f2::preagg::derived_status::{
+use crate::f2::preagg::derived::demand::sift_derived_same_base;
+use crate::f2::preagg::derived::epochs::sift_derived_epoch_pages;
+use crate::f2::preagg::derived::status::{
     sift_derived_cached_diag_applies, sift_derived_dirty_quiet, sift_derived_lag_asks_pairs,
     sift_derived_lag_asks_refresh, sift_derived_lag_text, sift_derived_maint_due,
     sift_derived_payload_reps, sift_derived_plan_is_incremental, sift_derived_slack_bytes,
     sift_derived_within_diag_budget,
 };
+use crate::f2::preagg::derived_ledger_api::dir::{
+    sift_derived_ledger_first, sift_derived_ledger_read,
+};
+use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_lookup_impact_label;
 use crate::shared::SiftPartDesc;

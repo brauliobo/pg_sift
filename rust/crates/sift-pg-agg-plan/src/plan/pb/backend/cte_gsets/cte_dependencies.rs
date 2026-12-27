@@ -3,7 +3,7 @@ use super::*;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 #[derive(Default)]
 pub(crate) struct WalkFlags {
@@ -93,10 +93,10 @@ impl DeferredWrap {
                 p2u(a.query),
                 p2u(a.walk)
             )?;
-            pq = pg_leaf::ast_copy(a.predicates)?;
+            pq = pg::ast_copy(a.predicates)?;
             invoke::call!(sift_cte_restore_deferred_fences, void_ptr, p2u(a.query))?;
         }
-        let _ = pg_leaf::bms_free(a.walk)?;
+        let _ = pg::bms_free(a.walk)?;
         a.query = pq;
 
         Ok(())
@@ -120,11 +120,11 @@ impl DeferredFences {
             p2u(a.query),
             df
         )?);
-        let _ = pg_leaf::free_list(u2p(df))?;
+        let _ = pg::free_list(u2p(df))?;
         fd_set(w, FD_CTEWALK_DEFERRED_FENCE_RTES, 0);
         let q = if !fn_.is_null() {
             invoke::call!(sift_cte_tag_deferred_fences, void_ptr_ptr, p2u(fn_), 0)?;
-            let cp = pg_leaf::ast_copy(a.query)?;
+            let cp = pg::ast_copy(a.query)?;
             invoke::call!(sift_cte_restore_deferred_fences, void_ptr, p2u(fn_))?;
             cp
         } else {
@@ -230,7 +230,7 @@ pub(crate) struct ReaderContext {
 impl ReaderContext {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        a.parent = pg_leaf::create_context(a.parent.cast(), a.name)?.cast();
+        a.parent = pg::create_context(a.parent.cast(), a.name)?.cast();
         Ok(())
     }
 }
@@ -299,7 +299,7 @@ impl ValuesRelation {
         let a = self;
 
         let [cp, rt, vl] = [a.copy, a.relation, a.values];
-        let vr = pg_leaf::make_or_copy(2, core::ptr::null_mut())?;
+        let vr = pg::make_or_copy(2, core::ptr::null_mut())?;
         read_fields!(
             rt,
             ct = FD_RANGETBLENTRY_COLTYPES,
@@ -309,7 +309,7 @@ impl ValuesRelation {
             er = FD_RANGETBLENTRY_EREF,
             ifc = FD_RANGETBLENTRY_INFROMCL
         );
-        let cpy = |v: u64| -> Result<u64, SiftError> { Ok(p2u(pg_leaf::ast_copy(u2p(v))?)) };
+        let cpy = |v: u64| -> Result<u64, SiftError> { Ok(p2u(pg::ast_copy(u2p(v))?)) };
         fd_set_batch(
             vr,
             [
@@ -404,7 +404,7 @@ impl LocalWalk {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let lw = pg_leaf::alloc_zero(struct_size(SZ_CTEWALK))?;
+        let lw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
         let km = invoke::call!(sift_cte_prepare_filters, ptr_ptr_bool, p2u(a.query), 1)?;
         fd_set_batch(
             lw,
@@ -521,7 +521,7 @@ impl PrepareProof {
             sq,
             fc
         )?;
-        let _ = pg_leaf::switch(oc);
+        let _ = pg::switch(oc);
         if kd == 0 {
             a.valid = 0;
             return Ok(());
@@ -565,7 +565,7 @@ impl EndProof {
             fr = FD_CTEWALK_FENCE_RTES
         );
         if pcx != 0 {
-            let _ = pg_leaf::delete_context(u2p(pcx))?;
+            let _ = pg::delete_context(u2p(pcx))?;
         }
         fd_set_batch(
             w,
@@ -576,9 +576,9 @@ impl EndProof {
             ],
         );
         let wq = fd_get(u2p(mm), FD_SCANMEMO_WITH_QUERIES);
-        let _ = pg_leaf::free_list(u2p(wq))?;
+        let _ = pg::free_list(u2p(wq))?;
         fd_set(u2p(mm), FD_SCANMEMO_WITH_QUERIES, 0);
-        let _ = pg_leaf::free_list(u2p(km))?;
+        let _ = pg::free_list(u2p(km))?;
         if a.flags == 0 {
             let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
             for i in 0..list_length(u2p(hr).cast()) as i64 {
@@ -600,7 +600,7 @@ impl EndProof {
                 )?;
             }
             fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);
-            let _ = pg_leaf::free_list(u2p(hr))?;
+            let _ = pg::free_list(u2p(hr))?;
             fd_set(w, FD_CTEWALK_HOIST_READS, 0);
             for i in 0..list_length(u2p(fr).cast()) as i64 {
                 invoke::call!(
@@ -609,7 +609,7 @@ impl EndProof {
                     list_ptr(u2p(fr).cast(), i)
                 )?;
             }
-            let _ = pg_leaf::free_list(u2p(fr))?;
+            let _ = pg::free_list(u2p(fr))?;
             fd_set(w, FD_CTEWALK_FENCE_RTES, 0);
         }
         ap.p[0] = w;
@@ -627,7 +627,7 @@ impl NewWalk {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let aw = pg_leaf::alloc_zero(struct_size(SZ_CTEWALK))?;
+        let aw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
         fd_set(aw, FD_CTEWALK_MEMO, fd_get(a.walk, FD_CTEWALK_MEMO));
         a.walk = aw;
 

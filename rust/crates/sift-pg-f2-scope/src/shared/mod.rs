@@ -22,58 +22,33 @@ mod helpers;
 pub use helpers::*;
 mod layout;
 pub use layout::*;
+pub(crate) mod store;
 #[cfg(feature = "host-pg")]
-mod store_abi;
+pub use crate::shared::store::abi::*;
 #[cfg(feature = "host-pg")]
-pub use store_abi::*;
+pub use crate::shared::store::build::*;
 #[cfg(feature = "host-pg")]
-mod store_build;
+pub use crate::shared::store::codec::*;
 #[cfg(feature = "host-pg")]
-pub use store_build::*;
+pub use crate::shared::store::compact::*;
 #[cfg(feature = "host-pg")]
-mod store_codec;
+pub use crate::shared::store::cube::*;
 #[cfg(feature = "host-pg")]
-pub use store_codec::*;
+pub use crate::shared::store::derived::*;
 #[cfg(feature = "host-pg")]
-mod store_compact;
+pub use crate::shared::store::granule::*;
 #[cfg(feature = "host-pg")]
-pub use store_compact::*;
+pub use crate::shared::store::l0::*;
 #[cfg(feature = "host-pg")]
-mod store_cube;
+pub use crate::shared::store::leaf::*;
 #[cfg(feature = "host-pg")]
-pub use store_cube::*;
+pub use crate::shared::store::lookup::*;
 #[cfg(feature = "host-pg")]
-mod store_derived;
+pub use crate::shared::store::part::*;
 #[cfg(feature = "host-pg")]
-pub use store_derived::*;
+pub use crate::shared::store::preagg::*;
 #[cfg(feature = "host-pg")]
-mod store_granule;
-#[cfg(feature = "host-pg")]
-pub use store_granule::*;
-#[cfg(feature = "host-pg")]
-mod store_l0;
-#[cfg(feature = "host-pg")]
-pub use store_l0::*;
-#[cfg(feature = "host-pg")]
-mod store_leaf_bridge;
-#[cfg(feature = "host-pg")]
-pub use store_leaf_bridge::*;
-#[cfg(feature = "host-pg")]
-mod store_lookup;
-#[cfg(feature = "host-pg")]
-pub use store_lookup::*;
-#[cfg(feature = "host-pg")]
-mod store_part;
-#[cfg(feature = "host-pg")]
-pub use store_part::*;
-#[cfg(feature = "host-pg")]
-mod store_preagg;
-#[cfg(feature = "host-pg")]
-pub use store_preagg::*;
-#[cfg(feature = "host-pg")]
-mod store_root;
-#[cfg(feature = "host-pg")]
-pub use store_root::*;
+pub use crate::shared::store::root::*;
 mod sys_csys;
 pub use sys_csys::*;
 #[cfg(feature = "host-pg")]

@@ -13,7 +13,7 @@ use sift_f2_preagg::compact::pack_granule;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, WireLayout};
 use sift_host::SiftError;
 
-use crate::c_host::{
+use crate::c::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_free, sift_host_lz4_compress,
     sift_host_lz4_decompress, sift_host_zstd_compress, sift_host_zstd_decompress,
 };

@@ -239,7 +239,7 @@ c_unsafe fn sift_agg_preagg_compile_qual(
 c_unsafe fn sift_agg_preagg_row_dim(d: *const sift_pg_base::abi::sift_types::SiftColDef) -> bool;
 c_unsafe fn sift_agg_preagg_find_cal_dim(
     o: *const CSiftF2GranOffer,
-    cd: *const crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc,
+    cd: *const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     phys_leaf: c_int,
     target_stride: i64,
@@ -247,20 +247,20 @@ c_unsafe fn sift_agg_preagg_find_cal_dim(
     date_source: bool,
 ) -> c_int;
 c_unsafe fn sift_agg_preagg_find_dim_kind(
-    cd: *const crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc,
+    cd: *const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc,
     leaf: c_int,
     kind: u32,
 ) -> c_int;
 c_unsafe fn sift_agg_preagg_find_dim(
-    cd: *const crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc,
+    cd: *const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc,
     leaf: c_int,
 ) -> c_int;
 c_unsafe fn sift_agg_preagg_find_dist(
-    cd: *const crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc,
+    cd: *const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc,
     leaf: c_int,
 ) -> c_int;
 c_unsafe fn sift_agg_preagg_find_meas(
-    cd: *const crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc,
+    cd: *const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc,
     leaf: c_int,
 ) -> c_int;
 c_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;

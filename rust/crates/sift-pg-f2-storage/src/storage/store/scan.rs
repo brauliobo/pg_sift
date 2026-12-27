@@ -16,10 +16,6 @@ use crate::host::{
     sift_col_delta_scan_set_attnums, sift_col_delta_scan_set_tail, sift_col_delta_scan_set_view,
 };
 
-use super::pg_ops::{
-    pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink, pg_list_ptrs,
-    pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones,
-};
 use super::scan_filter::{
     store_filter_compile, store_filter_part_init, store_partition_dirty_impl,
     store_partition_in_window_impl,
@@ -39,6 +35,15 @@ use super::types::{
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PRED_SET_BYTES, StoreMcxtGuard, cd_att_bit, pg_alloc,
     pg_alloc0, pg_check_interrupts, pg_free, pg_mcxt_switch, pin_gdir, run_store,
 };
+use crate::storage::store::pg::pg_errctx_pop;
+use crate::storage::store::pg::pg_errctx_push;
+use crate::storage::store::pg::pg_exc_blocks_pred;
+use crate::storage::store::pg::pg_invoke_sink;
+use crate::storage::store::pg::pg_list_ptrs;
+use crate::storage::store::pg::pg_pin_ensure_read_page;
+use crate::storage::store::pg::pg_pin_exc;
+use crate::storage::store::pg::pg_pin_open_and_attach;
+use crate::storage::store::pg::pg_pin_zones;
 
 use super::op_dispatch::{
     cmap_direct_col as sift_cmap_direct_col, pred_nleaves as sift_f2_pred_nleaves,
@@ -369,13 +374,13 @@ fn drain_run_and_pxs(s: *mut CSiftStoreScan) {
         dlist_foreach_parts(s, part_close);
         if !(*s).pxs.is_null() {
             let _ = super::op_dispatch_scan::release_indexes((*s).pxs, (*s).staged_px.cast_mut());
-            let _ = crate::f2::storage::compact::exec_core::pg_try::pg_try(move || {
+            let _ = crate::f2::storage::compact::runner::pg_try::pg_try(move || {
                 super::op_dispatch_scan::list_free((*s).pxs)
             });
             (*s).pxs = ptr::null_mut();
         }
         if !(*s).run.is_null() {
-            let _ = crate::f2::storage::compact::exec_core::pg_try::pg_try(move || {
+            let _ = crate::f2::storage::compact::runner::pg_try::pg_try(move || {
                 super::op_dispatch_scan::list_free((*s).run)
             });
             (*s).run = ptr::null_mut();

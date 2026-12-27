@@ -8,7 +8,8 @@ use sift_vec::VEC_WORDS;
 
 use crate::agg_root::agg_vec_type_decode;
 use crate::arith::pow10_i64;
-use crate::ext_ops::{lookup_extract_field, lookup_trunc_unit};
+use crate::ext::lookup_extract_field;
+use crate::ext::lookup_trunc_unit;
 
 const PG_BOOLOID: u32 = 16;
 const PG_INT8OID: u32 = 20;

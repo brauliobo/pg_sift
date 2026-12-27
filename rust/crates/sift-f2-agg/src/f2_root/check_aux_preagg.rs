@@ -2,10 +2,17 @@
 
 use core::ffi::CStr;
 
-use super::check_aux::{
-    AuxExternalHooks, AuxPartView, align8, dict_strings, range_within, read_f64, read_i64,
-    read_u16, read_u32, read_u64, words_ascend,
-};
+use crate::f2_root::check_sections::AuxExternalHooks;
+use crate::f2_root::check_sections::AuxPartView;
+use crate::f2_root::check_sections::align8;
+use crate::f2_root::check_sections::dict_strings;
+use crate::f2_root::check_sections::range_within;
+use crate::f2_root::check_sections::read_f64;
+use crate::f2_root::check_sections::read_i64;
+use crate::f2_root::check_sections::read_u16;
+use crate::f2_root::check_sections::read_u32;
+use crate::f2_root::check_sections::read_u64;
+use crate::f2_root::check_sections::words_ascend;
 
 const PREAGG_MAGIC: u32 = 0x3247_4150;
 const PREAGG_V2_VERSION: u16 = 2;

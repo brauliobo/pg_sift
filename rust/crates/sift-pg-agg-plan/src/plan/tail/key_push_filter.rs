@@ -9,12 +9,18 @@ use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
-use crate::plan::bridge::pg_ops::{
-    copy_object, list_make1, list_make2, list_nth, make_ands_explicit, make_string_node,
-    make_tlist_entry, pstrdup_bytes, run_pg,
-};
-use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::make_ands_explicit;
+use crate::plan::bridge::pg::make_string_node;
+use crate::plan::bridge::pg::make_tlist_entry;
+use crate::plan::bridge::pg::pstrdup_bytes;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -63,9 +69,9 @@ pub fn key_sublink_impl(
         list_make1(copy_object(pg_try(57, &[qp, drte, 0, 8])?[0])?)?
     };
     let k = make_key_subquery(drte, perms, d, dv, dconds)?;
-    let sl = crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
+    let sl = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
     let op = copy_object(eq)?;
-    let p = crate::plan::host::pg_leaf::make_or_copy(8, core::ptr::null_mut())? as u64;
+    let p = crate::plan::host::pg::make_or_copy(8, core::ptr::null_mut())? as u64;
     let v0 = node_get(11, dv, 0);
     let v1 = node_get(11, dv, 1);
     node_set(22, p, 28, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
@@ -100,7 +106,7 @@ fn make_key_array_saop(
     if pg_try(78, &[u64::from(vt), 0, 0, 0, 0])?[2] == 0 {
         return Ok(0);
     }
-    let arr = crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
+    let arr = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
     node_set(16, arr, 0, 4, 0);
     node_set(
         16,
@@ -110,7 +116,7 @@ fn make_key_array_saop(
         0,
     );
     node_set(16, arr, 2, (-1i64) as u64, 0);
-    crate::plan::bridge::pg_ops::make_saop_node(opno, inputcollid, copy_object(key)?, arr)
+    crate::plan::bridge::pg::make_saop_node(opno, inputcollid, copy_object(key)?, arr)
 }
 
 pub unsafe fn sift_agg_key_sublink(

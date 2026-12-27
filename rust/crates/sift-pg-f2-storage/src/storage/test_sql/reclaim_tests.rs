@@ -16,7 +16,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store};
 use crate::f2::storage::granule::core::sift_rs_granule_ints;
-use crate::f2::storage::l0::del_ops::route_slab::sift_r3_del_route;
+use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
 use crate::f2::storage::l0::delvec::CDvMark;
 use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_image_read;
 use crate::f2::storage::l0::delvec::v2_append::{sift_r3_dv_prepare_delta, sift_r3_dv_write_delta};

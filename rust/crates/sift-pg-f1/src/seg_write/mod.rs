@@ -49,7 +49,7 @@ use crate::table::col::api::{
 };
 use crate::table::col::dict::sift_rs_cdict_intern;
 use crate::table::col::gorder::StringInfoDataC;
-use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_text};
+use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_text};
 use crate::table::col::ktab::sift_ktab_begin;
 use crate::table::host_helpers::{cstr_bytes, host_alloc, host_realloc, si_reset};
 

@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
@@ -43,7 +43,7 @@ fn own_quals_sel(
     for i in 0..list_len(baserestrict.cast()) {
         let ri = list_nth(baserestrict.cast(), i);
         let rii = query::restrict_info(ri);
-        let ex = backend::core_ops::expression_vars(rii.clause)?;
+        let ex = backend::run::expression_vars(rii.clause)?;
         let vars = ex;
         if list_len(vars) == 1 {
             let vi = query::var_info(list_nth(vars, 0));
@@ -53,7 +53,7 @@ fn own_quals_sel(
         }
         let _ = pg_list_free(vars.cast());
     }
-    let res = pg_leaf::clauselist_selectivity(root.cast(), own, 0, 0, core::ptr::null_mut());
+    let res = pg::clauselist_selectivity(root.cast(), own, 0, 0, core::ptr::null_mut());
     let _ = pg_list_free(own.cast());
     let sa = res?;
     Ok(sa)
@@ -137,7 +137,7 @@ fn strip_other_vars(
         if vi.varno as u32 == relid {
             return pg_copy_object(node);
         }
-        return Ok(crate::plan::host::pg_leaf::null_const(
+        return Ok(crate::plan::host::pg::null_const(
             vi.typid,
             vi.typmod,
             vi.collation,
@@ -157,7 +157,7 @@ fn calendar_groups(
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
 
-    let ex = backend::core_ops::expression_vars(e.cast_mut())?;
+    let ex = backend::run::expression_vars(e.cast_mut())?;
     let vars = ex;
 
     let mut v: *const c_void = ptr::null();
@@ -385,7 +385,7 @@ fn mstats_pg_fresh(
             return Ok(false);
         }
         let one = pg_list_make1(expr)?;
-        let res = pg_leaf::estimate_groups(root.cast(), one, rows);
+        let res = pg::estimate_groups(root.cast(), one, rows);
         let _ = pg_list_free(one.cast());
         let eg = res?;
         pg_est.push(eg);
@@ -415,7 +415,7 @@ pub fn card_groups_rs(
 
     let mut dim_key_rels: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for i in 0..nge {
-        let ex = backend::core_ops::expression_vars(list_nth(group_exprs.cast(), i as i32))?;
+        let ex = backend::run::expression_vars(list_nth(group_exprs.cast(), i as i32))?;
         let vars = ex;
         let mut dim_only = !vars.is_null();
         for j in 0..list_len(vars) {
@@ -428,7 +428,7 @@ pub fn card_groups_rs(
         if dim_only {
             for j in 0..list_len(vars) {
                 let vi = query::var_info(list_nth(vars, j));
-                let ba = pg_leaf::bms_add_member(dim_key_rels.cast(), vi.varno as i64)?;
+                let ba = pg::bms_add_member(dim_key_rels.cast(), vi.varno as i64)?;
                 dim_key_rels = ba.cast();
             }
         }
@@ -455,7 +455,7 @@ pub fn card_groups_rs(
         Ok(())
     })();
     if !dim_key_rels.is_null() {
-        let _ = pg_leaf::bms_free(dim_key_rels.cast());
+        let _ = pg::bms_free(dim_key_rels.cast());
     }
     let _ = pg_list_free(cq.rest.cast());
     res?;
@@ -470,7 +470,7 @@ pub fn card_groups_rs(
         return Ok(-1.0);
     }
     if nge > 1 && card_ndistinct_stats_rs(rel) {
-        let eg = pg_leaf::estimate_groups(root.cast(), group_exprs.cast_mut().cast(), rows)?;
+        let eg = pg::estimate_groups(root.cast(), group_exprs.cast_mut().cast(), rows)?;
         return Ok(card_ndv_multi(&d, rows, 0.0).min(eg));
     }
     Ok(if nge == 0 {

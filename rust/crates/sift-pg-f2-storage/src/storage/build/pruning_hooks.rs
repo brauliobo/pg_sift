@@ -46,7 +46,7 @@ pub unsafe fn sift_f2d_part_tail_read_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::l0::del_ops::sift_r3_del_part_tail_read_try(
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
             index,
             e.cast(),
             tv_out.cast(),
@@ -268,7 +268,7 @@ pub unsafe fn sift_f2d_compact_release_part_try(
         sift_pg_base::try_status!(st);
         if nb > 0 {
             sift_pg_core::sys::root::extent::sift_ext_append(rel_ext.cast(), nrel, exts.cast(), nb);
-            crate::c_host::sift_host_free(exts);
+            crate::c::sift_host_free(exts);
         }
         SiftStatus::Ok
     }
@@ -293,7 +293,7 @@ pub unsafe fn sift_f2d_mf_find_key_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::l0::del_ops::sift_r3_del_manifest_find_key_try(
+        crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
             rel,
             key,
             out_entry.cast(),
@@ -303,15 +303,15 @@ pub unsafe fn sift_f2d_mf_find_key_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_limit_defaults_attnum() -> i64 {
-    unsafe { crate::c_host::sift_host_limit_get(c"defaults_attnum".as_ptr(), 1664) }
+    unsafe { crate::c::sift_host_limit_get(c"defaults_attnum".as_ptr(), 1664) }
 }
 #[inline]
 pub unsafe fn sift_f2d_limit_defaults_bytes() -> u64 {
-    unsafe { crate::c_host::sift_host_limit_get(c"defaults_bytes".as_ptr(), 16 << 20) as u64 }
+    unsafe { crate::c::sift_host_limit_get(c"defaults_bytes".as_ptr(), 16 << 20) as u64 }
 }
 #[inline]
 pub unsafe fn sift_f2d_limit_defaults_total_bytes() -> u64 {
-    unsafe { crate::c_host::sift_host_limit_get(c"defaults_total_bytes".as_ptr(), 64 << 20) as u64 }
+    unsafe { crate::c::sift_host_limit_get(c"defaults_total_bytes".as_ptr(), 64 << 20) as u64 }
 }
 
 pub(crate) unsafe fn read_col_meta_page(
@@ -356,14 +356,9 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *head_out = sift_abi::pg::INVALID_BLOCK_NUMBER;
-    let mut tv = crate::f2::storage::l0::del_ops::CPartTailViewBuf([0u8; 264]);
+    let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
     let st = unsafe {
-        crate::f2::storage::l0::del_ops::sift_r3_del_part_tail_read_try(
-            rel,
-            entry.cast(),
-            &mut tv,
-            err,
-        )
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv, err)
     };
     if st == SiftStatus::Ok {
         *head_out = tv.pd_head();
@@ -417,8 +412,8 @@ pub unsafe fn sift_f2d_check_l0_try(
             Err(st) => return st,
         };
         crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx);
-        let mut tv = crate::f2::storage::l0::del_ops::CPartTailViewBuf([0u8; 264]);
-        let st = crate::f2::storage::l0::del_ops::sift_r3_del_part_tail_read_try(
+        let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
+        let st = crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
             rel,
             entry.cast(),
             &mut tv,
@@ -456,7 +451,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         if tv.pd_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
             let mut n = 0;
             let mut recs = ptr::null_mut();
-            let st = crate::f2::storage::l0::del_ops::pend::sift_r3_pend_del_read_chain(
+            let st = crate::f2::storage::l0::del::pend::sift_r3_pend_del_read_chain(
                 rel,
                 part_id,
                 tv.pd_head(),
@@ -534,7 +529,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
             sift_pg_base::try_status!(st);
             let st = if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
                 crate::guard::run_ffi(err, || {
-                    crate::f2::storage::compact::xform_gc::sift_rs_xform_verify_full(rel, part)
+                    crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(rel, part)
                 })
             } else {
                 crate::host::sift_rs_f2b_ctree_verify(rel, part, err)

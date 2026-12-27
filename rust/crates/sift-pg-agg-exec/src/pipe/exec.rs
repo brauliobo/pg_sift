@@ -13,10 +13,13 @@ use sift_pg_base::host_result;
 
 use sift_abi::agg::{SVEC_DATUM, SVEC_I64};
 use sift_abi::pg::NUMERICOID;
-use sift_agg_vexpr::pipe_ops::{
-    PIPE_MAX_DIMS, PIPE_SERIES_DIM, compute_resid_below, compute_slot_layout, mask_any_active,
-    pay_vec_type, semi_pass_dim,
-};
+use sift_agg_vexpr::pipe::PIPE_MAX_DIMS;
+use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
+use sift_agg_vexpr::pipe::compute_resid_below;
+use sift_agg_vexpr::pipe::compute_slot_layout;
+use sift_agg_vexpr::pipe::mask_any_active;
+use sift_agg_vexpr::pipe::pay_vec_type;
+use sift_agg_vexpr::pipe::semi_pass_dim;
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -33,9 +36,9 @@ use crate::host::{pipe_run_host, pipe_run_host_finish, pipe_run_host_unmatched};
 use crate::host::{sift_series_expand, sift_series_in};
 use crate::pipe::payload::sift_agg_pipe_pairs_of;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::plan_join_series::CSiftSeriesIn;
-use crate::shared::plan_node_pipe::CPipePgArgs;
-use sift_planner::join_exec::CSiftSeriesCursor;
+use crate::shared::plan::join_series::CSiftSeriesIn;
+use crate::shared::plan::node_pipe::CPipePgArgs;
+use sift_planner::join::exec::CSiftSeriesCursor;
 
 use super::direct;
 use crate::common::{pg_alloc_in, pg_base_type, pg_list_len, pg_list_nth, pg_run_void};
@@ -155,7 +158,7 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 };
                 direct::resid_filter(p, b, target, a.i32_a, a.i32_b, op == 3)?;
                 let (act, all) =
-                    sift_agg_vexpr::pipe_ops::count_active(&(*target).mask, (*target).n_raw);
+                    sift_agg_vexpr::pipe::count_active(&(*target).mask, (*target).n_raw);
                 (*target).n_active = act;
                 (*target).all_active = all;
                 (*target).has_sel = false;

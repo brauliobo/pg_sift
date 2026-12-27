@@ -2,14 +2,21 @@
 
 //! The sweep, the tail relocation and the end of a VACUUM run over a recording host.
 
-use sift_f2_compact::vac_orch::{
-    SIFT_F2_VACUUM_FULL, SIFT_F2_VACUUM_MAINTAIN, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE,
-    SIFT_MSTEP_MORE,
-};
-use sift_f2_compact::vac_sweep::{SweepInputs, VacSweepHost, run_sweep};
-use sift_f2_compact::vac_tail::{
-    RelocInputs, RunEnd, RunSoFar, VacTailHost, finish_run, run_post_compaction, run_tail_reloc,
-};
+use sift_f2_compact::vac::orch::SIFT_F2_VACUUM_FULL;
+use sift_f2_compact::vac::orch::SIFT_F2_VACUUM_MAINTAIN;
+use sift_f2_compact::vac::orch::SIFT_MSTEP_DEFERRED;
+use sift_f2_compact::vac::orch::SIFT_MSTEP_DONE;
+use sift_f2_compact::vac::orch::SIFT_MSTEP_MORE;
+use sift_f2_compact::vac::sweep::SweepInputs;
+use sift_f2_compact::vac::sweep::VacSweepHost;
+use sift_f2_compact::vac::sweep::run_sweep;
+use sift_f2_compact::vac::tail::RelocInputs;
+use sift_f2_compact::vac::tail::RunEnd;
+use sift_f2_compact::vac::tail::RunSoFar;
+use sift_f2_compact::vac::tail::VacTailHost;
+use sift_f2_compact::vac::tail::finish_run;
+use sift_f2_compact::vac::tail::run_post_compaction;
+use sift_f2_compact::vac::tail::run_tail_reloc;
 use sift_host::SiftError;
 
 #[derive(Default)]

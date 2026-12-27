@@ -17,7 +17,7 @@ use crate::keycols::{
     sift_r3_kc_opt_flags,
 };
 use crate::seg::dict::cdict_perm_bits;
-use crate::table::col::gorder_meta::{
+use crate::table::col::gorder::meta::{
     sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
 };
 
@@ -49,8 +49,8 @@ pub(super) const GORD_ENDS_BYTES: f64 = 2.4;
 pub(super) const GORD_GROUP_WRITE: f64 = 6.0;
 pub(crate) const CDICT_CODES_PCT: f64 = 75.0;
 pub(super) use crate::abi::bm::SIFT_CPOINT_BUILD_ROWS;
-pub(super) use crate::table::col::gorder_read::SIFT_CGORD_GRPENT;
-pub(super) use crate::table::col::gorder_seek::SIFT_CGORD_GRP_PACK_MIN;
+pub(super) use crate::table::col::gorder::read::SIFT_CGORD_GRPENT;
+pub(super) use crate::table::col::gorder::seek::SIFT_CGORD_GRP_PACK_MIN;
 
 pub(super) const POINT_AUTO_FIXED: f64 = 170_000.0;
 pub(super) const POINT_AUTO_ROW: f64 = 5.0;
@@ -81,10 +81,11 @@ pub(super) struct GordCand {
     nullfrac: f64,
 }
 
-pub(super) use super::pg_ops::{
-    sift_r3_kc_group_btree, sift_r3_kc_heap_tuples_est, sift_r3_kc_int_range_bits,
-    sift_r3_kc_point_base_bytes, sift_r3_kc_text_loc_cmp,
-};
+pub(super) use crate::keycols::pg::sift_r3_kc_group_btree;
+pub(super) use crate::keycols::pg::sift_r3_kc_heap_tuples_est;
+pub(super) use crate::keycols::pg::sift_r3_kc_int_range_bits;
+pub(super) use crate::keycols::pg::sift_r3_kc_point_base_bytes;
+pub(super) use crate::keycols::pg::sift_r3_kc_text_loc_cmp;
 
 pub(super) fn gord_table_row_bytes(rows: f64, ndist: f64, nullfrac: f64) -> f64 {
     let seg = rows.clamp(1.0, SIFT_CPOINT_BUILD_ROWS as f64);

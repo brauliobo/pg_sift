@@ -5,7 +5,7 @@ use crate::abi::vec::{
     SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, align_up,
     allocate, sift_host_current_mcxt,
 };
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::common::ht_bytes;
 
 use crate::hash::dist::sift_dist_free;

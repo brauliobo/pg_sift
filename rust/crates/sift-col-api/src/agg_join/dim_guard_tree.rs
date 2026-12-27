@@ -1,14 +1,18 @@
 //! Pure-Rust guard-tree flattening and strict-clause coverage for `src/agg/join/dim_guard.c`.
 
-use super::dim_guard_ops::{
-    DG_EXT_EVAL_GUARDS, DG_EXT_GUARD_TREE_META, DG_EXT_STRICT_COVER_CALL, GuardDimInfo,
-    dim_provably_non_empty, guard_paths, load_join_dim_info, split_dim_op_args,
-};
 use super::host::AggJoinOp;
 use super::host::{
     JoinHost, NTAG_VAR, PG_JOIN_ANTI, PG_JOIN_SEMI, PTAG_HASH, PTAG_MERGE, PTAG_NEST, RelSet,
     join_keeps_side, star_emptied_by_dim, star_period,
 };
+use crate::agg_join::dim_guard::DG_EXT_EVAL_GUARDS;
+use crate::agg_join::dim_guard::DG_EXT_GUARD_TREE_META;
+use crate::agg_join::dim_guard::DG_EXT_STRICT_COVER_CALL;
+use crate::agg_join::dim_guard::GuardDimInfo;
+use crate::agg_join::dim_guard::dim_provably_non_empty;
+use crate::agg_join::dim_guard::guard_paths;
+use crate::agg_join::dim_guard::load_join_dim_info;
+use crate::agg_join::dim_guard::split_dim_op_args;
 
 const GUARD_MAX_NODES: usize = 256;
 

@@ -9,7 +9,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::vec::CSiftAggSlot64;
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::distinct::fused_spill::{sift_rs_fused_spill_create, sift_rs_fused_spill_next_emit};
 use crate::distinct::key::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};

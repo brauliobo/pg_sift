@@ -9,7 +9,10 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_F64, SVEC_I64};
 use sift_abi::pg::{DATEOID, FLOAT8OID};
-use sift_agg_exec::unnest_plan::{DATEBIN_DAY, DATEBIN_QUARTER, DATEBIN_WEEK, DATEBIN_YEAR};
+use sift_agg_exec::unnest::plan::DATEBIN_DAY;
+use sift_agg_exec::unnest::plan::DATEBIN_QUARTER;
+use sift_agg_exec::unnest::plan::DATEBIN_WEEK;
+use sift_agg_exec::unnest::plan::DATEBIN_YEAR;
 use sift_host::SiftError;
 use sift_vec::VEC_LEN;
 

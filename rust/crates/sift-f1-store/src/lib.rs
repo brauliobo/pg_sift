@@ -17,7 +17,7 @@ pub mod dict;
 pub mod enc;
 pub mod f1_preagg;
 pub mod gorder;
-pub mod seg_aux;
+pub mod seg_blocks;
 pub mod tomb;
 mod tomb_dv;
 mod unit;

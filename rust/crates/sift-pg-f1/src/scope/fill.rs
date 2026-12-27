@@ -65,18 +65,26 @@ pub struct ScopeFillState {
     pub(super) maps: Vec<ScopeMap>,
 }
 
+use crate::conn::pg::dispatch::sift_r3_scope_carry_info;
+use crate::conn::pg::dispatch::sift_r3_scope_close_rel;
+use crate::conn::pg::dispatch::sift_r3_scope_cut_info;
+use crate::conn::pg::dispatch::sift_r3_scope_fill_init_hook;
+use crate::conn::pg::dispatch::sift_r3_scope_fill_member_pg;
+use crate::conn::pg::dispatch::sift_r3_scope_keymap_batch_codes;
+use crate::conn::pg::dispatch::sift_r3_scope_maint_work_mem_kb;
+use crate::conn::pg::dispatch::sift_r3_scope_open_all;
+use crate::conn::pg::dispatch::sift_r3_scope_parent_rows;
+use crate::conn::pg::dispatch::sift_r3_scope_probe_begin;
+pub(super) use crate::conn::pg::dispatch::sift_r3_scope_probe_close_run;
+use crate::conn::pg::dispatch::sift_r3_scope_probe_key;
+pub(super) use crate::conn::pg::dispatch::sift_r3_scope_probe_open_run;
+pub(super) use crate::conn::pg::dispatch::sift_r3_scope_refuse_entries;
+use crate::conn::pg::dispatch::sift_r3_scope_register_drop;
+use crate::conn::pg::dispatch::sift_r3_scope_scan_pairs;
+use crate::conn::pg::dispatch::sift_r3_scope_snap_begin;
+use crate::conn::pg::dispatch::sift_r3_scope_snap_end;
 #[cfg(feature = "testing")]
-use crate::conn::pg_ops::sift_r3_scope_snap_xmin;
-use crate::conn::pg_ops::{
-    sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info,
-    sift_r3_scope_fill_init_hook, sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
-    sift_r3_scope_maint_work_mem_kb, sift_r3_scope_open_all, sift_r3_scope_parent_rows,
-    sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_register_drop,
-    sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
-};
-pub(super) use crate::conn::pg_ops::{
-    sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
-};
+use crate::conn::pg::dispatch::sift_r3_scope_snap_xmin;
 
 unsafe extern "C" fn drop_scope_fill_state(ptr: *mut c_void) {
     if !ptr.is_null() {

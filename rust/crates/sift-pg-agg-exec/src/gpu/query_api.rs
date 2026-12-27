@@ -1,6 +1,6 @@
 //! Direct C-ABI entrypoints for `src/agg/ffi.h` (`sift_agg_gpu_*`).
 
-use crate::shared::pg_host::VexprHostOp;
+use crate::shared::pg::VexprHostOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -28,9 +28,11 @@ use crate::host::{
 };
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
 use crate::shared::externs::vector_leaf;
-use crate::shared::pg_host::CTgvIo;
-use crate::shared::plan_expr_lower::CSiftAggInput;
-use crate::shared::plan_node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
+use crate::shared::pg::CTgvIo;
+use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::shared::plan::node_gpu::CGpuRawGranule;
+use crate::shared::plan::node_gpu::CGpuTopkItem;
+use crate::shared::plan::node_gpu::CGpuVkTopk;
 use crate::try_status;
 use crate::vexpr::compile::sift_vexpr_compile;
 

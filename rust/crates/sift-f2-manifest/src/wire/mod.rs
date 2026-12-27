@@ -75,7 +75,7 @@ pub(crate) const SIFT_PARTENTRY_L1_MASK: u32 = SIFT_PARTENTRY_L1_SUMMARY
     | SIFT_PARTENTRY_SMALL_L1_MASK
     | SIFT_PARTENTRY_L1_HIGH_MASK;
 
-/// Packed inline part constants (`src/col/f2/part/format.h`).
+/// Packed inline part constants (`col/f2/part/format.h`).
 pub(crate) const SIFT_PACKED_MAX_SLOTS: usize = 16;
 pub(crate) const SIFT_PACKED_MIN_BATCH: u32 = 2;
 pub(crate) const SIFT_PACK_COUNT_BASE: u32 = u32::MAX - SIFT_PACKED_MIN_BATCH;
@@ -177,18 +177,29 @@ pub const fn part_has_time(d: &SiftPartDesc, slot: usize) -> bool {
     (d.flags & flag) != 0 && d.time_min[slot] <= d.time_max[slot]
 }
 
-mod aux_wire;
-mod meta_wire;
-mod part_wire;
+mod aux;
+mod meta;
+mod part;
 
-pub use aux_wire::{SiftL0Bounds, SiftManifestScopeRef, SiftTierDirKey, SiftTierPartRef};
-pub(crate) use aux_wire::{
-    SiftPartTailPageData, SiftScopeDirPageData, SiftTierDirIntPageData, SiftTierDirPageData,
-    SiftTierRefV2,
-};
-pub use meta_wire::{SiftColMetaPageData, SiftMetaInlineHeader, SiftOwnerRoot};
-pub use part_wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartDirKey, SiftPartitionEntry};
-pub(crate) use part_wire::{SiftPartDirPageData, SiftPartListDeltaHdr, SiftPartListPageData};
+pub use crate::wire::aux::SiftL0Bounds;
+pub use crate::wire::aux::SiftManifestScopeRef;
+pub(crate) use crate::wire::aux::SiftPartTailPageData;
+pub(crate) use crate::wire::aux::SiftScopeDirPageData;
+pub(crate) use crate::wire::aux::SiftTierDirIntPageData;
+pub use crate::wire::aux::SiftTierDirKey;
+pub(crate) use crate::wire::aux::SiftTierDirPageData;
+pub use crate::wire::aux::SiftTierPartRef;
+pub(crate) use crate::wire::aux::SiftTierRefV2;
+pub use crate::wire::meta::SiftColMetaPageData;
+pub use crate::wire::meta::SiftMetaInlineHeader;
+pub use crate::wire::meta::SiftOwnerRoot;
+pub use crate::wire::part::SiftColDeltaAnchor;
+pub use crate::wire::part::SiftPartDesc;
+pub use crate::wire::part::SiftPartDirKey;
+pub(crate) use crate::wire::part::SiftPartDirPageData;
+pub(crate) use crate::wire::part::SiftPartListDeltaHdr;
+pub(crate) use crate::wire::part::SiftPartListPageData;
+pub use crate::wire::part::SiftPartitionEntry;
 
 // ---------------------------------------------------------------------------
 // Compile-time ABI parity assertions matching every C `StaticAssertDecl`

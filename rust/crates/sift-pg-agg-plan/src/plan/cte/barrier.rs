@@ -3,17 +3,19 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use std::collections::BTreeSet;
 
 use sift_host::SiftError;
-use sift_plan_ir::cte_barrier_driver::{BarrierOpInfo, CteBarrierHost};
-use sift_plan_ir::cte_fold_driver::run_fold_consts;
-use sift_plan_ir::cte_read_eval_driver::run_cte_inlined;
+use sift_plan_ir::cte::barrier_driver::BarrierOpInfo;
+use sift_plan_ir::cte::barrier_driver::CteBarrierHost;
+use sift_plan_ir::cte::fold_driver::run_fold_consts;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_contain_volatile;
 use crate::plan::cte::leaf::{
     FD_NTEST_ARG, FD_NTEST_ISROW, FD_OPER_ARGS, FD_OPER_NO, FD_SCALAR_ARR_ARGS, FD_SCALAR_ARR_OPNO,
     FD_SCALAR_ARR_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, node_tags, p_list_free, p_list_len,
@@ -60,7 +62,7 @@ impl CteBarrierHost for PgCteHost {
         let u1 = unwrap_relabel(a1);
         let t0 = pred(71, a0, 0, 0)? as u32;
         let t1 = pred(71, a1, 0, 0)? as u32;
-        let op_fl = cte_leaf::operator_flags(u64::from(opno), u64::from(t0))?;
+        let op_fl = cte::operator_flags(u64::from(opno), u64::from(t0))?;
         let u0_const = node_tags(u0).1 == NK_CONST;
         let u1_const = node_tags(u1).1 == NK_CONST;
         let u0_null = u0_const && read::const_isnull(u0) != 0;
@@ -68,7 +70,7 @@ impl CteBarrierHost for PgCteHost {
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) =
             (false, false, false);
         if u1_const && !u1_null && is_sa {
-            let ci = pg_leaf::constant_value(u1 as *mut _, 2)?;
+            let ci = pg::constant_value(u1 as *mut _, 2)?;
             let et = ci.value as u32;
             if et != 0 {
                 rhs_elem_valid = true;

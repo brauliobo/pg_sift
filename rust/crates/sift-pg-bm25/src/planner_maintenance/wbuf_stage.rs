@@ -1,6 +1,8 @@
 //! Statement-level write-buffer staging and `sift_aminsert`.
 
-use super::{hook_dispatch, host, write_buffer_ops};
+use super::hook_dispatch;
+use super::host;
+use crate::planner_maintenance::write_buffer;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -28,7 +30,7 @@ fn stage_info(page: &mut StagePageBuf) -> Result<(usize, *mut u8), SiftError> {
 }
 
 fn stage_clear(page: &mut StagePageBuf) -> Result<(), SiftError> {
-    write_buffer_ops::init_page(page.0.as_mut_ptr().cast(), STAGE_HDR as u64)?;
+    write_buffer::init_page(page.0.as_mut_ptr().cast(), STAGE_HDR as u64)?;
     Ok(())
 }
 
@@ -41,7 +43,7 @@ fn flush_stage_slot(
     if total == 0 {
         return Ok(false);
     }
-    let q = write_buffer_ops::quarantined(index)?;
+    let q = write_buffer::quarantined(index)?;
     if q {
         stage_clear(&mut s.page)?;
         return Ok(false);
@@ -55,7 +57,7 @@ fn flush_stage_slot(
     let rslice = unsafe { opt_slice(recs_ptr, total) };
     let (take_bytes, take_docs, take_dl) = wbuf_stage_take(rslice, broom);
     let sh_bloom = unsafe { (*pdata.cast::<WbufPageHdr>()).bloom };
-    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
+    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
     if take_bytes > 0 {
         let rem = total - take_bytes;
         let ed = host::edit_page(u64::from(hint.format), i64::from(buf))?;
@@ -69,7 +71,7 @@ fn flush_stage_slot(
             take_dl,
             &sh_bloom,
         )?;
-        write_buffer_ops::end_edit(index, ed.edit)?;
+        write_buffer::end_edit(index, ed.edit)?;
         wbuf_open_add(&loc, hint.seg_gen, u64::from(take_docs), u64::from(take_dl))?;
         if rem > 0 {
             unsafe {
@@ -109,7 +111,7 @@ fn flush_stage_slot(
             }
         }
         let lim = limit_pages(index)?;
-        let lr = write_buffer_ops::link_lane(
+        let lr = write_buffer::link_lane(
             index,
             (&raw mut f).cast(),
             hint.seg_gen,
@@ -130,7 +132,7 @@ fn flush_stage_slot(
     hint.tail[lane as usize] = fin as u32;
     unsafe { *get_hint(index)? = hint };
     if crossed {
-        write_buffer_ops::after_seal(index, s.stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
+        write_buffer::after_seal(index, s.stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
     }
     Ok(crossed)
 }
@@ -167,17 +169,17 @@ fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
 }
 
 fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
-    let open = write_buffer_ops::open_relation(u64::from(s.relid))?;
+    let open = write_buffer::open_relation(u64::from(s.relid))?;
     if open.is_null() {
         return Ok(());
     }
-    let cur_loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(open) };
+    let cur_loc = unsafe { *crate::dispatch::io::pg_rel_locator(open) };
     let result = if cur_loc == s.locator {
         flush_stage_slot(open, s).map(|_| ())
     } else {
         Ok(())
     };
-    let close = write_buffer_ops::close_relation(open);
+    let close = write_buffer::close_relation(open);
     result.and(close)
 }
 
@@ -225,7 +227,7 @@ fn stage_append(
     stmt_docs: u32,
     deferred_seals: &mut u8,
 ) -> Result<bool, SiftError> {
-    write_buffer_ops::touch()?;
+    write_buffer::touch()?;
     let mut slot = {
         let found = STAGES.with(|st| {
             let mut st = st.borrow_mut();
@@ -362,7 +364,7 @@ pub(crate) fn aminsert(
     index_info: *mut c_void,
     check_unique: i64,
 ) -> Result<bool, SiftError> {
-    let prep = write_buffer_ops::prepare_insert(
+    let prep = write_buffer::prepare_insert(
         index,
         values,
         isnull,
@@ -392,7 +394,7 @@ pub(crate) fn aminsert(
     let stmt_docs = prep.docs as u32;
     let mut deferred_seals = prep.seals as u8;
     let unique_ret = prep.unique != 0;
-    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
+    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
     let crossed = if keyed || !stage_ok {
         wbuf_append(index, tid, terms, dl, fdl)?
     } else {
@@ -411,9 +413,9 @@ pub(crate) fn aminsert(
         )?
     };
     let mut defer = deferred_seals;
-    write_buffer_ops::finish_insert(index, prep.analyzer, prep.key, check_unique, keyed)?;
+    write_buffer::finish_insert(index, prep.analyzer, prep.key, check_unique, keyed)?;
     if crossed {
-        write_buffer_ops::after_seal(index, stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
+        write_buffer::after_seal(index, stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
         if stmt_docs < SELF_PROMOTE_MIN_DOCS && defer < SELF_PROMOTE_SEALED {
             defer += 1;
         }
@@ -421,9 +423,9 @@ pub(crate) fn aminsert(
     if defer > 0 && stmt_docs >= SELF_PROMOTE_MIN_DOCS {
         while defer > 0 {
             defer -= 1;
-            write_buffer_ops::promote(index)?;
+            write_buffer::promote(index)?;
         }
     }
-    write_buffer_ops::set_deferred(index_info, u64::from(defer))?;
+    write_buffer::set_deferred(index_info, u64::from(defer))?;
     Ok(unique_ret)
 }

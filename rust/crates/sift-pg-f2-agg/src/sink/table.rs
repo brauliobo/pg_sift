@@ -12,11 +12,15 @@ use sift_f2_agg::scan::{
 use sift_vec::{VEC_ALIGN, VEC_PAD, VEC_WORDS};
 
 use crate::common::{err_failed, host_alloc_in};
-use crate::leaf::pg_leaf::{
-    CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_path_key_leaves,
-    sift_f2as_pg_store_open, sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next,
-    sift_f2as_pg_store_scan_open, sift_r3_pg_mcxt_switch,
-};
+use crate::leaf::pg::CF2Batch;
+use crate::leaf::pg::CSiftStoreScanOpts;
+use crate::leaf::pg::sift_f2as_pg_err_raise;
+use crate::leaf::pg::sift_f2as_pg_path_key_leaves;
+use crate::leaf::pg::sift_f2as_pg_store_open;
+use crate::leaf::pg::sift_f2as_pg_store_scan_close;
+use crate::leaf::pg::sift_f2as_pg_store_scan_next;
+use crate::leaf::pg::sift_f2as_pg_store_scan_open;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
 use crate::sink::child::sift_f2_pull_child_ints;
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl};
 use crate::sink::image::{CSiftStrCell, sift_f2_pull_image_elems};

@@ -13,24 +13,31 @@ use core::ptr;
 use sift_pg_base::sys::pg_layout;
 
 use sift_abi::agg::SAGG_COUNT_STAR;
-use sift_agg_vexpr::ast_host::{EK_FUNC, EK_VAR, PgAstHost};
-use sift_agg_vexpr::lateral_keys_ops::LateralKeysHost;
-use sift_agg_vexpr::stream_ops::{
-    StreamAggSpec, StreamValSpec, classify_stream_agg, compute_stream_costs, date_trunc_fixed_bin,
-    stream_is_parallel_safe,
-};
+use sift_agg_vexpr::ast::EK_FUNC;
+use sift_agg_vexpr::ast::EK_VAR;
+use sift_agg_vexpr::ast::PgAstHost;
+use sift_agg_vexpr::lateral_keys::LateralKeysHost;
+use sift_agg_vexpr::stream::StreamAggSpec;
+use sift_agg_vexpr::stream::StreamValSpec;
+use sift_agg_vexpr::stream::classify_stream_agg;
+use sift_agg_vexpr::stream::compute_stream_costs;
+use sift_agg_vexpr::stream::date_trunc_fixed_bin;
+use sift_agg_vexpr::stream::stream_is_parallel_safe;
 use sift_host::SiftError;
 
 use crate::abi::misc::sift_agg_forced;
 use crate::guard::opt_slice;
 use crate::host::sift_shape_datebin;
 use crate::host::{sift_rs_stream_build_spec, sift_rs_stream_upper_paths};
-use crate::shared::plan_bridge_ast::PgAstBridge;
-use crate::shared::plan_expr_lower::CSiftAggInput;
-use crate::shared::plan_ir_shape_refuse::{SiftDateBin, SiftDateBinShape, SiftInterval16};
-use crate::shared::plan_node_stream::{
-    CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec,
-};
+use crate::shared::plan::bridge_ast::PgAstBridge;
+use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::shared::plan::ir_shape_refuse::SiftDateBin;
+use crate::shared::plan::ir_shape_refuse::SiftDateBinShape;
+use crate::shared::plan::ir_shape_refuse::SiftInterval16;
+use crate::shared::plan::node_stream::CStreamAggSpec;
+use crate::shared::plan::node_stream::CStreamArgs;
+use crate::shared::plan::node_stream::CStreamBinSpec;
+use crate::shared::plan::node_stream::CStreamValSpec;
 use sift_pg_base::guard::cstr_or_empty;
 
 use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};

@@ -408,7 +408,7 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
         }
     }
     let st = unsafe {
-        crate::maint::merge_exec::sift_rs_maint_merge_segments(
+        crate::maint::merge::exec::sift_rs_maint_merge_segments(
             index.cast(),
             cr.arg1.cast(),
             cr.arg2,
@@ -677,7 +677,7 @@ unsafe extern "C" fn leaf_label_rs_cb(
     if !dr.path.is_null() && unsafe { *dr.path } != 0 {
         return dr.path;
     }
-    unsafe { crate::keycols::pg_ops::sift_r3_kc_leaf_name(index, dr.attno) }
+    unsafe { crate::keycols::pg::sift_r3_kc_leaf_name(index, dr.attno) }
 }
 
 unsafe extern "C" fn rollup_is_done_rs_cb(index: *mut HostRel, seg_gen: u64, hash: u32) -> bool {

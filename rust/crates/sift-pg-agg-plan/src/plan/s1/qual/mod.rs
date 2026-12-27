@@ -6,7 +6,7 @@ pub mod jsonb;
 use crate::plan::host::inlines::{host_op, pack, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
@@ -39,8 +39,8 @@ use crate::ile::util::sift_agg_input_holds;
 use crate::plan::expr::lower::sift_agg_input_add_text;
 use crate::plan::expr::lower::sift_agg_input_add_var;
 use crate::plan::expr::lower::sift_agg_input_init_info;
-use crate::plan::pb::exports::part3::sift_agg_calendar_step;
-use crate::plan::pb::exports::part3::sift_agg_step_open;
+use crate::plan::pb::exports::join::sift_agg_calendar_step;
+use crate::plan::pb::exports::join::sift_agg_step_open;
 use crate::plan::pb::exports::sift_text_qual_of;
 use crate::plan::qual::exports::sift_agg_qual_private_strategy;
 
@@ -119,9 +119,9 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             invoke::call!(sift_agg_input_add_text, int_ptr_ptr, a0, p2u(col))
         }
-        8 => Ok(p2u(pg_leaf::context_zero(u2p(a0), 128)?)),
+        8 => Ok(p2u(pg::context_zero(u2p(a0), 128)?)),
         9 => {
-            let st = pg_leaf::context_zero(u2p(a0), 128)?;
+            let st = pg::context_zero(u2p(a0), 128)?;
             let mut v: *const c_void = ptr::null();
             invoke::call!(
                 sift_agg_step_open,
@@ -155,14 +155,14 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 vm = FD_VAR_VARTYPMOD,
                 vc = FD_VAR_VARCOLLID
             );
-            let bt = pg_leaf::type_base(vt as u32)?;
+            let bt = pg::type_base(vt as u32)?;
             let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
-            let nv = pg_leaf::make_var(idx_var, i1, bt, vm as i64, vc, 0)?;
-            let cp_arg = pg_leaf::ast_copy(u2p(a3))?;
-            let args = pg_leaf::list2(nv, cp_arg)?;
-            let q = pg_leaf::ast_copy(u2p(a0))?;
+            let nv = pg::make_var(idx_var, i1, bt, vm as i64, vc, 0)?;
+            let cp_arg = pg::ast_copy(u2p(a3))?;
+            let args = pg::list2(nv, cp_arg)?;
+            let q = pg::ast_copy(u2p(a0))?;
             if sub == 11 {
-                let oa = pg_leaf::operator_info(a1)?;
+                let oa = pg::operator_info(a1)?;
                 fd_set(q, FD_OPEXPR_OPNO, a1);
                 fd_set(q, FD_OPEXPR_OPFUNCID, oa.function);
                 fd_set(q, FD_OPEXPR_ARGS, p2u(args));
@@ -173,12 +173,12 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         16 => invoke::call!(agg_node_has_param, bool_ptr, a0),
         18 => {
-            let _ = pg_leaf::ast_change_vars(u2p(a0), a1, a2, 0)?;
+            let _ = pg::ast_change_vars(u2p(a0), a1, a2, 0)?;
             Ok(0)
         }
         19 => {
             let cur = u2p(fd_get(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT));
-            let nw = pg_leaf::append(cur, u2p(a1))?;
+            let nw = pg::append(cur, u2p(a1))?;
             fd_set(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT, p2u(nw));
             Ok(0)
         }
@@ -211,8 +211,8 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 struct_size(SZ_SCANKEYDATA) as usize,
                 struct_size(SZ_INDEXRUNTIMEKEYINFO) as usize,
             );
-            let dst = pg_leaf::alloc((((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64)?;
-            let drt = pg_leaf::alloc((((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
+            let dst = pg::alloc((((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64)?;
+            let drt = pg::alloc((((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
             // SAFETY: `sk`/`rt` hold `nstd`/`nrt` initialized structs from `ExecIndexBuildScanKeys`.
             unsafe {
                 if nstd > 0 {
@@ -274,7 +274,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     0,
                 );
                 let strat = invoke::call!(sift_agg_qual_private_strategy, int_u32_u32, opno, opf)?;
-                let aty = pg_leaf::expression_info(arg)?;
+                let aty = pg::expression_info(arg)?;
                 let k = u2p(a3 + (i1 as u64) * sk_sz);
                 // SAFETY: `k` points to a writable `ScanKeyData` slot.
                 unsafe { ptr::write_bytes(k.cast::<u8>(), 0, sk_sz as usize) };
@@ -291,8 +291,8 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(arg as u64));
                     Ok(0)
                 } else {
-                    let ei = pg_leaf::init_expr(arg, u2p(a0))?;
-                    let ti = pg_leaf::type_layout(aty.ty as u32)?;
+                    let ei = pg::init_expr(arg, u2p(a0))?;
+                    let ti = pg::type_layout(aty.ty as u32)?;
                     let rk = u2p(a4 + a5 * rt_sz);
                     fd_set_batch(
                         rk,

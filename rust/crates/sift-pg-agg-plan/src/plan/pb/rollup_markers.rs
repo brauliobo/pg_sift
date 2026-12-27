@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -46,7 +46,7 @@ pub fn scope_compile_member_rollup_rs(
     for i in 0..list_len(proc_gc.cast()) {
         let sgc = list_nth(proc_gc.cast(), i);
         let si = query::tail::sgc_info(sgc);
-        let ge = pg_leaf::sort_expression(sgc, tlist.cast())?;
+        let ge = pg::sort_expression(sgc, tlist.cast())?;
         let g = ge;
         let mut chk = backend::win_scope::scope_summary::MemberColumn {
             plan: p,
@@ -190,7 +190,7 @@ pub fn scope_shape_why_rs(
                 let rli = query::rel_lists(pr.cast());
                 for i in 0..list_len(rli.restrictions.cast()) {
                     let rii = query::restrict_info(list_nth(rli.restrictions.cast(), i));
-                    if pg_leaf::ast_volatile(rii.clause)? != 0 {
+                    if pg::ast_volatile(rii.clause)? != 0 {
                         return Ok(ptr::null());
                     }
                 }
@@ -231,7 +231,7 @@ pub fn scope_shape_why_rs(
             let rli = query::rel_lists(pr.cast());
             for i in 0..list_len(rli.restrictions.cast()) {
                 let rii = query::restrict_info(list_nth(rli.restrictions.cast(), i));
-                if pg_leaf::ast_subplans(rii.clause)? != 0 {
+                if pg::ast_subplans(rii.clause)? != 0 {
                     return Ok(sift_rs_f6_scope_shape_reason(5));
                 }
                 if crate::ile::safety_pred::node_may_raise_impl(rii.clause)? {

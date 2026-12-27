@@ -105,7 +105,7 @@ unsafe fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf)
     unsafe { crate::proj::ctx_key::sift_f2e_pg_collation_deterministic(collid, err) }
 }
 
-use crate::scan::fill::pg_scan_host::sift_f2e_pg_collate_is_c;
+use crate::scan::fill::pg_scan::sift_f2e_pg_collate_is_c;
 
 pub use sift_pg_f2_storage::storage::common::sift_f2_str_cmp;
 

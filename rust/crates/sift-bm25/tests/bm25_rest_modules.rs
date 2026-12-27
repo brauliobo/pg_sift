@@ -23,14 +23,20 @@ use sift_bm25::planner_rules::{
     tie_limit_rows, tie_ranked_scan_ok,
 };
 use sift_bm25::posting::postw_logic::CGroupScore;
-use sift_bm25::posting::tf_ops::{
-    post_blob_len, post_bmw128_ub_params, post_bounds_span_plan, post_count_blkbound_rows,
-    post_cursor_buf_size, post_stream_preferred, post_validate_inline,
-};
-use sift_bm25::runs_ops::{
-    SampleHead, SampleStreamHost, compute_runs_cuts, encode_dump_docs, encode_dump_postings,
-    encode_dump_term, plan_shrink_runs,
-};
+use sift_bm25::posting::tf::post_blob_len;
+use sift_bm25::posting::tf::post_bmw128_ub_params;
+use sift_bm25::posting::tf::post_bounds_span_plan;
+use sift_bm25::posting::tf::post_count_blkbound_rows;
+use sift_bm25::posting::tf::post_cursor_buf_size;
+use sift_bm25::posting::tf::post_stream_preferred;
+use sift_bm25::posting::tf::post_validate_inline;
+use sift_bm25::runs::SampleHead;
+use sift_bm25::runs::SampleStreamHost;
+use sift_bm25::runs::compute_runs_cuts;
+use sift_bm25::runs::encode_dump_docs;
+use sift_bm25::runs::encode_dump_postings;
+use sift_bm25::runs::encode_dump_term;
+use sift_bm25::runs::plan_shrink_runs;
 use sift_bm25::score_fallback::{
     FbClauseBucket, FbClauseState, FbDocHost, fb_classify_clauses, fb_path_costs,
     fb_select_key_index,

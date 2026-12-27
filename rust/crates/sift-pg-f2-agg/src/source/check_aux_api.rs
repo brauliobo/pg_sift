@@ -1,7 +1,7 @@
 //! Direct C-ABI entrypoints for `src/col/f2/ffi.h`
 //! (replaces `src/col/f2/check_aux.c`).
 
-use sift_pg_f2_storage::storage::compact::hybrid_splice::sift_derived_list_decode;
+use sift_pg_f2_storage::storage::compact::hybrid::splice::sift_derived_list_decode;
 #[inline]
 unsafe fn sift_lookup_raw_decode(
     sec: *const c_void,
@@ -11,7 +11,7 @@ unsafe fn sift_lookup_raw_decode(
     dict: *mut CPartDict,
 ) -> *const c_char {
     unsafe {
-        sift_pg_f2_scope::preagg::pdl_pg::lookup_core::sift_lookup_raw_decode(
+        sift_pg_f2_scope::preagg::pdl::lookup::sift_lookup_raw_decode(
             sec,
             len,
             ncols,
@@ -24,10 +24,15 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_f2_agg::f2_root::check_aux::{
-    SEC_DICTS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_INDEX, SEC_TID_OFFSETS,
-    SEC_VARIANT_EXC, SEC_VERS, SEC_ZONES,
-};
+use sift_f2_agg::f2_root::check_sections::SEC_DICTS;
+use sift_f2_agg::f2_root::check_sections::SEC_POINT;
+use sift_f2_agg::f2_root::check_sections::SEC_PREAGG;
+use sift_f2_agg::f2_root::check_sections::SEC_RANGE_ZONES;
+use sift_f2_agg::f2_root::check_sections::SEC_TID_INDEX;
+use sift_f2_agg::f2_root::check_sections::SEC_TID_OFFSETS;
+use sift_f2_agg::f2_root::check_sections::SEC_VARIANT_EXC;
+use sift_f2_agg::f2_root::check_sections::SEC_VERS;
+use sift_f2_agg::f2_root::check_sections::SEC_ZONES;
 use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 
@@ -47,13 +52,16 @@ use sift_pg_f2_storage::storage::meta::stats::{SiftColStatsC, sift_col_stats_ope
 use sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_check;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc;
 
-use crate::source::check_aux::{
-    F2RsAuxHooksC, F2RsAuxPartC, F2RsAuxSchemaOutC, sift_f2rs_aux_check_absent,
-    sift_f2rs_aux_check_builtin, sift_f2rs_aux_checked, sift_f2rs_aux_schema,
-};
+use crate::source::check_sections::F2RsAuxHooksC;
+use crate::source::check_sections::F2RsAuxPartC;
+use crate::source::check_sections::F2RsAuxSchemaOutC;
+use crate::source::check_sections::sift_f2rs_aux_check_absent;
+use crate::source::check_sections::sift_f2rs_aux_check_builtin;
+use crate::source::check_sections::sift_f2rs_aux_checked;
+use crate::source::check_sections::sift_f2rs_aux_schema;
 use sift_pg_f2_scope::preagg::distinct::sift_preagg_distinct_unpack;
-use sift_pg_f2_scope::preagg::lookup_deps_sec::sift_deps_sec_validate;
-use sift_pg_f2_scope::preagg::lookup_route::sift_lookup_route_validate;
+use sift_pg_f2_scope::preagg::lookup::deps_sec::sift_deps_sec_validate;
+use sift_pg_f2_scope::preagg::lookup::route::sift_lookup_route_validate;
 
 use sift_pg_f2_storage::consts::SEC_KEY_MARKS;
 use sift_pg_f2_storage::storage::abi::consts::{

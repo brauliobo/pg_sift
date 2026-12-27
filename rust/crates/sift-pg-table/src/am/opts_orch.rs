@@ -8,7 +8,7 @@ use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am::opts_leaf::opts_op_impl;
+use crate::am::opts::opts_op_impl;
 use crate::common::{
     TABLE_ERR_INVALID_PARAM, TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err, tbl_pg_val,
     tbl_pg_void,
@@ -57,7 +57,7 @@ const F2_HID_KINDS: [u8; 13] = [
     F2_OPT_BOOL,
     F2_OPT_BOOL,
 ];
-use crate::am::opts_leaf::SIFT_TBLOPT_N;
+use crate::am::opts::SIFT_TBLOPT_N;
 const SIFT_TBLOPT_COMPRESSION: c_int = 9;
 const SIFT_TBLOPT_KEY_ORDER: c_int = 16;
 

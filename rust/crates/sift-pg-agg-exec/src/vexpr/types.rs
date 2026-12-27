@@ -7,7 +7,7 @@ use core::ptr;
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::host::vcal_extract_scale;
 
 pub const SIFT_VEXPR_MAX_REGS: usize = 16;

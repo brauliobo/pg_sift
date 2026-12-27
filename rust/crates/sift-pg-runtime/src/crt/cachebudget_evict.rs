@@ -7,9 +7,8 @@ pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_cache_call_oldest, sift_r3_host_cache_guc_kb, sift_r3_host_cache_max_conns,
     sift_r3_host_cache_stress,
 };
-pub(crate) use crate::crt::host::shm_budget_host::{
-    sift_shm_backend_cache_reserve, sift_shm_mem_pressure,
-};
+pub(crate) use crate::crt::host::shm_budget::sift_shm_backend_cache_reserve;
+pub(crate) use crate::crt::host::shm_budget::sift_shm_mem_pressure;
 use crate::root::cache::limit::sift_cache_auto_cap_kb;
 use crate::root::cache::limit::sift_cache_host_ram_bytes;
 use sift_abi::{SiftErrBuf, SiftStatus};

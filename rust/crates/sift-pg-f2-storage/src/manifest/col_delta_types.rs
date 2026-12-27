@@ -2,7 +2,7 @@
 //! replacing `src/core/f2/col_delta/coalesce.c` and `src/core/f2/col_delta/batch_enc.c`
 //! and backed by `sift-f2-manifest::col_delta`.
 
-pub use crate::f2::manifest::col_delta_core::{sift_col_delta_decode_col, sift_col_delta_encode};
+pub use crate::f2::manifest::col_delta::{sift_col_delta_decode_col, sift_col_delta_encode};
 use core::mem::size_of;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 

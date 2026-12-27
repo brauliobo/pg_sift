@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{
+use crate::c::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
     sift_host_buffile_write, sift_host_check_interrupts, sift_host_colz_available,
     sift_host_colz_bound, sift_host_lz4_compress, sift_host_lz4_decompress,

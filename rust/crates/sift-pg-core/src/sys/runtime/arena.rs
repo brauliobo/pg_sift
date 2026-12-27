@@ -3,7 +3,7 @@
 //! All bump-arena allocation, scope chain walking, and `SiftErr` translation run in Rust.
 //! Irreducible C leaves (`_Thread_local sift_scope`, variadic `sift_throw`, `_longjmp`,
 //! `MemoryContextAllocAligned(..., MCXT_ALLOC_HUGE)`, and `ereport`) live in
-//! `src/host_pg/core_util_pg.c` (shared with SQLite/MariaDB via `sqlite/host/core_util_host.c`).
+//! `host_pg/core_util_pg.c` (shared with SQLite/MariaDB via `sqlite/host/core_util_host.c`).
 
 use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
@@ -12,7 +12,7 @@ use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 pub use crate::abi::consts::SIFT_ERR_ARENA_FULL;
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 use crate::sys::runtime::shm_par::{CShmArena, CShmErr, arena_alloc_raw, arena_alloc0_raw};
 
 pub use crate::abi::consts::SIFT_ARENA_ALIGN;

@@ -1,24 +1,31 @@
 //! Pure-Rust coded-member keystore/keymap and column-delta replacement runtime
 //! hooks (replaces part 2 of `src/host_pg/f2_scope_pg_refresh.c`).
 
-use super::pg_host::{
-    sift_pg_mem_bytes_raw, sift_pg_mem_code_lookup_raw, sift_pg_mem_open_rel,
-    sift_pg_replace_delta_close, sift_pg_replace_delta_next, sift_pg_replace_delta_open,
-    sift_pg_replace_gran_patches, sift_pg_replace_patch_rb, sift_pg_replace_xs_fb,
-};
 use crate::scope::store::Phase;
+use crate::scope::store::pg::sift_pg_mem_bytes_raw;
+use crate::scope::store::pg::sift_pg_mem_code_lookup_raw;
+use crate::scope::store::pg::sift_pg_mem_open_rel;
+use crate::scope::store::pg::sift_pg_replace_delta_close;
+use crate::scope::store::pg::sift_pg_replace_delta_next;
+use crate::scope::store::pg::sift_pg_replace_delta_open;
+use crate::scope::store::pg::sift_pg_replace_gran_patches;
+use crate::scope::store::pg::sift_pg_replace_patch_rb;
+use crate::scope::store::pg::sift_pg_replace_xs_fb;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
-use super::cfg_hooks::sift_rs_f2b_cfg_is_mem_leaf;
-use super::cfg_rt::col_meta;
-use super::cfg_structs::{CColDef, CF2Store, CRowBuf, CScopeCfgFull};
 use super::mem_replace::CSiftF2Mem;
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug2_str;
 use super::structs::{CScopeHandle, CScopeParts};
+use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_mem_leaf;
+use crate::scope::store::cfg::rt::col_meta;
+use crate::scope::store::cfg::structs::CColDef;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CRowBuf;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
 
 #[inline]
 pub(crate) unsafe fn sift_mem_init(
@@ -52,11 +59,11 @@ pub(crate) unsafe fn sift_f2b_hook_owns_cell_info(
     unsafe { *mem_out = (*p.sc).mem.cast() };
 }
 
-pub(crate) use super::pg_host::sift_pg_call_entity_owns as sift_f2b_hook_sc_entity_owns;
+pub(crate) use crate::scope::store::pg::sift_pg_call_entity_owns as sift_f2b_hook_sc_entity_owns;
 
-pub(crate) use super::pg_host::sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open;
+pub(crate) use crate::scope::store::pg::sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open;
 
-pub(crate) use super::pg_host::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;
+pub(crate) use crate::scope::store::pg::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;
 
 pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
     m_ptr: *mut CSiftF2Mem,
@@ -81,11 +88,11 @@ pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
     unsafe { sift_pg_mem_code_lookup_raw(m.map, m.store, s, len, code, found, err) }
 }
 
-pub(crate) use super::pg_host::sift_pg_mem_read_strs as sift_f2b_hook_mem_read_strs;
+pub(crate) use crate::scope::store::pg::sift_pg_mem_read_strs as sift_f2b_hook_mem_read_strs;
 
-pub(crate) use super::pg_host::sift_pg_keystore_word_codes as sift_f2b_hook_keystore_word_codes;
+pub(crate) use crate::scope::store::pg::sift_pg_keystore_word_codes as sift_f2b_hook_keystore_word_codes;
 
-pub(crate) use super::pg_host::sift_pg_keymap_bytes as sift_f2b_hook_keymap_bytes;
+pub(crate) use crate::scope::store::pg::sift_pg_keymap_bytes as sift_f2b_hook_keymap_bytes;
 
 pub(crate) fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
     #[cfg(feature = "testing")]
@@ -208,7 +215,7 @@ unsafe fn replace_rows_rust(
             sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb, eb)
         });
 
-        if !super::over_delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
+        if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
             sift_pg_replace_xs_fb(
                 0,
                 0,
@@ -235,7 +242,7 @@ unsafe fn replace_rows_rust(
         } else {
             ins_vec.as_ptr()
         };
-        let live = super::cfg_hooks::sift_rs_f2b_filter_live_replaced(
+        let live = crate::scope::store::cfg::hooks::sift_rs_f2b_filter_live_replaced(
             g,
             rows,
             n,
@@ -248,11 +255,11 @@ unsafe fn replace_rows_rust(
         s.nreplaced += n;
         let old = super::pg_leaf::sift_pg_mcxt_switch(owner);
         if p.added.is_null() {
-            p.added = super::over_rt::sift_f2s_rowset_new(p_ptr, true).cast();
+            p.added = crate::scope::store::over::rt::sift_f2s_rowset_new(p_ptr, true).cast();
         }
         let s_idx = s_ptr.offset_from(p.s) as u32;
 
-        super::over_rt::sift_f2s_added_rows(
+        crate::scope::store::over::rt::sift_f2s_added_rows(
             p.added.cast(),
             p_ptr,
             rb,
@@ -277,16 +284,17 @@ pub(crate) unsafe fn sift_f2s_replacements(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *p_ptr;
-        let limit = super::cfg_hooks::sift_rs_f2b_replacement_row_limit(cap, eligible);
+        let limit =
+            crate::scope::store::cfg::hooks::sift_rs_f2b_replacement_row_limit(cap, eligible);
         let mut rem = limit;
-        let owner = super::delta_rt::sift_pg_mcxt_of(p_ptr);
+        let owner = crate::scope::store::delta::rt::sift_pg_mcxt_of(p_ptr);
         let mut mt: sift_pg_base::abi::engine::CMemTracker = core::mem::zeroed();
         let mut ok = true;
         let mut read = vec![false; p.mr_n.max(1) as usize];
 
         Phase::Replacements.visit();
         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-            super::store_structs::sift_pg_f2_gate(7, eb)
+            crate::scope::store::types::sift_pg_f2_gate(7, eb)
         });
         sift_mem_init(
             (&raw mut mt).cast(),
@@ -316,7 +324,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                 let mut pl: *mut c_void = ptr::null_mut();
 
                 sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                    pl = crate::c_host::sift_host_alloc(owner, ptr::null_mut(), ncols, 0, true, eb);
+                    pl = crate::c::sift_host_alloc(owner, ptr::null_mut(), ncols, 0, true, eb);
                     if pl.is_null() {
                         SiftStatus::ErrOom
                     } else {
@@ -358,7 +366,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             };
             let cd_flags = *(p.tails.add(k as usize).byte_add(76).cast::<u16>());
             let td = sc.time_leaf >= 0
-                && if !super::cfg_structs::sift_pg_rel_is_index(p.rel) {
+                && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.rel) {
                     (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
                 } else {
                     let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
@@ -373,7 +381,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                         || (tc1 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME1) != 0)
                 };
             let mask = if !td && !p.meta.is_null() && (p.nfkeys > 0 || !p.added_span.all) {
-                super::delta_api::sift_f2s_keys_mask(p_ptr, &p.added_span)
+                crate::scope::store::delta::api::sift_f2s_keys_mask(p_ptr, &p.added_span)
             } else {
                 ptr::null()
             };
@@ -419,7 +427,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                         want.as_mut_ptr(),
                     );
                     if !p.predicate.is_null() {
-                        super::cfg_api::sift_f2s_predicate_want(
+                        crate::scope::store::cfg::api::sift_f2s_predicate_want(
                             p_ptr,
                             s_ptr.cast(),
                             want.as_mut_ptr(),
@@ -430,7 +438,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                         u64::from(npatches).min(rem).max(1) as usize * core::mem::size_of::<u64>();
                     let mut rp: *mut c_void = ptr::null_mut();
                     sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                        rp = crate::c_host::sift_host_alloc(
+                        rp = crate::c::sift_host_alloc(
                             owner,
                             ptr::null_mut(),
                             alloc_n,
@@ -510,12 +518,12 @@ pub(crate) unsafe fn sift_f2s_replacements(
                         let mut rows = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
                         let (mut n, mut bad_row) = (0u32, 0u32);
                         let store = &*p.store.cast::<CF2Store>();
-                        if !super::cfg_hooks::sift_rs_f2b_select_delta_patch_rows(
+                        if !crate::scope::store::cfg::hooks::sift_rs_f2b_select_delta_patch_rows(
                             patts,
                             prows,
                             npat,
                             u32::from(gd.nrows),
-                            super::cfg_structs::sift_pg_store_is_table(p.store),
+                            crate::scope::store::cfg::structs::sift_pg_store_is_table(p.store),
                             store.att_first,
                             (store.natts + 1) as u32,
                             store.ncols as u32,
@@ -581,7 +589,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                 sift_pg_replace_delta_close(rdr.as_mut_ptr().cast());
                 let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
                 sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                    super::delta_rt::sift_host_pg_mcxt_reset(cd_cx, eb)
+                    crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cd_cx, eb)
                 });
             }
         }

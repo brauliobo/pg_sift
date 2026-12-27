@@ -4,11 +4,11 @@ use super::dict_search::*;
 use crate::abi::bm::SIFT_COL_FORMAT_TSIG;
 use crate::core::ctest::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS};
 use crate::host::{sift_cseg_dict_asked, sift_cseg_dict_nokeep, sift_cseg_dict_spent};
+use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{
     cdict_hash_cb, cdict_hash_pos, cdict_hash_slot, cdict_hash_slots, cseg_dict_impl,
     cseg_dict_perm_read_impl, dict_count_nb, look_code_str_impl, seg_dict_look_impl,
 };
-use crate::seg::seg_core::seg_read_impl;
 use crate::seg::{DICT_BLOCK, DICT_PARSE_COST, DictLookC, SiftColSegmentC, seg_corrupt};
 use crate::table::col::api::SIFT_COLS_STR;
 use crate::table::col::dict::{SiftCDictC, SiftCDictLookC, SiftColValueC};

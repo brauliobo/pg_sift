@@ -10,7 +10,7 @@ use sift_agg_vexpr::dim_cache_keyed::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_hash_bytes_ext;
+use crate::c::sift_host_hash_bytes_ext;
 
 use crate::hooks::sift_cache_resync_context;
 use crate::hooks::sift_dsm_note_mapped_bytes;

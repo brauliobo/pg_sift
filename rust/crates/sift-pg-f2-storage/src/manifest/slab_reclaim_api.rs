@@ -7,20 +7,25 @@ use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostRel;
 
-use crate::c_host::sift_host_limit_get;
-use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_active;
+use crate::c::sift_host_limit_get;
+use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::storage::common::pg_rs_call;
 
-use super::fsm_ops::{
-    CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim, sift_rs_fsm_plan_empty_slabs,
-    sift_rs_fsm_plan_host_move, sift_rs_fsm_plan_suffix_trims,
-};
-use super::fsm_rt_core::{sift_fsm_ctx_exclusive, sift_fsm_high_water};
-use super::fsm_rt_struct::{exec_empty_victim_rs, exec_host_move_rs, exec_suffix_victim_rs};
-use super::fsm_slab_sweep::{
-    CRsRelLocator, sift_rs_fsm_patch_plan_prev, sift_rs_fsm_rehome_sparse_lists,
-};
 use super::pg_io::{CFsmCtx, pg_call_res, sift_f2_pg_rel_locator};
+use crate::manifest::fsm::ops::CRsEmptyVictim;
+use crate::manifest::fsm::ops::CRsHostMovePlan;
+use crate::manifest::fsm::ops::CRsSuffixVictim;
+use crate::manifest::fsm::ops::sift_rs_fsm_plan_empty_slabs;
+use crate::manifest::fsm::ops::sift_rs_fsm_plan_host_move;
+use crate::manifest::fsm::ops::sift_rs_fsm_plan_suffix_trims;
+use crate::manifest::fsm::rt::sift_fsm_ctx_exclusive;
+use crate::manifest::fsm::rt::sift_fsm_high_water;
+use crate::manifest::fsm::rt_struct::exec_empty_victim_rs;
+use crate::manifest::fsm::rt_struct::exec_host_move_rs;
+use crate::manifest::fsm::rt_struct::exec_suffix_victim_rs;
+use crate::manifest::fsm::slab_sweep::CRsRelLocator;
+use crate::manifest::fsm::slab_sweep::sift_rs_fsm_patch_plan_prev;
+use crate::manifest::fsm::slab_sweep::sift_rs_fsm_rehome_sparse_lists;
 
 const SIFT_FSM_RECYCLE_PLAN_MAX: usize = 64;
 const SIFT_FSM_SUFFIX_PLAN_MAX: usize = 32;

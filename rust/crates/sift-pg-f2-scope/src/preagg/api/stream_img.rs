@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PCUBE_ELEMENTS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::build_cube_bytes;
 use crate::host::host_alloc_bytes;
 use crate::shared::CPreaggBudget;

@@ -7,7 +7,7 @@ use sift_cost::join_plan::{
     ROLE_FACT, ROLE_NONE, join_add_total_cost, join_int_key, join_key_prune_eligible,
     validate_join_shape,
 };
-use sift_cost::star_plan::star_allow_row_tests;
+use sift_cost::star::plan::star_allow_row_tests;
 use sift_host::SiftError;
 
 use crate::hooks::{
@@ -19,11 +19,24 @@ use crate::hooks::{
 use crate::plan::abi::join::{
     CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
-use crate::plan::join::pg_leaf::{
-    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, list_nth, p_u64,
-    pc_u64, pg_call, pg_call_ret, pg_expr_type, pg_node_tag, pg_plain_var, pg_pull_varnos,
-    pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::bms_free;
+use crate::plan::join::pg::bms_is_member;
+use crate::plan::join::pg::bms_members;
+use crate::plan::join::pg::bms_num_members;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_call;
+use crate::plan::join::pg::pg_call_ret;
+use crate::plan::join::pg::pg_expr_type;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_plain_var;
+use crate::plan::join::pg::pg_pull_varnos;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::shape::{
     join_chain_dims, join_demotes_lateral_fact, join_dim_lookup_cost, join_elem_keys_late,

@@ -2,12 +2,12 @@
 //! `pg_split_bridge.c`, `par.c` (`sift_derived_parallel_refresh`), and
 //! `schedule.c` (`plan_from_sorted`, `report_telemetry`, `dirty_plan_free`).
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
+pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
 };
-pub(crate) use crate::f2::preagg::pdl_pg::derived_par::sift_derived_refresh_max_workers;
 
-pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::derived_maint_api::refresh::{
     sift_derived_ops, sift_derived_parallel_build,
 };
@@ -26,7 +26,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     build: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_par::sift_host_derived_launch_dirty_ranges(
+        crate::f2::preagg::pdl::derived_par::sift_host_derived_launch_dirty_ranges(
             heap,
             index,
             base.cast(),
@@ -49,17 +49,17 @@ pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_bsort_next_raw;
 pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as _, done, total)
 }
-pub(super) use crate::f2::preagg::derived_host_ops::{
+pub(super) use crate::f2::preagg::derived_host_plan::{
+    sift_host_derived_plan_collect_sources, sift_host_derived_preagg_spec_meta,
+};
+pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_base_is_table_global, sift_host_derived_base_rel,
     sift_host_derived_ops_check_source, sift_host_derived_ops_has_check_source,
     sift_host_derived_ops_has_merge, sift_host_derived_ops_kind,
     sift_host_derived_ops_merge_or_build, sift_host_derived_ops_reuse_part,
     sift_host_derived_repalloc_sources,
 };
-pub(super) use crate::f2::preagg::derived_host_plan::{
-    sift_host_derived_plan_collect_sources, sift_host_derived_preagg_spec_meta,
-};
-pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
 pub mod dv_bits;
 pub mod dv_diff;
@@ -77,7 +77,7 @@ use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::ledger_ops::cmp_epoch;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::guard::opt_slice;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_lookup_plan_ctx_end;
@@ -85,22 +85,23 @@ use crate::host::sift_lookup_plan_ctx_init;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CLookupPlanCtx;
 
-use super::api::am_bridge::sift_preagg_certified_lookup_current;
 use super::api::cd_stamp::sift_preagg_cd_source_current;
-use super::derived_abi::{
-    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
-};
-use super::derived_epochs::SiftDerivedEpoch;
-use super::derived_io::SiftRecGetTryFn;
-use super::derived_io_read::sift_rs_derived_unsettled_carry_ok;
-use super::derived_ledger::to_wire_epoch;
 use super::derived_ledger_api::{
     derived_cursor_before, record_granule_span, sift_derived_get, sift_derived_lower,
     sift_derived_next_record,
 };
 use super::derived_maint_api::inspect::derived_ledger_gens;
-use super::lookup_route::SiftPlanBudget;
+use crate::preagg::api::am::sift_preagg_certified_lookup_current;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedPartPlan;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedResumeCursor;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
+use crate::preagg::derived::io::SiftRecGetTryFn;
+use crate::preagg::derived::io_read::sift_rs_derived_unsettled_carry_ok;
+use crate::preagg::derived::ledger::to_wire_epoch;
+use crate::preagg::lookup::route::SiftPlanBudget;
 use crate::shared::CPreaggSplitOut as SiftPreaggSplitOut;
 
 pub(super) use crate::f2::consts::{SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_UNSETTLED_CARRY};

@@ -6,12 +6,16 @@
 //! partition execution, and clean error/overflow teardown with zero `siglongjmp`
 //! across Rust stack frames.
 
-pub(crate) use crate::crt::host::par_host::{
-    sift_par_host_alloc_morsel_queue, sift_par_host_call_fallback, sift_par_host_call_feed,
-    sift_par_host_call_finish, sift_par_host_call_may_feed, sift_par_host_call_overflow_drain,
-    sift_par_host_call_release, sift_par_host_call_seal, sift_par_host_check_interrupts,
-    sift_par_host_interrupt_pending,
-};
+pub(crate) use crate::crt::host::par::sift_par_host_alloc_morsel_queue;
+pub(crate) use crate::crt::host::par::sift_par_host_call_fallback;
+pub(crate) use crate::crt::host::par::sift_par_host_call_feed;
+pub(crate) use crate::crt::host::par::sift_par_host_call_finish;
+pub(crate) use crate::crt::host::par::sift_par_host_call_may_feed;
+pub(crate) use crate::crt::host::par::sift_par_host_call_overflow_drain;
+pub(crate) use crate::crt::host::par::sift_par_host_call_release;
+pub(crate) use crate::crt::host::par::sift_par_host_call_seal;
+pub(crate) use crate::crt::host::par::sift_par_host_check_interrupts;
+pub(crate) use crate::crt::host::par::sift_par_host_interrupt_pending;
 use crate::try_status;
 use core::ffi::{c_int, c_void};
 use core::mem::offset_of;

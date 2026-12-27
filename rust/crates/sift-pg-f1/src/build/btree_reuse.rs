@@ -11,20 +11,28 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
 
-use crate::amscan::pg_ops::status_from_res;
+use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::choose::sift_rs_bld_new_layout_refusal;
 use crate::build::open_orch::sift_rs_colb_spill_leaf_of;
 use crate::build::orch::sift_rs_colb_old_check_segs;
-use crate::build::pg_btree_ops::{
-    BtPlan, BtPricing, colb_btree_best, colb_btree_build_par, colb_btree_candidates, colb_seq_us,
-};
-use crate::build::pg_build_ops::{
-    SIFT_WRITE_SHARED, build_env_info, col_rel_info, pg_mem_assert_within, pg_mem_budget,
-    pg_mem_init_sub, pg_rel_nblocks, pg_wt_begin, pg_wt_finish,
-};
-use crate::build::pg_build_spill::colb_spill_fits;
-use crate::build::pg_choices_par::col_final_name_impl;
+use crate::build::pg::btree::BtPlan;
+use crate::build::pg::btree::BtPricing;
+use crate::build::pg::btree::colb_btree_best;
+use crate::build::pg::btree::colb_btree_build_par;
+use crate::build::pg::btree::colb_btree_candidates;
+use crate::build::pg::btree::colb_seq_us;
+use crate::build::pg::choices_par::col_final_name_impl;
+use crate::build::pg::ops::SIFT_WRITE_SHARED;
+use crate::build::pg::ops::build_env_info;
+use crate::build::pg::ops::col_rel_info;
+use crate::build::pg::ops::pg_mem_assert_within;
+use crate::build::pg::ops::pg_mem_budget;
+use crate::build::pg::ops::pg_mem_init_sub;
+use crate::build::pg::ops::pg_rel_nblocks;
+use crate::build::pg::ops::pg_wt_begin;
+use crate::build::pg::ops::pg_wt_finish;
+use crate::build::pg::spill::colb_spill_fits;
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::spill_orch::sift_rs_colb_old_build_bufs;
 use crate::build::{COLB_BTREE, COLB_OLD};
@@ -281,7 +289,7 @@ unsafe extern "C" fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> Sif
 unsafe extern "C" fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     unsafe {
         let s = crate::store::eng::sift_xstamp_make(xw.cast_mut().cast());
-        crate::maint::merge_exec::seg_set_xstamp(&mut *e, s);
+        crate::maint::merge::exec::seg_set_xstamp(&mut *e, s);
     }
 }
 

@@ -7,7 +7,7 @@ use crate::abi::pg_leaves::list_nth_oid;
 use crate::abi::pg_leaves::list_nth_ptr;
 use crate::abi::pg_sys::cpu_operator_cost;
 use crate::abi::pg_sys::cpu_tuple_cost;
-use crate::shared::pg_host::TwoHostOp;
+use crate::shared::pg::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -16,7 +16,7 @@ use sift_abi::{PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::mcxt_pfree;
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::{
     CTwoDim, CTwoPlan, SIFT_AGG_MAX_KEYS, STWO_KEY_CONST, TWO_ARM_PG, TWO_ARM_SCOPE,
     TWO_ARM_STORED, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SPINE_LEFT, pg_bms_add_member,

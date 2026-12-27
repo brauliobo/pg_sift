@@ -11,7 +11,7 @@ use crate::distinct::{decode_int_distinct, retract_int_distinct, write_sorted_in
 use crate::merge::merge_cell;
 use crate::merge_plan::dict_bsearch_bytes;
 use crate::reader::{BytesPartSource, PreaggPartReader};
-use crate::soa_pack::SoaPackOptions;
+use crate::soa::pack::SoaPackOptions;
 use crate::spec::{date_month, trunc_stride, trunc_value};
 use crate::wire::{
     DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum,

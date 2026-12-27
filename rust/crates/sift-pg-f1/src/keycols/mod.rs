@@ -2,7 +2,7 @@
 
 pub mod cube;
 pub mod gorder_point;
-pub mod pg_ops;
+pub mod pg;
 pub mod pg_sample;
 pub mod point_auto;
 pub mod report;
@@ -23,7 +23,7 @@ use crate::keycols::gorder_point::{
 };
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
-use crate::table::col::gorder_meta::sift_cgord_leaf_time;
+use crate::table::col::gorder::meta::sift_cgord_leaf_time;
 use crate::table::col::setsum::{sift_cset_leaf_ok, sift_cset_pres_leaf_ok};
 use crate::table::host_helpers::host_alloc;
 
@@ -51,14 +51,27 @@ pub(crate) use crate::root::am::sift_col_format_minor;
 
 pub(crate) use crate::pg::externs::sift_catalog_write_ok;
 
-pub(crate) use pg_ops::{
-    sift_r3_kc_analyze_if_unknown, sift_r3_kc_attr_name, sift_r3_kc_attr_type,
-    sift_r3_kc_auto_paths_jsonb, sift_r3_kc_close_heap, sift_r3_kc_col_nullfrac,
-    sift_r3_kc_col_stats, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
-    sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique, sift_r3_kc_ktab_spec,
-    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_opt_flags, sift_r3_kc_redecide_notice,
-    sift_r3_kc_set_option, sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
-};
+pub(crate) use crate::keycols::pg::sift_r3_kc_analyze_if_unknown;
+pub(crate) use crate::keycols::pg::sift_r3_kc_attr_name;
+pub(crate) use crate::keycols::pg::sift_r3_kc_attr_type;
+pub(crate) use crate::keycols::pg::sift_r3_kc_auto_paths_jsonb;
+pub(crate) use crate::keycols::pg::sift_r3_kc_close_heap;
+pub(crate) use crate::keycols::pg::sift_r3_kc_col_nullfrac;
+pub(crate) use crate::keycols::pg::sift_r3_kc_col_stats;
+pub(crate) use crate::keycols::pg::sift_r3_kc_est_index_bytes;
+pub(crate) use crate::keycols::pg::sift_r3_kc_heap_attno;
+pub(crate) use crate::keycols::pg::sift_r3_kc_heap_rows;
+pub(crate) use crate::keycols::pg::sift_r3_kc_is_fk;
+pub(crate) use crate::keycols::pg::sift_r3_kc_is_time_oid;
+pub(crate) use crate::keycols::pg::sift_r3_kc_is_unique;
+pub(crate) use crate::keycols::pg::sift_r3_kc_ktab_spec;
+pub(crate) use crate::keycols::pg::sift_r3_kc_leaf_name;
+pub(crate) use crate::keycols::pg::sift_r3_kc_open_heap;
+pub(crate) use crate::keycols::pg::sift_r3_kc_opt_flags;
+pub(crate) use crate::keycols::pg::sift_r3_kc_redecide_notice;
+pub(crate) use crate::keycols::pg::sift_r3_kc_set_option;
+pub(crate) use crate::keycols::pg::sift_r3_kc_try_lock_heap;
+pub(crate) use crate::keycols::pg::sift_r3_kc_unique_corr;
 
 #[inline]
 pub(crate) unsafe fn cstr_to_str<'a>(p: *const c_char) -> &'a str {

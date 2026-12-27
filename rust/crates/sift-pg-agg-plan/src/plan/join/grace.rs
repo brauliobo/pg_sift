@@ -9,7 +9,7 @@ use core::slice;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_ht::hash::hash_bytes;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_free, sift_host_interrupt_pending};
+use crate::c::{sift_host_check_interrupts, sift_host_free, sift_host_interrupt_pending};
 use crate::hooks::{sift_host_alloc_huge, sift_host_realloc_huge};
 
 use crate::plan::bridge::shells::{

@@ -231,11 +231,11 @@ pub(crate) unsafe fn scan_prune_segment_impl(
             )
         };
         let nw = col_nwords(nsb as usize);
-        let ulo = crate::seg::seg_core::sift_cseg_unit_lower_bound(seg, sb_lo);
+        let ulo = crate::seg::core::sift_cseg_unit_lower_bound(seg, sb_lo);
         let uhi = if sb_hi == u32::MAX {
             nsb
         } else {
-            crate::seg::seg_core::sift_cseg_unit_lower_bound(seg, sb_hi)
+            crate::seg::core::sift_cseg_unit_lower_bound(seg, sb_hi)
         };
         (*sp).hvalid = false;
         c.cur = ulo;

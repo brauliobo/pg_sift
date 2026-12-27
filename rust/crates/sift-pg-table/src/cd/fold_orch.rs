@@ -38,7 +38,7 @@ use crate::host::patch_next;
 use crate::host::sift_col_delta_patches_all;
 use crate::types::CSiftColDeltaPatchIter;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
-use sift_pg_base::c_host::sift_host_free;
+use sift_pg_base::c::sift_host_free;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 use crate::common::SIFT_CDLA_INDEXED_DIR;
@@ -110,29 +110,37 @@ pub struct FoldState {
     pub stripped: u64,
 }
 
-use crate::pg_leaf::cd_disk::{sift_col_delta_safe_cddir_entries, sift_col_delta_safe_cddir_open};
-use crate::pg_leaf::cd_exec::sift_col_delta_disk_reader;
+use crate::leaf::cd_disk::sift_col_delta_safe_cddir_entries;
+use crate::leaf::cd_disk::sift_col_delta_safe_cddir_open;
+use crate::leaf::cd_exec::sift_col_delta_disk_reader;
+pub use crate::leaf::cd_fold::cd_corrupt_why as sift_pg_cd_corrupt_why;
+pub use crate::leaf::cd_fold::cd_entry_part_id as sift_pg_cd_entry_part_id;
+pub use crate::leaf::cd_fold::cd_fill_density_in as sift_pg_cd_fill_density_in;
+pub use crate::leaf::cd_fold::cd_fo_apply_gran as sift_pg_cd_fo_apply_gran;
+pub use crate::leaf::cd_fold::cd_fo_commit_edit as sift_pg_cd_fo_commit_edit;
+pub use crate::leaf::cd_fold::cd_fo_env_open as sift_pg_cd_fo_env_open;
+pub use crate::leaf::cd_fold::cd_fo_finish_disk as sift_pg_cd_fo_finish_disk;
+pub use crate::leaf::cd_fold::cd_fo_hz_reinit as sift_pg_cd_fo_hz_reinit;
+pub use crate::leaf::cd_fold::cd_fo_open_hook_try as sift_pg_cd_fo_open_hook_try;
+pub use crate::leaf::cd_fold::cd_fo_place_leaf as sift_pg_cd_fo_place_leaf;
+pub use crate::leaf::cd_fold::cd_fo_prepare_check as sift_pg_cd_fo_prepare_check;
+pub use crate::leaf::cd_fold::cd_fold_due as sift_pg_cd_fold_due;
+pub use crate::leaf::cd_fold::cd_gc_commit_empty as sift_pg_cd_gc_commit_empty;
+pub use crate::leaf::cd_fold::cd_gc_replace_segment as sift_pg_cd_gc_replace_segment;
+pub use crate::leaf::cd_fold::cd_hc_new_on_stack as sift_pg_cd_hc_new_on_stack;
+pub use crate::leaf::cd_fold::cd_holdoff as sift_pg_cd_holdoff;
+pub use crate::leaf::cd_fold::cd_manifest_read_cd as sift_pg_cd_manifest_read_cd;
+pub use crate::leaf::cd_fold::cd_manifest_read_parts as sift_pg_cd_manifest_read_parts;
+pub use crate::leaf::cd_fold::cd_own as sift_pg_cd_own;
+pub use crate::leaf::cd_fold::cd_part_lock as sift_pg_cd_part_lock;
+pub use crate::leaf::cd_fold::cd_part_unlock as sift_pg_cd_part_unlock;
+pub use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
+pub use crate::leaf::cd_fold::cd_read_next_fxid as sift_pg_cd_read_next_fxid;
+pub use crate::leaf::cd_fold::cd_rel_is_index as sift_pg_cd_rel_is_index;
 #[cfg(feature = "testing")]
-pub use crate::pg_leaf::cd_fold::cd_test_classify_bytes as sift_pg_cd_test_classify_bytes;
-pub use crate::pg_leaf::cd_fold::{
-    cd_corrupt_why as sift_pg_cd_corrupt_why, cd_entry_part_id as sift_pg_cd_entry_part_id,
-    cd_fill_density_in as sift_pg_cd_fill_density_in, cd_fo_apply_gran as sift_pg_cd_fo_apply_gran,
-    cd_fo_commit_edit as sift_pg_cd_fo_commit_edit, cd_fo_env_open as sift_pg_cd_fo_env_open,
-    cd_fo_finish_disk as sift_pg_cd_fo_finish_disk, cd_fo_hz_reinit as sift_pg_cd_fo_hz_reinit,
-    cd_fo_open_hook_try as sift_pg_cd_fo_open_hook_try,
-    cd_fo_place_leaf as sift_pg_cd_fo_place_leaf,
-    cd_fo_prepare_check as sift_pg_cd_fo_prepare_check, cd_fold_due as sift_pg_cd_fold_due,
-    cd_gc_commit_empty as sift_pg_cd_gc_commit_empty,
-    cd_gc_replace_segment as sift_pg_cd_gc_replace_segment,
-    cd_hc_new_on_stack as sift_pg_cd_hc_new_on_stack, cd_holdoff as sift_pg_cd_holdoff,
-    cd_manifest_read_cd as sift_pg_cd_manifest_read_cd,
-    cd_manifest_read_parts as sift_pg_cd_manifest_read_parts, cd_own as sift_pg_cd_own,
-    cd_part_lock as sift_pg_cd_part_lock, cd_part_unlock as sift_pg_cd_part_unlock,
-    cd_phase_visit as sift_pg_cd_phase_visit, cd_read_next_fxid as sift_pg_cd_read_next_fxid,
-    cd_rel_is_index as sift_pg_cd_rel_is_index,
-    cd_trail_read_blk_try as sift_pg_cd_trail_read_blk_try,
-    cd_xlog_pages_written as sift_pg_cd_xlog_pages_written,
-};
+pub use crate::leaf::cd_fold::cd_test_classify_bytes as sift_pg_cd_test_classify_bytes;
+pub use crate::leaf::cd_fold::cd_trail_read_blk_try as sift_pg_cd_trail_read_blk_try;
+pub use crate::leaf::cd_fold::cd_xlog_pages_written as sift_pg_cd_xlog_pages_written;
 
 pub unsafe extern "C" fn trail_read_blk_cb(
     ctx: *mut c_void,

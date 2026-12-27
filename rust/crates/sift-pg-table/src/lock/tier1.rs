@@ -39,7 +39,7 @@ use crate::lock::tier1_settle::{
     updater_of,
 };
 use crate::lock::tier1_xact::sweep_all;
-use sift_pg_base::c_host::sift_host_limit_get;
+use sift_pg_base::c::sift_host_limit_get;
 
 pub unsafe fn tbl_rowlock_acquire_impl(
     rel: *mut sift_abi::HostRel,

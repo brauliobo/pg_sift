@@ -23,13 +23,30 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_VAR as TAG_VAR, SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR, TAG_BOOL_EXPR,
     TAG_GROUPING_FUNC, TAG_SETOP, TYPECACHE_EQ_OPR, TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_is_empty, bms_union, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll,
-    lappend, list_len, list_make1, list_make1_oid, list_nth, list_to_vec, make_arg_list,
-    make_from_expr, make_null_const, make_rtr, query_kids, query_replace_kids, rt_fetch, rte_kids,
-    run_pg, tag_of,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::bms_union;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_replace_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make1_oid;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_arg_list;
+use crate::plan::bridge::pg::make_from_expr;
+use crate::plan::bridge::pg::make_null_const;
+use crate::plan::bridge::pg::make_rtr;
+use crate::plan::bridge::pg::query_kids;
+use crate::plan::bridge::pg::query_replace_kids;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::rte_kids;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -40,7 +57,7 @@ pub fn base_type_oid(oid: u32) -> Result<u32, SiftError> {
     if oid == 0 {
         return Ok(0);
     }
-    let bt = crate::plan::host::pg_leaf::type_base(oid)? as u32;
+    let bt = crate::plan::host::pg::type_base(oid)? as u32;
     Ok(if bt == 0 { oid } else { bt })
 }
 
@@ -58,7 +75,7 @@ pub fn make_simple_agg(
     filter: u64,
     star: bool,
 ) -> Result<u64, SiftError> {
-    let a = crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
+    let a = crate::plan::host::pg::make_or_copy(20, core::ptr::null_mut())? as u64;
     let rettype = pg_try(69, &[u64::from(fnoid)])?[2] as u32;
     let tr_out = pg_try(84, &[0, u64::from(fnoid)])?;
     let transtype = if tr_out[0] != 0 { tr_out[1] as u32 } else { 0 };
@@ -82,7 +99,13 @@ pub fn make_simple_agg(
 
 pub fn case_when_impl(cond: u64, e: u64) -> Result<u64, SiftError> {
     let (typ, tm, coll) = expr_type_mod_coll(e)?;
-    super::pg_ops::make_case_when_node(cond, e, make_null_const(typ, tm, coll)?, typ, coll)
+    crate::plan::bridge::pg::make_case_when_node(
+        cond,
+        e,
+        make_null_const(typ, tm, coll)?,
+        typ,
+        coll,
+    )
 }
 
 pub fn make_query_impl(
@@ -92,7 +115,7 @@ pub fn make_query_impl(
     quals: u64,
     tlist: u64,
 ) -> Result<u64, SiftError> {
-    let q = crate::plan::host::pg_leaf::make_or_copy(1, core::ptr::null_mut())? as u64;
+    let q = crate::plan::host::pg::make_or_copy(1, core::ptr::null_mut())? as u64;
     // CMD_SELECT = 1, QSRC_ORIGINAL = 0
     node_set(1, q, 13, 0, 0);
     node_set(1, q, 5, 4, 1);
@@ -144,7 +167,7 @@ pub fn sort_clause_impl(q: u64, tle: u64) -> Result<u64, SiftError> {
     if lt_opr == 0 || eq_opr == 0 {
         return Ok(0);
     }
-    let sgc = crate::plan::host::pg_leaf::make_or_copy(7, core::ptr::null_mut())? as u64;
+    let sgc = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())? as u64;
     let tl = node_get(1, q, 0)[3];
     let sref = pg_try(57, &[tle, tl, 0, 2])?[0] as u32;
     node_set(
@@ -163,7 +186,7 @@ pub fn add_sort_clause_impl(tle: u64, tlist: u64, need_lt: bool) -> Result<u64, 
     let typ = expr_type_mod_coll(expr)?.0;
     let ops = pg_try(59, &[u64::from(typ), u64::from(need_lt), 1])?;
     let sref = pg_try(57, &[tle, tlist, 0, 2])?[0] as u32;
-    super::pg_ops::make_sgc_node(sref, ops)
+    crate::plan::bridge::pg::make_sgc_node(sref, ops)
 }
 
 pub fn plain_var_impl(mut n: u64) -> u64 {

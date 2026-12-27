@@ -306,9 +306,9 @@ pub struct CSiftScopeWeights<Col = CSiftAggCol> {
     pub nsorted: u32,
 }
 
-pub use crate::shared::plan_abi_unnest::CSiftAggInCol;
+pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
 
-pub use crate::shared::plan_expr_lower::CSiftAggInput;
+pub use crate::shared::plan::expr_lower::CSiftAggInput;
 
 pub use crate::shared::ile_keys_src::CSiftAggRelSource;
 

@@ -12,7 +12,7 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_plan_ir::agg2_time_bounds::{END_TIMESTAMP, MIN_TIMESTAMP, TimeInterval};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
 use crate::plan::qual::time_bounds::{
     sift_rs_tb_extract_year_plan, sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric,
@@ -22,12 +22,17 @@ use crate::plan::qual::time_bounds::{
 use sift_abi::ffi::CSiftInterval16;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
 
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::{
-    leaf_q, list_len, list_nth, node_kind, pg_str_eq_ci, planner_pg, sift_agg_param_value,
-    sift_f4_datum_wide, strip_relabel_node,
-};
-use crate::plan::pb::exports::part3::sift_agg_utc_zone;
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::leaf_q;
+use crate::plan::bridge::support::list_len;
+use crate::plan::bridge::support::list_nth;
+use crate::plan::bridge::support::node_kind;
+use crate::plan::bridge::support::pg_str_eq_ci;
+use crate::plan::bridge::support::sift_agg_param_value;
+use crate::plan::bridge::support::sift_f4_datum_wide;
+use crate::plan::bridge::support::strip_relabel_node;
+use crate::plan::pb::exports::join::sift_agg_utc_zone;
 
 pub const SIFT_TB_DATE_MIN: i64 = -2_451_545; // DATETIME_MIN_JULIAN (0) - POSTGRES_EPOCH_JDATE (2451545)
 pub const SIFT_TB_DATE_TS_MAX: i64 = 109_203_528 - 2_451_545 - 1; // TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1
@@ -89,7 +94,7 @@ pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, us
 }
 
 pub fn tb_date_to_tz_exact(d: i32) -> Result<Option<i64>, SiftError> {
-    let mut a = planner_pg::DateToTs::default();
+    let mut a = planner::DateToTs::default();
     a.number0 = i64::from(d);
     a.value0 = 3;
 
@@ -98,7 +103,7 @@ pub fn tb_date_to_tz_exact(d: i32) -> Result<Option<i64>, SiftError> {
 }
 
 pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option<i64>, SiftError> {
-    let mut a = planner_pg::DateToTs::default();
+    let mut a = planner::DateToTs::default();
     a.number0 = year;
     a.value0 = 0;
 
@@ -108,7 +113,7 @@ pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option
         return Ok(Some(i64::from(day)));
     }
     if typ == TIMESTAMPOID {
-        let mut b = planner_pg::DateToTs::default();
+        let mut b = planner::DateToTs::default();
         b.number0 = i64::from(day);
         b.value0 = 1;
 
@@ -146,7 +151,7 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
             return Ok(sift_rs_tb_parse_year_f64(d, &mut y, &mut frac).then_some((y, frac)));
         }
         if typid == NUMERICOID {
-            let mut a = planner_pg::DatumGetCstring::default();
+            let mut a = planner::DatumGetCstring::default();
 
             a.value0 = val as u64;
             a.execute()?;
@@ -163,11 +168,11 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
 pub fn tb_text_const_cstring(
     node: *const c_void,
 ) -> Result<Option<(usize, *mut c_char)>, SiftError> {
-    let Some(datum) = crate::plan::bridge::pg_common::text_const_datum(strip_relabel_node(node))
+    let Some(datum) = crate::plan::bridge::support::text_const_datum(strip_relabel_node(node))
     else {
         return Ok(None);
     };
-    let mut a = planner_pg::TextDatumGetCstring::default();
+    let mut a = planner::TextDatumGetCstring::default();
 
     a.value0 = datum;
     a.execute()?;
@@ -253,7 +258,7 @@ pub fn tb_extract_year_init(
 }
 
 pub fn tb_call_trunc(funcid: u32, unit_d: usize, tz_d: usize, v: i64) -> Result<i64, SiftError> {
-    let mut a = planner_pg::DatumGetTimestamp::default();
+    let mut a = planner::DatumGetTimestamp::default();
     a.number0 = v;
     a.value0 = u64::from(funcid);
     a.value1 = unit_d as u64;
@@ -284,7 +289,7 @@ pub fn tb_trunc_bucket(
     {
         return Ok(None);
     }
-    let mut a = planner_pg::DatumGetTimestamp::default();
+    let mut a = planner::DatumGetTimestamp::default();
     a.number0 = fl;
     a.value0 = u64::from(funcid);
     a.value1 = tz_d as u64;
@@ -431,7 +436,7 @@ pub fn tb_peel_datebin(
         if st_t != INTERVALOID || or_t != ti.typ {
             return Ok(None);
         }
-        let mut a = planner_pg::DatumGetIntervalP::default();
+        let mut a = planner::DatumGetIntervalP::default();
 
         a.value0 = st_v as u64;
         a.execute()?;
@@ -481,7 +486,7 @@ fn date_bounds(
     mode: u64,
 ) -> Result<bool, SiftError> {
     let convert = |day| {
-        let mut result = planner_pg::DateToTs {
+        let mut result = planner::DateToTs {
             number0: day,
             value0: mode,
             ..Default::default()
@@ -520,7 +525,7 @@ pub fn tb_peel_cast(
         }
         if !ti.empty {
             if ti.has_lo {
-                let mut a = planner_pg::DateToTs::default();
+                let mut a = planner::DateToTs::default();
                 a.number0 = ti.lo;
                 a.value0 = 1;
 
@@ -531,7 +536,7 @@ pub fn tb_peel_cast(
                 ti.lo = a.number1;
             }
             if ti.has_hi {
-                let mut a = planner_pg::DateToTs::default();
+                let mut a = planner::DateToTs::default();
                 a.number0 = ti.hi;
                 a.value0 = 1;
 

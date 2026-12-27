@@ -21,7 +21,7 @@ macro_rules! pg_operation {
 pg_operation!(pg_unnest_plan, sift_ap_unnest_plan);
 #[inline]
 pub(crate) fn unnest_plan(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if scope::scope_ops::unnest_plan(a)? || scope::shape::unnest_plan(a)? {
+    if scope::run::unnest_plan(a)? || scope::shape::unnest_plan(a)? {
         Ok(())
     } else {
         pg_unnest_plan(a)
@@ -30,7 +30,7 @@ pub(crate) fn unnest_plan(a: &mut SiftApArgs) -> Result<(), SiftError> {
 pg_operation!(pg_cte_predicate, sift_ap_cte_predicate);
 #[inline]
 pub(crate) fn cte_predicate(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if scope::scope_ops::cte_predicate(a)? || scope::shape::cte_predicate(a)? {
+    if scope::run::cte_predicate(a)? || scope::shape::cte_predicate(a)? {
         Ok(())
     } else {
         pg_cte_predicate(a)
@@ -48,7 +48,7 @@ pub(crate) fn cte_columns(a: &mut SiftApArgs) -> Result<(), SiftError> {
 pg_operation!(pg_cte_host, sift_ap_cte_host);
 #[inline]
 pub(crate) fn cte_host(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if scope::scope_ops::cte_host(a)? || scope::shape::cte_host(a)? {
+    if scope::run::cte_host(a)? || scope::shape::cte_host(a)? {
         Ok(())
     } else {
         pg_cte_host(a)
@@ -57,7 +57,7 @@ pub(crate) fn cte_host(a: &mut SiftApArgs) -> Result<(), SiftError> {
 pg_operation!(pg_scope_catalog, sift_ap_scope_catalog);
 #[inline]
 pub(crate) fn scope_catalog(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if scope::scope_ops::tail::scope_catalog(a)? || scope::compose::scope_catalog(a)? {
+    if scope::run::tail::scope_catalog(a)? || scope::compose::scope_catalog(a)? {
         Ok(())
     } else {
         pg_scope_catalog(a)
@@ -66,7 +66,7 @@ pub(crate) fn scope_catalog(a: &mut SiftApArgs) -> Result<(), SiftError> {
 pg_operation!(pg_star_plan, sift_ap_star_plan);
 #[inline]
 pub(crate) fn star_plan(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if scope::scope_ops::params_and_results::star_plan(a)? || scope::compose::star_plan(a)? {
+    if scope::run::params_and_results::star_plan(a)? || scope::compose::star_plan(a)? {
         Ok(())
     } else {
         pg_star_plan(a)
@@ -75,7 +75,7 @@ pub(crate) fn star_plan(a: &mut SiftApArgs) -> Result<(), SiftError> {
 pg_operation!(pg_plan_hooks, sift_ap_plan_hooks);
 #[inline]
 pub(crate) fn plan_hooks(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if scope::scope_ops::params_and_results::plan_hooks(a)? || scope::compose::plan_hooks(a)? {
+    if scope::run::params_and_results::plan_hooks(a)? || scope::compose::plan_hooks(a)? {
         Ok(())
     } else {
         pg_plan_hooks(a)

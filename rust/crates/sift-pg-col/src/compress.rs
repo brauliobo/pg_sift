@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 #[cfg(feature = "host-pg")]
-use sift_pg_core::{c_host::sift_host_alloc, c_host::sift_host_free};
+use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
 
 #[cfg(feature = "host-pg")]
 const LZ4_MAX_INPUT_SIZE: usize = 0x7E00_0000;

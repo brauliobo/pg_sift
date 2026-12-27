@@ -4,8 +4,8 @@
 use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg_host::TwoHostOp;
-use crate::shared::pg_host::VexprHostOp;
+use crate::shared::pg::TwoHostOp;
+use crate::shared::pg::VexprHostOp;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -22,7 +22,7 @@ use crate::group::summary::{
 };
 use crate::host::sift_two_stream_explain;
 use crate::host::{explain_int, explain_text, explain_uint, mcxt_delete};
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::{pg_hash_probe_each, state_tail, two_call, two_pg_ptr_call};
 use crate::two::fold::{
     TwoFold, sift_two_fold_cells, sift_two_fold_group, sift_two_fold_stream_parallel_batches,

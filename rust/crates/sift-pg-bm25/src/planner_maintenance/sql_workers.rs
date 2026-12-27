@@ -6,28 +6,36 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::bm25_host::maint_lock_mode;
-use crate::bm25_host::sift_col_is_index;
-use crate::bm25_host::sift_dir_read;
-use crate::bm25_host::sift_inspect_expect;
-use crate::bm25_host::sift_job_name;
-use crate::bm25_host::sift_maint_inputs;
-use crate::bm25_host::sift_maint_worker_options;
-use crate::bm25_host::sift_mem_allocset_create;
-use crate::bm25_host::sift_meta_peek_format;
-use crate::bm25_host::sift_store_free_stats;
+use crate::bm25::maint_lock_mode;
+use crate::bm25::sift_check_maintain;
+use crate::bm25::sift_col_is_index;
+use crate::bm25::sift_dir_read;
+use crate::bm25::sift_inspect_expect;
+use crate::bm25::sift_job_name;
+use crate::bm25::sift_lane_extents;
+use crate::bm25::sift_lane_flag_sealed;
+use crate::bm25::sift_maint_inputs;
+use crate::bm25::sift_maint_worker_options;
+use crate::bm25::sift_mem_allocset_create;
+use crate::bm25::sift_mem_budget_bytes;
+use crate::bm25::sift_mem_maint_kb;
+use crate::bm25::sift_mem_trim_if_free;
+use crate::bm25::sift_meta_peek_format;
+use crate::bm25::sift_par_worker_end;
+use crate::bm25::sift_store_free_stats;
 #[cfg(feature = "testing")]
-use crate::bm25_host::sift_store_meta_upgrade_bm25_f21;
-use crate::bm25_host::sift_try_open_index;
-use crate::bm25_host::{sift_check_maintain, sift_par_worker_end};
-use crate::bm25_host::{sift_lane_extents, sift_lane_flag_sealed};
-use crate::bm25_host::{sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_trim_if_free};
-use crate::bm25_host::{sift_wt_charge, sift_wt_expect, sift_wt_pace_worker};
+use crate::bm25::sift_store_meta_upgrade_bm25_f21;
+use crate::bm25::sift_try_open_index;
+use crate::bm25::sift_wt_charge;
+use crate::bm25::sift_wt_expect;
+use crate::bm25::sift_wt_pace_worker;
+use crate::dispatch::live::pg_dir_segs;
 use crate::host::{pg_mcxt_current, pg_mcxt_switch};
-use crate::host_ops::live_ops::pg_dir_segs;
-use crate::index_access::build_ranges::ranges_worker_impl;
+use crate::index_access::build::ranges::ranges_worker_impl;
 use crate::index_access::doc::sift_doctext_open;
-use crate::index_access::host_system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info};
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::index_access::host::system::bm25a_ereport_try;
+use crate::index_access::host::system::bm25a_index_info;
 use crate::planner_maintenance::exports_plan::sift_maintenance_busy;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, AllocSetContextCreateInternal, BuildIndexInfo, CommitTransactionCommand,
@@ -52,15 +60,15 @@ unsafe fn open_bm25_rel_rs(
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     let mut info = Bm25aIndexInfo::default();
     let idx = pg_try(|| unsafe {
-        crate::bm25_host::require_inspect_access(sift_rel_must_exist(relid));
+        crate::bm25::require_inspect_access(sift_rel_must_exist(relid));
         index_open(relid, ACCESS_SHARE_LOCK)
     })?;
     // SAFETY: `idx` is an open valid `Relation`.
     unsafe { bm25a_index_info(idx, &mut info) };
     if info.is_sift_am {
         pg_try(|| unsafe {
-            crate::bm25_host::sift_inspect_require_ready(idx);
-            crate::bm25_host::sift_check_inspect(relid);
+            crate::bm25::sift_inspect_require_ready(idx);
+            crate::bm25::sift_check_inspect(relid);
         })?;
         return Ok(idx);
     }
@@ -252,7 +260,7 @@ pub(super) fn finish_context(
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         #[cfg(feature = "testing")]
-        crate::bm25_host::sift_mem_assert_within(_tracker);
+        crate::bm25::sift_mem_assert_within(_tracker);
         let _ = pg_mcxt_switch(previous.cast());
         MemoryContextDelete(context);
         sift_mem_trim_if_free(budget as usize);

@@ -1,9 +1,9 @@
-mod maintenance_pg;
-use maintenance_pg::Request;
-mod maintenance_reads_pg;
+pub mod core;
+mod maintenance_reads;
+pub(crate) mod pg;
+use crate::maint::pg::Request;
 
-pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
-pub mod core_ops;
+pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 pub mod core_ops_req;
 pub mod inspect_sql;
 pub mod pace_crash;
@@ -15,8 +15,8 @@ pub mod step_drain;
 pub mod step_drain_ops;
 pub mod vacuum;
 
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use ::core::ffi::{c_char, c_int, c_void};
+use ::core::ptr;
 
 use sift_host::SiftError;
 
@@ -88,16 +88,15 @@ unsafe extern "C" {
     );
 }
 
-pub(crate) use sift_pg_f2_storage::manifest::core_f2_leaf::{
-    sift_vm_rmgr_active, sift_xid_unassignable,
-};
+pub(crate) use sift_pg_f2_storage::manifest::core_f2::sift_vm_rmgr_active;
+pub(crate) use sift_pg_f2_storage::manifest::core_f2::sift_xid_unassignable;
 
 pub(crate) use crate::crt::host::cache_prog::{sift_cache_discard_all, sift_cache_total_bytes};
 pub(crate) use crate::crt::host::runtime::sift_part_lock_held;
-pub(crate) use crate::crt::host::sql_misc::sift_may_read_stats;
+pub(crate) use crate::crt::host::sql_inspect::sift_may_read_stats;
 pub(crate) use crate::crt::host::worker_par::sift_maint_context;
-pub(crate) use crate::crt::vis_dsm_ops::sift_dsm_code_id;
-pub use sift_pg_agg_plan::plan::quarantine::pg_ops::sift_damage_caught;
+pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
+pub use sift_pg_agg_plan::plan::quarantine::pg::sift_damage_caught;
 
 #[inline]
 pub(crate) unsafe fn sift_dir_clear_order(snap: *const c_void, order: *mut c_int) -> c_int {
@@ -132,7 +131,7 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
 }
 
 pub(crate) fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    unsafe { maintenance_reads_pg::invoke(op, p0, p1, i0) }
+    unsafe { crate::maint::maintenance_reads::invoke(op, p0, p1, i0) }
 }
 
 #[inline]
@@ -160,8 +159,8 @@ pub(crate) fn wal_bytes_now() -> u64 {
     leaf_q(1, ptr::null(), ptr::null(), 15)
 }
 #[inline]
-pub(crate) fn server_host_ptr() -> *const crate::shm::maint_types::CMaintHost {
-    leaf_q(2, ptr::null(), ptr::null(), 8) as usize as *const crate::shm::maint_types::CMaintHost
+pub(crate) fn server_host_ptr() -> *const crate::shm::maint::types::CMaintHost {
+    leaf_q(2, ptr::null(), ptr::null(), 8) as usize as *const crate::shm::maint::types::CMaintHost
 }
 #[inline]
 pub(crate) fn rel_id(rel: *const c_void) -> u32 {
@@ -175,8 +174,8 @@ pub(crate) fn maint_opts(rel: *const c_void) -> *const CMaintOptions {
 pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
     let rn = leaf_q(2, rel, ptr::null(), 17) as usize as *const c_char;
     // SAFETY: PG relation name is a valid NUL-terminated C string.
-    let rns = unsafe { core::ffi::CStr::from_ptr(rn) }.to_string_lossy();
-    sift_pg_agg_plan::plan::bridge::pg_common::err_sqlstate(
+    let rns = unsafe { ::core::ffi::CStr::from_ptr(rn) }.to_string_lossy();
+    sift_pg_agg_plan::plan::bridge::support::err_sqlstate(
         b"42809",
         format!("\"{rns}\" {suffix}"),
         "",
@@ -186,7 +185,7 @@ pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
 
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut sift_abi::HostMaintTable {
     pg_call(|| {
-        let mut a = maintenance_pg::Pqsignal { number1: sig_die };
+        let mut a = crate::maint::pg::Pqsignal { number1: sig_die };
         a.execute()
     });
     step_drain_ops::sift_maint_check_worker_build();
@@ -213,7 +212,7 @@ pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {
             leaf_q(2, act.pid as usize as *const c_void, ptr::null(), 20) as usize as *const c_char;
         if !tp.is_null() {
             // SAFETY: `GetBackgroundWorkerTypeByPid` returns a NUL-terminated string.
-            f(&act, unsafe { core::ffi::CStr::from_ptr(tp) }.to_bytes());
+            f(&act, unsafe { ::core::ffi::CStr::from_ptr(tp) }.to_bytes());
         }
     }
 }

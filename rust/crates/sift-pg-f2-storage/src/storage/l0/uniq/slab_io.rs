@@ -25,7 +25,7 @@ use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use crate::f2::storage::l0::uniq::pg_leaf::sift_r3_uniq_rel_spec_snap_try;
+use crate::f2::storage::l0::uniq::pg::sift_r3_uniq_rel_spec_snap_try;
 
 use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab_rows_into};
 

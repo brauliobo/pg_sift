@@ -13,9 +13,9 @@ pub mod drop;
 pub mod epoch;
 pub mod hybrid;
 pub mod hybrid_codecs;
-pub mod hybrid_emit_ops;
+pub mod hybrid_emit;
 pub mod hybrid_ops;
-pub mod hybrid_splice_ops;
+pub mod hybrid_splice;
 pub mod lineage_codec;
 pub mod plan;
 pub mod resolved_chain;
@@ -25,20 +25,84 @@ pub mod skip_splice;
 pub mod strays;
 pub mod tiered;
 pub mod transform_resolve;
-pub mod vac_maint_exec;
-pub mod vac_orch;
-pub mod vac_request;
-pub mod vac_run_exec;
-pub mod vac_sweep;
-pub mod vac_tail;
+pub mod vac;
 pub mod vacuum;
 pub mod visit;
 pub mod vm;
 pub mod write_outputs;
-pub mod xform_draft_ops;
-pub mod xform_ops;
+pub mod xform;
+pub mod xform_draft;
 pub mod xform_wire;
 
+pub use crate::hybrid_emit::EmitInPartMeta;
+pub use crate::hybrid_emit::EmitOutGranMeta;
+pub use crate::hybrid_emit::ExcRaw;
+pub use crate::hybrid_emit::RangeZoneRaw;
+pub use crate::hybrid_emit::RowVerRaw;
+pub use crate::hybrid_emit::TStrideRaw;
+pub use crate::hybrid_emit::ZoneRaw;
+pub use crate::hybrid_emit::assemble_emit_granule_meta;
+pub use crate::hybrid_emit::point_leaf_has_exception;
+pub use crate::hybrid_splice::PreaggBudgetState;
+pub use crate::hybrid_splice::SpliceCellErr;
+pub use crate::hybrid_splice::SpliceCubeInfo;
+pub use crate::hybrid_splice::SpliceRemapCtx;
+pub use crate::hybrid_splice::assemble_derived_list_wire;
+pub use crate::hybrid_splice::splice_cells_in_place;
+pub use crate::vac::maint_exec::MaintStepCtx;
+pub use crate::vac::maint_exec::MaintStepHost;
+pub use crate::vac::maint_exec::run_maint_step;
+pub use crate::vac::maint_exec::run_note_flushes;
+pub use crate::vac::orch::CleanStampCheck;
+pub use crate::vac::orch::CompactWalkHost;
+pub use crate::vac::orch::VacCompactPartCtx;
+pub use crate::vac::orch::VacCompactPartHost;
+pub use crate::vac::orch::VacGroupSummary;
+pub use crate::vac::orch::VacMaintCursor;
+pub use crate::vac::orch::VacPartInfo;
+pub use crate::vac::orch::clean_stamp_matches;
+pub use crate::vac::orch::maint_job_of;
+pub use crate::vac::orch::resolve_compact_policy;
+pub use crate::vac::orch::run_vac_compact_partition;
+pub use crate::vac::request::AskedKey;
+pub use crate::vac::request::MaintReqQueue;
+pub use crate::vac::request::SealPartSummary;
+pub use crate::vac::request::VacSealHost;
+pub use crate::vac::request::apply_settle_or_seal_parts;
+pub use crate::vac::request::find_hopeless_light_groups;
+pub use crate::vac::request::scan_unsealed_parts;
+pub use crate::vac::request::select_settled_l0_indices;
+pub use crate::vac::run_exec::VacRunMainHost;
+pub use crate::vac::run_exec::run_fold_high_cd;
+pub use crate::vac::run_exec::run_hand_off;
+pub use crate::vac::run_exec::run_vacuum_step_body;
+pub use crate::vac::run_exec::scan_clean_maint_entries;
+pub use crate::vac::sweep::SweepInputs;
+pub use crate::vac::sweep::VacSweepHost;
+pub use crate::vac::tail::RelocInputs;
+pub use crate::vac::tail::VacTailHost;
+pub use crate::xform::ResolveHost;
+pub use crate::xform::RootDirData;
+pub use crate::xform::XformEventData;
+pub use crate::xform::build_scope_log_wire;
+pub use crate::xform::check_has_folded_events;
+pub use crate::xform::collect_preagg_corrs_bfs;
+pub use crate::xform::collect_source_gens_bfs;
+pub use crate::xform::compute_prune_plan;
+pub use crate::xform::max_seq_at_manifest_version;
+pub use crate::xform::resolve_preagg_chain;
+pub use crate::xform_draft::DraftBuildOut;
+pub use crate::xform_draft::DraftColLineageInput;
+pub use crate::xform_draft::DraftDictInput;
+pub use crate::xform_draft::DraftGranFoldInput;
+pub use crate::xform_draft::DraftSrcInput;
+pub use crate::xform_draft::FoldedRowInput;
+pub use crate::xform_draft::build_draft_core;
+pub use crate::xform_draft::build_fold_corrections;
+pub use crate::xform_draft::build_legacy_lineage_fallback;
+pub use crate::xform_draft::draft_from_legacy_slng;
+pub use crate::xform_draft::encode_corr_section_wire;
+pub use crate::xform_draft::should_skip_noop_drafts;
 pub use compact_exec::{
     AdoptDelRec, FilterRowOutcome, classify_filter_row, collect_set_bit_rows, compute_granule_ends,
     group_par_join_buckets, keep_meanwhile_entry, keep_unsettled_entry, plan_par_compaction,
@@ -59,10 +123,6 @@ pub use hybrid_codecs::{
     HybColStatsBuilder, PassPartColStat, UnionDictOutcome, build_union_str_dict,
     hyb_granule_codec_bad, sort_hyb_class_order, splice_key_marks_bytes,
 };
-pub use hybrid_emit_ops::{
-    EmitInPartMeta, EmitOutGranMeta, ExcRaw, RangeZoneRaw, RowVerRaw, TStrideRaw, ZoneRaw,
-    assemble_emit_granule_meta, point_leaf_has_exception,
-};
 pub use hybrid_ops::{
     EmitGranSummary, HybLineageItem, RemapChunkRef, assemble_point_dir_wire,
     build_remap_granule_layout, choose_subrange_splits, classify_granule_xids,
@@ -70,10 +130,6 @@ pub use hybrid_ops::{
     cubes_read_str_codes, hybrid_granule_xid_passable, hybrid_parts_disjoint,
     hybrid_pass_should_freeze, match_interleave_rew_lineage, merge_derived_dicts,
     pack_str_dict_flat, plan_hyb_fill_chunks, serialize_derived_dict,
-};
-pub use hybrid_splice_ops::{
-    PreaggBudgetState, SpliceCellErr, SpliceCubeInfo, SpliceRemapCtx, assemble_derived_list_wire,
-    splice_cells_in_place,
 };
 pub use lineage_codec::{
     DictMapLookup, HybridRunGran, LineageBlobCheck, SourceGenMatch, lineage_dict_map_lookup,
@@ -94,36 +150,11 @@ pub use tiered::{
     SIFT_COMPACT_FANOUT, SIFT_COMPACT_L0_BYTES, SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX,
     SIFT_COMPACT_L0_SHARE, SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
 };
-pub use vac_maint_exec::{MaintStepCtx, MaintStepHost, run_maint_step, run_note_flushes};
-pub use vac_orch::{
-    CleanStampCheck, CompactWalkHost, VacCompactPartCtx, VacCompactPartHost, VacGroupSummary,
-    VacMaintCursor, VacPartInfo, clean_stamp_matches, maint_job_of, resolve_compact_policy,
-    run_vac_compact_partition,
-};
-pub use vac_request::{
-    AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts,
-    find_hopeless_light_groups, scan_unsealed_parts, select_settled_l0_indices,
-};
-pub use vac_run_exec::{
-    VacRunMainHost, run_fold_high_cd, run_hand_off, run_vacuum_step_body, scan_clean_maint_entries,
-};
-pub use vac_sweep::{SweepInputs, VacSweepHost};
-pub use vac_tail::{RelocInputs, VacTailHost};
 pub use vacuum::{
     VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
     vac_index_fold_due, vac_rewrite_output_budget,
 };
 pub use vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
-pub use xform_draft_ops::{
-    DraftBuildOut, DraftColLineageInput, DraftDictInput, DraftGranFoldInput, DraftSrcInput,
-    FoldedRowInput, build_draft_core, build_fold_corrections, build_legacy_lineage_fallback,
-    draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts,
-};
-pub use xform_ops::{
-    ResolveHost, RootDirData, XformEventData, build_scope_log_wire, check_has_folded_events,
-    collect_preagg_corrs_bfs, collect_source_gens_bfs, compute_prune_plan,
-    max_seq_at_manifest_version, resolve_preagg_chain,
-};
 pub use xform_wire::{
     CorrParseErr, EventParseErr, OutIdxEntry, RootParseErr, XformEvCache, build_root_part_wire,
     compact_par_share_slices, encode_event_wire_bytes, find_output_entry, parse_corr_bytes_layout,

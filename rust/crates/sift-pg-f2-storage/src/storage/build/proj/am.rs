@@ -103,7 +103,7 @@ fn sift_r3_pa_mem_release(bytes: u64) {
     crate::host::sift_mem_release_os(bytes as usize);
 }
 
-use crate::f2::storage::root::stor_pg::{
+use crate::f2::storage::root::stor::{
     sift_r3_pa_eval_row_try, sift_r3_pa_flush_rows_try, sift_r3_pa_merge_emit_try,
     sift_r3_pa_merge_setup_try, sift_r3_pa_spool_close, sift_r3_pa_spool_new_try,
     sift_r3_pa_spool_read_try, sift_r3_pa_spool_rewind_try, sift_r3_pa_spool_write_try,

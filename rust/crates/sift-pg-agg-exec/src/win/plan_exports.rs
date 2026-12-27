@@ -7,12 +7,21 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::slice;
 
 use sift_agg_exec::topn::tourn::TOURN_MAX_KEYS;
-use sift_agg_exec::win::plan_helpers::{
-    WinZoneEntry, topn_index_key_type_ok, topn_int_order_type, topn_table_key_type_ok,
-    win_func_arg_vec_ok, win_func_is_value_kind, win_parse_frame_options, win_prefix_func_ok,
-    win_tail_tie_first, winx_arg_oid_ok, winx_kind_by_name, winx_order_free, winx_pow10,
-    winx_result_oid, winx_value_oid_ok,
-};
+use sift_agg_exec::win::plan::WinZoneEntry;
+use sift_agg_exec::win::plan::topn_index_key_type_ok;
+use sift_agg_exec::win::plan::topn_int_order_type;
+use sift_agg_exec::win::plan::topn_table_key_type_ok;
+use sift_agg_exec::win::plan::win_func_arg_vec_ok;
+use sift_agg_exec::win::plan::win_func_is_value_kind;
+use sift_agg_exec::win::plan::win_parse_frame_options;
+use sift_agg_exec::win::plan::win_prefix_func_ok;
+use sift_agg_exec::win::plan::win_tail_tie_first;
+use sift_agg_exec::win::plan::winx_arg_oid_ok;
+use sift_agg_exec::win::plan::winx_kind_by_name;
+use sift_agg_exec::win::plan::winx_order_free;
+use sift_agg_exec::win::plan::winx_pow10;
+use sift_agg_exec::win::plan::winx_result_oid;
+use sift_agg_exec::win::plan::winx_value_oid_ok;
 
 use crate::win::datebin::CSiftWinxSpec;
 use crate::win::stream_abi::CSiftWinFrame;

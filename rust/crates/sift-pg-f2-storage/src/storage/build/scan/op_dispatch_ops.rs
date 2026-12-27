@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::f2::storage::compact::exec_core::pg_try::pg_try;
+use crate::f2::storage::compact::runner::pg_try::pg_try;
 
 use super::op_dispatch::*;
 use super::types::{CScanOp, CScanPgInfo};
@@ -338,7 +338,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 }
                 31 => {
                     let info = CScanPgInfo::load(a.s);
-                    a.p1 = crate::f2::manifest::mf_rt_tail::sift_plan_hydrate_tails(
+                    a.p1 = crate::f2::manifest::mf::rt_tail::sift_plan_hydrate_tails(
                         a.rel,
                         a.p0.cast(),
                         info.cx,
@@ -346,7 +346,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     .cast();
                 }
                 32 => {
-                    crate::f2::storage::compact::exec_core::vac_maint_api::sift_f2_maint_note_parts(
+                    crate::f2::storage::compact::runner::vac::maint_api::sift_f2_maint_note_parts(
                         a.rel, a.e, 1, false,
                     );
                 }
@@ -387,12 +387,12 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                             mop.rel,
                         )
                     {
-                        crate::f2::storage::l0::ops::stage_api::sift_stage_flush(mop.rel);
+                        crate::f2::storage::l0::ops::stage::api::sift_stage_flush(mop.rel);
                     }
                 }
                 37 => {
                     let info = CScanPgInfo::load(a.s);
-                    a.p0 = crate::f2::manifest::mf_rt_tail::sift_plan_hydrated_get_matching(
+                    a.p0 = crate::f2::manifest::mf::rt_tail::sift_plan_hydrated_get_matching(
                         a.rel,
                         info.cx,
                         scan_part_match_cb as *const c_void,
@@ -604,9 +604,9 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                             rp,
                         )
                         .cast();
-                        crate::c_host::sift_host_free(rp);
+                        crate::c::sift_host_free(rp);
                     }
-                    crate::c_host::sift_host_free(all_dir);
+                    crate::c::sift_host_free(all_dir);
                 }
                 55 => {
                     let info = CScanPgInfo::load(a.s);

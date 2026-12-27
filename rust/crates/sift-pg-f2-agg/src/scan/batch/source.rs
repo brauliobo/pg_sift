@@ -19,15 +19,21 @@ use super::bridge::{
 use super::source_run::{batch_fill, par_batch_fill};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
-use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, ScanRelation, get_typlenbyval_pg, mcxt_switch, pg_estate_info, pg_exec_simple,
-    sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_exec_op, sift_pg_scan_rel_meta,
-    sift_pg_src_store_op,
-};
-use crate::scan::fill::scan_setup::f2_type_bare_bytes;
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
+use crate::scan::fill::pg_scan::ScanRelation;
+use crate::scan::fill::pg_scan::get_typlenbyval_pg;
+use crate::scan::fill::pg_scan::mcxt_switch;
+use crate::scan::fill::pg_scan::pg_estate_info;
+use crate::scan::fill::pg_scan::pg_exec_simple;
+use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
+use crate::scan::fill::pg_scan::sift_pg_scan_exec_op;
+use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
+use crate::scan::fill::pg_scan::sift_pg_src_store_op;
+use crate::scan::fill::scan::setup::f2_type_bare_bytes;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::scan::zones::CSiftColPrune;
-use crate::source::store_schema_ops::sift_f2_store_attr_leaves;
+use crate::source::store_schema::sift_f2_store_attr_leaves;
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;

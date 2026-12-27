@@ -421,9 +421,9 @@ pub(super) unsafe fn tail_collect(
                                 full = true;
                                 break;
                             }
-                            use crate::f2::storage::compact::exec_core::{
-                                vac_maint_api::SIFT_MK_COMPACT_PART,
-                                vac_req_plan_api::sift_f2_maint_request,
+                            use crate::f2::storage::compact::runner::vac::{
+                                maint_api::SIFT_MK_COMPACT_PART,
+                                req_plan_api::sift_f2_maint_request,
                             };
 
                             sift_f2_maint_request(

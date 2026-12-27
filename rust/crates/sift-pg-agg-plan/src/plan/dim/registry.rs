@@ -5,7 +5,8 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_agg_vexpr::dim_cache_ops::{DimCacheEntry, DimCacheRegistry};
+use sift_agg_vexpr::dim_cache::DimCacheEntry;
+use sift_agg_vexpr::dim_cache::DimCacheRegistry;
 
 thread_local! {
     static DIM_CACHE: RefCell<DimCacheRegistry> = RefCell::new(DimCacheRegistry::new());

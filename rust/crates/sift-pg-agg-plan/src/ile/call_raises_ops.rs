@@ -17,11 +17,17 @@ use crate::hooks::pg_op;
 use crate::ile_pg_entry;
 
 use super::bounds::append_and_quals_impl;
-use super::pg_leaf::{
-    TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, list_len, list_nth, node_tag, ptr_u64,
-    u64_ptr,
-};
 use super::safety::planned_support_call_may_raise_impl;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_LIST;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::children_of;
+use crate::ile::pg::expr_type;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::u64_ptr;
 
 use crate::abi::consts::BTEQUAL_STRATEGY;
 

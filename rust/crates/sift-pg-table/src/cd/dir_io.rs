@@ -36,7 +36,8 @@ use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME0;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME1;
 
-use crate::pg_leaf::cd_disk::{cdio_append_in_place_try, cdio_dir_newest_data_try};
+use crate::leaf::cd_disk::cdio_append_in_place_try;
+use crate::leaf::cd_disk::cdio_dir_newest_data_try;
 
 #[inline]
 const fn anchor_flags_of(page_flags: u16) -> u16 {
@@ -281,7 +282,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
                     *take_out = take;
                     return Ok(());
                 }
-                crate::c_host::sift_host_free(cov);
+                crate::c::sift_host_free(cov);
                 take = (take / 2).max(1);
             }
 
@@ -463,7 +464,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
         }
         if !why.is_null() {
             if !ent_ptr.is_null() {
-                crate::c_host::sift_host_free(ent_ptr);
+                crate::c::sift_host_free(ent_ptr);
             }
 
             *dir_blks_out = ptr::null_mut();

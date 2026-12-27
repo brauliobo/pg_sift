@@ -13,17 +13,28 @@ pub use crate::abi::consts::{
     SIFT_KEY_COLS_MAX, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_VEC_ALIGN, SIFT_VEC_PAD,
     SSC_STR, SSP_EXACT, SVD_PG_EXPR, TEXTARRAYOID, UUID_LEN,
 };
-pub use sift_agg_vexpr::ast_host::F_COUNT_ANY;
+pub use sift_agg_vexpr::ast::F_COUNT_ANY;
 pub use sift_cost::hybrid_cost::SIFT_TIDB_POINT_MAX;
-pub use sift_pg_agg_abi::plan_consts::SIFT_FUSE_MAX_SPANS;
+pub use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::par::SAGG_OUT_KEY;
 pub use sift_pg_agg_exec::consts::{PG_CATALOG_NAMESPACE, SVX_CONST, SVX_NULL};
-pub use sift_pg_agg_exec::shared::plan_consts::{
-    OUTER_VAR, PVC_RECURSE_PLACEHOLDERS, SDB_OK, SIFT_AGG_PGX_RELID, SSC_INT, SVD_NUM_EXPR,
-    TAG_AGGREF, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM,
-    TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
-};
+pub use sift_pg_agg_exec::shared::plan::consts::OUTER_VAR;
+pub use sift_pg_agg_exec::shared::plan::consts::PVC_RECURSE_PLACEHOLDERS;
+pub use sift_pg_agg_exec::shared::plan::consts::SDB_OK;
+pub use sift_pg_agg_exec::shared::plan::consts::SIFT_AGG_PGX_RELID;
+pub use sift_pg_agg_exec::shared::plan::consts::SSC_INT;
+pub use sift_pg_agg_exec::shared::plan::consts::SVD_NUM_EXPR;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_AGGREF;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_BOOLEXPR;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_CONST;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_FUNCEXPR;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_NULLTEST;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_OPEXPR;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_PARAM;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_PHV;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_VAR;
+pub use sift_pg_agg_exec::shared::plan::consts::TAG_WINDOWFUNC;
 pub use sift_pg_base::abi::engine::plan::{
     AGG_REFUSE_NO_SOURCE, CMD_SELECT, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, RELOPT_JOINREL,
     RELOPT_OTHER_MEMBER_REL,
@@ -49,7 +60,7 @@ pub const BOOL_BTREE_FAM_OID: u32 = 424;
 pub const BOOL_BTREE_FAM_OID_WORD: u64 = BOOL_BTREE_FAM_OID as u64;
 pub const BOOL_IS_TRUE: u64 = 0;
 pub const BOOL_IS_TRUE_ID: u32 = BOOL_IS_TRUE as u32;
-pub const BT_EQUAL_STRAT: u64 = sift_scope_plan::window_core::BT_EQUAL as u64;
+pub const BT_EQUAL_STRAT: u64 = sift_scope_plan::window::BT_EQUAL as u64;
 pub const BT_EQUAL_STRAT_INT: i32 = BT_EQUAL_STRAT as i32;
 pub const CMD_SELECT_INT: i32 = crate::abi::engine::plan::CMD_SELECT as i32;
 pub const CMD_UTILITY: u64 = 6;
@@ -191,7 +202,7 @@ pub const OID_VARCHAR: u32 = 1043;
 pub const OR_EXPR: u64 = 1;
 pub const OR_EXPR_ID: u32 = OR_EXPR as u32;
 pub const OR_EXPR_INT: i32 = OR_EXPR as i32;
-pub const OUTER_VAR_INT: i32 = sift_pg_agg_exec::shared::plan_consts::OUTER_VAR as i32;
+pub const OUTER_VAR_INT: i32 = sift_pg_agg_exec::shared::plan::consts::OUTER_VAR as i32;
 pub const PAGES_PER_SUPERBLOCK: u32 = crate::abi::consts::SIFT_SB_PAGES as u32;
 pub const PARAM_EXEC_INT: i32 = crate::abi::consts::PARAM_EXEC as i32;
 pub const PARAM_EXEC_WORD: u64 = crate::abi::consts::PARAM_EXEC as u64;
@@ -270,7 +281,7 @@ pub const SIFT_AGG_MAX_KEYS_INT: i32 = sift_pg_agg_exec::consts::SIFT_AGG_MAX_KE
 pub const SIFT_AGG_PGX_INTS: i64 = 5;
 pub const SIFT_AGG_PGX_INTS_INT: i32 = SIFT_AGG_PGX_INTS as i32;
 pub const SIFT_AGG_PGX_RELID_WORD: u64 =
-    sift_pg_agg_exec::shared::plan_consts::SIFT_AGG_PGX_RELID as u64;
+    sift_pg_agg_exec::shared::plan::consts::SIFT_AGG_PGX_RELID as u64;
 pub const SIFT_AGG_REFUSE_JSON_ORDER: u32 = 12;
 pub const SIFT_AGG_SCALE_DATUM_ATTNO: i16 = crate::abi::consts::SIFT_AGG_SCALE_DATUM as i16;
 pub const SIFT_AGG_UNIQUE_KEYS: usize = 32;

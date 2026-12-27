@@ -219,7 +219,7 @@ pub extern "C" fn sift_agg_refuse_leave_level(prev: c_int) {
 
 fn watched_cx() -> Result<*mut c_void, SiftError> {
     let cur = REFUSE.with(|r| r.borrow().watched_cx);
-    let cx = backend::core_ops::path_properties::scope_context(cur.cast())?;
+    let cx = backend::run::path_properties::scope_context(cur.cast())?;
 
     REFUSE.with(|r| r.borrow_mut().watched_cx = cx.cast());
     Ok(cx)
@@ -293,7 +293,7 @@ pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftErro
     if !arms_noted() {
         return Ok(());
     }
-    backend::core_ops::path_properties::touch_transaction()?;
+    backend::run::path_properties::touch_transaction()?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let idx = find_or_add_arm(&mut st, arm, 0);
@@ -375,7 +375,7 @@ pub fn arm_refused_rs(
     if !arms_noted() {
         return Ok(());
     }
-    backend::core_ops::path_properties::touch_transaction()?;
+    backend::run::path_properties::touch_transaction()?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let idx = find_or_add_arm(&mut st, arm, 0);
@@ -395,7 +395,7 @@ fn touch_arms() -> Result<bool, SiftError> {
     if !arms_noted() {
         return Ok(false);
     }
-    backend::core_ops::path_properties::touch_transaction()?;
+    backend::run::path_properties::touch_transaction()?;
     Ok(true)
 }
 
@@ -457,7 +457,7 @@ pub fn arms_restore_rs(
     if !arms_noted() {
         return Ok(());
     }
-    backend::core_ops::path_properties::touch_transaction()?;
+    backend::run::path_properties::touch_transaction()?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let trial = core::mem::take(&mut st.arms);
@@ -586,7 +586,7 @@ pub(super) fn arm_priced_spill(
     if !arms_noted() {
         return Ok(());
     }
-    backend::core_ops::path_properties::touch_transaction()?;
+    backend::run::path_properties::touch_transaction()?;
     // SAFETY: C caller passes valid arm string.
     let arm = unsafe { cstr_opt(name.cast()) }.unwrap_or("");
     let detail = unsafe { cstr_opt(detail.cast()) };
@@ -796,7 +796,7 @@ pub(super) fn export_arms_restore(
 }
 
 pub(super) fn export_refuse_init() -> Result<(), SiftError> {
-    backend::core_ops::path_properties::refuse_init_pg()
+    backend::run::path_properties::refuse_init_pg()
 }
 
 pub(super) fn export_note_preagg_used(oid: u32) -> Result<(), SiftError> {

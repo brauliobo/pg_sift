@@ -21,7 +21,9 @@ use crate::dml::c_prims::{
     MemoryContextSwitchTo, col_off, dir_off, emit_pg_msg, mcxt_create_default, mcxt_create_small,
     mcxt_delete, ptr_at, rd_at, rel_off,
 };
-use crate::dml::core_ops::{refresh_full_rs, refresh_rs, wbuf_page_rs};
+use crate::dml::core::refresh_full_rs;
+use crate::dml::core::refresh_rs;
+use crate::dml::core::wbuf_page_rs;
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gcache::{
     sift_rs_f1_pwb_finish_page, sift_rs_f1_pwb_merge, sift_rs_f1_pwb_needs_page,
@@ -39,7 +41,7 @@ use crate::dml::wbuf::sift_rs_f1_tbl_path_zones_key;
 use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
 use crate::seg::zone_prune::sift_col_leaf_stats_init;
 use crate::store::types::CSiftSegEntry;
-use crate::table::am::opts_leaf::f1_opt_str_rs;
+use crate::table::am::opts::f1_opt_str_rs;
 use crate::table::common::{
     TABLE_ERR_DATATYPE_MISMATCH, TABLE_ERR_DUPLICATE_COLUMN, TABLE_ERR_INVALID_PARAM,
     TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in,
@@ -69,9 +71,7 @@ pub(crate) fn pls_cache_drop(st: *mut c_void) {
 }
 
 #[inline]
-fn st_opts(
-    st: *const sift_abi::HostTableState,
-) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
+fn st_opts(st: *const sift_abi::HostTableState) -> *const crate::table::am::opts::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -647,7 +647,7 @@ pub unsafe extern "C" fn sift_table_space_rs(
                     fs[1] as i64,
                     i64::from(MAX_BLOCK_NUMBER) - (next_vb as i64),
                 ];
-                let out = crate::table::f2::tuple_ops::integer_row(
+                let out = crate::table::f2::tuple::integer_row(
                     6,
                     fcinfo.cast(),
                     vals.as_ptr().cast_mut().cast(),

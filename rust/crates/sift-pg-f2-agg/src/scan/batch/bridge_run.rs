@@ -17,10 +17,14 @@ use super::bridge::{
 };
 use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
 use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
-use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, mcxt_switch, set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta, sift_pg_src_store_op,
-};
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
+use crate::scan::fill::pg_scan::mcxt_switch;
+use crate::scan::fill::pg_scan::set_inv_err;
+use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
+use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
+use crate::scan::fill::pg_scan::sift_pg_src_store_op;
 use crate::source::datum_sink::sift_r3_rs_f2_index_datum;
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,

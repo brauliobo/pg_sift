@@ -461,6 +461,6 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_shared(
         } else {
             sift_shared_dir(shared)
         };
-        crate::host_ops::eval_ops::eval_state_open_dir_raw(index, mcxt, dir, out, err)
+        crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, err)
     }
 }

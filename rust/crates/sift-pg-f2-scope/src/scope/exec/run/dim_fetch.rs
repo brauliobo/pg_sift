@@ -29,7 +29,7 @@ use crate::f2::scope::common::{
     Datum, Oid, ScopeAggAccC, check_interrupts, ci128_to_i128, scope_rec_size,
 };
 use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
-use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::host::agg_class_of_oid;
 use crate::shared::CScopeSpec;
 use crate::shared::ExecCSiftAggCall as CSiftAggCall;
@@ -41,14 +41,32 @@ use super::abi::{
     SCOPE_FCLAUSE_DIM_EQ_STR, SCOPE_FCLAUSE_DIM_TAG_MASK, SCOPE_FCLAUSE_DIST_NOTNULL, SDFLT_EQ_STR,
     SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS, flat_need,
 };
-use super::core_bridge::{dim_sets_prepare, sort_dedup_key_idx};
-use super::pg_leaf::{
-    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, f2s_pg_derived_init,
-    init_and_eval_expr, list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find,
-    scope_dict_text, scope_key_cube, scope_view, scope_window_cube, scube_distinct,
-    scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
-};
 use super::time_member::dist_check;
+use crate::scope::exec::run::core::dim_sets_prepare;
+use crate::scope::exec::run::core::sort_dedup_key_idx;
+use crate::scope::exec::run::pg::child_next;
+use crate::scope::exec::run::pg::child_rescan;
+use crate::scope::exec::run::pg::css_meta;
+use crate::scope::exec::run::pg::datum_copy;
+use crate::scope::exec::run::pg::f2s_pg_datum_op;
+use crate::scope::exec::run::pg::f2s_pg_derived_init;
+use crate::scope::exec::run::pg::init_and_eval_expr;
+use crate::scope::exec::run::pg::list_int_pair;
+use crate::scope::exec::run::pg::list_len;
+use crate::scope::exec::run::pg::list_nth;
+use crate::scope::exec::run::pg::list_str;
+use crate::scope::exec::run::pg::pg_alloc;
+use crate::scope::exec::run::pg::scope_dict_find;
+use crate::scope::exec::run::pg::scope_dict_text;
+use crate::scope::exec::run::pg::scope_key_cube;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::scope_window_cube;
+use crate::scope::exec::run::pg::scube_distinct;
+use crate::scope::exec::run::pg::scube_flatten_leaves;
+use crate::scope::exec::run::pg::scube_free;
+use crate::scope::exec::run::pg::scube_merge;
+use crate::scope::exec::run::pg::slot_col;
+use crate::scope::exec::run::pg::type_ops;
 
 use crate::host::fmix64 as c_fmix64;
 
@@ -114,7 +132,13 @@ unsafe fn prepare_one_dim_join(
         let mut out_byval = vec![false; n_out];
 
         if is_ext {
-            let natts = super::pg_leaf::output_attrs(dps, 1, &mut out_len, &mut out_byval, err)?;
+            let natts = crate::scope::exec::run::pg::output_attrs(
+                dps,
+                1,
+                &mut out_len,
+                &mut out_byval,
+                err,
+            )?;
             if (natts as usize) < 1 + n_out + n_flt {
                 return Ok(0);
             }
@@ -391,13 +415,13 @@ pub unsafe fn dim_prepare_common(
                     }
                     ex.derived = cached;
                 } else {
-                    let old = super::core_bridge::switch_cx(query_cx);
+                    let old = crate::scope::exec::run::core::switch_cx(query_cx);
                     let arr_res =
                         pg_alloc(ngd.max(1) * size_of::<CSiftScopeDerivedDim>(), true, err);
                     let arr = match arr_res {
                         Ok(p) => p.cast::<CSiftScopeDerivedDim>(),
                         Err(st) => {
-                            super::core_bridge::switch_cx(old.cast());
+                            crate::scope::exec::run::core::switch_cx(old.cast());
                             return Err(st);
                         }
                     };
@@ -418,7 +442,7 @@ pub unsafe fn dim_prepare_common(
                         let mut one_ok = false;
                         let st = f2s_pg_derived_init(css, de, arr.add(s), &mut one_ok, err);
                         if st != SiftStatus::Ok {
-                            super::core_bridge::switch_cx(old.cast());
+                            crate::scope::exec::run::core::switch_cx(old.cast());
                             return Err(st);
                         }
                         if !one_ok {
@@ -426,7 +450,7 @@ pub unsafe fn dim_prepare_common(
                             break;
                         }
                     }
-                    super::core_bridge::switch_cx(old.cast());
+                    crate::scope::exec::run::core::switch_cx(old.cast());
                     *derived_cache = arr;
                     ex.derived = arr;
                     if !ok {
@@ -602,7 +626,10 @@ pub unsafe fn scope_acc_datum(
                 let hi = if bits < 0 { -1 } else { 0 };
                 return Ok((num_op(4, 0.0, bits as u64, hi, a.arg.scale, 0, err)?, false));
             }
-            return Ok((super::core_bridge::int_key_datum(a.arg.typid, bits), false));
+            return Ok((
+                crate::scope::exec::run::core::int_key_datum(a.arg.typid, bits),
+                false,
+            ));
         }
         if stored_float {
             if a.restype == NUMERICOID {
@@ -723,7 +750,7 @@ pub unsafe fn dim_input_datum(
     let d = if typid == BOOLOID {
         usize::from(gkey != 0)
     } else {
-        super::core_bridge::int_key_datum(typid, gkey)
+        crate::scope::exec::run::core::int_key_datum(typid, gkey)
     };
     Ok((d, false))
 }
@@ -817,7 +844,7 @@ pub unsafe fn read_cube(
     let mut has = false;
     let st = unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::scope::store::delta_range::sift_rs_f2b_scope_range_cube(
+            crate::f2::scope::store::delta::range::sift_rs_f2b_scope_range_cube(
                 sc,
                 key,
                 &q,
@@ -882,7 +909,9 @@ pub unsafe fn read_cube(
         let mut zero_root = SiftScopeL2RootC::default();
         zero_root.scope_key = key;
         let r_ptr = if root.is_null() { &zero_root } else { root };
-        Some(unsafe { super::pg_leaf::scope_months_live_vec(sv.meta, r_ptr, sv.entity, err)? })
+        Some(unsafe {
+            crate::scope::exec::run::pg::scope_months_live_vec(sv.meta, r_ptr, sv.entity, err)?
+        })
     } else {
         None
     };

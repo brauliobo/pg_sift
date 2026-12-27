@@ -9,7 +9,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_agg_vexpr::pipe_ops::mode_preserves_dim;
+use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_cost::plan_cost::part_prune_start_share;
 use sift_host::SiftError;
 use sift_planner::analytical_plan::part_prune_outcome;

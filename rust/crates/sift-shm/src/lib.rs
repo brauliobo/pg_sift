@@ -10,9 +10,9 @@
 pub mod budget;
 pub mod dsmreg;
 pub mod morsel;
-pub mod morsel_test_ops;
+pub mod morsel_test;
 pub mod retired;
-pub mod ring_test_ops;
+pub mod ring_test;
 pub mod tid_lease;
 pub mod vis;
 

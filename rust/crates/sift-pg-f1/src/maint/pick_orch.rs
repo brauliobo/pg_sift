@@ -2,10 +2,10 @@
 //! and mostly-dead decision orchestration (`maint/{overlay,roll,merge_pick,view}.c`).
 
 use crate::common::host_out;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_live_impl;
-use crate::seg::seg_core::cseg_open_impl;
-use crate::seg::seg_core_exports::cseg_live_rows;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_live_impl;
+use crate::seg::core::cseg_open_impl;
+use crate::seg::core_exports::cseg_live_rows;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -25,9 +25,9 @@ use crate::maint::{
 };
 use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::SiftColSegmentC;
+use crate::seg::core_exports::sift_rs_cseg_dirty_any;
 use crate::seg::maint_exports::sift_rs_cseg_stale_ovf;
 use crate::seg::net_exports::{sift_rs_cseg_net_has, sift_rs_cseg_net_uncovered};
-use crate::seg::seg_core_exports::sift_rs_cseg_dirty_any;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp};
 
@@ -39,7 +39,7 @@ const SIFT_COL_DEAD_SCANS: u64 = 100;
 const SIFT_COL_REWRITE_ROW: u64 = 800;
 const SIFT_COL_REWRITE_BYTE: u64 = 230;
 use crate::consts::ROLL_PIECES;
-use crate::dml::scan_reader::SIFT_COL_UNIT_MAX_ROWS;
+use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
 
 static PASS_ALL: AtomicBool = AtomicBool::new(false);
 

@@ -137,14 +137,20 @@ pub struct HybFoldSetupC {
     pub pub_cols: [SiftAggFoldColC; SIFT_AGG_MAX_COLS],
 }
 
-use crate::engine::pg_hyb_scope::{
-    sift_cpg_hyb_bridge_probe, sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch,
-    sift_cpg_hyb_fold_setup, sift_cpg_hyb_hot_roots, sift_cpg_hyb_next,
-    sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup, sift_cpg_hyb_teardown,
-    sift_cpg_scope_alloc_members, sift_cpg_scope_key_code, sift_cpg_scope_key_datum,
-    sift_cpg_scope_key_pairs,
-};
-use crate::engine::pg_src_jsonb::sift_cpg_src_fill_heap_rows;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_bridge_probe;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_call_sink;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_fold_batch;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_fold_setup;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_hot_roots;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_next;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_scaled_numeric;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_setup;
+use crate::engine::pg::hyb_scope::sift_cpg_hyb_teardown;
+use crate::engine::pg::hyb_scope::sift_cpg_scope_alloc_members;
+use crate::engine::pg::hyb_scope::sift_cpg_scope_key_code;
+use crate::engine::pg::hyb_scope::sift_cpg_scope_key_datum;
+use crate::engine::pg::hyb_scope::sift_cpg_scope_key_pairs;
+use crate::engine::pg::src_jsonb::sift_cpg_src_fill_heap_rows;
 
 unsafe extern "C" {
     fn sift_cpg_src_vet_call(s: *mut c_void, bits: *mut u64, eb: *mut SiftErrBuf) -> SiftStatus;

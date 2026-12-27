@@ -2,8 +2,8 @@
 //! `scope_chained`, `clean_apart`, `maint_wbuf_read_due`, and `adopt_scan`.
 
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

@@ -20,7 +20,7 @@ use sift_granule::skip::{
 };
 use sift_sketches::{SBBF_BLOCK_BYTES, SbbfView};
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_realloc};
+use crate::c::{sift_host_check_interrupts, sift_host_realloc};
 use crate::f2::storage::abi::base::{
     CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
     sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_collation_undecided,

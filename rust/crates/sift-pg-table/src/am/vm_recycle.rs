@@ -22,10 +22,14 @@ thread_local! {
     static ACTIVE_RESV: RefCell<ActiveResvTracker> = RefCell::new(ActiveResvTracker::default());
 }
 
-use crate::pg_leaf::vm::{
-    vmr_attach, vmr_delete, vmr_delete_db, vmr_lookup_copy, vmr_mutate, vmr_register_exit,
-    vmr_register_invalidators, vmr_rel_loc_temp,
-};
+use crate::leaf::vm::vmr_attach;
+use crate::leaf::vm::vmr_delete;
+use crate::leaf::vm::vmr_delete_db;
+use crate::leaf::vm::vmr_lookup_copy;
+use crate::leaf::vm::vmr_mutate;
+use crate::leaf::vm::vmr_register_exit;
+use crate::leaf::vm::vmr_register_invalidators;
+use crate::leaf::vm::vmr_rel_loc_temp;
 
 /* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
 

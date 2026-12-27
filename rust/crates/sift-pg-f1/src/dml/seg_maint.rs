@@ -14,8 +14,9 @@ use crate::dml::c_prims::{
     CSiftColVerSum, MemoryContextSwitchTo, col_off, dir_off, mcxt_delete, mcxt_reset, ptr_at,
     rd_at, rel_off,
 };
+use crate::dml::core::dir_pressure_rs;
+use crate::dml::core::refresh_rs;
 use crate::dml::core_gscan::{sift_rs_f1_freeze_apply, sift_rs_f1_xid_final};
-use crate::dml::core_ops::{dir_pressure_rs, refresh_rs};
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::dml::leaf::{
     CSiftTblAbortScan, CSiftTblKeyRuns, SIFT_COL_UNIT_MAX_ROWS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE,
@@ -32,7 +33,7 @@ use crate::dml::seg_layout::{
 };
 use crate::host::sift_maint_inputs;
 use crate::store::types::CSiftSegEntry;
-use crate::table::am::opts_leaf::f1_opt_int_rs;
+use crate::table::am::opts::f1_opt_int_rs;
 use crate::table::common::pg_alloc_in;
 
 use crate::consts::SIFT_MERGE_FANIN;
@@ -563,7 +564,7 @@ pub(crate) fn merge_rs(
     unsafe {
         let l = layout_of_rs(rel, st)?;
         refresh_rs(rel, st)?;
-        let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs = rd_at(st, rel_off::OPTS);
+        let opts: *const crate::table::am::opts::SiftTblOptsRs = rd_at(st, rel_off::OPTS);
         let wbuf_kb = f1_opt_int_rs(opts, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
         let dead_pct = f1_opt_int_rs(opts, SIFT_TBL_OPT_DEAD_REWRITE_PCT);
         let pressure = dir_pressure_rs(st);

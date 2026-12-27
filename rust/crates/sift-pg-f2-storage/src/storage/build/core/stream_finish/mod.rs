@@ -12,7 +12,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_realloc;
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -42,7 +42,7 @@ use crate::f2::storage::build::core::{
     sift_r3_bs_release_one_part_quiet, sift_r3_bs_stream_point_free,
     sift_r3_bs_uniq_filter_finish_try, sift_r3_bs_vers_maybe_compact_try,
 };
-use crate::f2::storage::build::stream_aux::{
+use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,
 };
 use crate::f2::storage::common::{

@@ -11,14 +11,14 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_CPOINT_TID_LIST, sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::seg::TidAccC;
+use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{cseg_dict_perm_read_impl, seg_dict_look_impl};
 use crate::seg::points::{
     SIFT_CPOINT_CHUNK_FIRST, SIFT_CPOINT_CHUNK_LAST, SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_CHUNK_ROWS,
     SIFT_CPOINT_MAX_ROWS, cpoint_tid_key, point_probe, point_tids_impl, seg_tid_slot_read_impl,
     tid_payload,
 };
-use crate::seg::seg_core::seg_read_impl;
-use crate::seg::seg_points_read::seg_points_read_impl;
+use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::host_helpers::{host_alloc, host_free};
 

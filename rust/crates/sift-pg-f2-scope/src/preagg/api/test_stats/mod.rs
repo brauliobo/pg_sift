@@ -2,7 +2,7 @@
 //! replacing loops previously in `src/host_pg/f2_preagg_pg_stats_test.c` and
 //! `src/host_pg/f2_preagg_pg_test.c`.
 
-use crate::f2::preagg::pdl_pg::test_sql::{
+use crate::f2::preagg::pdl::test_sql::{
     sift_host_rel_is_derived, sift_host_test_list_emit_cell, sift_host_test_list_emit_cube,
 };
 use crate::host::sift_part_read_section;
@@ -38,8 +38,8 @@ unsafe fn sift_dv_read(
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, part: *const CPart) -> *const u16 {
     unsafe { crate::host::f2t_dir_rows(rel, part.cast()) }
 }
-use crate::f2::preagg::lookup_host_rs::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
-use crate::f2::preagg::lookup_read_api::{sift_derived_list_close, sift_derived_list_open};
+use crate::f2::preagg::lookup::orch::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
+use crate::f2::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::host::sift_dv_granule;
 use crate::host::sift_horizon_read_unguard;
 use crate::host::sift_part_section;
@@ -53,7 +53,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_GEN};
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
 
-use crate::c_host::sift_host_free as host_free;
+use crate::c::sift_host_free as host_free;
 use crate::host::host_alloc_bytes;
 use crate::shared::CPreaggGran;
 use crate::shared::CPreaggPart;
@@ -64,7 +64,6 @@ use crate::shared::SiftPreaggCubeDesc;
 use crate::shared::SiftPreaggGroupHdr;
 use crate::shared::SiftPreaggMeasure;
 
-use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_ledger_api::epochs::sift_derived_ledger_read;
 use super::super::derived_maint_api::inspect::sift_derived_inspect_parts;
 use super::super::soa_pack::SiftPreaggSecHdr;
@@ -73,6 +72,8 @@ use super::abi::{CDv, CGranuleView, CPart};
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
 
 use crate::f2::consts::{
     SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE,
@@ -189,7 +190,7 @@ use crate::f2::preagg::common::sift_crc32c;
 
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 
-use crate::f2::preagg::derived_host_ops::sift_col_meta_read;
+use crate::f2::preagg::derived_run::sift_col_meta_read;
 
 #[inline]
 fn decode_varint32(buf: &[u8]) -> Option<u32> {

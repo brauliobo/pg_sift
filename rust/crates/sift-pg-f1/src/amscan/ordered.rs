@@ -11,7 +11,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::abi::ws::{
     allocset_create, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
 };
-use crate::amscan::amscan_core::unordered_batch_impl;
+use crate::amscan::core::unordered_batch_impl;
 use crate::amscan::ord_merge::{
     ordm_next_impl, ordm_open_from_impl, ordm_state_impl, sift_ordm_compact, sift_ordm_ends,
     sift_ordm_group, sift_ordm_repeated,
@@ -24,7 +24,7 @@ use crate::amscan::{
     ord_sort_put_pg_try, ord_spill_visit, ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb,
     tid_to_key_d,
 };
-use crate::c_host::{
+use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write,
 };

@@ -101,9 +101,9 @@ use crate::leaf::reader_vtables::{
     sift_b3_par_plan, sift_b3_par_unmatched, sift_b3_par_zones, sift_b3_zone_compile,
     sift_b3_zone_scan_arms, sift_b3_zone_scan_run, sift_b3_zone_scan_table,
 };
-use crate::store_ops::zone::{
-    sift_rs_f1_dict_has_dict32, sift_rs_f1_zone_bind_quals, sift_rs_f1_zone_quals_keys,
-};
+use crate::store_run::zone::sift_rs_f1_dict_has_dict32;
+use crate::store_run::zone::sift_rs_f1_zone_bind_quals;
+use crate::store_run::zone::sift_rs_f1_zone_quals_keys;
 
 #[repr(C)]
 #[derive(Debug)]

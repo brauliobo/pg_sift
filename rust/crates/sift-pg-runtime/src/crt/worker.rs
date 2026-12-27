@@ -13,7 +13,7 @@ use crate::maint::pacer::sift_pacer_should_yield;
 use crate::maint::runtime::sift_maint_active_workers;
 use crate::maint::runtime::sift_maint_other_bgworkers;
 use crate::maint::step_drain::sift_maint_wake_quiet;
-use crate::shm::maint_db::sift_maint_effective_max;
+use crate::shm::maint::db::sift_maint_effective_max;
 use core::cell::RefCell;
 use core::ffi::c_char;
 use core::sync::atomic::Ordering;

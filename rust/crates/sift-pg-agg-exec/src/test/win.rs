@@ -17,11 +17,24 @@ use crate::win::stream_step::{
     sift_rs_window_create, sift_rs_window_step, sift_window_free, sift_window_stats,
 };
 
-use crate::test::pg_host::{
-    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_string, form_tuple, init_srf, make_text_array,
-    pg_cur_mcxt, pg_datum_fmt, pg_raise, pg_work_mem_kb, read_bool_arr, read_f64_arr, read_i64_arr,
-    read_text_arr, srf_put,
-};
+use crate::test::pg::TestResult;
+use crate::test::pg::fc_arg;
+use crate::test::pg::fc_bool;
+use crate::test::pg::fc_i32;
+use crate::test::pg::fc_i64;
+use crate::test::pg::fc_string;
+use crate::test::pg::form_tuple;
+use crate::test::pg::init_srf;
+use crate::test::pg::make_text_array;
+use crate::test::pg::pg_cur_mcxt;
+use crate::test::pg::pg_datum_fmt;
+use crate::test::pg::pg_raise;
+use crate::test::pg::pg_work_mem_kb;
+use crate::test::pg::read_bool_arr;
+use crate::test::pg::read_f64_arr;
+use crate::test::pg::read_i64_arr;
+use crate::test::pg::read_text_arr;
+use crate::test::pg::srf_put;
 
 use crate::consts::SIFT_WIN_NO_LIMIT;
 

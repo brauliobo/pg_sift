@@ -8,19 +8,40 @@ use crate::plan::host::invoke;
 
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT8OID, NUMERICOID};
 use sift_host::SiftError;
-use sift_planner::plan_tail_ops::{AvgNumCast, copies_cast_func_oid, plan_avg_outer_coercion};
+use sift_planner::plan_tail::AvgNumCast;
+use sift_planner::plan_tail::copies_cast_func_oid;
+use sift_planner::plan_tail::plan_avg_outer_coercion;
 
 use crate::plan::abi::rewrite::{
     F_COUNT_STAR, F_FLOAT8_FLOAT4, F_FLOAT8_NUMERIC, F_NUMERIC_INT4, TAG_SETOP,
 };
 use crate::plan::bridge::ast_helpers::make_simple_agg;
-use crate::plan::bridge::pg_ops::{
-    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_len,
-    list_make1, list_nth, list_nth_int, list_nth_oid, list_to_vec, make_alias, make_const,
-    make_from_expr, make_int4_const, make_int8_const, make_null_const, make_opclause, make_rtr,
-    make_tlist_entry, make_var, pstrdup_bytes, rt_fetch, tag_of,
-};
-use crate::plan::bridge::rewrite_host::p2u;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lappend_int;
+use crate::plan::bridge::pg::lappend_oid;
+use crate::plan::bridge::pg::list_copy;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_nth_int;
+use crate::plan::bridge::pg::list_nth_oid;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_alias;
+use crate::plan::bridge::pg::make_const;
+use crate::plan::bridge::pg::make_from_expr;
+use crate::plan::bridge::pg::make_int4_const;
+use crate::plan::bridge::pg::make_int8_const;
+use crate::plan::bridge::pg::make_null_const;
+use crate::plan::bridge::pg::make_opclause;
+use crate::plan::bridge::pg::make_rtr;
+use crate::plan::bridge::pg::make_tlist_entry;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::pstrdup_bytes;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::rewrite::p2u;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -33,7 +54,7 @@ fn make_sgc(sref: u32, typid: u32) -> Result<u64, SiftError> {
     if ops[1] == 0 {
         return Ok(0);
     }
-    crate::plan::bridge::pg_ops::make_sgc_node(sref, ops)
+    crate::plan::bridge::pg::make_sgc_node(sref, ops)
 }
 
 fn mul_by_copies(val: u64, val_type: u32, copies_var: u64) -> Result<u64, SiftError> {
@@ -52,7 +73,7 @@ fn mul_by_copies(val: u64, val_type: u32, copies_var: u64) -> Result<u64, SiftEr
         )?[0];
     }
     let rt = expr_type_mod_coll(rhs)?.0;
-    crate::plan::bridge::pg_ops::make_named_binop(false, b"*\0", val_type, rt, val_type, val, rhs)
+    crate::plan::bridge::pg::make_named_binop(false, b"*\0", val_type, rt, val_type, val, rhs)
 }
 
 fn sum_of_expr(e: u64) -> Result<u64, SiftError> {
@@ -91,16 +112,16 @@ pub(crate) fn shared_reduce_build_impl(
     let mut out = [0u64; 4];
     match d {
         1 => {
-            let sq = crate::plan::host::pg_leaf::make_or_copy(1, core::ptr::null_mut())? as u64;
+            let sq = crate::plan::host::pg::make_or_copy(1, core::ptr::null_mut())? as u64;
             node_set(1, sq, 5, 5, 1);
-            let rte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+            let rte = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
             let ct0 = node_get(30, a, 0);
             node_set(15, rte, 0, 6, 0);
             node_set(
                 15,
                 rte,
                 3,
-                crate::plan::host::pg_leaf::duplicate(ct0[0] as *mut _)? as u64,
+                crate::plan::host::pg::duplicate(ct0[0] as *mut _)? as u64,
                 0,
             );
             node_set(15, rte, 4, 1, 0);
@@ -113,7 +134,7 @@ pub(crate) fn shared_reduce_build_impl(
                     continue;
                 }
                 let nm = if t[3] != 0 {
-                    crate::plan::host::pg_leaf::duplicate(t[3] as *mut _)? as u64
+                    crate::plan::host::pg::duplicate(t[3] as *mut _)? as u64
                 } else {
                     pstrdup_bytes(b"c\0")?
                 };
@@ -160,7 +181,7 @@ pub(crate) fn shared_reduce_build_impl(
             out = [sq, resno as u64, 0, 0];
         }
         2 => {
-            let dq = crate::plan::host::pg_leaf::make_or_copy(1, core::ptr::null_mut())? as u64;
+            let dq = crate::plan::host::pg::make_or_copy(1, core::ptr::null_mut())? as u64;
             node_set(1, dq, 5, 5, 1);
             node_set(1, dq, 5, 1, 1);
             let orig_rt = node_get(1, a, 0)[1];
@@ -177,7 +198,7 @@ pub(crate) fn shared_reduce_build_impl(
                     }
                 }
             }
-            let dummy = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+            let dummy = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
             node_set(15, dummy, 0, 99, 0);
             node_set(15, dummy, 8, make_alias(b"_unused", 0)?, 0);
             crate::plan::host::client::list_replace(
@@ -243,9 +264,9 @@ pub(crate) fn shared_reduce_build_impl(
             out[0] = dq;
         }
         3 => {
-            let aq = crate::plan::host::pg_leaf::make_or_copy(1, core::ptr::null_mut())? as u64;
+            let aq = crate::plan::host::pg::make_or_copy(1, core::ptr::null_mut())? as u64;
             node_set(1, aq, 5, 5, 1);
-            let srte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+            let srte = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
             node_set(15, srte, 0, 6, 0);
             node_set(15, srte, 3, pstrdup_bytes(b"_sift_sr\0")?, 0);
             node_set(15, srte, 4, 2, 0);
@@ -260,7 +281,7 @@ pub(crate) fn shared_reduce_build_impl(
                     pg_try(
                         28,
                         &[
-                            crate::plan::host::pg_leaf::duplicate(t[3] as *mut _)? as u64,
+                            crate::plan::host::pg::duplicate(t[3] as *mut _)? as u64,
                             0,
                             0,
                             0,
@@ -280,8 +301,7 @@ pub(crate) fn shared_reduce_build_impl(
             let mut rt = list_make1(srte)?;
             let (mut tl, mut resno) = (0u64, 0i16);
             if b != 0 {
-                let drte =
-                    crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+                let drte = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
                 node_set(15, drte, 0, 2, 0);
                 node_set(15, drte, 1, b, 0);
                 node_set(15, drte, 7, make_alias(b"_d", 0)?, 0);
@@ -290,8 +310,7 @@ pub(crate) fn shared_reduce_build_impl(
                 let dtl = node_get(1, b, 0)[3];
                 for te in list_to_vec(dtl)? {
                     let nm =
-                        crate::plan::host::pg_leaf::duplicate(node_get(28, te, 0)[3] as *mut _)?
-                            as u64;
+                        crate::plan::host::pg::duplicate(node_get(28, te, 0)[3] as *mut _)? as u64;
                     dcn = lappend(dcn, pg_try(28, &[nm, 0, 0, 0, 8])?[0])?;
                 }
                 node_set(15, drte, 9, dcn, 0);
@@ -308,7 +327,7 @@ pub(crate) fn shared_reduce_build_impl(
                     kcoll,
                 )?;
                 node_set(22, eq, 6, pg_try(70, &[c])?[0], 0);
-                let j = crate::plan::host::pg_leaf::make_or_copy(5, core::ptr::null_mut())? as u64;
+                let j = crate::plan::host::pg::make_or_copy(5, core::ptr::null_mut())? as u64;
                 node_set(21, j, 4, 0, 0);
                 node_set(21, j, 3, make_rtr(1)?, make_rtr(2)?);
                 node_set(21, j, 2, eq, 0);
@@ -451,10 +470,10 @@ pub(crate) fn shared_reduce_build_impl(
             };
             let eq0 = make_opclause(eq_op, BOOLOID, copy_object(den_e)?, zero, 0)?;
             node_set(22, eq0, 6, pg_try(70, &[u64::from(eq_op)])?[0], 0);
-            let div_e = crate::plan::bridge::pg_ops::make_named_binop(
+            let div_e = crate::plan::bridge::pg::make_named_binop(
                 false, b"/\0", out_t, out_t, out_t, num_e, den_e,
             )?;
-            let ce = crate::plan::bridge::pg_ops::make_case_when_node(
+            let ce = crate::plan::bridge::pg::make_case_when_node(
                 eq0,
                 make_null_const(out_t, -1, 0)?,
                 div_e,
@@ -464,14 +483,14 @@ pub(crate) fn shared_reduce_build_impl(
             out[0] = ce;
         }
         6 => {
-            let scte = crate::plan::host::pg_leaf::make_or_copy(6, core::ptr::null_mut())? as u64;
+            let scte = crate::plan::host::pg::make_or_copy(6, core::ptr::null_mut())? as u64;
             node_set(17, scte, 2, pstrdup_bytes(b"_sift_sr\0")?, (-1i64) as u64);
             node_set(17, scte, 3, 1, 0);
             node_set(17, scte, 0, c, 0);
             node_set(17, scte, 1, in_u64.len() as u64, 0);
             node_set(17, b, 1, 1, 0);
             node_set(17, b, 3, 0, 0);
-            let ctes = crate::plan::host::pg_leaf::insert(
+            let ctes = crate::plan::host::pg::insert(
                 node_get(1, a, 3)[0] as *mut _,
                 (in_i32[0] + 1) as u64 as i64,
                 scte as *mut _,
@@ -479,8 +498,7 @@ pub(crate) fn shared_reduce_build_impl(
             node_set(1, a, 9, ctes, 0);
             let mut names = 0u64;
             for te in list_to_vec(node_get(1, in_u64[0], 0)[3])? {
-                let nm =
-                    crate::plan::host::pg_leaf::duplicate(node_get(28, te, 0)[3] as *mut _)? as u64;
+                let nm = crate::plan::host::pg::duplicate(node_get(28, te, 0)[3] as *mut _)? as u64;
                 names = lappend(names, pg_try(28, &[nm, 0, 0, 0, 8])?[0])?;
             }
             let setop_rte = rt_fetch(in_i32[1] as u32, node_get(1, a, 0)[1])?;
@@ -502,7 +520,7 @@ pub(crate) fn shared_reduce_build_impl(
                 let t = node_get(28, te, 0);
                 let (et, etm, ec) = expr_type_mod_coll(t[0])?;
                 let v = make_var(c as u32, rn, et, etm, ec, 0)?;
-                let nm = crate::plan::host::pg_leaf::duplicate(t[3] as *mut _)? as u64;
+                let nm = crate::plan::host::pg::duplicate(t[3] as *mut _)? as u64;
                 ntl = lappend(ntl, make_tlist_entry(v, rn, nm, false)?)?;
             }
             node_set(1, a, 2, ntl, 0);

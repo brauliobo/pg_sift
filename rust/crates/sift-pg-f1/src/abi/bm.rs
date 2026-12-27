@@ -124,8 +124,8 @@ pub const SIFT_PAGG_KEYGROUP_PERMILLE: u32 = 100;
 pub const SIFT_PAGG_KEYGROUP_MINMAX_GROUPS: u32 = 16;
 pub const SIFT_PAGG_SCOPE_DIM_ROWS: u8 = 8;
 
-pub(crate) use crate::table::col::gorder_meta::SIFT_CGORD_L_WHOLE;
-pub use crate::table::col::gorder_read::{SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE};
+pub(crate) use crate::table::col::gorder::meta::SIFT_CGORD_L_WHOLE;
+pub use crate::table::col::gorder::read::{SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE};
 
 pub use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR};
 pub const SIFT_COL_DICT_MAX_BYTES: i64 = 64 * 1024 * 1024;

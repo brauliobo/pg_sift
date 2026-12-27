@@ -333,7 +333,7 @@ fn emit_reading(
         })();
 
         pg::sift_crt_pg_switch_context(old.cast());
-        super::leaf_q::mcxt_reset(out.scratch);
+        crate::crt::host::leaf::q::mcxt_reset(out.scratch);
 
         st
     }
@@ -560,7 +560,7 @@ unsafe fn row_visible(
         let my_db = sift_r3_host_my_db();
         let uid = super::pg_syms::GetUserId();
         let suid = super::pg_syms::GetSessionUserId();
-        let may_stats = super::leaf_q::may_read_stats() != 0;
+        let may_stats = crate::crt::host::leaf::q::may_read_stats() != 0;
         if r.db != my_db || (local && r.session != suid) || (r.role != uid && (local || !may_stats))
         {
             return Ok(false);
@@ -575,11 +575,11 @@ unsafe fn row_visible(
         if !ok {
             return Ok(false);
         }
-        let vis_rel = super::sql_misc::may_inspect_rel_inner(r.rel, err)?;
+        let vis_rel = crate::crt::host::sql_inspect::may_inspect_rel_inner(r.rel, err)?;
         if !vis_rel {
             return Ok(false);
         }
-        super::sql_misc::may_inspect_inner(r.heap, err)
+        crate::crt::host::sql_inspect::may_inspect_inner(r.heap, err)
     }
 }
 
@@ -660,7 +660,9 @@ pub(crate) unsafe fn sift_crt_resource_usage(
             &mut epoch,
         );
 
-        if out.status == SiftStatus::Ok && (epoch == 0 || super::leaf_q::may_read_stats() != 0) {
+        if out.status == SiftStatus::Ok
+            && (epoch == 0 || crate::crt::host::leaf::q::may_read_stats() != 0)
+        {
             out.status = (|| -> SiftStatus {
                 let mut f = Fields::new();
                 st_try!(f.init_id(epoch, c"registry", err));
@@ -766,7 +768,7 @@ unsafe fn progress_legacy_inner(
     if r.job == SIFT_JOB_NONE && r.phase != phase_count {
         return SiftStatus::Ok;
     }
-    let vis = match unsafe { super::sql_misc::may_inspect_rel_inner(r.rel, err) } {
+    let vis = match unsafe { crate::crt::host::sql_inspect::may_inspect_rel_inner(r.rel, err) } {
         Ok(b) => b,
         Err(st) => return st,
     };

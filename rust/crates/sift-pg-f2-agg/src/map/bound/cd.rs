@@ -87,7 +87,7 @@ fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
     unsafe {
         let attno = *store.leaf_attno.add(leaf as usize);
         let first = *store.att_first.add(attno as usize);
-        let n = crate::source::store_schema_ops::sift_f2_store_attr_leaves(
+        let n = crate::source::store_schema::sift_f2_store_attr_leaves(
             ptr::addr_of!(*store).cast(),
             c_int::from(attno),
         );

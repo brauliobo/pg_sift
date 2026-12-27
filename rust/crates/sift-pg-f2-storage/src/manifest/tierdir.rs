@@ -19,13 +19,13 @@ use sift_f2_manifest::wire::{
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, RelHandle, SiftError};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::f2::manifest::aux::sift_rs_tierdir_find;
-use crate::f2::manifest::mf_io::{
+use crate::f2::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, sift_mf_pg_max_standby_delay,
     write_image_inner, write_pages_inner,
 };
-use crate::f2::manifest::mf_rt_aux::new_gen_inner;
+use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::pg_io::sift_f2_pg_now_us;
 
 use super::{INVALID_BLOCK_NUMBER, corrupt_err};

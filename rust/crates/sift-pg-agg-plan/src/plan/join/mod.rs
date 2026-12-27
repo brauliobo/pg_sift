@@ -19,7 +19,7 @@ pub mod lookup_found;
 #[cfg(feature = "host-pg")]
 pub mod par;
 #[cfg(feature = "host-pg")]
-pub mod pg_leaf;
+pub mod pg;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 #[cfg(feature = "host-pg")]

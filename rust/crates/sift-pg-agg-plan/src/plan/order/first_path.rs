@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::hooks::pg_op;
 use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
 

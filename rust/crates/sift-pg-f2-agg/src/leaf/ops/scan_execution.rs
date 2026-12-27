@@ -1,15 +1,17 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
-use sift_pg_f2_storage::storage::leaf_bridge::node_view;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::scan::fill::CAggScan;
-use crate::scan::fill::pg_scan_host::CF2ZoneClauseInfo;
-use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_NODE_UNPACK, A_TYPE_OP, F2AggLeafArgs, call_b, call_c,
-};
+use crate::scan::fill::pg_scan::CF2ZoneClauseInfo;
+use sift_pg_f2_storage::storage::leaf::A_NODE_UNPACK;
+use sift_pg_f2_storage::storage::leaf::A_TYPE_OP;
+use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
+use sift_pg_f2_storage::storage::leaf::call_b;
+use sift_pg_f2_storage::storage::leaf::call_c;
 
 use crate::consts::{F_LOWER_TEXT, NOT_EXPR, SAGG_STAGE_UNCAST_WHERE, SAGG_STAGE_WHERE};
 
@@ -25,15 +27,14 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
 ) -> *mut c_void {
     match op {
         5 => {
-            let mut a =
-                leaf::custom_scan_pg::IndexBeginscan::new(n, a0.cast_mut(), b0.cast_mut(), c0);
+            let mut a = leaf::custom_scan::IndexBeginscan::new(n, a0.cast_mut(), b0.cast_mut(), c0);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             a.arg0
         }
         7 => {
-            let mut a = leaf::custom_scan_pg::AggSpecVattCol::new(
+            let mut a = leaf::custom_scan::AggSpecVattCol::new(
                 n,
                 e0 as usize as c_int,
                 d0 as usize as u32,
@@ -46,7 +47,7 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
         8 => {
             let sr = unsafe { &mut *a0.cast_mut().cast::<CAggScan>() };
             let mut inp = [0u64; 1400];
-            let mut ii = leaf::custom_scan_pg::AggInputInitRel::new(
+            let mut ii = leaf::custom_scan::AggInputInitRel::new(
                 !sr.is_table,
                 inp.as_mut_ptr().cast(),
                 sr.host,
@@ -73,7 +74,7 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
             ptr::null_mut()
         }
         9 => {
-            let mut a = leaf::preaggregate_pg::AggTidMask::new(a0.cast_mut());
+            let mut a = leaf::preaggregate::AggTidMask::new(a0.cast_mut());
             unsafe {
                 let u = b0.cast::<u64>();
                 a.value0 = *u;
@@ -246,7 +247,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     scan_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate_pg::StageHasPending::new(
+    let mut a = leaf::preaggregate::StageHasPending::new(
         nkeys,
         s.cast(),
         heap.cast(),
@@ -291,17 +292,17 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
             ov.collid = a.collation;
             ov.use_or = !arr || a.use_or;
             if !arr {
-                let mut cm = leaf::primitives_pg::GetCommutator::new(8, ov.opno);
+                let mut cm = leaf::primitives::GetCommutator::new(8, ov.opno);
                 unsafe { cm.call(err) };
                 ov.comm_opno = cm.oid0;
             }
             let strip = |n| unsafe {
-                sift_pg_f2_storage::storage::leaf_bridge::la(A_NODE_UNPACK, 2, 0, &[n], err)
+                sift_pg_f2_storage::storage::leaf::la(A_NODE_UNPACK, 2, 0, &[n], err)
                     .1
                     .p[0]
             };
             let etype = |n| unsafe {
-                sift_pg_f2_storage::storage::leaf_bridge::la(A_NODE_UNPACK, 3, 0, &[n], err)
+                sift_pg_f2_storage::storage::leaf::la(A_NODE_UNPACK, 3, 0, &[n], err)
                     .1
                     .w[0]
             };

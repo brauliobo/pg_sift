@@ -10,7 +10,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress};
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR,
     SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,

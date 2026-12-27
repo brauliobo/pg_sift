@@ -375,7 +375,7 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `eval_state_open_dir`.
-    unsafe { crate::host_ops::eval_ops::eval_state_open_dir_raw(index, mcxt, dir, out, err) }
+    unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, err) }
 }
 
 /// # Safety

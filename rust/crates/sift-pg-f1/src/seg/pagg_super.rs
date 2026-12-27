@@ -1,7 +1,7 @@
 //! Format 1 segment superunits, key groups, page masks, and superblock spans
 //! (`seg/pagg.c` part 2 cutover).
 
-use crate::seg::seg_core::seg_read_impl;
+use crate::seg::core::seg_read_impl;
 use core::mem::size_of;
 use core::ptr;
 

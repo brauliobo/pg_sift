@@ -55,7 +55,7 @@ pub struct CSiftF2DiffResult {
     pub leaves: CSiftF2LeafDiff,
 }
 
-use crate::f2::storage::root::stor_pg::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
+use crate::f2::storage::root::stor::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
 
 pub(crate) fn sift_f2_att_diff(
     atts: &[CSiftF2AttDesc],

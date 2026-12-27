@@ -15,7 +15,7 @@ macro_rules! pg_leaf_calls {
         }
 
         #[inline]
-        pub(super) unsafe fn $name($op: u32, $state: &mut $ty, $err: *mut SiftErrBuf) -> SiftStatus {
+        pub(crate) unsafe fn $name($op: u32, $state: &mut $ty, $err: *mut SiftErrBuf) -> SiftStatus {
             let key = $key;
             $(let [$($binding),+] = &mut $state.$field;)+
             // SAFETY: the caller supplies live PostgreSQL handles. Outputs borrow disjoint fields for one call.

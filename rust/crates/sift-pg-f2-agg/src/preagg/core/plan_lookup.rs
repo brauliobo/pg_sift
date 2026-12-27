@@ -34,7 +34,7 @@ use sift_pg_base::abi::SAGG_SRC_ATTR;
 
 pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
 
-pub(super) use sift_pg_agg_exec::shared::plan_scope_route_cache::CSiftAggScopeRoute;
+pub(super) use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 
 const _: () = {
     assert!(size_of::<CSiftAggAggPrice>() == 128);

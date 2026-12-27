@@ -5,10 +5,15 @@ use crate::abi::misc::sift_agg_exact_float;
 use core::ffi::c_int;
 use core::slice;
 
-use sift_agg_exec::unnest_plan::{
-    CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM, cells_agg_ok, cells_attr_col_ok,
-    cells_filter_dims_f2_ok, cells_filter_dims_ok, leaf_stored_type, two_fact_probe_ok,
-};
+use sift_agg_exec::unnest::plan::CellsDimMeta;
+use sift_agg_exec::unnest::plan::SAGG_J_RANGE_SMALL;
+use sift_agg_exec::unnest::plan::SAGG_SRC_ELEM;
+use sift_agg_exec::unnest::plan::cells_agg_ok;
+use sift_agg_exec::unnest::plan::cells_attr_col_ok;
+use sift_agg_exec::unnest::plan::cells_filter_dims_f2_ok;
+use sift_agg_exec::unnest::plan::cells_filter_dims_ok;
+use sift_agg_exec::unnest::plan::leaf_stored_type;
+use sift_agg_exec::unnest::plan::two_fact_probe_ok;
 
 use crate::abi::spec::{
     CSiftAggCall, CSiftAggExt, CSiftAggSpec, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS,

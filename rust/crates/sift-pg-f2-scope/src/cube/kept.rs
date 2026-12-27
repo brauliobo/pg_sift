@@ -8,7 +8,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_mem_budget_bytes;
+use crate::c::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{
     SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
     sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load,

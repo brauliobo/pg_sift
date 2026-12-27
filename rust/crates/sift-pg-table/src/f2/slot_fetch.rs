@@ -10,11 +10,16 @@ use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 
 const SIFT_POINT_FETCH_MAX_RETRIES: c_int = 8;
 
-use crate::pg_leaf::slot_fetch::{
-    ft_attempt_locked_try, ft_attempt_try, ft_index_finish_try, ft_materialize_slot_try,
-    ft_prepare_one_try, ft_store_locked_step_try, ft_tx_for_try, sl_gbuf_tid_pin_gran,
-    sl_patch_datum_try, sl_store_source_try,
-};
+use crate::leaf::slot_fetch::ft_attempt_locked_try;
+use crate::leaf::slot_fetch::ft_attempt_try;
+use crate::leaf::slot_fetch::ft_index_finish_try;
+use crate::leaf::slot_fetch::ft_materialize_slot_try;
+use crate::leaf::slot_fetch::ft_prepare_one_try;
+use crate::leaf::slot_fetch::ft_store_locked_step_try;
+use crate::leaf::slot_fetch::ft_tx_for_try;
+use crate::leaf::slot_fetch::sl_gbuf_tid_pin_gran;
+use crate::leaf::slot_fetch::sl_patch_datum_try;
+use crate::leaf::slot_fetch::sl_store_source_try;
 
 /// Entrypoint for `sift_f2_slot_patch_datum`.
 ///

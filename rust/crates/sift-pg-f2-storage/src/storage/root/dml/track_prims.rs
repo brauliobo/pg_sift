@@ -398,7 +398,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                 && m.track_witness == w.id;
             if !probed_ok {
                 if !allow_probe {
-                    crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
+                    crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
                         index,
                         12, // SIFT_MK_TRACK_PROBE
                         0,
@@ -668,9 +668,9 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
         {
             unsafe {
                 clear_heard_if_set(index, m.state_flags, err)?;
-                crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
+                crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
                     index,
-                    crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
+                    crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_TRACK_SEAL,
                     0,
                     core::ptr::null(),
                 );

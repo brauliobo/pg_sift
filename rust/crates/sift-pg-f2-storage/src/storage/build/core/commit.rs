@@ -7,7 +7,7 @@ use core::sync::atomic::{Ordering, fence};
 use sift_abi::{HostF2Build, PgDsaArea, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_realloc;
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;

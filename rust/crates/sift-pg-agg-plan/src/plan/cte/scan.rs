@@ -3,18 +3,20 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use sift_host::SiftError;
-use sift_plan_ir::cte_hoist_driver::run_sublink_hoistable;
-use sift_plan_ir::cte_read_eval_driver::run_cte_inlined;
-use sift_plan_ir::cte_scan_driver::{
-    CteScanHost, LateralWorkEvent, ScanCteReadSnap, TuplestoreSubplanCostInput,
-    compute_tuplestore_cost, eval_repeated_lateral_work,
-};
+use sift_plan_ir::cte::hoist_driver::run_sublink_hoistable;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::cte::scan_driver::CteScanHost;
+use sift_plan_ir::cte::scan_driver::LateralWorkEvent;
+use sift_plan_ir::cte::scan_driver::ScanCteReadSnap;
+use sift_plan_ir::cte::scan_driver::TuplestoreSubplanCostInput;
+use sift_plan_ir::cte::scan_driver::compute_tuplestore_cost;
+use sift_plan_ir::cte::scan_driver::eval_repeated_lateral_work;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::PgCteHost;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
     FD_CC_COPIES, FD_CC_READ, FD_CR_BODY_COPIES, FD_CR_COPIES, FD_CR_DEPS, FD_CR_EXP_COPIES,
@@ -68,7 +70,7 @@ pub fn plan_has_repeated_lateral_work_rs(stmt: u64, memo: u64) -> Result<bool, S
                 let rte = p_list_nth(rtable, rti - 1);
                 if read::rte_kind(rte) == PG_RTE_RELATION {
                     let relid = read::rte_relid(rte) as u32;
-                    if cte_leaf::plan(&[5, memo, u64::from(relid), 0, 0, 0, 0, 0])?[0] != 0 {
+                    if cte::plan(&[5, memo, u64::from(relid), 0, 0, 0, 0, 0])?[0] != 0 {
                         events.push(LateralWorkEvent { kind: 3, relid });
                     }
                 }
@@ -130,16 +132,16 @@ pub fn tuplestore_cost_rs(stmt: u64, shared_names: u64) -> Result<f64, SiftError
 
 impl CteScanHost for PgCteHost {
     fn rel_scannable_memo(&mut self, memo: PgPtr, relid: u32) -> Result<bool, SiftError> {
-        Ok(cte_leaf::plan(&[5, memo.0, u64::from(relid), 0, 0, 0, 0, 0])?[0] != 0)
+        Ok(cte::plan(&[5, memo.0, u64::from(relid), 0, 0, 0, 0, 0])?[0] != 0)
     }
 
     fn register_ctes(&mut self, memo: PgPtr, q: PgPtr) -> Result<(), SiftError> {
-        cte_leaf::plan(&[6, memo.0, 0, 0, 0, 0, 0, 0])?;
+        cte::plan(&[6, memo.0, 0, 0, 0, 0, 0, 0])?;
         let wq = p_lappend(fd_get(memo.0, FD_MEMO_WITHQ), q.0)?;
         fd_set(memo.0, FD_MEMO_WITHQ, wq)?;
         for cte in p_list_vec(fd_get(q.0, FD_Q_CTES)) {
             let nm = fd_get(cte, FD_CTE_NAME);
-            cte_leaf::plan(&[6, memo.0, 1, q.0, nm, cte, 0, 0])?;
+            cte::plan(&[6, memo.0, 1, q.0, nm, cte, 0, 0])?;
         }
         Ok(())
     }
@@ -150,7 +152,7 @@ impl CteScanHost for PgCteHost {
         owner: PgPtr,
         cte: PgPtr,
     ) -> Result<(PgPtr, bool), SiftError> {
-        let o = cte_leaf::plan(&[6, memo.0, 2, owner.0, cte.0, 0, 0, 0])?;
+        let o = cte::plan(&[6, memo.0, 2, owner.0, cte.0, 0, 0, 0])?;
         Ok((PgPtr(o[1]), o[0] != 0))
     }
 
@@ -178,10 +180,7 @@ impl CteScanHost for PgCteHost {
         owner: PgPtr,
         name: &str,
     ) -> Option<(PgPtr, bool, PgPtr)> {
-        let o = with_cstr(name, |s| {
-            cte_leaf::plan(&[6, memo.0, 3, owner.0, s, 0, 0, 0])
-        })
-        .ok()?;
+        let o = with_cstr(name, |s| cte::plan(&[6, memo.0, 3, owner.0, s, 0, 0, 0])).ok()?;
         (o[0] != 0).then_some((PgPtr(o[0]), o[1] != 0, PgPtr(o[2])))
     }
 
@@ -191,7 +190,7 @@ impl CteScanHost for PgCteHost {
         target_read: PgPtr,
         copies: i32,
     ) -> Result<(), SiftError> {
-        cte_leaf::plan(&[
+        cte::plan(&[
             7,
             body_read.0,
             target_read.0,
@@ -208,7 +207,7 @@ impl CteScanHost for PgCteHost {
         for entry in p_list_vec(fd_get(src_read.0, FD_CR_BODY_COPIES)) {
             let tg = fd_get(entry, FD_CC_READ);
             let cp = fd_get(entry, FD_CC_COPIES);
-            cte_leaf::plan(&[7, body_read.0, tg, cp, 0, 0, 0, 0])?;
+            cte::plan(&[7, body_read.0, tg, cp, 0, 0, 0, 0])?;
         }
         Ok(())
     }
@@ -265,7 +264,7 @@ impl CteScanHost for PgCteHost {
         if old_cx != 0 {
             pred(67, old_cx, 0, 0)?;
         }
-        cte_leaf::plan(&[8, walk.0, owner.0, cte.0, read.0, 0, 0, 0])?;
+        cte::plan(&[8, walk.0, owner.0, cte.0, read.0, 0, 0, 0])?;
         if fd_get(read.0, FD_CR_INLINED) == 0 {
             let is_agg = node_tags(cteq).1 == NK_QUERY
                 && (fd_get(cteq, FD_Q_HAS_AGGS) != 0
@@ -316,7 +315,7 @@ impl CteScanHost for PgCteHost {
         let lvl = fd_get(rte.0, FD_RTE_CTE_LVL);
         let cq = fd_get(cte.0, FD_CTE_QUERY);
         if lvl > 0 {
-            pg_leaf::ast_increment_levels(cq as *mut _, i64::from(lvl as i32), i64::from(1))?;
+            pg::ast_increment_levels(cq as *mut _, i64::from(lvl as i32), i64::from(1))?;
         }
         fd_set(rte.0, FD_RTE_KIND, PG_RTE_SUBQUERY)?;
         fd_set(rte.0, FD_RTE_SUBQUERY, cq)?;
@@ -347,7 +346,7 @@ impl CteScanHost for PgCteHost {
         pred(150, nq, body.0, q_sz)?;
         fd_set(nq, FD_Q_JOINTREE, 0)?;
         let r = pred(5, nq, read::query_target_list(nq), 0)? != 0;
-        pg_leaf::free(nq as *mut _)?;
+        pg::free(nq as *mut _)?;
         Ok(r)
     }
 

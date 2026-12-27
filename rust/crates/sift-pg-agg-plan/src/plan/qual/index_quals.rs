@@ -32,22 +32,38 @@ use crate::plan::abi::rewrite::{
     agg_class, agg_vatt_is_json, col_def_is_present, zero_col,
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
-use crate::plan::bridge::pg_ops::{
-    bms_equal, bms_is_empty, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll,
-    lappend, list_concat, list_len, list_make1, list_make2, list_member_int, list_nth, list_to_vec,
-    make_bool_const, make_const, make_opclause, make_var, tag_of,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_equal;
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_replace_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_concat;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_member_int;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_bool_const;
+use crate::plan::bridge::pg::make_const;
+use crate::plan::bridge::pg::make_opclause;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 use crate::plan::consts::{AGG_REFUSE_WHERE, INDEX_VAR};
 use crate::plan::fuse::show::sift_agg_json_length_qual;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-use crate::plan::pb::exports::part2::{sift_agg_compile_text, sift_agg_text_qual};
-use crate::plan::pb::exports::part3::{
-    sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals,
-};
+use crate::plan::pb::exports::card::sift_agg_compile_text;
+use crate::plan::pb::exports::card::sift_agg_text_qual;
+use crate::plan::pb::exports::join::sift_agg_marker_joins;
+use crate::plan::pb::exports::join::sift_agg_marker_take;
+use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
 use crate::plan::pb::exports::sift_agg_tid_qual;
 use crate::plan::qual::exports::{
     sift_agg_contains_quals, sift_agg_json_doc_att, sift_agg_json_qual, sift_agg_json_text_qual,
@@ -715,7 +731,7 @@ pub fn ql_ext_dispatch(
                         0,
                         p2u(&raw mut vars)
                     )? != 0;
-                    let _ = crate::plan::host::pg_leaf::free_deep(p2u(vars) as *mut _)?;
+                    let _ = crate::plan::host::pg::free_deep(p2u(vars) as *mut _)?;
                     if !fits {
                         ap.why = AGG_REFUSE_WHERE;
                         ok = false;

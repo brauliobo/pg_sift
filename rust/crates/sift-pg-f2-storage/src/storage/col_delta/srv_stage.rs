@@ -11,9 +11,9 @@ use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 
+use crate::f2::manifest::col_delta::sift_col_delta_encode;
+use crate::f2::manifest::col_delta::stage::sift_col_delta_stage_part_bytes;
 use crate::f2::manifest::col_delta_batch::sift_col_delta_decode_move;
-use crate::f2::manifest::col_delta_core::sift_col_delta_encode;
-use crate::f2::manifest::col_delta_core::stage::sift_col_delta_stage_part_bytes;
 use crate::f2::manifest::col_delta_diff::{CSiftF2DiffResult, sift_f2_col_delta_admit_index};
 use crate::f2::manifest::col_delta_idx::{sift_cdi_prepare, sift_cdi_time_flags};
 use crate::f2::manifest::col_delta_types::{
@@ -452,7 +452,7 @@ pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
     });
 }
 
-use sift_table_f2::col_delta::chain_ops::index_max_pages;
+use sift_table_f2::col_delta::chain::index_max_pages;
 
 unsafe fn stage_update_impl(
     queued: bool,

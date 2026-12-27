@@ -10,17 +10,22 @@ use core::mem::{offset_of, size_of};
 use core::slice;
 
 use sift_abi::HostMemCtx;
-use sift_agg_exec::filter_ops::{
-    ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask,
-    init_active_mask, intersect_mask_live, mark_all_valid_rows, op_holds,
-};
+use sift_agg_exec::filter::ScalarCol;
+use sift_agg_exec::filter::cmp_i64;
+use sift_agg_exec::filter::eval_dict32_lut_mask;
+use sift_agg_exec::filter::eval_null_pred_mask;
+use sift_agg_exec::filter::eval_scalar_cmp_mask;
+use sift_agg_exec::filter::init_active_mask;
+use sift_agg_exec::filter::intersect_mask_live;
+use sift_agg_exec::filter::mark_all_valid_rows;
+use sift_agg_exec::filter::op_holds;
 use sift_simd::agg::f8_cmp;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in,
 };
-use crate::c_host::sift_host_hash_bytes;
+use crate::c::sift_host_hash_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_pg_core::shred::sift_like_shape_holds;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};

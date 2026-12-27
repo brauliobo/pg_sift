@@ -1,9 +1,9 @@
 //! Parallel BM25 build worker, run hand-over/shrinking, and unique partition
 //! checking.
 
-use crate::index_access::build_progress::{
-    build_home_init_rs, build_mem_tracker_rs, build_worker_signal_scanned_rs,
-};
+use crate::index_access::build::progress::build_home_init_rs;
+use crate::index_access::build::progress::build_mem_tracker_rs;
+use crate::index_access::build::progress::build_worker_signal_scanned_rs;
 use crate::index_access::ranges_exec::{
     build_par_hand_over_rs, build_run_meta_rs, build_unique_part_read_rs,
     build_unique_spool_export_rs,
@@ -15,17 +15,25 @@ use sift_bm25::merge_policy::{RunLimits, RunMetric};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 
+use crate::index_access::build::ranges::ranges_worker_impl;
+use crate::index_access::build::runs::build_group_docs;
+use crate::index_access::build::runs::compute_group_ends;
+use crate::index_access::build::runs::run_metric_of;
+use crate::index_access::build::runs::spill;
 use crate::index_access::build::{BuildCtx, build_begin, build_scan};
-use crate::index_access::build_ranges::ranges_worker_impl;
-use crate::index_access::build_runs::{build_group_docs, compute_group_ends, run_metric_of, spill};
-use crate::index_access::host_build::{
-    Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits, bm25a_build_par_add_counts,
-    bm25a_build_shared_info, bm25a_build_shrink_runs_try, bm25a_build_worker_begin_try,
-    bm25a_build_worker_end_try,
-};
-use crate::index_access::host_system::{
-    Bm25aIndexInfo, bm25a_index_info, bm25a_mcxt_delete, bm25a_mem_sample, bm25a_testing_knob,
-};
+use crate::index_access::host::build::Bm25aRunMeta;
+use crate::index_access::host::build::Bm25aSharedInfo;
+use crate::index_access::host::build::bm25a_build_merge_limits;
+use crate::index_access::host::build::bm25a_build_par_add_counts;
+use crate::index_access::host::build::bm25a_build_shared_info;
+use crate::index_access::host::build::bm25a_build_shrink_runs_try;
+use crate::index_access::host::build::bm25a_build_worker_begin_try;
+use crate::index_access::host::build::bm25a_build_worker_end_try;
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::index_access::host::system::bm25a_index_info;
+use crate::index_access::host::system::bm25a_mcxt_delete;
+use crate::index_access::host::system::bm25a_mem_sample;
+use crate::index_access::host::system::bm25a_testing_knob;
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::with_mcxt;
 

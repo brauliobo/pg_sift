@@ -6,7 +6,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::slice;
 
-use crate::c_host::{sift_host_free, sift_host_limit_get};
+use crate::c::{sift_host_free, sift_host_limit_get};
 
 use crate::abi::vec::{host_alloc_huge, host_realloc_huge, sift_host_current_mcxt};
 

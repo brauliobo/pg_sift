@@ -6,7 +6,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use crate::SiftTermInfo;
 use crate::bm25_kern::SiftBm25;
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::seg_abi::{
     CItemPointerData, CSiftAttrTest, CSiftSegment, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES,
@@ -487,20 +487,41 @@ pub(crate) const fn sift_key_to_tid(k: u64) -> CItemPointerData {
     CItemPointerData::new((k >> 16) as u32, (k & 0xFFFF) as u16)
 }
 
-pub(crate) use crate::eval_host_rs::*;
+pub(crate) use crate::eval_direct::*;
 
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::eval_ops::{
-    eval_call_group_verify, eval_call_next_range, eval_call_page_fn, eval_call_page_step,
-    eval_call_verify, eval_count_gate, eval_cs_append, eval_dir_bytes, eval_dir_k1_b,
-    eval_dir_nsegs, eval_dir_read, eval_dir_seg, eval_index_k1_b, eval_limit_plan_expansions,
-    eval_limit_query_leaves, eval_max_expansions, eval_mtab_count, eval_mtab_dump, eval_mtab_inc,
-    eval_prefix_budget, eval_query_leaves_err, eval_sr_prefetch_multi, eval_vis_filter_page,
-    eval_vis_sb_mask, eval_wbuf_bloom_has, eval_wbuf_finish, eval_wbuf_has_field_totals,
-    eval_wbuf_next, eval_wbuf_open,
-};
+pub(crate) use crate::dispatch::eval::eval_call_group_verify;
+pub(crate) use crate::dispatch::eval::eval_call_next_range;
+pub(crate) use crate::dispatch::eval::eval_call_page_fn;
+pub(crate) use crate::dispatch::eval::eval_call_page_step;
+pub(crate) use crate::dispatch::eval::eval_call_verify;
+pub(crate) use crate::dispatch::eval::eval_count_gate;
+pub(crate) use crate::dispatch::eval::eval_cs_append;
+pub(crate) use crate::dispatch::eval::eval_dir_bytes;
+pub(crate) use crate::dispatch::eval::eval_dir_k1_b;
+pub(crate) use crate::dispatch::eval::eval_dir_nsegs;
+pub(crate) use crate::dispatch::eval::eval_dir_read;
+pub(crate) use crate::dispatch::eval::eval_dir_seg;
+pub(crate) use crate::dispatch::eval::eval_index_k1_b;
+pub(crate) use crate::dispatch::eval::eval_limit_plan_expansions;
+pub(crate) use crate::dispatch::eval::eval_limit_query_leaves;
+pub(crate) use crate::dispatch::eval::eval_max_expansions;
+pub(crate) use crate::dispatch::eval::eval_mtab_count;
+pub(crate) use crate::dispatch::eval::eval_mtab_dump;
+pub(crate) use crate::dispatch::eval::eval_mtab_inc;
+pub(crate) use crate::dispatch::eval::eval_prefix_budget;
+pub(crate) use crate::dispatch::eval::eval_query_leaves_err;
+pub(crate) use crate::dispatch::eval::eval_sr_prefetch_multi;
+pub(crate) use crate::dispatch::eval::eval_vis_filter_page;
+pub(crate) use crate::dispatch::eval::eval_vis_sb_mask;
+pub(crate) use crate::dispatch::eval::eval_wbuf_bloom_has;
+pub(crate) use crate::dispatch::eval::eval_wbuf_finish;
+pub(crate) use crate::dispatch::eval::eval_wbuf_has_field_totals;
+pub(crate) use crate::dispatch::eval::eval_wbuf_next;
+pub(crate) use crate::dispatch::eval::eval_wbuf_open;
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::stats::{eval_prefix_stat, eval_tail_stat};
+pub(crate) use crate::dispatch::stats::eval_prefix_stat;
+pub(crate) use crate::dispatch::stats::eval_tail_stat;
 
 ///
 /// # Safety

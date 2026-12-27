@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
             run_ref.resident_limit = runs_limit_resident(run_ref.resident_limit);
         }
         let mut sp = ptr::null_mut();
-        crate::try_status!(crate::runs::runs_api::run_open_write_status(
+        crate::try_status!(crate::runs::entry::run_open_write_status(
             run,
             &raw mut sp,
             err

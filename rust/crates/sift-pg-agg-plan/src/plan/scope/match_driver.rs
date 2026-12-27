@@ -37,7 +37,7 @@ impl ScopeMatchHost for DirectMatchHost {
             } else {
                 pl.summary
             };
-            let nlegs = crate::plan::pb::core_bridge::scope_legs_rs(
+            let nlegs = crate::plan::pb::core::scope_legs_rs(
                 owner.cast(),
                 ord,
                 self.legs.as_mut_ptr().cast(),

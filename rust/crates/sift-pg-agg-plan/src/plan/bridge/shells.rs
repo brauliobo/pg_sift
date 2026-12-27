@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::hooks::pg_alloc_in;
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE,
@@ -32,8 +32,9 @@ use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::{err_internal, planner_pg};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::err_internal;
 
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
@@ -72,7 +73,7 @@ pub unsafe fn spill_create(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = planner_pg::SpillCreate {
+    let mut a = planner::SpillCreate {
         value0: u64::from(nparts),
         ..Default::default()
     };
@@ -97,7 +98,7 @@ pub unsafe fn spill_put(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = planner_pg::SpillPut::default();
+    let mut a = planner::SpillPut::default();
 
     a.arg0 = s;
     a.arg1 = bytes.cast_mut().cast();
@@ -108,7 +109,7 @@ pub unsafe fn spill_put(
 }
 
 pub unsafe fn spill_rewind(s: *mut c_void, part: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = planner_pg::SpillRewind::default();
+    let mut a = planner::SpillRewind::default();
 
     a.arg0 = s;
     a.value0 = u64::from(part);
@@ -126,7 +127,7 @@ pub unsafe fn spill_get(
     got: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = planner_pg::SpillGet {
+    let mut a = planner::SpillGet {
         arg0: s,
         arg1: tag.cast(),
         arg2: buf.cast(),
@@ -144,7 +145,7 @@ pub unsafe fn spill_get(
 }
 
 pub unsafe fn spill_drop(s: *mut c_void, part: u32) {
-    let mut a = planner_pg::SpillDrop::default();
+    let mut a = planner::SpillDrop::default();
     let mut eb = SiftErrBuf::zeroed();
 
     a.arg0 = s;
@@ -154,7 +155,7 @@ pub unsafe fn spill_drop(s: *mut c_void, part: u32) {
 }
 
 pub unsafe fn spill_free(s: *mut c_void) {
-    let mut a = planner_pg::SpillFree::default();
+    let mut a = planner::SpillFree::default();
     let mut eb = SiftErrBuf::zeroed();
 
     a.arg0 = s;
@@ -169,7 +170,7 @@ pub unsafe fn gj_bits_open(
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut a = planner_pg::GjBitsOpen::default();
+        let mut a = planner::GjBitsOpen::default();
 
         a.arg0 = cx.cast();
         let st = a.call(err);
@@ -190,7 +191,7 @@ pub unsafe fn gj_bits_get(
     val: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = planner_pg::GjBitsGet::default();
+    let mut a = planner::GjBitsGet::default();
 
     a.arg0 = b;
     a.value0 = ord;
@@ -203,7 +204,7 @@ pub unsafe fn gj_bits_get(
 }
 
 pub unsafe fn gj_bits_set(b: *mut c_void, ord: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = planner_pg::GjBitsSet::default();
+    let mut a = planner::GjBitsSet::default();
 
     a.arg0 = b;
     a.value0 = ord;
@@ -211,7 +212,7 @@ pub unsafe fn gj_bits_set(b: *mut c_void, ord: u64, err: *mut SiftErrBuf) -> Sif
 }
 
 pub unsafe fn gj_bits_close(b: *mut c_void) {
-    let mut a = planner_pg::GjBitsClose::default();
+    let mut a = planner::GjBitsClose::default();
     let mut eb = SiftErrBuf::zeroed();
 
     a.arg0 = b;
@@ -227,7 +228,7 @@ pub unsafe fn probe_numeric_wire(
     len_out: *mut u32,
     wire_out: *mut *mut c_void,
 ) -> bool {
-    let mut a = planner_pg::AggNumericNan::default();
+    let mut a = planner::AggNumericNan::default();
     let mut eb = SiftErrBuf::zeroed();
     a.arg0 = v.cast_mut();
     a.value0 = u64::from(r);
@@ -255,7 +256,7 @@ pub fn hybrid_b_loop(
 ) -> Result<u64, SiftError> {
     let mut chunks = 0u64;
     loop {
-        let mut a = planner_pg::HybridChunk::default();
+        let mut a = planner::HybridChunk::default();
         a.variant = chunk_sub;
         a.arg0 = run;
         a.arg1 = src_fn.cast_mut();
@@ -265,7 +266,7 @@ pub fn hybrid_b_loop(
         if a.value0 == 0 {
             break;
         }
-        let mut e = planner_pg::HybridBEmit::default();
+        let mut e = planner::HybridBEmit::default();
 
         e.arg0 = run;
         e.arg1 = fold.cast_mut();
@@ -285,7 +286,7 @@ pub unsafe extern "C" fn sift_hybrid_agg_b(
     fold_arg: *mut c_void,
 ) -> u64 {
     let mut out = 0u64;
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         out = hybrid_b_loop(run, 0, hits, hits_arg, reads_score, fold, fold_arg)?;
         Ok(())
     });
@@ -300,7 +301,7 @@ pub unsafe extern "C" fn sift_hybrid_agg_b_pages(
     fold_arg: *mut c_void,
 ) -> u64 {
     let mut out = 0u64;
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         out = hybrid_b_loop(run, 1, pages, pages_arg, false, fold, fold_arg)?;
         Ok(())
     });
@@ -318,7 +319,7 @@ pub unsafe extern "C" fn sift_asof_open(
     ctx: *mut c_void,
 ) -> *mut CSiftAsofStream {
     let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         let s =
             pg_alloc_in(cx.cast(), size_of::<CSiftAsofStream>(), true)?.cast::<CSiftAsofStream>();
         // SAFETY: `s` is freshly zero-allocated in `cx`.
@@ -345,7 +346,7 @@ pub unsafe extern "C" fn sift_asof_probe(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut hit = CSiftAsofHit::default();
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             let act = sift_rs_asof_probe_begin(s, key, key_null, ts, ts_null, &mut hit);
             if act == SIFT_ASOF_ACT_ERR_FACT_ORDER {
                 return Err(err_internal(
@@ -367,7 +368,7 @@ pub unsafe extern "C" fn sift_asof_probe(
                     ));
                 }
                 if step == SIFT_ASOF_ACT_NEED_RETAIN {
-                    let mut a = planner_pg::SiftAsofRetain::default();
+                    let mut a = planner::SiftAsofRetain::default();
 
                     a.arg0 = (*s).retain.cast_mut();
                     a.arg1 = (*s).ctx;
@@ -376,7 +377,7 @@ pub unsafe extern "C" fn sift_asof_probe(
                     a.execute()?;
                     continue;
                 }
-                let mut a = planner_pg::SiftAsofNext::default();
+                let mut a = planner::SiftAsofNext::default();
 
                 a.arg0 = (*s).next.cast_mut();
                 a.arg1 = (*s).ctx;
@@ -415,7 +416,7 @@ pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
         let lazy = (*d).lazy;
         if !lazy.is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
-                let mut a = planner_pg::StarLazyClose::default();
+                let mut a = planner::StarLazyClose::default();
 
                 a.arg0 = lazy;
                 a.call(eb)
@@ -438,7 +439,7 @@ pub unsafe extern "C" fn sift_star_probe(
             let mut n = 0u32;
 
             pg_rs_call(ptr::null_mut(), |eb| {
-                let mut a = planner_pg::StarLazyProbe::default();
+                let mut a = planner::StarLazyProbe::default();
 
                 a.arg0 = d.cast_mut().cast();
                 a.arg1 = p.cast_mut().cast();
@@ -540,7 +541,7 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut count = 0;
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             let (ndims, meta, has_found) = collect_xdim_meta(in_p);
             let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
                 core::mem::zeroed();
@@ -565,7 +566,7 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 let dm = inp.dim.add(di);
                 let mut out_p = item.push;
                 if fit {
-                    let mut a = planner_pg::FitPush::default();
+                    let mut a = planner::FitPush::default();
                     a.variant = if item.used { 4 } else { 5 };
                     a.number1 = item.key_idx as i64;
                     a.arg0 = (xd as *const CSiftAggXDim).cast_mut().cast();

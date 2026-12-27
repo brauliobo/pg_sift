@@ -30,7 +30,7 @@ use crate::preagg::elem::range::{
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::source_preds::sift_rs_preagg_layout_cube_preds_ok;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 
 use crate::consts::SIFT_DATEBIN_MONTH;
 use sift_pg_f2_storage::consts::{SLUG_COL_DELTA, SLUG_COST_EXCEEDS, SLUG_NO_MATCHING_CUBE};
@@ -54,7 +54,7 @@ pub(crate) use crate::leaf::pg_context::bms_free;
 #[inline]
 pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut c_void) {
     unsafe {
-        sift_pg_f2_scope::preagg::lookup_host_rs::sift_derived_list_unlock(
+        sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(
             derived.cast_const().cast(),
         )
     };
@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut c_void) {
 
 #[inline]
 pub(crate) unsafe fn sift_derived_list_close(derived: *mut c_void) {
-    unsafe { sift_pg_f2_scope::preagg::lookup_read_api::sift_derived_list_close(derived.cast()) };
+    unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(derived.cast()) };
 }
 
 /// Pure Rust equivalent of `sift_pg_map_mcxt_reset`.

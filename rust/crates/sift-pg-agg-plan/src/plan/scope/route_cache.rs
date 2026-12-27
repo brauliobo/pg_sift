@@ -4,9 +4,9 @@
 use core::cell::RefCell;
 use core::ffi::c_char;
 use core::ptr;
-pub use sift_pg_agg_exec::shared::plan_scope_route_cache::CSiftAggScopeRoute;
+pub use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 
-use crate::plan::bridge::pg_common::host_free_ptr;
+use crate::plan::bridge::support::host_free_ptr;
 
 struct SharedRouteEntry {
     cx: usize,

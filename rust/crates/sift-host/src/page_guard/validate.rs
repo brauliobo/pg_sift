@@ -40,7 +40,7 @@ where
 }
 
 /// Enforces the exact PostgreSQL + Sift GenericXLog page invariants from
-/// `src/core/page.h` (`sift_page_layout_ok`) and `src/core/xlog.h`
+/// `core/page.h` (`sift_page_layout_ok`) and `core/xlog.h`
 /// (`sift_page_write_violation`).
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPageValidator;
@@ -130,7 +130,7 @@ pub fn set_page_used(page: &mut [u8; SIFT_RS_BLCKSZ], used: u16) -> Result<(), S
     Ok(())
 }
 
-/// Verifies `sift_page_layout_ok` (`src/core/page.h`) on a full page image.
+/// Verifies `sift_page_layout_ok` (`core/page.h`) on a full page image.
 pub(crate) fn check_sift_page_layout(
     blkno: BlockNo,
     page: &[u8; SIFT_RS_BLCKSZ],
@@ -156,7 +156,7 @@ pub(crate) fn check_sift_page_layout(
     Ok(())
 }
 
-/// Verifies `sift_page_write_violation` (`src/core/xlog.h`) on a delta write.
+/// Verifies `sift_page_write_violation` (`core/xlog.h`) on a delta write.
 pub(crate) fn check_sift_page_write(
     blkno: BlockNo,
     before: &[u8; SIFT_RS_BLCKSZ],

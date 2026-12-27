@@ -18,18 +18,29 @@ use crate::f2::cube::abi::{
     SiftScopeNeedMaskC, SiftScopeRowsC,
 };
 use crate::f2::scope::common::check_interrupts;
-use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::shared::CScopeSpec;
 use crate::shared::SiftScopeCubeAccC;
 use crate::shared::SiftScopeShapeC;
 
 use super::abi::{SIFT_SCOPE_DELTA_ROOT_MAX, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH};
-use super::core_bridge::date_utc_bucket_safe;
-use super::pg_leaf::{
-    f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_entity_months_vec, scope_l2_find,
-    scope_need, scope_overlay_classify_checked, scope_view, scube_add_row_checked, scube_copy,
-    scube_dset_ids, scube_free, scube_init, scube_merge, scube_take_out, smonth_add_row,
-};
+use crate::scope::exec::run::core::date_utc_bucket_safe;
+use crate::scope::exec::run::pg::f2s_pg_entity_op;
+use crate::scope::exec::run::pg::pg_pfree;
+use crate::scope::exec::run::pg::scope_entity_month_cube;
+use crate::scope::exec::run::pg::scope_entity_months_vec;
+use crate::scope::exec::run::pg::scope_l2_find;
+use crate::scope::exec::run::pg::scope_need;
+use crate::scope::exec::run::pg::scope_overlay_classify_checked;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::scube_add_row_checked;
+use crate::scope::exec::run::pg::scube_copy;
+use crate::scope::exec::run::pg::scube_dset_ids;
+use crate::scope::exec::run::pg::scube_free;
+use crate::scope::exec::run::pg::scube_init;
+use crate::scope::exec::run::pg::scube_merge;
+use crate::scope::exec::run::pg::scube_take_out;
+use crate::scope::exec::run::pg::smonth_add_row;
 
 #[inline]
 fn row_in_window(w: &ScopeMonthWindowC, r: &SiftScopeRowsC, i: usize) -> bool {

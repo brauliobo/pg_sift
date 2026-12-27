@@ -8,14 +8,17 @@ use core::sync::atomic::Ordering;
 
 use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_agg_vexpr::group_ops::{
-    Acc, AccOp, FoldErr, acc_combine, agg_nan_op_index, classify_acc_op,
-};
+use sift_agg_vexpr::group::Acc;
+use sift_agg_vexpr::group::AccOp;
+use sift_agg_vexpr::group::FoldErr;
+use sift_agg_vexpr::group::acc_combine;
+use sift_agg_vexpr::group::agg_nan_op_index;
+use sift_agg_vexpr::group::classify_acc_op;
 
 use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes, CSiftRadixShape};
 use crate::host::nan_mask;
 use crate::win::partsort::CSiftAggSource;

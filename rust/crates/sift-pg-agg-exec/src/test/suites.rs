@@ -26,11 +26,26 @@ use sift_pg_core::sys::crt::misc::{
     sift_apipe_start,
 };
 
-use crate::test::pg_host::{
-    SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string,
-    form_tuple, init_srf, pg_check_interrupts, pg_op, pg_palloc_aligned, pg_raise, read_i32_arr,
-    read_i64_arr, read_text_arr, srf_put, str_to_text_datum,
-};
+use crate::test::pg::SiftTestPgArgs;
+use crate::test::pg::TestResult;
+use crate::test::pg::fc_arg;
+use crate::test::pg::fc_bool;
+use crate::test::pg::fc_f64;
+use crate::test::pg::fc_i32;
+use crate::test::pg::fc_i64;
+use crate::test::pg::fc_oid;
+use crate::test::pg::fc_string;
+use crate::test::pg::form_tuple;
+use crate::test::pg::init_srf;
+use crate::test::pg::pg_check_interrupts;
+use crate::test::pg::pg_op;
+use crate::test::pg::pg_palloc_aligned;
+use crate::test::pg::pg_raise;
+use crate::test::pg::read_i32_arr;
+use crate::test::pg::read_i64_arr;
+use crate::test::pg::read_text_arr;
+use crate::test::pg::srf_put;
+use crate::test::pg::str_to_text_datum;
 
 const ERRCODE_DIVISION_BY_ZERO: i32 = 0x0200_0812;
 use crate::abi::vec::SIFT_HT_NO_EXT;

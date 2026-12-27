@@ -14,14 +14,14 @@ use crate::host::sift_agg_pgexpr_item;
 use crate::host::sift_agg_vec_col;
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::f2_preagg_core::CSiftAggPgItem;
+use crate::shared::f2::preagg::CSiftAggPgItem;
 use crate::vexpr::expr_str::CSiftAggDerive;
 
 use sift_pg_base::abi::consts::SAGG_SRC_DIM;
 use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 use sift_pg_base::abi::consts::SVD_PG_EXPR;
 
-pub use crate::shared::plan_abi_unnest::CSiftAggInCol;
+pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
 
 #[inline]
 unsafe fn sift_agg_pgexpr_sourceless(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> bool {

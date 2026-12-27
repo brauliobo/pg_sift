@@ -7,7 +7,7 @@ use sift_pg_base::host_result;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_colz_available;
+use crate::c::sift_host_colz_available;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::abi::granule_gp::{
@@ -29,7 +29,7 @@ use crate::f2::storage::granule::part::{
     sift_r3_gp_part_read_ranges_try, sift_r3_gp_part_read_sec_kept_try, sift_r3_gp_phase_visit,
     sift_r3_gp_zstd_create_ddict_try,
 };
-use crate::f2::storage::l0::del_ops::delete::{
+use crate::f2::storage::l0::del::delete::{
     sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_section,
 };
 use crate::f2::storage::l0::gbuf::{

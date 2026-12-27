@@ -7,7 +7,8 @@ use core::ffi::{c_int, c_void};
 
 pub use crate::cd::xlog::CSiftColDeltaAnchor;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_table_f2::col_delta::chain_ops::{self, McGenTracker};
+use sift_table_f2::col_delta::chain;
+use sift_table_f2::col_delta::chain::McGenTracker;
 
 /// C-ABI layout matching `Placed` (24 bytes).
 #[repr(C)]
@@ -38,7 +39,7 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
     let Some(a) = (unsafe { anchor.as_mut() }) else {
         return;
     };
-    let upd = chain_ops::cddir_apply_tail_anchor(
+    let upd = chain::cddir_apply_tail_anchor(
         a.flags,
         a.min_xid,
         a.max_xid,
@@ -57,7 +58,7 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
 
 /// Returns writable byte room remaining on a column-delta data page.
 pub fn sift_rs_cd_page_append_room(page_flags: u16, page_used: u32) -> u32 {
-    chain_ops::cd_page_append_room(page_flags, page_used)
+    chain::cd_page_append_room(page_flags, page_used)
 }
 
 /// Decides whether `disk_new_page` allocates from data FSM rather than meta FSM.
@@ -67,7 +68,7 @@ pub fn sift_rs_disk_new_page_data_alloc(
     depth: u16,
     meta_has_spare: bool,
 ) -> bool {
-    chain_ops::disk_new_page_use_data_alloc(is_index, total_bytes, depth, meta_has_spare)
+    chain::disk_new_page_use_data_alloc(is_index, total_bytes, depth, meta_has_spare)
 }
 
 /// Validates directory replacement bounds during `replace_segment`.
@@ -78,7 +79,7 @@ pub fn sift_rs_replace_segment_release_valid(
     replace_blk0: u32,
     dir_blk_at_ndir: u32,
 ) -> bool {
-    chain_ops::replace_segment_release_valid(
+    chain::replace_segment_release_valid(
         nstruct_release,
         t_ndir,
         d_nreplace,
@@ -104,12 +105,12 @@ pub unsafe fn sift_rs_all_gens_present_sorted(
             opt_slice(live, nlive.max(0) as usize),
         )
     };
-    chain_ops::all_gens_present_sorted(pre, lv)
+    chain::all_gens_present_sorted(pre, lv)
 }
 
 /// Computes stage plan record flags (`SIFT_CDENT_FLAG_SUBXID | SIFT_CDENT_FLAG_NOOP`).
 pub fn sift_rs_stage_plan_record_flags(plan_flags: u8, nest_level: c_int, nchanged: c_int) -> u8 {
-    chain_ops::stage_plan_record_flags(plan_flags, nest_level, nchanged)
+    chain::stage_plan_record_flags(plan_flags, nest_level, nchanged)
 }
 
 /// Opaque per-gen collector tracker for `sift_r3_mc_build_slot_try`.

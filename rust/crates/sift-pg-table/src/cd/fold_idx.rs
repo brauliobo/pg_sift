@@ -21,7 +21,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_part::granule_state::GranuleColDigest;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
-use sift_pg_base::c_host::sift_host_hash_bytes_ext;
+use sift_pg_base::c::sift_host_hash_bytes_ext;
 use sift_table_f2::col_delta::watch_exec::{cd_cell_digest, cd_record_cut};
 use sift_table_f2::col_delta::{FoldIdxState, FoldWinProbe, finalize_gran_col_digests};
 

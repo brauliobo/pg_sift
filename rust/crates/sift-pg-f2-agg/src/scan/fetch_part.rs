@@ -7,9 +7,10 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use crate::common::{err_failed, err_status, finish_out};
-use crate::leaf::pg_leaf::{
-    pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
-};
+use crate::leaf::pg::pdel_may_hit;
+use crate::leaf::pg::sift_f2_pred_nleaves;
+use crate::leaf::pg::sift_f2as_pg_pa_call_zone_sink;
+use crate::leaf::pg::sift_f2as_pg_pin_aux;
 use crate::scan::am_exec::{
     pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
     pa_prefetch_window_impl, pa_zones_check_impl, scan_ambeginscan_impl, scan_amendscan_impl,

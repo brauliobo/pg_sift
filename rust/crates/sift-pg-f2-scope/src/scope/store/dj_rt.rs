@@ -1,14 +1,27 @@
 //! Pure-Rust delta-journal, route-meta-secs, pck2/rmask, chunk-part preserve,
 //! and OCR key-chunk helpers (replaces non-leaf C hooks of `f2_scope_pg_dj.c`).
 
-pub(crate) use super::pg_host::{
-    sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs, sift_pg_bridge_register_mcxt,
-    sift_pg_bridge_unpin_lockrel, sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge,
-    sift_pg_key_members_run, sift_pg_meta_probe_step, sift_pg_par_bg_env, sift_pg_par_maint_ok,
-    sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind, sift_pg_spool_write_row,
-    sift_pg_unnamed_register, sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch,
-    sift_pg_xs_explain_info, sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
-};
+pub(crate) use crate::scope::store::pg::sift_pg_bridge_pin_rel;
+pub(crate) use crate::scope::store::pg::sift_pg_bridge_register_cbs;
+pub(crate) use crate::scope::store::pg::sift_pg_bridge_register_mcxt;
+pub(crate) use crate::scope::store::pg::sift_pg_bridge_unpin_lockrel;
+pub(crate) use crate::scope::store::pg::sift_pg_col_meta_upgrade_minor;
+pub(crate) use crate::scope::store::pg::sift_pg_delta_stats_merge;
+pub(crate) use crate::scope::store::pg::sift_pg_key_members_run;
+pub(crate) use crate::scope::store::pg::sift_pg_meta_probe_step;
+pub(crate) use crate::scope::store::pg::sift_pg_par_bg_env;
+pub(crate) use crate::scope::store::pg::sift_pg_par_maint_ok;
+pub(crate) use crate::scope::store::pg::sift_pg_scope_key_datum;
+pub(crate) use crate::scope::store::pg::sift_pg_spool_read_row;
+pub(crate) use crate::scope::store::pg::sift_pg_spool_rewind;
+pub(crate) use crate::scope::store::pg::sift_pg_spool_write_row;
+pub(crate) use crate::scope::store::pg::sift_pg_unnamed_register;
+pub(crate) use crate::scope::store::pg::sift_pg_unnamed_rel_info;
+pub(crate) use crate::scope::store::pg::sift_pg_unnamed_xact_touch;
+pub(crate) use crate::scope::store::pg::sift_pg_xs_explain_info;
+pub(crate) use crate::scope::store::pg::sift_pg_xs_group;
+pub(crate) use crate::scope::store::pg::sift_pg_xs_prop_text;
+pub(crate) use crate::scope::store::pg::sift_pg_xs_prop_u64;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -18,7 +31,7 @@ use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{
     SiftPairCkptV2HdrC, SiftScopeMetaC, SiftScopePoolC, SiftScopeReadMaskC, SiftScopeSectionC,
     sift_f2a_scpool_read_fn,
@@ -28,8 +41,6 @@ use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_me
 use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_read_hdr;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
-use super::chunk_planes_io::sift_rs_f2b_ctree_verify;
-use super::chunk_tree_types::CScopeChunkReader;
 use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_open::{sift_rs_f2b_ctree_open, sift_rs_f2b_scope_open_ref};
 use super::pg_leaf::{
@@ -41,6 +52,8 @@ use super::pg_leaf::{
 use super::route_members::{CSiftPairCkptV2Hdr, CSiftScopeReadMask};
 use super::scan_storage::{CSiftScopeStorage, sift_rs_f2b_write_sections};
 use super::{CScopeDeltaJournalHdr, CSiftScopeSection, SIFT_SMETA_DICT64};
+use crate::scope::store::chunk::planes_io::sift_rs_f2b_ctree_verify;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 
 use crate::f2::scope::common::{
     SEC_SCOPE_DELTA_JOURNAL, SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,

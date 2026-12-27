@@ -7,19 +7,25 @@ use sift_host::SiftError;
 
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf, SiftStatus};
 
-use crate::bm25_host::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup};
+use crate::bm25::sift_par_end;
+use crate::bm25::sift_par_enter;
+use crate::bm25::sift_par_launch;
+use crate::bm25::sift_par_setup;
+use crate::entry::build_plan::SiftBuildParLayoutC;
+use crate::entry::misc_api::sift_estimate_cached;
 use crate::host::pg_mcxt_reset;
 use crate::index_access::guarded_status;
-use crate::index_access::host_build::{bm25a_leaf_build, bm25a_leaf_ranges};
-use crate::index_access::host_doc::bm25a_leaf_doc;
-use crate::index_access::host_funcs::bm25a_leaf_funcs;
-use crate::index_access::host_system::{
-    Bm25aCall, Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
-    bm25a_leaf_sys,
-};
+use crate::index_access::host::build::bm25a_leaf_build;
+use crate::index_access::host::build::bm25a_leaf_ranges;
+use crate::index_access::host::doc::bm25a_leaf_doc;
+use crate::index_access::host::funcs::bm25a_leaf_funcs;
+use crate::index_access::host::system::Bm25aCall;
+use crate::index_access::host::system::Bm25aIndexInfo;
+use crate::index_access::host::system::bm25a_check_interrupts_try;
+use crate::index_access::host::system::bm25a_ereport_try;
+use crate::index_access::host::system::bm25a_index_info;
+use crate::index_access::host::system::bm25a_leaf_sys;
 use crate::index_access::ranges_exec::check_st;
-use crate::pg_build_plan::SiftBuildParLayoutC;
-use crate::pg_misc_api::sift_estimate_cached;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, ExecDropSingleTupleTableSlot, FreeExecutorState,
     MemoryContextAllocZero, MemoryContextDelete, OutputFunctionCall, PopActiveSnapshot,
@@ -30,7 +36,9 @@ use crate::planner_maintenance::pg_syms::{
     shm_mq_set_sender, sift_spool_arena_init, table_close, table_open, table_slot_create,
     try_index_open, tuplestore_putvalues,
 };
-use crate::planner_maintenance::plan_ast::{list_len, list_nth, node_inspect};
+use crate::planner_maintenance::plan::ast::list_len;
+use crate::planner_maintenance::plan::ast::list_nth;
+use crate::planner_maintenance::plan::ast::node_inspect;
 
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
@@ -58,7 +66,7 @@ pub(crate) unsafe fn outfn_call_rs(
 
 pub(crate) unsafe fn match_selectivity_rs(
     root: *mut c_void,
-    stats: &crate::index_access::host_funcs::MatchStats,
+    stats: &crate::index_access::host::funcs::MatchStats,
     named_oid: Option<u32>,
 ) -> Result<f64, SiftError> {
     let mut oids = [0u32; 64];
@@ -228,11 +236,11 @@ pub(crate) unsafe fn build_wt_begin_rs(
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_build(24, &mut a, &mut eb), &eb);
             let opts = a.p[1];
-            let wt = crate::bm25_host::sift_wt_begin(index, if init_only { 2 } else { 0 });
+            let wt = crate::bm25::sift_wt_begin(index, if init_only { 2 } else { 0 });
             if !init_only {
-                crate::bm25_host::sift_wt_bulk_pages(wt, bulk_pages_bytes);
+                crate::bm25::sift_wt_bulk_pages(wt, bulk_pages_bytes);
             }
-            crate::bm25_host::sift_store_init_meta(wt, opts, analyzer_hash, analyzer_cfg);
+            crate::bm25::sift_store_init_meta(wt, opts, analyzer_hash, analyzer_cfg);
             *out_wt = wt;
         })
     }
@@ -250,13 +258,13 @@ pub(crate) unsafe fn build_mem_tracker_rs(
         guarded_call(|| {
             if op == 0 && !arg2.is_null() {
                 let tr = MemoryContextAllocZero(arg1.cast(), 256);
-                crate::bm25_host::sift_mem_init_sub(tr.cast(), arg2, arg1.cast(), false, budget);
+                crate::bm25::sift_mem_init_sub(tr.cast(), arg2, arg1.cast(), false, budget);
                 if !out_tr.is_null() {
                     *out_tr = tr.cast();
                 }
             } else if op == 1 && !arg1.is_null() {
                 #[cfg(feature = "testing")]
-                crate::bm25_host::sift_mem_assert_within(arg1.cast());
+                crate::bm25::sift_mem_assert_within(arg1.cast());
             } else {
                 #[cfg(feature = "testing")]
                 match op {
@@ -293,8 +301,8 @@ pub(crate) unsafe fn am_bitmap_open_rs(
             check_st(bm25a_leaf_sys(59, &mut m, &mut eb), &eb);
             let flags = m.u[0] as u32;
             let relid = m.u[1] as u32;
-            crate::bm25_host::sift_quarantine_net(idx.cast(), flags);
-            crate::bm25_host::sift_errctx_push(ec.cast(), relid);
+            crate::bm25::sift_quarantine_net(idx.cast(), flags);
+            crate::bm25::sift_errctx_push(ec.cast(), relid);
             *st_out = is.cast();
             *errctx_out = ec.cast();
         })
@@ -332,7 +340,7 @@ pub(crate) unsafe fn attr_src_alloc_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let idx = crate::bm25_host::sift_wt_index(wt);
+            let idx = crate::bm25::sift_wt_index(wt);
             let mut info = Bm25aIndexInfo::default();
             bm25a_index_info(idx, &mut info);
             let nc = (info.natts - info.nkeyatts).clamp(0, 8);
@@ -627,7 +635,7 @@ pub(crate) unsafe fn extract_key_outfn_rs(
             let mut a = Bm25aCall::new((keys,)).ints([i64::from(col)]);
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_doc(2, &mut a, &mut eb), &eb);
-            let cur = crate::index_access::host_system::bm25a_mcxt_current();
+            let cur = crate::index_access::host::system::bm25a_mcxt_current();
             let sc = crate::planner_maintenance::pg_syms::AllocSetContextCreateInternal(
                 cur.cast(),
                 c"sift build key output".as_ptr(),
@@ -640,7 +648,7 @@ pub(crate) unsafe fn extract_key_outfn_rs(
             let _ = crate::host::pg_mcxt_switch(old);
             let mut sp = Bm25aCall::new((s,));
             check_st(
-                crate::index_access::host_build::bm25a_leaf_extract(8, &mut sp, &mut eb),
+                crate::index_access::host::build::bm25a_leaf_extract(8, &mut sp, &mut eb),
                 &eb,
             );
             *out_cstr = s;
@@ -687,7 +695,7 @@ pub(crate) unsafe fn doctext_open_rs(
             let ii = crate::planner_maintenance::pg_syms::BuildIndexInfo(index);
             let es = crate::planner_maintenance::pg_syms::CreateExecutorState();
             let sl = table_slot_create(h, ptr::null_mut());
-            let cur = crate::index_access::host_system::bm25a_mcxt_current();
+            let cur = crate::index_access::host::system::bm25a_mcxt_current();
             let an = crate::analyze_api::sift_analyzer_create(cfg, cur);
             crate::analyze::sift_analyzer_set_positions(an, true);
             let mut a = Bm25aCall::new((index, h, ii, es, sl, an));

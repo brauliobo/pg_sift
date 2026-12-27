@@ -1,7 +1,7 @@
 //! Planner selectivity, index costs and aggregate paths.
 
 use super::host;
-use crate::bm25_host::sift_agg_rel_paths;
+use crate::bm25::sift_agg_rel_paths;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::sys::pg_layout;
@@ -12,15 +12,16 @@ use sift_host::SiftError;
 use crate::SiftAnalyzerConfig;
 use crate::analyze::{sift_analyzer_config_agrees, sift_analyzer_config_default};
 use crate::analyze_api::sift_analyzer_config_set_synthetic;
-use crate::bm25_host::sift_agg_asof_paths;
-use crate::bm25_host::sift_agg_fetch_cost;
-use crate::bm25_host::sift_agg_path_has_sift_op;
-use crate::bm25_host::sift_agg_subquery_ordered;
-use crate::bm25_host::sift_agg_unnest_apply_rel;
-use crate::bm25_host::sift_quarantine_cost;
-use crate::bm25_host::{sift_agg_join_paths, sift_agg_rels_have_index};
-use crate::host_ops::live_ops::pg_analyzer_cfg_from_index;
-use crate::host_ops::pos_text_slice;
+use crate::bm25::sift_agg_asof_paths;
+use crate::bm25::sift_agg_fetch_cost;
+use crate::bm25::sift_agg_join_paths;
+use crate::bm25::sift_agg_path_has_sift_op;
+use crate::bm25::sift_agg_rels_have_index;
+use crate::bm25::sift_agg_subquery_ordered;
+use crate::bm25::sift_agg_unnest_apply_rel;
+use crate::bm25::sift_quarantine_cost;
+use crate::dispatch::live::pg_analyzer_cfg_from_index;
+use crate::dispatch::pos_text_slice;
 use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
@@ -31,10 +32,15 @@ use crate::planner_maintenance::pg_syms::{
     mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try, pull_var_clause, set_opfuncid,
     set_pathtarget_cost_width, sift_agg_semi_paths, sift_relid_is_sift_table,
 };
-use crate::planner_maintenance::plan_ast::{
-    BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_len, list_nth,
-    node_inspect,
-};
+use crate::planner_maintenance::plan::ast::BOOLOID;
+use crate::planner_maintenance::plan::ast::NT_ARRAYEXPR;
+use crate::planner_maintenance::plan::ast::NT_CONST;
+use crate::planner_maintenance::plan::ast::NT_VAR;
+use crate::planner_maintenance::plan::ast::TEXTARRAYOID;
+use crate::planner_maintenance::plan::ast::TEXTOID;
+use crate::planner_maintenance::plan::ast::list_len;
+use crate::planner_maintenance::plan::ast::list_nth;
+use crate::planner_maintenance::plan::ast::node_inspect;
 
 use sift_bm25::SIFT_FIELD_SEP;
 const F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT: u32 = 384;

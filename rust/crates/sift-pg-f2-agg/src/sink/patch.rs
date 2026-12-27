@@ -11,17 +11,37 @@ use sift_f2_agg::scan::SIFT_COLTAG_JNULL;
 use sift_vec::VEC_WORDS;
 
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
-use crate::leaf::pg_leaf::{
-    CSiftPlanPartList, CSiftTidIndexEntry, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS,
-    OFF_PLAN_TAILS, SIFT_PAR_PART_L0_SLAB, cd_patch_iter_empty, cd_patch_next, key_row_present,
-    pdel_may_hit, rd_off, sift_f2as_pg_cache_stats_pop, sift_f2as_pg_cache_stats_push,
-    sift_f2as_pg_call_gran_sink, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_snapshot_map,
-    sift_f2as_pg_col_rel, sift_f2as_pg_dv_granule, sift_f2as_pg_err_raise, sift_f2as_pg_f2_rel,
-    sift_f2as_pg_gran_read, sift_f2as_pg_par_ref_unpack, sift_f2as_pg_pending_head,
-    sift_f2as_pg_pin_aux, sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold,
-    sift_f2as_pg_prefetch_cols, sift_f2as_pg_stage_plan_init, sift_f2as_pg_vec_cursor_close,
-    sift_r3_pg_mcxt_switch,
-};
+use crate::leaf::pg::CSiftPlanPartList;
+use crate::leaf::pg::CSiftTidIndexEntry;
+use crate::leaf::pg::OFF_PLAN_MVER;
+use crate::leaf::pg::OFF_PLAN_PARTITIONS;
+use crate::leaf::pg::OFF_PLAN_PARTLISTS;
+use crate::leaf::pg::OFF_PLAN_TAILS;
+use crate::leaf::pg::SIFT_PAR_PART_L0_SLAB;
+use crate::leaf::pg::cd_patch_iter_empty;
+use crate::leaf::pg::cd_patch_next;
+use crate::leaf::pg::key_row_present;
+use crate::leaf::pg::pdel_may_hit;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_cache_stats_pop;
+use crate::leaf::pg::sift_f2as_pg_cache_stats_push;
+use crate::leaf::pg::sift_f2as_pg_call_gran_sink;
+use crate::leaf::pg::sift_f2as_pg_cdi_changes;
+use crate::leaf::pg::sift_f2as_pg_cdi_snapshot_map;
+use crate::leaf::pg::sift_f2as_pg_col_rel;
+use crate::leaf::pg::sift_f2as_pg_dv_granule;
+use crate::leaf::pg::sift_f2as_pg_err_raise;
+use crate::leaf::pg::sift_f2as_pg_f2_rel;
+use crate::leaf::pg::sift_f2as_pg_gran_read;
+use crate::leaf::pg::sift_f2as_pg_par_ref_unpack;
+use crate::leaf::pg::sift_f2as_pg_pending_head;
+use crate::leaf::pg::sift_f2as_pg_pin_aux;
+use crate::leaf::pg::sift_f2as_pg_pin_open;
+use crate::leaf::pg::sift_f2as_pg_pin_unhold;
+use crate::leaf::pg::sift_f2as_pg_prefetch_cols;
+use crate::leaf::pg::sift_f2as_pg_stage_plan_init;
+use crate::leaf::pg::sift_f2as_pg_vec_cursor_close;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
 use crate::sink::child::sift_f2_pull_ahead_reset;
 use crate::sink::core::pull_unholdable_impl;

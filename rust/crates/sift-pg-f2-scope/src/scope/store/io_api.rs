@@ -10,12 +10,10 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::bridge_skip::{sift_rs_f2b_bridge_mark_replacements, sift_rs_f2b_bridge_mark_unnamed};
-use super::delta_journal::{sift_rs_f2b_dj_read_hdr, sift_rs_f2b_dj_write};
 use super::impact_members::{
     CScopeMemberArrays, CSiftF2MemberRead, CSiftScopeImpactPlan, sift_rs_f2b_am_plan_impact,
     sift_rs_f2b_key_members, sift_rs_f2b_member_add,
 };
-use super::misc_utils::{CSiftScopeExecStats, sift_rs_f2b_unnamed_written, sift_rs_f2b_xs_explain};
 use super::plan_synopsis::{
     CScopePlanSynopsis, sift_rs_f2b_plan_synopsis_apply, sift_rs_f2b_plan_synopsis_build,
     sift_rs_f2b_plan_synopsis_fill_layout, sift_rs_f2b_plan_synopsis_read_meta,
@@ -27,6 +25,11 @@ use super::route_members::{
 };
 use super::scan_storage::CSiftScopeStorage;
 use super::{CScopeDeltaJournalHdr, CSiftScopeSection};
+use crate::scope::store::delta::journal::sift_rs_f2b_dj_read_hdr;
+use crate::scope::store::delta::journal::sift_rs_f2b_dj_write;
+use crate::scope::store::unnamed::CSiftScopeExecStats;
+use crate::scope::store::unnamed::sift_rs_f2b_unnamed_written;
+use crate::scope::store::unnamed::sift_rs_f2b_xs_explain;
 
 /// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
 #[repr(C)]

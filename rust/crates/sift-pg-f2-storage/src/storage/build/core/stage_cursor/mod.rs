@@ -2,13 +2,12 @@
 
 mod io;
 use sift_pg_base::host_result;
-#[path = "../stage_cursor_exports.rs"]
-pub mod stage_cursor_exports;
+pub mod exports;
 use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{
     stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
 };
-pub use stage_cursor_exports::*;
+pub use crate::storage::build::core::stage_cursor::exports::*;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
@@ -16,7 +15,7 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
+use crate::c::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress, sift_r3_mcxt_current,
@@ -160,7 +159,7 @@ pub(crate) unsafe fn buffile_seek_checked(
     offset: i64,
     _err_msg: &str,
 ) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::c_host::buffile_seek(file, fileno, offset, 0) }?;
+    unsafe { sift_pg_base::c::buffile_seek(file, fileno, offset, 0) }?;
     Ok(())
 }
 
@@ -186,7 +185,7 @@ unsafe fn cursor_read_spill(
                 n -= take;
             } else if cur.io_buf.is_null() || n >= cur.io_cap as usize {
                 cursor_seek(cur)?;
-                sift_pg_base::c_host::buffile_read_exact(cur.spill_file, out, n)?;
+                sift_pg_base::c::buffile_read_exact(cur.spill_file, out, n)?;
                 if !cur.owns_file {
                     host_result!(sift_r3_stage_buffile_tell(
                         cur.spill_file,

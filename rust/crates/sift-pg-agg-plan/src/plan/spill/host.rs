@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub use sift_pg_agg_exec::consts::SIFT_SPILL_MIN_PARTS;
-pub use sift_pg_agg_exec::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
+pub use sift_pg_agg_exec::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 
 pub use crate::plan::bridge::shells::{
     gj_bits_close as sift_agg2_gj_bits_close, gj_bits_get as sift_agg2_gj_bits_get,

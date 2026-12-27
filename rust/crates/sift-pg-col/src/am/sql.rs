@@ -765,7 +765,7 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
             35 => sql_dispatch(COL_SQL_MAINTENANCE_DUE, fcinfo, &mut *(out), err),
             36 => sql_dispatch(COL_SQL_MAINTENANCE_STATUS, fcinfo, &mut *(out), err),
             37 => sql_dispatch_stored(COL_SQL_WORKER_HISTORY, fcinfo, &mut *(out), isnull, err),
-            40..=46 => crate::names_host::names_sql_dispatch(id, fcinfo, out, isnull, err),
+            40..=46 => crate::names::names_sql_dispatch(id, fcinfo, out, isnull, err),
             _ => SiftStatus::ErrInvalidParam,
         }
     }

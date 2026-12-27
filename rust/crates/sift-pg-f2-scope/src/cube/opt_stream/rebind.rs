@@ -518,7 +518,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
                 err,
             ));
         }
-        let mut cur_len = crate::c_host::sift_host_stringinfo_len(blk) as u32;
+        let mut cur_len = crate::c::sift_host_stringinfo_len(blk) as u32;
         let mut out_buf = Vec::new();
         for cell in &mut cells {
             if cell.cube_len == orig_all_len

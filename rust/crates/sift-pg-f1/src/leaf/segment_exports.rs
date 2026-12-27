@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_cseg_open(
     let seg_gen = unsafe { (*entry).seg_gen };
     unsafe {
         seg_gen_rs_call(index, seg_gen, |eb| {
-            crate::seg::seg_core_exports::sift_rs_cseg_open(index, entry, mcxt, &mut out, eb)
+            crate::seg::core_exports::sift_rs_cseg_open(index, entry, mcxt, &mut out, eb)
         });
     }
     out
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
         seg_rs_call(seg, |eb| {
-            crate::seg::seg_core_exports::sift_rs_cseg_close(seg, eb)
+            crate::seg::core_exports::sift_rs_cseg_close(seg, eb)
         });
     }
 }
@@ -184,14 +184,7 @@ unsafe fn col_dir_read_mode(index: *mut HostRel, mode: c_int, scope: bool) -> *m
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            crate::seg::seg_core_exports::sift_rs_col_dir_read(
-                index,
-                mode,
-                scope,
-                ptr::null(),
-                out,
-                eb,
-            )
+            crate::seg::core_exports::sift_rs_col_dir_read(index, mode, scope, ptr::null(), out, eb)
         })
     }
 }
@@ -215,7 +208,7 @@ pub unsafe extern "C" fn sift_col_dir_read_families(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
-            crate::seg::seg_core_exports::sift_rs_col_dir_read_families(index, entity, scope)
+            crate::seg::core_exports::sift_rs_col_dir_read_families(index, entity, scope)
         });
     }
 }
@@ -226,7 +219,7 @@ pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> b
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
             crate::guard::run_ffi(eb, || {
-                crate::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, o)
+                crate::seg::core_exports::sift_rs_unit_dirty(seg, u, o)
             })
         })
     }
@@ -237,7 +230,7 @@ pub unsafe fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
     unsafe {
         seg_rs_call_out(seg, 0u64, |o, eb| {
             crate::guard::run_ffi(eb, || {
-                crate::seg::seg_core_exports::sift_rs_cseg_live_rows(seg, o)
+                crate::seg::core_exports::sift_rs_cseg_live_rows(seg, o)
             })
         })
     }

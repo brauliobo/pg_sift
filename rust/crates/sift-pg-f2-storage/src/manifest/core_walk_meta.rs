@@ -11,20 +11,21 @@ use sift_f2_manifest::block_walk_ops::{
     validate_store_open_meta, walk_allocator_blocks, walk_check_and_decode_tail,
     walk_journal_blocks, walk_linked_chain, walk_partdir_all, walk_partlist_chain_blks,
 };
-use sift_f2_manifest::inspect_ops::{
-    f2_build_phase_name, f2_codec_class, io_stream_mode_policy, vm_xlog_identify,
-};
+use sift_f2_manifest::inspect::f2_build_phase_name;
+use sift_f2_manifest::inspect::f2_codec_class;
+use sift_f2_manifest::inspect::io_stream_mode_policy;
+use sift_f2_manifest::inspect::vm_xlog_identify;
 use sift_f2_manifest::vm_page::{vm_page_filter_set, vm_page_redo_set_payload};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{Host, SiftError};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use super::fsm_tree::read_list_page_copy;
-use super::rt_walk::bw_emit_blk_inner;
 use super::{CSiftPartTailView, check_c_interrupts, page_mut, page_ref, req_mut};
+use crate::manifest::fsm::tree::read_list_page_copy;
+use crate::manifest::rt::walk::bw_emit_blk_inner;
 
 fn cstr_of_walk_why(why: &'static str) -> *const c_char {
     match why {

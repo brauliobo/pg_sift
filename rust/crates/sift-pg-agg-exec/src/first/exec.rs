@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::c_host::{sift_host_check_interrupts, sift_host_free};
+use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 
 const FIRST_PARTS: usize = 16;

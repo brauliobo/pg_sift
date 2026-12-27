@@ -29,7 +29,7 @@ use crate::two::core::pg::{
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedLinkHeader;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLinkHeader;
 
 use sift_pg_base::pg::pg_special_vars;
 

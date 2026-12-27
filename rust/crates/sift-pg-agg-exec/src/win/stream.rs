@@ -8,7 +8,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::SVEC_F64;
-use crate::c_host::{
+use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write, sift_host_check_interrupts, sift_host_free,
 };

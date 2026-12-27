@@ -8,13 +8,24 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
-use sift_cost::star_dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
-use sift_cost::star_lazy::{
-    LazyChainNode, LazySpecIr, classify_probed_chain, classify_unprobed_chain, cols_match_keys,
-    index_matches_tiebreak, lazy_col_to_key_and_range_ok, lazy_fact_ratio_ok, lazy_heap_size_ok,
-    lazy_key_type_ok, lazy_pick_fallback_decision, lazy_same_pay, lazy_shared_init_meta,
-    lazy_shared_merge_pay, lazy_spec_equal, lazy_try_eligible,
-};
+use sift_cost::star::dim_cost::STAR_MAX_KEYS;
+use sift_cost::star::dim_cost::STAR_MAX_PAY;
+use sift_cost::star::lazy::LazyChainNode;
+use sift_cost::star::lazy::LazySpecIr;
+use sift_cost::star::lazy::classify_probed_chain;
+use sift_cost::star::lazy::classify_unprobed_chain;
+use sift_cost::star::lazy::cols_match_keys;
+use sift_cost::star::lazy::index_matches_tiebreak;
+use sift_cost::star::lazy::lazy_col_to_key_and_range_ok;
+use sift_cost::star::lazy::lazy_fact_ratio_ok;
+use sift_cost::star::lazy::lazy_heap_size_ok;
+use sift_cost::star::lazy::lazy_key_type_ok;
+use sift_cost::star::lazy::lazy_pick_fallback_decision;
+use sift_cost::star::lazy::lazy_same_pay;
+use sift_cost::star::lazy::lazy_shared_init_meta;
+use sift_cost::star::lazy::lazy_shared_merge_pay;
+use sift_cost::star::lazy::lazy_spec_equal;
+use sift_cost::star::lazy::lazy_try_eligible;
 use sift_host::SiftError;
 
 use crate::guard::{opt_slice, opt_slice_mut};

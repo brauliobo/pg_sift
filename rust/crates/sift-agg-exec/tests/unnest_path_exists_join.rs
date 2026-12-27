@@ -11,25 +11,57 @@ use sift_agg_exec::join_exec_driver::{
     JoinExecDriver, JoinPlanHeader, decode_join_plan_ints, grow_side_buf_cap, join_type_label,
     next_active_row,
 };
-use sift_agg_exec::unnest_dead::{
-    RecFnLayout, TwoFilterDimMeta, bind_dead_lookup_attnums, classify_two_filter_dims,
-    compute_recfn_layout, find_dead_left_dim, find_unused_left_dim, jexpr_injective_col_ok,
-    numeric_f8_needs_tiebreak, numeric_f8_tiebreak, test_dim_direct_key_status,
-    test_dim_outer_header_ok, test_dim_outer_key_ok,
-};
-use sift_agg_exec::unnest_exists::{
-    ELEM_FN_EACH, ELEM_FN_ELEMS_TEXT, ELEM_FN_MEMBERS, ELEM_FN_RECORDSET, VREAD_CAST,
-    cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param,
-    find_test_info_idx, members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok,
-    resolve_array_length_leaf, reuse_fixed_stream_check, select_elems_leaf_type, test_need_code,
-    unnest_exists_cost,
-};
-use sift_agg_exec::unnest_path::{
-    ELEM_KIND_ABSENT, ELEM_KIND_JNULL, ELEM_KIND_VALUE, PNODE_AND, PNODE_ATOM, PNODE_NOT, PNODE_OR,
-    PathAtomSpec, PathExprNode, PathPredTerm, commute_cmp_op, compile_path_filter_cnf,
-    expand_atom_clause, int_fits_oid, negate_cmp_op, path_recheck_rows, validate_int_pattern,
-};
-use sift_agg_exec::unnest_plan::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_SMALL};
+use sift_agg_exec::unnest::dead::RecFnLayout;
+use sift_agg_exec::unnest::dead::TwoFilterDimMeta;
+use sift_agg_exec::unnest::dead::bind_dead_lookup_attnums;
+use sift_agg_exec::unnest::dead::classify_two_filter_dims;
+use sift_agg_exec::unnest::dead::compute_recfn_layout;
+use sift_agg_exec::unnest::dead::find_dead_left_dim;
+use sift_agg_exec::unnest::dead::find_unused_left_dim;
+use sift_agg_exec::unnest::dead::jexpr_injective_col_ok;
+use sift_agg_exec::unnest::dead::numeric_f8_needs_tiebreak;
+use sift_agg_exec::unnest::dead::numeric_f8_tiebreak;
+use sift_agg_exec::unnest::dead::test_dim_direct_key_status;
+use sift_agg_exec::unnest::dead::test_dim_outer_header_ok;
+use sift_agg_exec::unnest::dead::test_dim_outer_key_ok;
+use sift_agg_exec::unnest::exists::ELEM_FN_EACH;
+use sift_agg_exec::unnest::exists::ELEM_FN_ELEMS_TEXT;
+use sift_agg_exec::unnest::exists::ELEM_FN_MEMBERS;
+use sift_agg_exec::unnest::exists::ELEM_FN_RECORDSET;
+use sift_agg_exec::unnest::exists::VREAD_CAST;
+use sift_agg_exec::unnest::exists::cmp_op_from_strategies;
+use sift_agg_exec::unnest::exists::elem_null_cast_raises;
+use sift_agg_exec::unnest::exists::exists_subplan_flags_ok;
+use sift_agg_exec::unnest::exists::find_subplan_param;
+use sift_agg_exec::unnest::exists::find_test_info_idx;
+use sift_agg_exec::unnest::exists::members_cast_type_ok;
+use sift_agg_exec::unnest::exists::normalize_exists_fn;
+use sift_agg_exec::unnest::exists::outer_cmp_types_ok;
+use sift_agg_exec::unnest::exists::resolve_array_length_leaf;
+use sift_agg_exec::unnest::exists::reuse_fixed_stream_check;
+use sift_agg_exec::unnest::exists::select_elems_leaf_type;
+use sift_agg_exec::unnest::exists::test_need_code;
+use sift_agg_exec::unnest::exists::unnest_exists_cost;
+use sift_agg_exec::unnest::path::ELEM_KIND_ABSENT;
+use sift_agg_exec::unnest::path::ELEM_KIND_JNULL;
+use sift_agg_exec::unnest::path::ELEM_KIND_VALUE;
+use sift_agg_exec::unnest::path::PNODE_AND;
+use sift_agg_exec::unnest::path::PNODE_ATOM;
+use sift_agg_exec::unnest::path::PNODE_NOT;
+use sift_agg_exec::unnest::path::PNODE_OR;
+use sift_agg_exec::unnest::path::PathAtomSpec;
+use sift_agg_exec::unnest::path::PathExprNode;
+use sift_agg_exec::unnest::path::PathPredTerm;
+use sift_agg_exec::unnest::path::commute_cmp_op;
+use sift_agg_exec::unnest::path::compile_path_filter_cnf;
+use sift_agg_exec::unnest::path::expand_atom_clause;
+use sift_agg_exec::unnest::path::int_fits_oid;
+use sift_agg_exec::unnest::path::negate_cmp_op;
+use sift_agg_exec::unnest::path::path_recheck_rows;
+use sift_agg_exec::unnest::path::validate_int_pattern;
+use sift_agg_exec::unnest::plan::SAGG_J_INNER_EQUI;
+use sift_agg_exec::unnest::plan::SAGG_J_LEFT_EQUI;
+use sift_agg_exec::unnest::plan::SAGG_J_RANGE_SMALL;
 
 #[test]
 fn unnest_path_cnf_and_recheck() {

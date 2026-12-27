@@ -7,7 +7,7 @@ use crate::hooks::sift_scope_members;
 use crate::hooks::{sift_scope_changed, sift_scope_take};
 use crate::plan::host::invoke;
 
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 #[cfg(feature = "host-pg")]
 pub mod scope_join;
 
@@ -50,7 +50,7 @@ use crate::plan::group::node::sift_agg_group_update;
 use crate::plan::node::datum::vec_datum_res;
 use crate::plan::node::misc::sift_agg_exec_begin;
 use crate::plan::node::misc::sift_agg_exec_reset;
-use crate::plan::pb::exports::part3::sift_agg_json_exception_read;
+use crate::plan::pb::exports::join::sift_agg_json_exception_read;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::sift_agg_clause_bind;
 use crate::plan::s1::exports::sift_agg_clause_make_exec;
@@ -122,7 +122,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
         a.u64s[1] = u64::from(a.u32s[1]);
         match k {
             0 => {
-                let nf = pg_leaf::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
+                let nf = pg::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
                 let desc = u2p(invoke::call!(
                     CreateTemplateTupleDesc,
                     ptr_int,
@@ -186,7 +186,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 let fl = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_FLINFO);
                 invoke::call!(fmgr_info, void_u32_ptr, a.u64s[1], p2u(fl))?;
                 let ec = invoke::call!(CreateStandaloneExprContext, ptr)?;
-                let sa = pg_leaf::single_slot(u2p(desc), 1)?;
+                let sa = pg::single_slot(u2p(desc), 1)?;
                 fd_set(f, FD_SIFTAGGRECFN_ECONTEXT, ec);
                 fd_set(f, FD_SIFTAGGRECFN_SLOT, p2u(sa));
             }
@@ -268,7 +268,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                     )? != 0;
                 a.u64s[0] = u64::from(ok);
                 if ok {
-                    let sa = pg_leaf::slot_info(u2p(sl), 1)?;
+                    let sa = pg::slot_info(u2p(sl), 1)?;
                     a.arg0 = sa.values;
                     a.arg1 = sa.nulls;
                 }
@@ -289,16 +289,16 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 invoke::call!(FreeExprContext, void_ptr_bool, ec, 1)?;
                 invoke::call!(ExecDropSingleTupleTableSlot, void_ptr, sl)?;
             }
-            4 => pg_leaf::record_open(f, a.u64s[0], a.arg1, i64::from(a.i32s[1]), a.arg2)?,
-            9 => a.arg0 = pg_leaf::record_check(f, a.u64s[0], a.arg1)?,
+            4 => pg::record_open(f, a.u64s[0], a.arg1, i64::from(a.i32s[1]), a.arg2)?,
+            9 => a.arg0 = pg::record_check(f, a.u64s[0], a.arg1)?,
             10 => {
-                let v = pg_leaf::record_input(f, a.arg1, i64::from(a.i32s[1]))?;
+                let v = pg::record_input(f, a.arg1, i64::from(a.i32s[1]))?;
                 *a = requests::RecordFunction::default();
                 a.u64s[..2].copy_from_slice(&[v.ok, v.value]);
                 a.arg0 = v.error;
             }
             11 => {
-                let v = pg_leaf::record_value(f, a.u64s[0])?;
+                let v = pg::record_value(f, a.u64s[0])?;
                 a.u64s[..2].copy_from_slice(&[v.valid, v.value]);
             }
             _ => {}
@@ -432,15 +432,15 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
         10 => {
             invoke::call!(sift_star_probe, u32_ptr_ptr_ptr, p0, p1, p2)?;
         }
-        6 => a.arg0 = pg_leaf::pipe_filter(a.arg0, a.arg1, a.arg2)?,
+        6 => a.arg0 = pg::pipe_filter(a.arg0, a.arg1, a.arg2)?,
         11 => {
             // SAFETY: returns the static PostgreSQL error reader.
-            a.arg0 = unsafe { pg_leaf::sift_ap_raise_reader() };
+            a.arg0 = unsafe { pg::sift_ap_raise_reader() };
         }
-        12 => pg_leaf::raise_error(a.arg0)?,
-        13 => a.arg0 = pg_leaf::own(a.arg0, a.arg1, a.arg2)?,
+        12 => pg::raise_error(a.arg0)?,
+        13 => a.arg0 = pg::own(a.arg0, a.arg1, a.arg2)?,
         14 => {
-            pg_leaf::drop_owned(a.arg0)?;
+            pg::drop_owned(a.arg0)?;
         }
         _ => {}
     }
@@ -508,11 +508,11 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
         7 => a.arg0 = u2p(invoke::call!(ExecPrepareExpr, ptr_ptr_ptr, p0, p1)?),
         8 => a.u64s[0] = eval_qual(a.arg0, a.arg1)?,
         9 => {
-            pg_leaf::eval_switch(a.arg0, a.arg1)?;
+            pg::eval_switch(a.arg0, a.arg1)?;
         }
         10 => {
             let sl = a.arg0;
-            pg_leaf::clear_tuple(sl)?;
+            pg::clear_tuple(sl)?;
             let [vals, nulls] = fd_batch(
                 sl,
                 [FD_TUPLETABLESLOT_TTS_VALUES, FD_TUPLETABLESLOT_TTS_ISNULL],
@@ -530,7 +530,7 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
             let vs = invoke::call!(ExecStoreVirtualTuple, ptr_ptr, p0)?;
             fd_set(a.arg1, FD_EXPRCONTEXT_ECXT_INNERTUPLE, vs);
         }
-        5 => a.arg0 = pg_leaf::extra_slot(a.arg0, a.arg1)?,
+        5 => a.arg0 = pg::extra_slot(a.arg0, a.arg1)?,
         _ => {}
     }
     Ok(())
@@ -540,5 +540,5 @@ pub fn prepare_qual(expr: u64, estate: u64) -> Result<u64, SiftError> {
     invoke::call!(ExecPrepareQual, ptr_ptr_ptr, expr, estate)
 }
 pub fn eval_qual(expr: *mut c_void, context: *mut c_void) -> Result<u64, SiftError> {
-    pg_leaf::exec_qual(expr, context, core::ptr::null_mut())
+    pg::exec_qual(expr, context, core::ptr::null_mut())
 }

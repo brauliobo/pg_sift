@@ -10,7 +10,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::SVEC_DICT32;
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, vec_int_at, vec_is_valid};
 use crate::group::dist_dict::group_dist_dict_pairs_free;
 use crate::shared::exec_abi_vec::CSiftVec;

@@ -7,7 +7,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use crate::host::sift_card_mean;
 use crate::host::sift_par_pool_threads;

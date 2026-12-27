@@ -10,7 +10,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 use crate::abi::vec::{
     SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::kern::CVexprFail;
 

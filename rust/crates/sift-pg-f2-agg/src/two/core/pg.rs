@@ -32,7 +32,7 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::decl::SiftColDef;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 
 pub(crate) use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
@@ -69,7 +69,7 @@ pub(crate) use crate::source::totals::sift_f2e_pg_read_sec_in_cx;
 pub(crate) use crate::source::totals::sift_agg_preagg_rows_known;
 
 pub(crate) use sift_pg_agg_plan::plan::node::datum::sift_agg_vec_type_of;
-pub(crate) use sift_pg_f2_scope::preagg::lookup_read_api::sift_derived_list_granule_dependent;
+pub(crate) use sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_granule_dependent;
 
 #[inline]
 pub(crate) unsafe fn sift_agg_star_dim_try(
@@ -100,12 +100,7 @@ pub(crate) unsafe fn sift_preagg_dist_values(
     cap: u32,
 ) -> u32 {
     unsafe {
-        sift_pg_f2_scope::preagg::api::am_bridge::sift_preagg_dist_values(
-            r.cast(),
-            payload,
-            out,
-            cap,
-        )
+        sift_pg_f2_scope::preagg::api::am::sift_preagg_dist_values(r.cast(), payload, out, cap)
     }
 }
 

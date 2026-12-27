@@ -3,14 +3,21 @@
 
 use core::ffi::{c_int, c_void};
 
-pub use sift_planner::join_exec::{
-    AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftAsofStats, SIFT_ASOF_ACT_DONE,
-    SIFT_ASOF_ACT_ERR_DIM_ORDER, SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_BATCH,
-    SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
-};
-use sift_planner::join_exec::{asof_match_arrays, asof_probe_begin, asof_probe_step};
+pub use sift_planner::join::exec::AsofCursor;
+pub use sift_planner::join::exec::CSiftAsofHit;
+pub use sift_planner::join::exec::CSiftAsofSpec;
+pub use sift_planner::join::exec::CSiftAsofStats;
+pub use sift_planner::join::exec::SIFT_ASOF_ACT_DONE;
+pub use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_DIM_ORDER;
+pub use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_FACT_ORDER;
+pub use sift_planner::join::exec::SIFT_ASOF_ACT_NEED_BATCH;
+pub use sift_planner::join::exec::SIFT_ASOF_ACT_NEED_RETAIN;
+pub use sift_planner::join::exec::SIFT_ASOF_BACKWARD;
+use sift_planner::join::exec::asof_match_arrays;
+use sift_planner::join::exec::asof_probe_begin;
+use sift_planner::join::exec::asof_probe_step;
 
-use crate::plan::bridge::pg_common::opt_slice;
+use crate::plan::bridge::support::opt_slice;
 use crate::plan::common::{c_slice, c_slice_mut};
 
 /// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).

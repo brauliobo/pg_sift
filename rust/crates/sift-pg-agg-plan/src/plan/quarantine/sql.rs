@@ -14,7 +14,8 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_quarantine::orch::should_retry_rows_after_reap;
 
 use sift_quarantine::inspection::rel_file_matches;
-use sift_quarantine::shm_ops::{audit_active_slice, collect_rows_slices};
+use sift_quarantine::shm::audit_active_slice;
+use sift_quarantine::shm::collect_rows_slices;
 use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
 
 use crate::guard::{opt_slice, opt_slice_mut};

@@ -9,7 +9,7 @@ use std::collections::BinaryHeap;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::{err_from_buf, oom_err};

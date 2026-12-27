@@ -29,7 +29,7 @@ pub use sift_pg_base::abi::consts::{
     XACT_EVENT_PRE_COMMIT, XACT_EVENT_PREPARE,
 };
 #[cfg(feature = "host-pg")]
-use sift_pg_base::c_host::sift_host_alloc;
+use sift_pg_base::c::sift_host_alloc;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::guard::err_from_buf;
 #[cfg(feature = "host-pg")]
@@ -272,7 +272,7 @@ unsafe extern "C" {
 
 // ---- Shared C-ABI layout types ----
 
-/// C-ABI layout matching `SiftTouched` (`src/table/f2/lock/ffi.h`).
+/// C-ABI layout matching `SiftTouched` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -292,7 +292,7 @@ const _: () = assert!(offset_of!(CSiftTouched, xid) == 32);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(offset_of!(CSiftTouched, subxid) == 36);
 
-/// C-ABI layout matching `SiftRowLockPeek` (`src/table/f2/lock/ffi.h`).
+/// C-ABI layout matching `SiftRowLockPeek` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -317,7 +317,7 @@ pub struct CMultiXactMember {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(size_of::<CMultiXactMember>() == 8);
 
-/// C-ABI layout matching `SiftMxMembers` (`src/table/f2/lock/ffi.h`).
+/// C-ABI layout matching `SiftMxMembers` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -328,7 +328,7 @@ pub struct CSiftMxMembers {
     pub n: i32,
 }
 
-/// C-ABI layout matching `SiftXidAsk` (`src/table/f2/lock/ffi.h`).
+/// C-ABI layout matching `SiftXidAsk` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 pub const SIFT_ASK_MAX: usize = 32;
 #[cfg(feature = "host-pg")]
@@ -350,7 +350,7 @@ pub struct CSiftXidAsk {
     pub gone: bool,
 }
 
-/// C-ABI layout matching `SiftHoldOutside` (`src/table/f2/lock/ffi.h`).
+/// C-ABI layout matching `SiftHoldOutside` (`table/f2/lock/ffi.h`).
 #[repr(C)]
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]

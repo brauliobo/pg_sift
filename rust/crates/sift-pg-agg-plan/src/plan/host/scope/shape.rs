@@ -6,7 +6,7 @@ use crate::hooks::sift_col_eq_pred;
 use crate::plan::host::inlines::{extern_param, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -49,13 +49,13 @@ use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
 use crate::plan::fuse::exec_safety::sift_agg_subplan_is_quiet;
 use crate::plan::node::datum::sift_agg_key_generic;
 use crate::plan::node::datum::type_generic;
-use crate::plan::pb::exports::part2::sift_agg_cte_root;
-use crate::plan::pb::exports::part2::sift_agg_native_read_cost;
-use crate::plan::pb::exports::part2::sift_cte_resolve_values_rtes;
-use crate::plan::pb::exports::part2::sift_gset_having_safe;
-use crate::plan::pb::exports::part2::sift_gset_strip_bounded_arith;
-use crate::plan::pb::exports::part3::sift_agg_scope_spec_unpack;
-use crate::plan::pb::exports::part3::sift_agg_tests_split;
+use crate::plan::pb::exports::card::sift_agg_cte_root;
+use crate::plan::pb::exports::card::sift_agg_native_read_cost;
+use crate::plan::pb::exports::card::sift_cte_resolve_values_rtes;
+use crate::plan::pb::exports::card::sift_gset_having_safe;
+use crate::plan::pb::exports::card::sift_gset_strip_bounded_arith;
+use crate::plan::pb::exports::join::sift_agg_scope_spec_unpack;
+use crate::plan::pb::exports::join::sift_agg_tests_split;
 use crate::plan::pb::exports::sift_agg_arm_refused_rows;
 use crate::plan::pb::exports::sift_agg_const_array_len;
 use crate::plan::pb::exports::sift_agg_group_exprs_of;
@@ -73,13 +73,13 @@ use crate::plan::qual::scan_bounds::sift_agg_cells_month_key_ok;
 use crate::plan::qual::scan_bounds::sift_agg_cells_vqual_dict_var;
 use crate::plan::qual::scan_bounds::sift_agg_table_elems_seed;
 use crate::plan::qual::scan_bounds::sift_agg_two_const_double;
-use crate::plan::rewrites::plan_core::sift_agg_add_join_path;
+use crate::plan::rewrites::plan::sift_agg_add_join_path;
 use crate::plan::s1::exports::sift_agg_case_count_pred;
 use crate::plan::s1::exports::sift_agg_pgexpr_exec;
 use crate::plan::s1::exports::sift_vn_rewrite_aggs_opts;
 use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
-use crate::plan::spill::ht_pg::genkey_supported;
+use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::plan::sift_agg_star_column;
 use crate::plan::star::plan::sift_agg_star_joined_col;
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
@@ -107,7 +107,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     match sub {
         1 => {
-            let p = pg_leaf::alloc_zero(struct_size(SZ_AGGPLAN))?;
+            let p = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
             fd_set_batch(
                 p,
                 [
@@ -330,7 +330,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 15 => a.p[0] = u2p(invoke::source_open(a.u[2], u64::from(a.i[0] != 0))?),
                 17 => a.u[0] = invoke::call!(sift_agg_plan_bind, bool_ptr_ptr_ptr, p0, p1, p2)?,
                 18 => {
-                    a.u[0] = u64::from(crate::plan::rewrites::plan_core::compile_on_impl(
+                    a.u[0] = u64::from(crate::plan::rewrites::plan::compile_on_impl(
                         p0 as *mut _,
                         p1,
                         p2,
@@ -550,7 +550,7 @@ pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 | (u64::from(genkey_supported(a.u[1] as u32)?) << 3)
         }
         133 => p2u(extern_param(1, a.u[1], a.i[0] as u64, a.u[2])?),
-        138 => crate::plan::bridge::pg_ops::make_rtr(a.u[1] as u32)?,
+        138 => crate::plan::bridge::pg::make_rtr(a.u[1] as u32)?,
         139 => crate::plan::bridge::ast_helpers::case_when_impl(p1, p2)?,
         140 => invoke::call!(
             sift_agg_single_rel_query,
@@ -625,16 +625,16 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
                 if rid != 0 {
                     let h = invoke::call!(IndexGetRelation, u32_u32_bool, rid, 0)?;
-                    oids = pg_leaf::append_oid(oids, h)?;
+                    oids = pg::append_oid(oids, h)?;
                 }
                 let [ext, rt] = fd_batch(sp, [FD_SIFTAGGSPEC_EXT, FD_SIFTAGGSPEC_ROUTE]);
                 if ext != 0 {
-                    let _ = pg_leaf::free(u2p(ext))?;
+                    let _ = pg::free(u2p(ext))?;
                 }
                 if rt != 0 {
                     invoke::call!(sift_agg_scope_route_free, void_ptr, rt)?;
                 }
-                let _ = pg_leaf::free(sp)?;
+                let _ = pg::free(sp)?;
             } else if is_sc && !cp.is_null() {
                 let scs = u2p(list_ptr(cp.cast(), 0));
                 for i in 0..list_length(scs.cast()) as i64 {
@@ -646,7 +646,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let rid = fd_get(us, FD_SCOPESPEC_RELID);
                     if rid != 0 {
                         let h = invoke::call!(IndexGetRelation, u32_u32_bool, rid, 0)?;
-                        oids = pg_leaf::append_oid(oids, h)?;
+                        oids = pg::append_oid(oids, h)?;
                     }
                 }
             }
@@ -662,7 +662,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     wa = FD_AGGPLAN_WHY_AT
                 );
                 let relid_i = read::relopt_relid(rl);
-                let ra = pg_leaf::planner_rte(u2p(rt), relid_i)?;
+                let ra = pg::planner_rte(u2p(rt), relid_i)?;
                 let rid = fd_get(ra, FD_RANGETBLENTRY_RELID);
                 let mut ex = ptr::null_mut::<c_void>();
                 invoke::call!(
@@ -672,8 +672,8 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     wa,
                     p2u(&raw mut ex)
                 )?;
-                pg_leaf::ast_change_vars(ex, relid_i, 1, 0)?;
-                let dp = pg_leaf::deparse(ex, rid, 0, 0)?;
+                pg::ast_change_vars(ex, relid_i, 1, 0)?;
+                let dp = pg::deparse(ex, rid, 0, 0)?;
                 a.p[0] = dp;
             } else {
                 let [why, rl] = fd_batch(p, [FD_AGGPLAN_WHY, FD_AGGPLAN_REL]);

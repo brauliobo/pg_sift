@@ -539,7 +539,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_cover(
             &raw mut hi,
         ) {
             crate::host::zone_cover(
-                zone.cast::<crate::shared::sys_root_zoneoff::ZoneOff>(),
+                zone.cast::<crate::shared::sys::root_zoneoff::ZoneOff>(),
                 lo,
                 hi,
             );
@@ -626,8 +626,8 @@ pub unsafe fn sift_win_carry_open(
 ) -> *mut CSiftWinCarry {
     use crate::abi::pg_leaves::node_fields;
     use crate::host::{sift_agg_input_add_var, sift_agg_vec_type};
-    use crate::shared::plan_abi_unnest::CSiftAggInCol;
-    use crate::shared::plan_expr_lower::CSiftAggInput;
+    use crate::shared::plan::abi_unnest::CSiftAggInCol;
+    use crate::shared::plan::expr_lower::CSiftAggInput;
 
     if nvars == 0 {
         return ptr::null_mut();

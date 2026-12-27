@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::dict_driver::{
     RsDictIter, RsDictReader, RsDictWriter, RsTermMatcher, SiftDictReadOps, SiftDictWriteOps,
     sift_rs_di_drop, sift_rs_dr_drop, sift_rs_dw_add, sift_rs_dw_drop, sift_rs_dw_finish,
@@ -86,12 +86,14 @@ pub struct CSiftTermMatcher {
     pub rs: *mut RsTermMatcher,
 }
 
-use crate::host_ops::io_ops::pg_dict_max;
-pub(super) use crate::host_ops::stats::pg_dict_stat;
-pub(super) use crate::host_ops::{
-    rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try,
-    sift_bm25_host_dict_skip_try, sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
-};
+use crate::dispatch::io::pg_dict_max;
+pub(super) use crate::dispatch::rs_drop_handle_now;
+pub(super) use crate::dispatch::rs_register_drop_handle;
+pub(super) use crate::dispatch::sift_bm25_host_dict_sample_try;
+pub(super) use crate::dispatch::sift_bm25_host_dict_skip_try;
+pub(super) use crate::dispatch::sift_bm25_host_dict_visit_try;
+pub(super) use crate::dispatch::sift_bm25_host_matcher_raw_pfx;
+pub(super) use crate::dispatch::stats::pg_dict_stat;
 
 unsafe extern "C" fn dw_drop_void(p: *mut c_void) {
     // SAFETY: `p` was created by `sift_rs_dw_new`.
@@ -364,7 +366,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
         (*hdr).dictroot_off = seg_sw_tell((*w).sw);
         (*hdr).dictroot_n = root_n;
         if root_n > 0 {
-            crate::try_status!(crate::host_ops::io_ops::seg_sw_write(
+            crate::try_status!(crate::dispatch::io::seg_sw_write(
                 (*w).sw,
                 root_ptr.cast::<u8>().cast(),
                 (root_n as usize) * core::mem::size_of::<u64>(),
@@ -383,7 +385,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                     version: SIFT_FST_VERSION,
                     fst_bytes: sift_pg_core::sys::runtime::spool::sift_spool_len((*w).fst_spool),
                 };
-                crate::try_status!(crate::host_ops::io_ops::seg_sw_write(
+                crate::try_status!(crate::dispatch::io::seg_sw_write(
                     (*w).sw,
                     ((&raw const fhdr).cast::<u8>()).cast(),
                     core::mem::size_of::<CSiftFstHeader>(),
@@ -408,7 +410,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                     version: SIFT_FST_VERSION,
                     fst_bytes: payload_len,
                 };
-                let st5 = crate::host_ops::io_ops::seg_sw_write(
+                let st5 = crate::dispatch::io::seg_sw_write(
                     (*w).sw,
                     ((&raw const fhdr).cast::<u8>()).cast(),
                     core::mem::size_of::<CSiftFstHeader>(),
@@ -425,7 +427,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                     return st6;
                 }
             } else {
-                crate::try_status!(crate::host_ops::io_ops::seg_sw_write(
+                crate::try_status!(crate::dispatch::io::seg_sw_write(
                     (*w).sw,
                     ((&raw const empty).cast::<u8>()).cast(),
                     core::mem::size_of::<CSiftFstHeader>(),

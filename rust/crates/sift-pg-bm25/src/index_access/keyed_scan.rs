@@ -12,10 +12,11 @@ use sift_pg_base::host_result;
 
 use crate::index_access::check_interrupts;
 use crate::index_access::custom_scan::{CScanState, next_row};
-use crate::index_access::host_build::{
-    bm25a_cscan_fill_slot_try, bm25a_cscan_keyed_row_bytes, bm25a_cscan_rank_next_k,
-};
-use crate::index_access::host_system::{bm25a_budget_check_try, bm25a_work_mem_kb};
+use crate::index_access::host::build::bm25a_cscan_fill_slot_try;
+use crate::index_access::host::build::bm25a_cscan_keyed_row_bytes;
+use crate::index_access::host::build::bm25a_cscan_rank_next_k;
+use crate::index_access::host::system::bm25a_budget_check_try;
+use crate::index_access::host::system::bm25a_work_mem_kb;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(i32)]

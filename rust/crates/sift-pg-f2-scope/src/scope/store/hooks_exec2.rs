@@ -12,9 +12,9 @@ use sift_f2_scope_store::hooks_exec2::{
     verify_absorbed_subset,
 };
 
-use super::chunk_tree_types::CScopeChunkExtent;
 use super::state::alloc_copy_host;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::chunk::tree_types::CScopeChunkExtent;
 
 pub use crate::f2::scope::store::absorb::CSiftScopeAbsorbedCell;
 

@@ -25,12 +25,19 @@ use crate::plan::unnest::rules::{
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
 use crate::plan::abi::join::CSiftAggElemRte;
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::{
-    leaf_q, list_len, list_nth, list_nth_oid, node_kind, planner_pg, sift_agg_class,
-    sift_agg_key_bin, sift_f4_datum_wide, sift_strip_relabel_const, strip_relabel_node,
-};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftAggXElem;
+use crate::plan::bridge::support::leaf_q;
+use crate::plan::bridge::support::list_len;
+use crate::plan::bridge::support::list_nth;
+use crate::plan::bridge::support::list_nth_oid;
+use crate::plan::bridge::support::node_kind;
+use crate::plan::bridge::support::sift_agg_class;
+use crate::plan::bridge::support::sift_agg_key_bin;
+use crate::plan::bridge::support::sift_f4_datum_wide;
+use crate::plan::bridge::support::sift_strip_relabel_const;
+use crate::plan::bridge::support::strip_relabel_node;
 
 use crate::plan::qual::scan_keys::*;
 fn tb_peel_shift(
@@ -47,7 +54,7 @@ fn tb_peel_shift(
     let fn_oid = if (oi[1] as u32) != 0 {
         oi[1] as u32
     } else {
-        let mut a = planner_pg::GetOpcode::default();
+        let mut a = planner::GetOpcode::default();
 
         a.value0 = oi[0];
         a.execute()?;
@@ -95,7 +102,7 @@ fn tb_peel_shift(
         if dt != INTERVALOID {
             return Ok(None);
         }
-        let mut a = planner_pg::DatumGetIntervalP::default();
+        let mut a = planner::DatumGetIntervalP::default();
 
         a.value0 = dval as u64;
         a.execute()?;
@@ -126,8 +133,7 @@ fn tb_peel_to_var(
         }
         let k = node_kind(expr);
         if k == 1 {
-            let (varno, varattno, levelsup, vartype) =
-                crate::plan::bridge::pg_common::var_info(expr);
+            let (varno, varattno, levelsup, vartype) = crate::plan::bridge::support::var_info(expr);
             if varno != relid
                 || levelsup != 0
                 || varattno <= 0
@@ -204,7 +210,7 @@ fn time_bound_of_impl(
     let (lhs, rhs_type, rhs_val) = if let Some((rt, rv)) = tb_eval_const(r, params) {
         (l, rt, rv)
     } else if let Some((rt, rv)) = tb_eval_const(l, params) {
-        let mut a = planner_pg::GetCommutator::default();
+        let mut a = planner::GetCommutator::default();
 
         a.value0 = u64::from(opno);
         a.execute()?;
@@ -219,12 +225,12 @@ fn time_bound_of_impl(
     if lhs.is_null() || node_kind(lhs) == 1 {
         return Ok(None);
     }
-    let lhs_type = crate::plan::bridge::pg_common::leaf_expr_type(lhs)?;
-    let opf = crate::plan::bridge::pg_common::leaf_btree_opf(lhs_type)?;
+    let lhs_type = crate::plan::bridge::support::leaf_expr_type(lhs)?;
+    let opf = crate::plan::bridge::support::leaf_btree_opf(lhs_type)?;
     if opf == 0 {
         return Ok(None);
     }
-    let mut st_a = planner_pg::GetOpOpfamilyStrategy::default();
+    let mut st_a = planner::GetOpOpfamilyStrategy::default();
 
     st_a.value0 = u64::from(opno);
     st_a.value1 = u64::from(opf);
@@ -260,7 +266,7 @@ fn time_bound_of_impl(
             return Ok(None);
         }
     } else if xtime_pair(lhs_type, rhs_type) {
-        let mut xa = planner_pg::XtimeBound::default();
+        let mut xa = planner::XtimeBound::default();
 
         xa.number1 = i64::from(strat);
         xa.value0 = u64::from(lhs_type);
@@ -309,7 +315,7 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
     out: *mut CSiftTimeBound,
 ) -> bool {
     let mut found = false;
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         if let Some(tb) = time_bound_of_impl(clause, relid, params)? {
             // SAFETY: `out` is writable.
             unsafe { *out = tb };
@@ -326,7 +332,7 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ok = false;
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             let n = sift_strip_relabel_const(n);
             if n.is_null() || node_kind(n) != 2 {
                 return Ok(());
@@ -348,7 +354,7 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
                 FLOAT4OID => sift_f4_datum_wide(val),
                 FLOAT8OID => f64::from_bits(c[3]),
                 NUMERICOID => {
-                    let mut a = planner_pg::DatumGetFloat8::default();
+                    let mut a = planner::DatumGetFloat8::default();
 
                     a.value0 = c[2];
                     a.execute()?;
@@ -372,11 +378,11 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) -> *const c_void {
     let mut ref_var: *const c_void = ptr::null();
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         if clause.is_null() {
             return Ok(());
         }
-        let mut a = planner_pg::ContainVolatileFunctions::default();
+        let mut a = planner::ContainVolatileFunctions::default();
 
         a.arg0 = clause.cast_mut();
         a.execute()?;
@@ -412,7 +418,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
                 first = (vno, vatt, vty);
             }
         }
-        let mut fa = planner_pg::ListFree::default();
+        let mut fa = planner::ListFree::default();
 
         fa.arg0 = vars.cast();
         fa.execute()?;
@@ -460,7 +466,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ok = false;
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             let r = &*rte;
             if node_kind(r.base) != 1 {
                 return Ok(());
@@ -501,7 +507,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     xe.col_type[c as usize] = t;
                     let snode = list_nth(r.names.cast(), c);
                     let sptr = leaf_q(1, snode, ptr::null(), 3) as usize as *mut c_void;
-                    let mut a = planner_pg::Lappend::default();
+                    let mut a = planner::Lappend::default();
 
                     a.arg0 = *names;
                     a.arg1 = sptr;
@@ -520,7 +526,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 } else {
                     c"value"
                 };
-                let mut a = planner_pg::ListMake1::default();
+                let mut a = planner::ListMake1::default();
 
                 a.arg0 = lbl.as_ptr().cast_mut().cast();
                 a.execute()?;

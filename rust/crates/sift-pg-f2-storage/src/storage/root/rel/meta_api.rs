@@ -25,7 +25,7 @@ use sift_f2_wire::page::SIFT_FSM_BLKNO;
 
 use crate::abi::SIFT_PAGE_DATA_OFFSET;
 
-use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
+use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::common::pg_alloc_cur;

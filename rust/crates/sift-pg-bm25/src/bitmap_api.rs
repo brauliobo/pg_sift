@@ -10,7 +10,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::{pg_raise_err, sift_codec_corrupt};
 use sift_pg_base::abi::engine::CSiftCpu;
-use sift_pg_core::bm25_simd::{SiftGrp, SiftKernels, sift_kern_scalar};
+use sift_pg_core::bm25::simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftKernels;
+use sift_pg_core::bm25::simd::sift_kern_scalar;
 
 use super::blob::sift_rs_blob_n;
 use super::chunk::{sift_rs_chunk_grp, sift_rs_keylist_decode};
@@ -34,24 +36,25 @@ use sift_pg_core::sys::runtime::cpu_api::SIFT_SIMD_MAX_C;
 static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 
-use crate::host_ops::io_ops::{
-    cur_group_peek_try, cur_group_read_try, cur_locate_try, cur_seek_ext_try,
-};
+use crate::dispatch::io::cur_group_peek_try;
+use crate::dispatch::io::cur_group_read_try;
+use crate::dispatch::io::cur_locate_try;
+use crate::dispatch::io::cur_seek_ext_try;
 
 #[inline]
 fn kern_for_isa(isa: c_int) -> *const SiftKernels {
     #[cfg(target_arch = "aarch64")]
     {
         match isa {
-            1 => &raw const sift_pg_core::bm25_simd::sift_kern_neon,
+            1 => &raw const sift_pg_core::bm25::simd::sift_kern_neon,
             _ => &raw const sift_kern_scalar,
         }
     }
     #[cfg(not(target_arch = "aarch64"))]
     {
         match isa {
-            1 => &raw const sift_pg_core::bm25_simd::sift_kern_avx2,
-            2 => &raw const sift_pg_core::bm25_simd::sift_kern_avx512,
+            1 => &raw const sift_pg_core::bm25::simd::sift_kern_avx2,
+            2 => &raw const sift_pg_core::bm25::simd::sift_kern_avx512,
             _ => &raw const sift_kern_scalar,
         }
     }

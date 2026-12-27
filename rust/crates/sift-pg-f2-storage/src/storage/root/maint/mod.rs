@@ -1,12 +1,12 @@
 //! Format 2 root maintenance, size inspection, and small-part packing
 //! (replaces `src/host_pg/f2_root_pg_{pack,inspect,maint}.c`).
 
+mod host;
 pub mod inspect;
 pub mod maint;
-mod maint_host;
-pub(crate) mod maint_sql;
 pub mod pack;
 mod prims;
+pub(crate) mod sql;
 pub(crate) mod sql_ffi;
 
 use core::ffi::{CStr, c_int};
@@ -15,7 +15,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try;

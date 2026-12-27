@@ -1,7 +1,7 @@
 //! Thin C-ABI FFI wrapper for zone-pruned Top-N tournament (`src/agg/two/ffi.h`),
 //! backed by `#![forbid(unsafe_code)]` `sift_planner::tourn_sched::TournamentCore`.
 
-pub use sift_pg_agg_exec::shared::plan_order_tournament::SiftRsTournament;
+pub use sift_pg_agg_exec::shared::plan::order_tournament::SiftRsTournament;
 
 pub use sift_planner::tourn_sched::{
     MAX_ALLOC_SIZE, SIFT_TOPN_FRONTIER, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION,

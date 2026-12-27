@@ -1,5 +1,5 @@
 //! Direct Rust-to-Rust and `c_try`-guarded PG-exported implementations of
-//! `two_host` plan & light exec sub-ops, reducing `src/host_pg/agg_exec_pg_two_level.c`.
+//! `two_host` plan & light exec sub-ops, reducing `host_pg/agg_exec_pg_two_level.c`.
 
 use crate::host::sift_agg_plan_base_relids;
 use crate::host::sift_agg_two_dim_cost;
@@ -415,7 +415,7 @@ pub(super) unsafe fn inspect_path(
                     && {
                         let rt = &*is_r
                             .route
-                            .cast::<crate::shared::plan_scope_route_cache::CSiftAggScopeRoute>(
+                            .cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>(
                         );
                         if !rt.keys.is_null() && rt.summary_oid != 0 {
                             let f: unsafe extern "C" fn(*const CSiftAggSpec) -> bool =

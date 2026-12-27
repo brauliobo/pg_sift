@@ -27,10 +27,10 @@ use crate::host::{
 };
 use crate::host::{sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc, sift_rs_vcal_extract};
 use crate::host::{zone_cover, zone_local_offset, zone_offset_at};
-use crate::shared::plan_group_distinct_tiered::SiftRsTieredSet;
-use crate::shared::plan_group_distinct_u64::SiftRsDistinctU64;
-use crate::shared::plan_group_du64_grouped::SiftRsDu64G;
-use crate::shared::sys_root_zoneoff::ZoneOff;
+use crate::shared::plan::dist_tiered::SiftRsTieredSet;
+use crate::shared::plan::group_distinct_u64::SiftRsDistinctU64;
+use crate::shared::plan::group_du64_grouped::SiftRsDu64G;
+use crate::shared::sys::root_zoneoff::ZoneOff;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use crate::abi::core_args::SiftCoreBArgs;
@@ -621,7 +621,7 @@ pub unsafe fn sift_tiered_add_slow(
     budget: u64,
     ts_ptr: *mut *mut CSiftTieredSet,
     gflat_ptr: *mut *mut CSiftDu64G,
-    acc: *mut crate::shared::plan_expr_acc_wide::SiftAggAcc,
+    acc: *mut crate::shared::plan::expr_acc_wide::SiftAggAcc,
     gid: u32,
     val: u64,
 ) -> bool {
@@ -686,7 +686,7 @@ pub unsafe fn sift_tiered_add_slow(
 /// `ts` (nullable), `acc`, and `func` must be valid.
 pub unsafe fn sift_tiered_drain_acc(
     ts: *mut CSiftTieredSet,
-    acc: *mut crate::shared::plan_expr_acc_wide::SiftAggAcc,
+    acc: *mut crate::shared::plan::expr_acc_wide::SiftAggAcc,
     func: *const c_void,
     arg: *mut c_void,
 ) {

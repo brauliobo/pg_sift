@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
@@ -18,7 +18,6 @@ use sift_plan_ir::PgCostParams;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-use super::core_bridge::snapshot_cost_params;
 use super::{
     PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH, PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_PATH as TAG_INDEX_PATH,
@@ -27,6 +26,7 @@ use super::{
     TAG_UNIQUE_PATH, bms_membership, list_len, list_nth, node_tag, pg_expr_walk,
 };
 use crate::plan::consts::{TAG_FUNCEXPR, TAG_OPEXPR};
+use crate::plan::pb::core::snapshot_cost_params;
 
 use crate::plan::consts::{BMS_SINGLETON, BT_EQUAL_STRAT, SIFT_OPEN_OPS};
 use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SAGG_SRC_ATTR, SAGG_SRC_DIM, SVD_PG_EXPR};
@@ -89,13 +89,13 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
     let (table, column) = if is_table {
         (u64::from(relid), i64::from(attno))
     } else {
-        let index = pg_leaf::lookup_index(u64::from(relid), i64::from(attno))?;
+        let index = pg::lookup_index(u64::from(relid), i64::from(attno))?;
         (index.relation, index.key)
     };
     if table == 0 || column <= 0 {
         return Ok(0.0);
     }
-    let stats = pg_leaf::lookup_column_stats(table, column, 0)?;
+    let stats = pg::lookup_column_stats(table, column, 0)?;
     Ok(if stats.found != 0 {
         key_pg_ndv(stats.distinct_count, rows)
     } else {
@@ -112,7 +112,7 @@ fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut c_voi
     if attno <= 0 {
         return Ok(bms.cast());
     }
-    let a = pg_leaf::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
+    let a = pg::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
     Ok(a)
 }
 
@@ -120,7 +120,7 @@ fn bms_add_member_raw(
     bms: *mut sift_abi::PgBitmapset,
     member: i32,
 ) -> Result<*mut c_void, SiftError> {
-    let a = pg_leaf::bms_add_member(bms.cast(), member as i64)?;
+    let a = pg::bms_add_member(bms.cast(), member as i64)?;
     Ok(a)
 }
 
@@ -132,11 +132,11 @@ fn pull_attnos_into(
     if node.is_null() {
         return Ok(cols.cast());
     }
-    let a = pg_leaf::ast_varattnos(node, varno)?;
+    let a = pg::ast_varattnos(node, varno)?;
     if a.is_null() {
         return Ok(cols.cast());
     }
-    let u = pg_leaf::bms_union(cols.cast(), a)?;
+    let u = pg::bms_union(cols.cast(), a)?;
     Ok(u)
 }
 
@@ -162,7 +162,7 @@ pub(super) fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> 
     cols = pull_attnos_into(sp.indexqual, INDEX_VAR, cols)?.cast();
     cols = pull_attnos_into(sp.filter, INDEX_VAR, cols)?.cast();
     let n = crate::plan::host::client::bitmap(cols).count() as i32;
-    let _ = pg_leaf::bms_free(cols.cast());
+    let _ = pg::bms_free(cols.cast());
     Ok(n)
 }
 
@@ -208,7 +208,7 @@ pub fn spec_cols_keys_derive_rs(
         for m in to_del {
             del_bms = bms_add_member_raw(del_bms, m)?.cast();
         }
-        let dm = pg_leaf::bms_del_members(filter.cast(), del_bms.cast())?;
+        let dm = pg::bms_del_members(filter.cast(), del_bms.cast())?;
         filter = dm.cast();
     }
     a = -1;
@@ -268,7 +268,7 @@ pub fn spec_cols_keys_derive_rs(
     if !sp.ext.is_null() {
         let ext = unsafe { &*sp.ext };
         for i in 0..list_len(ext.jexpr) {
-            let va = backend::core_ops::expression_vars(list_nth(ext.jexpr, i))?;
+            let va = backend::run::expression_vars(list_nth(ext.jexpr, i))?;
             for j in 0..list_len(va) {
                 let vi = query::var_info(list_nth(va, j));
                 let idx = vi.attno as i32;
@@ -313,7 +313,7 @@ pub(super) fn quals_sel_rs(
     if unest > 0 {
         backend::sift_range::index_paths::note_qual_estimate(unest)?;
     }
-    let sa = pg_leaf::clauselist_selectivity(
+    let sa = pg::clauselist_selectivity(
         root.cast(),
         quals.cast(),
         var_relid as i64,
@@ -338,7 +338,7 @@ pub(super) fn aggs_row_cost_rs(
     let mut ops = 0.0f64;
     for i in 0..list_len(sp.genref) {
         let ai = query::tail::aggref_info(list_nth(sp.genref, i));
-        let agg = pg_leaf::lookup_aggregate(ai.function, root.cast())?;
+        let agg = pg::lookup_aggregate(ai.function, root.cast())?;
         per_tuple += agg.cost;
         if agg.internal != 0 {
             ops += SIFT_GEN_STATE_OPS;
@@ -354,7 +354,7 @@ pub(super) fn aggs_row_cost_rs(
         let ext = unsafe { &*sp.ext };
         for i in 0..list_len(ext.jexpr) {
             let je = list_nth(ext.jexpr, i);
-            let va = backend::core_ops::expression_vars(je)?;
+            let va = backend::run::expression_vars(je)?;
             let mut has_dim = false;
             let nv = list_len(va);
             for j in 0..nv {
@@ -369,7 +369,7 @@ pub(super) fn aggs_row_cost_rs(
             if has_dim {
                 continue;
             }
-            let qc = pg_leaf::qual_cost(je, root.cast(), 0)?;
+            let qc = pg::qual_cost(je, root.cast(), 0)?;
             per_tuple += qc.per_tuple + (nv as f64) * cpu_op;
         }
     }
@@ -396,7 +396,7 @@ pub(super) fn distinct_sort_cost_rs(
             continue;
         }
         seen.push(transno);
-        let sa = pg_leaf::clause_selectivity(root.cast(), gi.filter, 0, 0, core::ptr::null_mut())?;
+        let sa = pg::clause_selectivity(root.cast(), gi.filter, 0, 0, core::ptr::null_mut())?;
         cost += distinct_sort_cost(group_rows, sa, &p);
     }
     Ok(cost)
@@ -446,7 +446,7 @@ fn cheap_native_path(
             let icol = query::node_fields::index_column(ic);
             let opf = query::node_fields::opfamily(ix, icol as i64);
             if oi.op_or_result_type != 0
-                && pg_leaf::operator_strategy(oi.op_or_result_type, opf)? == BT_EQUAL_STRAT
+                && pg::operator_strategy(oi.op_or_result_type, opf)? == BT_EQUAL_STRAT
             {
                 return Ok(true);
             }

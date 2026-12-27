@@ -1,7 +1,7 @@
 //! Thin C-ABI FFI bridge for `src/col/f2/preagg/decl.c`, backed by
 //! `#![forbid(unsafe_code)]` `sift-f2-preagg::{decl, path}`.
 
-use crate::f2::preagg::pdl_pg::preagg_core::{
+use crate::f2::preagg::pdl::preagg::{
     sift_f2c_limit_preagg_dims, sift_f2c_limit_preagg_meas, sift_f2c_limit_preagg_rleaves,
 };
 use core::ffi::{CStr, c_char, c_int};

@@ -18,8 +18,9 @@ use crate::core::SIFT_SB_PAGES;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::order::sift_colk_row_cmp;
 use crate::seg::SiftColSegmentC;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use crate::seg::maint::decode_unit_impl;
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 
 const PROBE_CACHE: usize = 32;
 

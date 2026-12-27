@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                 }
                 let _cg = CloseIdx(idx);
                 let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
-                    crate::f2::storage::root::maint::maint_sql::f2e_srf(fcinfo, 0, output, e)
+                    crate::f2::storage::root::maint::sql::f2e_srf(fcinfo, 0, output, e)
                 })?;
                 col_clustering_inner(idx.cast(), result, width)?;
                 *out = 0;

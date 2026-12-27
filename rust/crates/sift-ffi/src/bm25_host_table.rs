@@ -1,6 +1,7 @@
 //! The engine services `sift-pg-bm25` calls, bound to their implementations in this crate.
 
-use sift_pg_bm25::bm25_host::{Bm25Host, register_host};
+use sift_pg_bm25::bm25::Bm25Host;
+use sift_pg_bm25::bm25::register_host;
 
 static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
@@ -10,7 +11,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_agg_adaptive_branch: sift_pg_agg_plan::plan::cte::exports::sift_agg_adaptive_branch,
     #[cfg(feature = "host-pg")]
-    sift_agg_semi_paths: sift_pg_agg_plan::plan::pb::exports::part2::sift_agg_semi_paths,
+    sift_agg_semi_paths: sift_pg_agg_plan::plan::pb::exports::card::sift_agg_semi_paths,
     #[cfg(feature = "host-pg")]
     sift_agg_refuse: sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse,
     #[cfg(feature = "host-pg")]
@@ -18,7 +19,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_agg_subquery_ordered: sift_pg_agg_plan::plan::tail::topk_hooks::sift_agg_subquery_ordered,
     #[cfg(feature = "host-pg")]
-    sift_agg_upper_paths: sift_pg_agg_plan::plan::rewrites::plan_core::sift_agg_upper_paths,
+    sift_agg_upper_paths: sift_pg_agg_plan::plan::rewrites::plan::sift_agg_upper_paths,
     #[cfg(feature = "host-pg")]
     sift_strip_relabel: sift_pg_agg_exec::abi::inline::sift_strip_relabel,
     #[cfg(feature = "host-pg")]
@@ -76,20 +77,19 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_store_meta_has_flag: crate::f1::store::store_abi2::sift_store_meta_has_flag,
     #[cfg(feature = "host-pg")]
-    sift_dir_read: crate::f1::store::store_abi::sift_dir_read,
+    sift_dir_read: crate::f1::store::abi::sift_dir_read,
     #[cfg(feature = "host-pg")]
-    sift_dir_version: crate::f1::store::store_abi::sift_dir_version,
+    sift_dir_version: crate::f1::store::abi::sift_dir_version,
     #[cfg(feature = "host-pg")]
-    sift_dir_corpus_stats: crate::f1::store::store_entry::sift_dir_corpus_stats,
+    sift_dir_corpus_stats: crate::f1::store::entry::sift_dir_corpus_stats,
     #[cfg(feature = "host-pg")]
-    sift_dir_read_memo: crate::f1::store::store_entry::sift_dir_read_memo,
+    sift_dir_read_memo: crate::f1::store::entry::sift_dir_read_memo,
     #[cfg(feature = "host-pg")]
-    sift_recycle: crate::f1::store::store_entry::sift_recycle,
+    sift_recycle: crate::f1::store::entry::sift_recycle,
     #[cfg(feature = "host-pg")]
-    sift_store_meta_upgrade_bm25_f21:
-        crate::f1::store::store_entry::sift_store_meta_upgrade_bm25_f21,
+    sift_store_meta_upgrade_bm25_f21: crate::f1::store::entry::sift_store_meta_upgrade_bm25_f21,
     #[cfg(feature = "host-pg")]
-    sift_store_new_gen: crate::f1::store::store_entry::sift_store_new_gen,
+    sift_store_new_gen: crate::f1::store::entry::sift_store_new_gen,
     #[cfg(feature = "host-pg")]
     sift_lane_extents: crate::f1::tomb::entry::sift_lane_extents,
     #[cfg(feature = "host-pg")]
@@ -123,11 +123,11 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_index_known_out: sift_pg_agg_plan::plan::quarantine::orch::sift_index_known_out,
     #[cfg(feature = "host-pg")]
-    sift_damage_caught: sift_pg_agg_plan::plan::quarantine::pg_ops::sift_damage_caught,
+    sift_damage_caught: sift_pg_agg_plan::plan::quarantine::pg::sift_damage_caught,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_net: sift_pg_agg_plan::plan::quarantine::pg_ops::sift_quarantine_net,
+    sift_quarantine_net: sift_pg_agg_plan::plan::quarantine::pg::sift_quarantine_net,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_require: sift_pg_agg_plan::plan::quarantine::pg_ops::sift_quarantine_require,
+    sift_quarantine_require: sift_pg_agg_plan::plan::quarantine::pg::sift_quarantine_require,
     #[cfg(feature = "host-pg")]
     sift_agg_window_finish_tlist: sift_pg_agg_plan::plan::node::misc::sift_agg_window_finish_tlist,
     #[cfg(feature = "host-pg")]
@@ -205,7 +205,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_wt_pace_worker: sift_pg_runtime::crt::host::io_stream::sift_wt_pace_worker,
     #[cfg(feature = "host-pg")]
-    sift_explain_index: sift_pg_runtime::crt::host::misc_host::sift_explain_index,
+    sift_explain_index: sift_pg_runtime::crt::host::misc::sift_explain_index,
     #[cfg(feature = "host-pg")]
     sift_col_is_index: sift_pg_runtime::crt::host::pg_syms::sift_col_is_index,
     #[cfg(feature = "host-pg")]
@@ -220,17 +220,17 @@ static TABLE: Bm25Host = Bm25Host {
     sift_subxact_rethrow: sift_pg_runtime::crt::host::memory_transactions::sift_subxact_rethrow,
     #[cfg(feature = "host-pg")]
     sift_analyzer_config_lookup_index:
-        sift_pg_runtime::crt::host::sql_misc::sift_analyzer_config_lookup_index,
+        sift_pg_runtime::crt::host::sql_inspect::sift_analyzer_config_lookup_index,
     #[cfg(feature = "host-pg")]
-    sift_facet_recheck_verify: sift_pg_runtime::crt::host::sql_misc::sift_facet_recheck_verify,
+    sift_facet_recheck_verify: sift_pg_runtime::crt::host::sql_inspect::sift_facet_recheck_verify,
     #[cfg(feature = "host-pg")]
-    sift_inspect_expect: sift_pg_runtime::crt::host::sql_misc::sift_inspect_expect,
+    sift_inspect_expect: sift_pg_runtime::crt::host::sql_inspect::sift_inspect_expect,
     #[cfg(feature = "host-pg")]
-    require_inspect_access: sift_pg_runtime::crt::host::sql_misc::require_inspect_access,
+    require_inspect_access: sift_pg_runtime::crt::host::sql_inspect::require_inspect_access,
     #[cfg(feature = "host-pg")]
-    sift_check_inspect: sift_pg_runtime::crt::host::sql_misc::sift_check_inspect,
+    sift_check_inspect: sift_pg_runtime::crt::host::sql_inspect::sift_check_inspect,
     #[cfg(feature = "host-pg")]
-    sift_inspect_require_ready: sift_pg_runtime::crt::host::sql_misc::sift_inspect_require_ready,
+    sift_inspect_require_ready: sift_pg_runtime::crt::host::sql_inspect::sift_inspect_require_ready,
     #[cfg(feature = "host-pg")]
     sift_check_maintain: sift_pg_runtime::crt::host::worker_par::sift_check_maintain,
     #[cfg(feature = "host-pg")]
@@ -284,13 +284,13 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_sr_unlock: sift_pg_runtime::crt::reader::sift_sr_unlock,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_mem_assert_within: sift_pg_runtime::crt::test_pg::mem_leak::sift_mem_assert_within,
+    sift_mem_assert_within: sift_pg_runtime::crt::test::mem_leak::sift_mem_assert_within,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_memtrack_note: sift_pg_runtime::crt::test_pg::mem_leak::sift_memtrack_note,
+    sift_memtrack_note: sift_pg_runtime::crt::test::mem_leak::sift_memtrack_note,
     #[cfg(feature = "host-pg")]
     sift_job_name: sift_pg_runtime::crt::worker::sift_job_name,
     #[cfg(feature = "host-pg")]
-    sift_store_ops_any: sift_pg_runtime::csys::store_ops::sift_store_ops_any,
+    sift_store_ops_any: sift_pg_runtime::csys::store::sift_store_ops_any,
     #[cfg(feature = "host-pg")]
     sift_vis_end: sift_pg_runtime::csys::vis::sift_vis_end,
     #[cfg(feature = "host-pg")]
@@ -302,9 +302,9 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_vis_sb_mask: sift_pg_runtime::csys::vis_entry::sift_vis_sb_mask,
     #[cfg(feature = "host-pg")]
-    maint_lock_mode: sift_pg_runtime::maint::core_ops::maint_lock_mode,
+    maint_lock_mode: sift_pg_runtime::maint::core::maint_lock_mode,
     #[cfg(feature = "host-pg")]
-    maint_unlock_mode: sift_pg_runtime::maint::core_ops::maint_unlock_mode,
+    maint_unlock_mode: sift_pg_runtime::maint::core::maint_unlock_mode,
     #[cfg(feature = "host-pg")]
     sift_maint_register_worker: sift_pg_runtime::maint::core_ops_req::sift_maint_register_worker,
     #[cfg(feature = "host-pg")]

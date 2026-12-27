@@ -51,12 +51,12 @@ fn sift_cache_room(bytes: usize) -> bool {
     st == SiftStatus::Ok && ok
 }
 
-use crate::col::ks_host::{
+use crate::col::ks::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try,
     sift_ks_member_hash_bits, sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try,
     sift_ks_rel_info, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
-pub(crate) use crate::col::ks_host::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
+pub(crate) use crate::col::ks::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
 
 use crate::pg::externs::sift_host_pg_mcxt_delete;
 

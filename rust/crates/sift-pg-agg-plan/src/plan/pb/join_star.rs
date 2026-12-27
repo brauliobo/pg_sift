@@ -5,7 +5,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::slice;
@@ -26,12 +26,12 @@ use crate::plan::star::push::sift_star_push;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 
-use super::core_bridge::plan_fact_ok_rs;
 use super::{
     bms_membership, bms_next_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
     pg_expr_mut,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
+use crate::plan::pb::core::plan_fact_ok_rs;
 
 use crate::plan::consts::BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT;
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
@@ -75,7 +75,7 @@ pub(super) fn star_fit_push_rs(
         let typid = xd.ftype[ku];
         let is_period = matches!(xd.mode, 5 | 8 | 9 | 10 | 12); // sift_star_period
         let ktype = if is_period {
-            pg_leaf::type_cache(xd.ktype[ku] as u64, 0x800)?.element_type as u32 // get_range_subtype
+            pg::type_cache(xd.ktype[ku] as u64, 0x800)?.element_type as u32 // get_range_subtype
         } else {
             xd.ktype[ku]
         };
@@ -110,7 +110,7 @@ pub(super) fn star_fit_push_rs(
             };
             let nk = push.nkeys as usize;
             let dst_keys =
-                pg_leaf::alloc((nk.max(1) * core::mem::size_of::<i64>()) as u64)?.cast::<i64>();
+                pg::alloc((nk.max(1) * core::mem::size_of::<i64>()) as u64)?.cast::<i64>();
             let tmp_vec: Vec<i64>;
             let src_slice: &[i64] = if nk == 0 {
                 &[]
@@ -188,14 +188,14 @@ fn series_bound_ok(
     fact_relids: *const sift_abi::PgBitmapset,
     e: *const c_void,
 ) -> Result<bool, SiftError> {
-    let ex = backend::core_ops::vars_within(root.cast(), e.cast_mut(), fact_relids.cast_mut())?;
+    let ex = backend::run::vars_within(root.cast(), e.cast_mut(), fact_relids.cast_mut())?;
     if !ex {
         return Ok(false);
     }
     Ok(
-        !(pg_leaf::ast_volatile(e.cast_mut())? != 0) // !contain_volatile_functions
-        && !(pg_leaf::ast_returns_set(e.cast_mut())? != 0) // !expression_returns_set
-        && !(pg_leaf::ast_subplans(e.cast_mut())? != 0),
+        !(pg::ast_volatile(e.cast_mut())? != 0) // !contain_volatile_functions
+        && !(pg::ast_returns_set(e.cast_mut())? != 0) // !expression_returns_set
+        && !(pg::ast_subplans(e.cast_mut())? != 0),
     ) // !contain_subplans
 }
 
@@ -467,7 +467,7 @@ pub(super) fn star_lazy_rewrite_ios_mut(
         let vi = query::var_info(node);
         if vi.varno == u64::from((-3i32) as u32) {
             // INDEX_VAR
-            let ex = pg_leaf::ast_tle_by_resno(ctx, vi.attno);
+            let ex = pg::ast_tle_by_resno(ctx, vi.attno);
             if !ex.is_null() {
                 let ti = query::tail::tle_info(ex);
                 return pg_copy_object(ti.expr);
@@ -539,15 +539,15 @@ pub(super) fn star_lazy_match_const_col_rs(
             let opno = if side == 0 {
                 oi.op_or_result_type as u32
             } else {
-                pg_leaf::operator_info(oi.op_or_result_type)?.commutator as u32 // get_commutator
+                pg::operator_info(oi.op_or_result_type)?.commutator as u32 // get_commutator
             };
             let strat = if opno != 0 {
-                pg_leaf::operator_strategy(opno as u64, opfamily as u64)? as c_int
+                pg::operator_strategy(opno as u64, opfamily as u64)? as c_int
             } else {
                 0
             };
             let proc = if opno != 0 {
-                pg_leaf::operator_info(opno as u64)?.function as u32
+                pg::operator_info(opno as u64)?.function as u32
             } else {
                 0
             };
@@ -597,11 +597,11 @@ unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typi
         0,
     );
     let ty = u64::from(key_typid);
-    let Ok(mut eq) = pg_leaf::family_member(opf, opc, ty, 3) else {
+    let Ok(mut eq) = pg::family_member(opf, opc, ty, 3) else {
         return 0;
     };
     if eq == 0 {
-        let Ok(fallback) = pg_leaf::family_member(opf, ty, ty, 3) else {
+        let Ok(fallback) = pg::family_member(opf, ty, ty, 3) else {
             return 0;
         };
         eq = fallback;
@@ -609,7 +609,7 @@ unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typi
     if eq == 0 {
         return 0;
     }
-    pg_leaf::operator_info(eq).map_or(0, |operator| operator.function as u32)
+    pg::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }
 
 pub(super) fn export_star_scan_keys(

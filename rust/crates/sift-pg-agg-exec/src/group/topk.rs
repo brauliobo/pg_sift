@@ -13,7 +13,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{allocate, resize};
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use sift_host::SiftError;
 
 /// C-ABI mirror of `SiftAggTopKItem` (size 16).

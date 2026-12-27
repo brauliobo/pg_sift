@@ -3,10 +3,10 @@ use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
+use crate::leaf::pg::CSiftStoreScanOpts;
 use crate::leaf::pg_context::{
     sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux, sift_r3_pg_list_len, sift_r3_pg_list_nth,
 };
-use crate::leaf::pg_leaf::CSiftStoreScanOpts;
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, cbs_main, f2_mcxt_switch, f2_op_err, f2_palloc_in, f2_rel_close,
     f2_rel_open, ptr_off_mut, rd_off, sift_f2as_answered, sift_f2as_lookup, sift_f2as_node_info,

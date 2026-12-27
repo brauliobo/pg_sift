@@ -15,11 +15,13 @@ use crate::core::batch_unit::sift_rs_cunit_decode;
 use crate::core::unit_find::sift_rs_cunit_find_addrs;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_find_hits};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_SB_PAGES, SiftCUnitViewC, SiftColBatchC};
+use crate::seg::core::cseg_live_impl;
+use crate::seg::core::cseg_unit_fill_impl;
+use crate::seg::core::cseg_unit_impl;
+use crate::seg::core::cseg_unit_view_impl;
+use crate::seg::core::unit_dirty_impl;
 use crate::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
 use crate::seg::dict_exports::sift_rs_cseg_dict_stream;
-use crate::seg::seg_core::{
-    cseg_live_impl, cseg_unit_fill_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
-};
 use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::dict::SiftCDictC;

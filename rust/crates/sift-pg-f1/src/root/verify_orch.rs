@@ -3,9 +3,9 @@
 //! from `src/col/f1/pg_hooks_v.c`.
 
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_open_impl;
-use crate::seg::seg_core_exports::cseg_live_rows;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
+use crate::seg::core_exports::cseg_live_rows;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;

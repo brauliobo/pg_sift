@@ -32,13 +32,31 @@ use crate::plan::bridge::ast_helpers::{
     coll_det, collect_union_arms_impl, has_outer_vars_impl, plain_var_impl,
     query_is_simple_arm_impl,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_equal, bms_free, bms_is_empty, bms_is_member, bms_membership, bms_singleton_member,
-    copy_object, expr_kids, expr_type_mod_coll, list_free, list_len, list_make2, list_member_oid,
-    list_nth, list_nth_int, list_nth_oid, list_to_vec, make_const, palloc0, pg_equal, rt_fetch,
-    run_pg, tag_of,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_equal;
+use crate::plan::bridge::pg::bms_free;
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::bms_is_member;
+use crate::plan::bridge::pg::bms_membership;
+use crate::plan::bridge::pg::bms_singleton_member;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::list_free;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_member_oid;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_nth_int;
+use crate::plan::bridge::pg::list_nth_oid;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_const;
+use crate::plan::bridge::pg::palloc0;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -47,7 +65,9 @@ use crate::plan::pb::exports::sift_agg_union_day_shifts;
 use crate::plan::pb::misc_plan::sift_is_agg_scan_excl_join_filter;
 use crate::plan::qual::filter::conjuncts_impl;
 
-use crate::plan::bridge::ir_host::{PlIrHost, pg_ptr, ptr_u};
+use crate::plan::bridge::ir::PlIrHost;
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 
 // ---- Union collapse helpers ----
 
@@ -114,7 +134,7 @@ fn jt_has_var(n: u64, rti: u32, attno: i16) -> Result<bool, SiftError> {
 impl UnionCollapseHost for PlIrHost {
     fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, SiftError> {
         Ok(pg_ptr(
-            crate::plan::host::pg_leaf::unique_oid(ptr_u(list) as *mut _, u64::from(oid))? as u64,
+            crate::plan::host::pg::unique_oid(ptr_u(list) as *mut _, u64::from(oid))? as u64,
         ))
     }
 
@@ -154,9 +174,9 @@ impl UnionCollapseHost for PlIrHost {
         parents_with_q: &[PgPtr],
     ) -> Result<bool, SiftError> {
         let first = ptr_u(first_arm);
-        let input = crate::plan::host::pg_leaf::make_or_copy(1, first as *mut _)? as u64;
+        let input = crate::plan::host::pg::make_or_copy(1, first as *mut _)? as u64;
         let sources =
-            crate::plan::host::pg_leaf::make_or_copy(4, node_get(1, first, 0)[2] as *mut _)? as u64;
+            crate::plan::host::pg::make_or_copy(4, node_get(1, first, 0)[2] as *mut _)? as u64;
         node_set(1, input, 2, 0, 0);
         node_set(21, sources, 0, 0, 0);
         node_set(1, input, 10, sources, 0);

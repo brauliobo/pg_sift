@@ -14,10 +14,16 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
-use sift_scope_plan::union_probe_core::{
-    Membership, check_union_probe_cost, estimate_union_probe_rows, find_index_attno, i64_eq_func,
-    i64_fits_type, member_lookup, orient_union_semi_join, plan_pair_probe, probes_before_load,
-};
+use sift_scope_plan::union_probe::Membership;
+use sift_scope_plan::union_probe::check_union_probe_cost;
+use sift_scope_plan::union_probe::estimate_union_probe_rows;
+use sift_scope_plan::union_probe::find_index_attno;
+use sift_scope_plan::union_probe::i64_eq_func;
+use sift_scope_plan::union_probe::i64_fits_type;
+use sift_scope_plan::union_probe::member_lookup;
+use sift_scope_plan::union_probe::orient_union_semi_join;
+use sift_scope_plan::union_probe::plan_pair_probe;
+use sift_scope_plan::union_probe::probes_before_load;
 
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::join::lookup_found::CSiftConnKeys;

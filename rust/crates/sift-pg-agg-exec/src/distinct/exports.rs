@@ -7,10 +7,10 @@ use core::slice;
 
 use sift_abi::HostMemCtx;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::sift_rs_bsort_next_raw;
 use crate::host::{sift_bsort_end, sift_bsort_spilled_bytes};
-use crate::shared::plan_order_bsort::CSiftBlockSort;
+use crate::shared::plan::order_bsort::CSiftBlockSort;
 
 use crate::distinct::exact::{
     CSiftDistinctFullStats, DIST_MIN_BUDGET, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP,

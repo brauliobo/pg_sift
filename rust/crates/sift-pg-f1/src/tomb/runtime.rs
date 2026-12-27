@@ -13,13 +13,17 @@ use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_maint::tomb::SIFT_TOMB_CAP;
+use sift_maint::tomb::chain_step_is_cycle;
+use sift_maint::tomb::compute_sync_budget;
+use sift_maint::tomb::grow_cap;
+use sift_maint::tomb::mark_hot_offsets;
+use sift_maint::tomb::plan_tomb_merge;
+use sift_maint::tomb::scan_tomb_batch;
+use sift_maint::tomb::tomb_followed_dup;
 use sift_maint::tomb_alg::{
     drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort,
     tomb_run_in_range,
-};
-use sift_maint::tomb_ops::{
-    SIFT_TOMB_CAP, chain_step_is_cycle, compute_sync_budget, grow_cap, mark_hot_offsets,
-    plan_tomb_merge, scan_tomb_batch, tomb_followed_dup,
 };
 
 use crate::common::pg_alloc_u8 as pg_alloc;

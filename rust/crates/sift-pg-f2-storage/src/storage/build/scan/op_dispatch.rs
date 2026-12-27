@@ -9,7 +9,7 @@ use sift_host::SiftError;
 
 pub(super) use crate::f2::storage::abi::base::CGranuleDesc;
 pub(super) use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftRowBuf};
-pub(super) use crate::f2::storage::compact::exec_core::pg_try::{part_l0_head, pg_try};
+pub(super) use crate::f2::storage::compact::runner::pg_try::{part_l0_head, pg_try};
 use crate::f2::storage::store::op_dispatch::{pdel_has, pred_nleaves};
 use crate::f2::storage::store::op_dispatch_scan::skip_kind_is_bloom;
 pub(super) use crate::f2::storage::store::types::{
@@ -259,12 +259,12 @@ pub(super) unsafe fn sift_f2_scan_pinned_frontier(
 
 #[inline]
 pub(super) unsafe fn sift_f2_pin_hold(pin: *mut c_void) -> *mut c_void {
-    unsafe { crate::f2::storage::root::stor_pg::gbuf_pg::sift_f2_pin_hold(pin) }
+    unsafe { crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold(pin) }
 }
 
 #[inline]
 pub(super) unsafe fn sift_f2_pin_unhold(pin: *mut c_void) {
-    unsafe { crate::f2::storage::root::stor_pg::gbuf_pg::sift_f2_pin_unhold(pin) };
+    unsafe { crate::f2::storage::root::stor::gbuf::sift_f2_pin_unhold(pin) };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -557,7 +557,7 @@ fn dispatch_op39(a: &mut CScanOp) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             let a = &mut *ap;
-            crate::f2::manifest::rt_io_meta::sift_page_expect(
+            crate::f2::manifest::rt::io_meta::sift_page_expect(
                 a.rel,
                 pgp,
                 a.g,
@@ -593,13 +593,13 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     let mut reqs = Vec::with_capacity(np);
     for &p in pages {
         let blk = unsafe { crate::f2::storage::part::base::read::sift_part_page_block(a.part, p) };
-        reqs.push(crate::f2::manifest::rt_io_meta::CSiftBlockReq {
+        reqs.push(crate::f2::manifest::rt::io_meta::CSiftBlockReq {
             blkno: blk,
             logical_page: p as u32,
             ..unsafe { core::mem::zeroed() }
         });
     }
-    let mut ios: crate::f2::manifest::rt_io_meta::CSiftExtentReadStream =
+    let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream =
         unsafe { core::mem::zeroed() };
     let ios_p = &raw mut ios;
     let reqs_p = reqs.as_ptr();
@@ -607,7 +607,7 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     let (pgen, pid) = unsafe { ((*a.part).hdr.part_gen, (*a.part).hdr.part_id) };
     unsafe {
         pg_try(move || {
-            crate::f2::manifest::rt_io_meta::sift_ios_begin_reqs(
+            crate::f2::manifest::rt::io_meta::sift_ios_begin_reqs(
                 ios_p,
                 rel,
                 reqs_p,
@@ -621,10 +621,11 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     }
     let mut res = Ok(());
     loop {
-        let mut meta: crate::f2::manifest::rt_io_meta::CSiftIoBufMeta =
+        let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta =
             unsafe { core::mem::zeroed() };
         let mp = &raw mut meta;
-        match unsafe { pg_try(move || crate::f2::manifest::rt_io_meta::sift_ios_next(ios_p, mp)) } {
+        match unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_next(ios_p, mp)) }
+        {
             Ok(buf) if buf != INVALID_BUFFER => {
                 if let Err(e) = unsafe { pg_try(move || UnlockReleaseBuffer(buf)) } {
                     res = Err(e);
@@ -640,7 +641,7 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     }
     let _ = unsafe {
         pg_try(move || {
-            crate::f2::manifest::rt_io_meta::sift_ios_end(ios_p);
+            crate::f2::manifest::rt::io_meta::sift_ios_end(ios_p);
         })
     };
     res

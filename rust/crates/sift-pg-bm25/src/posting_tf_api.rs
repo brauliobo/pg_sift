@@ -6,7 +6,8 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::posting::tf_ops::{CGroupBounds, CTfPos};
+use sift_bm25::posting::tf::CGroupBounds;
+use sift_bm25::posting::tf::CTfPos;
 
 use crate::bitmap_api::{
     cur_next as sift_next, sift_cur_blob, sift_cur_gid_span, sift_cur_gids, sift_cur_tids,
@@ -37,7 +38,7 @@ use crate::posting_api::{
 use crate::query_api::check_r3;
 use crate::walk_post::{sift_rs_post_bmw128_ub_params, sift_rs_post_bounds_span_plan};
 use crate::{SIFT_GROUP_SHIFT, SIFT_LIST, SiftCur};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 /// Computes BMW128 upper-bound score across posting ranks `[rank_lo, rank_hi)` (`sift_post_bmw128_ub`).
 ///

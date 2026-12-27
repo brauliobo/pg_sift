@@ -13,10 +13,13 @@ pub struct CScanRoot {
     pub version: u64,
 }
 
-use crate::pg_leaf::scan_prune::{
-    pr_granule_try, pr_init_hook, pr_part, pr_rows_try as sift_r3_pr_rows_try, pr_slab,
-    sp_freeze_parts, sp_reinit,
-};
+use crate::leaf::scan_prune::pr_granule_try;
+use crate::leaf::scan_prune::pr_init_hook;
+use crate::leaf::scan_prune::pr_part;
+use crate::leaf::scan_prune::pr_rows_try as sift_r3_pr_rows_try;
+use crate::leaf::scan_prune::pr_slab;
+use crate::leaf::scan_prune::sp_freeze_parts;
+use crate::leaf::scan_prune::sp_reinit;
 
 /// Entrypoint for `sift_tbl_f2_prune_part`.
 ///

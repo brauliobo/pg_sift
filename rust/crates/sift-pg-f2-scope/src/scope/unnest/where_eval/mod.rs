@@ -539,8 +539,7 @@ pub(crate) unsafe fn elem_preds_inner(
         }
         let (x, sch) = (&*u.x, &*r.schema);
         let pv_lim =
-            crate::c_host::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
-                as u32;
+            crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES) as u32;
         let mut leaves: Vec<c_int> = Vec::new();
         for i in 0..n {
             let ei = elem[i] as usize;

@@ -6,7 +6,7 @@ use crate::plan::host::client::{list_length, list_ptr, read};
 use crate::plan::host::inlines::{copy_string, host_op, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 type Ptr = *mut c_void;
 
@@ -26,7 +26,7 @@ pub(crate) fn can_raise(query: Ptr, aggregate: Ptr, args: Ptr) -> Result<bool, S
 }
 
 pub(crate) fn deparse_context(oid: u64) -> Result<Ptr, SiftError> {
-    let ap = pg_leaf::relation_name(oid)?;
+    let ap = pg::relation_name(oid)?;
     Ok(u2p(invoke::call!(
         deparse_context_for,
         ptr_ptr_int,
@@ -51,7 +51,7 @@ pub(crate) fn advice_column(b: Ptr, at: i64) -> Result<(Ptr, u64), SiftError> {
     if hat <= 0 {
         return Ok((ptr::null_mut(), 0));
     }
-    let an = pg_leaf::attribute_name(ho, hat, 1)?;
+    let an = pg::attribute_name(ho, hat, 1)?;
     let relation_attr = inspect::relation_attr(b, at);
     Ok((an, relation_attr.ty))
 }
@@ -73,7 +73,7 @@ pub(crate) fn deparse_quals(
         remap,
         valid: true,
     };
-    let exp = pg_leaf::ast_ands_explicit(quals)?;
+    let exp = pg::ast_ands_explicit(quals)?;
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
     // SAFETY: the callback receives live node, context and error pointers.
@@ -97,7 +97,7 @@ pub(crate) fn deparse_quals(
         let vs = pull_vars(quals, 0)?;
         for i in 0..list_length(vs.cast()) as i64 {
             let v = u2p(list_ptr(vs.cast(), i));
-            let an_a = pg_leaf::attribute_name(oid, read::var_attno(v as u64) as i64, 1)?;
+            let an_a = pg::attribute_name(oid, read::var_attno(v as u64) as i64, 1)?;
             if !an_a.is_null() {
                 vn = an_a;
                 break;
@@ -112,8 +112,8 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
     unsafe {
         let [rt, rl] = fd_batch(p, [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
         let [dm_id, bri] = fd_batch(dm, [FD_RELOPTINFO_RELID, FD_RELOPTINFO_BASERESTRICTINFO]);
-        let dm_rte = pg_leaf::planner_rte(u2p(rt), dm_id)?;
-        let rtb = pg_leaf::planner_rte(u2p(rt), read::relopt_relid(rl))?;
+        let dm_rte = pg::planner_rte(u2p(rt), dm_id)?;
+        let rtb = pg::planner_rte(u2p(rt), read::relopt_relid(rl))?;
         let tb = fd_get(rtb, FD_RANGETBLENTRY_RELID);
 
         let mut ky = 0i64;
@@ -155,8 +155,8 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
                 vc = FD_VAR_VARCOLLID
             );
             if vn == dm_id && (va as i64) > 0 && (va as i64) != mb && key_ok(vt, vc)? {
-                let of = pg_leaf::btree_family(vt as u32)?;
-                let st = pg_leaf::operator_strategy(on, of)?;
+                let of = pg::btree_family(vt as u32)?;
+                let st = pg::operator_strategy(on, of)?;
                 if st == 3 {
                     ky = va as i64;
                     break;
@@ -170,7 +170,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             );
             let gc = u2p(fd_get(u2p(parse), FD_QUERY_GROUPCLAUSE));
             for i in 0..list_length(gc.cast()) as i64 {
-                let ga = pg_leaf::sort_expression(u2p(list_ptr(gc.cast(), i)), u2p(ptl))?;
+                let ga = pg::sort_expression(u2p(list_ptr(gc.cast(), i)), u2p(ptl))?;
                 let v = u2p(crate::plan::bridge::ast_helpers::plain_var_impl(p2u(ga)));
                 if v.is_null() {
                     continue;
@@ -192,17 +192,17 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             return Ok(());
         }
         let dm_oid = read::rte_relid(dm_rte as u64);
-        let at = pg_leaf::attribute_layout(dm_oid, mb)?;
+        let at = pg::attribute_layout(dm_oid, mb)?;
         if !key_ok(at.ty, at.collation)? {
             return Ok(());
         }
         let qid = |oid: u64| -> Result<String, SiftError> {
-            let x = pg_leaf::qualified_name(oid)?;
+            let x = pg::qualified_name(oid)?;
             Ok(CStr::from_ptr(x.cast()).to_str().unwrap_or("").to_owned())
         };
         let qatt = |oid: u64, att: i64| -> Result<String, SiftError> {
-            let x = pg_leaf::attribute_name(oid, att, 0)?;
-            let name = pg_leaf::quote_name(x)?;
+            let x = pg::attribute_name(oid, att, 0)?;
+            let name = pg::quote_name(x)?;
             Ok(CStr::from_ptr(name.cast())
                 .to_str()
                 .unwrap_or("")
@@ -214,7 +214,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             qatt(dm_oid, mb)?,
             qatt(dm_oid, ky)?
         );
-        let ql = pg_leaf::literal(pairs.as_ptr().cast_mut().cast(), pairs.len() as u64)?;
+        let ql = pg::literal(pairs.as_ptr().cast_mut().cast(), pairs.len() as u64)?;
         let qls = CStr::from_ptr(ql.cast()).to_str().unwrap_or("");
         let sql = format!(
             "CREATE INDEX ON {} USING sift_scope ({}) WITH (pairs = {})\0",
@@ -243,19 +243,19 @@ pub(crate) fn factor_sum(
     factor: Ptr,
     left: bool,
 ) -> Result<Ptr, SiftError> {
-    let sm = pg_leaf::ast_copy(sum)?;
-    let pr = pg_leaf::ast_copy(product)?;
-    let c2 = pg_leaf::ast_copy(column)?;
-    let c3 = pg_leaf::ast_copy(factor)?;
+    let sm = pg::ast_copy(sum)?;
+    let pr = pg::ast_copy(product)?;
+    let c2 = pg::ast_copy(column)?;
+    let c3 = pg::ast_copy(factor)?;
     let te0 = u2p(crate::plan::host::client::list_ptr(
         u2p(read::agg_args(sm as u64)).cast(),
         0,
     ));
     fd_set(te0, FD_TARGETENTRY_EXPR, p2u(c2));
     let args = if left {
-        pg_leaf::list2(sm, c3)?
+        pg::list2(sm, c3)?
     } else {
-        pg_leaf::list2(c3, sm)?
+        pg::list2(c3, sm)?
     };
     fd_set(pr, FD_OPEXPR_ARGS, p2u(args));
     Ok(pr)
@@ -305,7 +305,7 @@ pub(crate) fn compile_path(
         FD_AGGPLAN_CHECK_PATH_AVG,
         u64::from(fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0 && (features.json & (1 << 13)) != 0),
     );
-    let ok = crate::plan::rewrites::plan_core::compile_on_impl(
+    let ok = crate::plan::rewrites::plan::compile_on_impl(
         p.cast(),
         p2u(group.extra),
         p2u(group.expressions),
@@ -349,7 +349,7 @@ pub(crate) fn add_path(
             mb = FD_AGGPLAN_MEMBERS,
             cpa = FD_AGGPLAN_CHECK_PATH_AVG
         );
-        let pp = pg_leaf::alloc_zero(struct_size(SZ_AGGPLAN))?;
+        let pp = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
         fd_set_batch(
             pp,
             [
@@ -377,7 +377,7 @@ pub(crate) fn add_path(
         )? != 0
         {
             fd_set(pp, FD_AGGPLAN_CHECK_PATH_AVG, cpa);
-            if crate::plan::rewrites::plan_core::compile_on_impl(
+            if crate::plan::rewrites::plan::compile_on_impl(
                 pp.cast(),
                 p2u(group.extra),
                 p2u(group.expressions),
@@ -417,7 +417,7 @@ pub(crate) fn compile_head(
 ) -> Result<(Ptr, u64), SiftError> {
     let p = new_plan(group, members, FD_AGGPLAN_SCORE_OK, FD_AGGPLAN_NO_REWRITE)?;
     if !schema.is_null() {
-        let ra = pg_leaf::planner_rte(
+        let ra = pg::planner_rte(
             group.root.cast(),
             fd_get(group.input.cast(), FD_RELOPTINFO_RELID),
         )?;
@@ -502,19 +502,19 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
     let base = if txt != 0 {
         u2p(tqs)
     } else {
-        pg_leaf::list1(ptr::null_mut())?
+        pg::list1(ptr::null_mut())?
     };
     let mut ar = ptr::null_mut();
     for i in 0..list_length(base.cast()) as i64 {
         let am = u2p(list_ptr(base.cast(), i));
         for j in 0..list_length(br) as i64 {
             let q = u2p(list_ptr(br, j));
-            let cp = pg_leaf::copy_list(am)?;
-            let nw = pg_leaf::append(cp, q)?;
-            ar = pg_leaf::append(ar, nw)?;
+            let cp = pg::copy_list(am)?;
+            let nw = pg::append(cp, q)?;
+            ar = pg::append(ar, nw)?;
         }
     }
-    let ntql = pg_leaf::append(u2p(tql), restriction)?;
+    let ntql = pg::append(u2p(tql), restriction)?;
     fd_set_batch(
         p,
         [
@@ -593,7 +593,7 @@ fn new_plan(
     mode: u16,
     option: u16,
 ) -> Result<*mut c_void, SiftError> {
-    let p = pg_leaf::alloc_zero(struct_size(SZ_AGGPLAN))?;
+    let p = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
     fd_set_batch(
         p,
         [

@@ -19,8 +19,8 @@ use crate::core::batch::sift_cbatch_create;
 use crate::leaf::maintenance_callbacks::{seg_set_xstamp_entry, seg_xstamp_of_entry};
 use crate::leaf::segment_callbacks::sift_r3_dir_segs;
 use crate::maint::inspect_orch::ExtRowC;
-use crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx;
-use crate::maint::merge_step::sift_rs_maint_scope_merge_step;
+use crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx;
+use crate::maint::merge::step::sift_rs_maint_scope_merge_step;
 use crate::maint::scope_refill::{
     sift_rs_maint_scope_refill, sift_rs_maint_scope_run_add, sift_rs_maint_scope_run_batch,
     sift_rs_maint_scope_run_begin, sift_rs_maint_scope_run_end, sift_rs_maint_scope_run_write_wrap,
@@ -31,7 +31,7 @@ use crate::root::am::sift_col_format_minor;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::sift_scope_fill_stamps;
 use crate::scope::floor_sample::sift_rs_scope_floor_lower;
-use crate::seg::seg_core_exports::sift_rs_col_dir_read;
+use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::store::eng::{sift_xstamp_make, sift_xstamp_settle};
 use crate::table::col::api::SiftColSchema;
 use crate::track::drop::sift_rs_col_track_clean_orphans;
@@ -148,7 +148,7 @@ pub(super) unsafe fn prepare_promotion(
         if ps.nb > 0 {
             crate::try_status!(sift_cpg_wt_begin(index, 1, &mut ps.wt, eb));
             let rows = sift_cwbuf_stream_rows(ps.st);
-            crate::try_status!(crate::maint::merge_hooks::maint_scope_fill_begin_rs(
+            crate::try_status!(crate::maint::merge::hooks::maint_scope_fill_begin_rs(
                 index,
                 cx,
                 rows,
@@ -238,7 +238,7 @@ pub(super) unsafe fn finish_write(
             }
             sift_scope_fill_stamps(ps.sf.cast(), &mut ps.stamps);
         }
-        crate::conn::pg_ops::sift_conn_fill_end(ps.fill.cast());
+        crate::conn::pg::dispatch::sift_conn_fill_end(ps.fill.cast());
         if ps.track {
             seg_set_xstamp_entry(&mut ps.neu[0], sift_xstamp_make((&raw mut ps.xw).cast()));
         }
@@ -638,7 +638,7 @@ crate::col::maintenance_request!(SqlInfoAux { flag0: bool, flag1: bool, number0:
         cr.arg0 = plain;
         cr.arg1 = segs.cast();
         cr.arg2 = unsafe {
-            (&raw mut (*plain.cast::<crate::store::store_ops::CSiftDirSnapshot>()).nsegs).cast()
+            (&raw mut (*plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs).cast()
         };
         cr.arg3 = fc.0 as usize as *mut c_void;
         cr.number0 = fc.1;

@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -65,11 +65,11 @@ fn var_correlation(
     if lead_att < 0 || (strict_lead && lead_att > 0) {
         return Ok(0.0);
     }
-    Ok(pg_leaf::variable_stats(root.cast(), var, 2, 0.0)?.value)
+    Ok(pg::variable_stats(root.cast(), var, 2, 0.0)?.value)
 }
 
 pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
-    let rest = pg_leaf::operator_info(opno as u64)?.restriction; // get_oprrest
+    let rest = pg::operator_info(opno as u64)?.restriction; // get_oprrest
     Ok(matches!(
         rest,
         F_EQSEL | F_SCALARLTSEL | F_SCALARLESEL | F_SCALARGTSEL | F_SCALARGESEL
@@ -129,7 +129,7 @@ fn clause_share(
     let c = if !only_var.is_null() {
         var_correlation(root, only_var, lead_att, strict_lead)?
     } else {
-        let ex = backend::core_ops::unique_vars(cl)?;
+        let ex = backend::run::unique_vars(cl)?;
         if list_len(ex) == 1 {
             var_correlation(root, list_nth(ex, 0), lead_att, strict_lead)?
         } else {
@@ -147,7 +147,7 @@ fn clause_share(
             }
         }
     }
-    let sa = pg_leaf::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
+    let sa = pg::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
     Ok(clause_share_exact(sa, c, gran_rows))
 }
 
@@ -164,8 +164,8 @@ pub(super) fn key_skew_or_excess(
         {
             return Ok(0.0);
         }
-        let var = pg_leaf::make_var(query::rel_info(rel.cast()).relid, att as i64, 0, 0, 0, 0)?;
-        let sa = pg_leaf::variable_stats(root.cast(), var, 3, 0.0)?;
+        let var = pg::make_var(query::rel_info(rel.cast()).relid, att as i64, 0, 0, 0, 0)?;
+        let sa = pg::variable_stats(root.cast(), var, 3, 0.0)?;
         if sa.found == 0 {
             return Ok(if excess_args.is_some() { 0.0 } else { 1.0 });
         }
@@ -189,7 +189,7 @@ pub(super) fn key_skew_or_excess(
             None => sift_rs_f6_key_skew(nd, null_frac, freqs.as_ptr(), freqs.len() as u32),
         };
         if !sa.slot.is_null() {
-            pg_leaf::free_stats_slot(sa.slot)?;
+            pg::free_stats_slot(sa.slot)?;
         }
         Ok(res)
     }
@@ -218,7 +218,7 @@ pub fn sets_groups_rs(
         if use_card {
             card_group_estimate_rs(root.cast(), rel, ix, exprs, rows)
         } else {
-            let eg = pg_leaf::estimate_groups(root, exprs.cast(), rows)?;
+            let eg = pg::estimate_groups(root, exprs.cast(), rows)?;
             Ok(eg)
         }
     };
@@ -434,7 +434,7 @@ fn clause_indexed(
     ri: *const c_void,
 ) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast_mut());
-    let ex = pg_leaf::ast_varattnos(rii.clause, relid as u64)?;
+    let ex = pg::ast_varattnos(rii.clause, relid as u64)?;
     let attrs = ex;
     let mut a = -1;
     loop {
@@ -457,9 +457,9 @@ fn clause_indexed(
 fn param_zone_clause(ri: *const c_void) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast_mut());
     let cl = rii.clause;
-    let ex = backend::core_ops::expression_vars(cl)?;
+    let ex = backend::run::expression_vars(cl)?;
     let t = if list_len(ex) == 1 {
-        let et = pg_leaf::expression_info(list_nth(ex, 0))?.ty;
+        let et = pg::expression_info(list_nth(ex, 0))?.ty;
         et as u32
     } else {
         0

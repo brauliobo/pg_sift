@@ -1,12 +1,12 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/check.c`.
 
-use crate::f2::preagg::pdl_pg::derived_ops::{
+use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_check_kind,
     sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
     sift_host_derived_seg_corrupt,
 };
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_derived_check_bind_base(
     heap: *mut sift_abi::HostRel,
@@ -15,7 +15,7 @@ unsafe fn sift_host_derived_check_bind_base(
     info_out: *mut CCheckBaseInfo,
 ) {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_bind_base(
+        crate::f2::preagg::pdl::derived_run::sift_host_derived_check_bind_base(
             heap,
             index,
             base_buf.cast(),
@@ -23,7 +23,10 @@ unsafe fn sift_host_derived_check_bind_base(
         )
     }
 }
-use crate::f2::preagg::derived_host_ops::{
+use crate::f2::preagg::derived::maintenance::{
+    sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part,
+};
+use crate::f2::preagg::derived_run::{
     sift_host_derived_check_base_manifest_ver, sift_host_derived_check_close_base,
     sift_host_derived_check_collect_base_parts, sift_host_derived_check_open_base_dir,
     sift_host_derived_check_packed_dv, sift_host_derived_check_part_blocks,
@@ -32,10 +35,7 @@ use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_check_route_sec, sift_host_derived_check_scope_cow_part,
     sift_host_derived_dir_offset,
 };
-use crate::f2::preagg::derived_maintenance::{
-    sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part,
-};
-use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -44,19 +44,19 @@ use crate::host::sift_horizon_read_unguard;
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_f2_derived::record::is_lookup_route_gen;
 
-use crate::c_host::sift_host_free;
-use crate::f2::preagg::derived_abi::SiftDerivedLedger;
-use crate::f2::preagg::derived_check::{
+use crate::c::sift_host_free;
+use crate::f2::preagg::derived::abi::SiftDerivedLedger;
+use crate::f2::preagg::derived::check::{
     sift_derived_dv_base_matches, sift_derived_granules_agree, sift_derived_is_packed_dv_root,
     sift_derived_missing_base_corrupt, sift_derived_packed_dv_src_gens,
     sift_derived_plan_dv_check_extent, sift_derived_source_extent, sift_derived_totals_agree,
 };
+use crate::f2::preagg::derived::status::sift_derived_payload_reps;
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_ledger_read;
 use crate::f2::preagg::derived_ledger_api::{
     record_granule_span, record_slice_offset, sift_derived_record,
 };
-use crate::f2::preagg::derived_status::sift_derived_payload_reps;
-use crate::f2::preagg::lookup_route::sift_lookup_route_validate;
+use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPartDesc;
 

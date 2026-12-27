@@ -16,7 +16,7 @@ use sift_f2_tier::curl_state::{PolicySignature, TierPolicySession};
 use sift_f2_tier::policy::compute_cutoff;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{
     CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };

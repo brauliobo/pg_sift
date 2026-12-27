@@ -23,7 +23,8 @@ use crate::cd::watch::{
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::host::{sift_col_delta_collected, sift_col_delta_collector_free};
 use crate::types::CSiftColDeltaCollector;
-use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
+use sift_pg_base::c::sift_host_alloc;
+use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::call_host;
 
 use crate::common::SIFT_CD_ATT_TID_REMAP;
@@ -50,10 +51,15 @@ struct McNews {
     cut_used: u32,
 }
 
-use crate::pg_leaf::cd_maint::{
-    cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_release_os,
-    cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
-};
+use crate::leaf::cd_maint::cd_collector_new;
+use crate::leaf::cd_maint::cd_mc_map_with_try;
+use crate::leaf::cd_maint::cd_mc_vis_init;
+use crate::leaf::cd_maint::cd_mc_watch_read_try;
+use crate::leaf::cd_maint::cd_mem_release_os;
+use crate::leaf::cd_maint::cd_mem_trim;
+use crate::leaf::cd_maint::cd_page_chain_pages;
+use crate::leaf::cd_maint::cd_pm_info;
+use crate::leaf::cd_maint::cd_vt_entries;
 
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
     // SAFETY: `ctx` points to active stack `McNews`.

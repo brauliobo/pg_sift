@@ -2,13 +2,13 @@
 
 use super::*;
 
-pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
     base: *const super::super::abi::CDerivedBase,
     index: *mut sift_abi::HostRel,
 ) -> SiftDerivedLinkHeader {
-    unsafe { crate::f2::preagg::pdl_pg::derived_bind::sift_derived_identity(base, index) }
+    unsafe { crate::f2::preagg::pdl::derived_bind::sift_derived_identity(base, index) }
 }
 #[inline]
 pub(super) unsafe fn sift_host_preagg_kll_open(
@@ -21,7 +21,7 @@ pub(super) unsafe fn sift_host_preagg_kll_open(
     leaf_out: *mut c_int,
 ) -> bool {
     unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_kll_open(
+        crate::f2::preagg::pdl::preagg::sift_host_preagg_kll_open(
             heap,
             indexoid,
             att,
@@ -35,9 +35,9 @@ pub(super) unsafe fn sift_host_preagg_kll_open(
 
 pub(super) use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 
-pub(super) use crate::f2::preagg::api::am_bridge::sift_part_read_section_bytes;
+pub(super) use crate::f2::preagg::api::am::sift_part_read_section_bytes;
 
-pub(super) use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+pub(super) use crate::f2::preagg::api::am::sift_part_open_desc;
 
 #[inline]
 pub(super) unsafe fn sift_col_meta_read_tail(

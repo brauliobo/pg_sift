@@ -13,8 +13,10 @@ use sift_scope_plan::join_graph::{
     RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, map_each_fact_joininfo_ok,
     rel_sjs_isolated,
 };
-use sift_scope_plan::lookup_core::{classify_new_lookup_key, op_matches_key_types};
-use sift_scope_plan::map_each_core::{const_to_double_exact, map_leaf_cast_ok};
+use sift_scope_plan::lookup::classify_new_lookup_key;
+use sift_scope_plan::lookup::op_matches_key_types;
+use sift_scope_plan::map_each::const_to_double_exact;
+use sift_scope_plan::map_each::map_leaf_cast_ok;
 
 use crate::plan::abi::scope::{
     CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeSemi, SCOPE_LOOKUP_MAX_KEYS_C,

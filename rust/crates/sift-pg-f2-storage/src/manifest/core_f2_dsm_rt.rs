@@ -2,7 +2,7 @@
 //! `WideIoShm`) and `swept_clean` cache set migrated out of `core_f2_*_pg.c`.
 
 use crate::host::pg_hash::PgHash;
-use crate::manifest::core_f2_leaf::Cf2Combine;
+use crate::manifest::core_f2::Cf2Combine;
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -11,19 +11,30 @@ use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-#[cfg(feature = "testing")]
-use super::core_f2_leaf::IsInParallelMode;
-#[cfg(feature = "testing")]
-use super::core_f2_leaf::sift_cf2_rt_proc_info;
-use super::core_f2_leaf::{
-    GetCurrentTimestamp, RecoveryInProgress, cf2_rel_flags, sift_cache_commit, sift_cache_room,
-    sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
-    sift_cf2_rt_swept_cache_register, sift_cf2_rt_tranche_new, sift_cf2_rt_tranche_register,
-    sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init,
-    sift_shm_is_exiting,
-};
-use super::mf_io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
 use crate::host::{sift_dsm_find, sift_dsm_try_warm};
+use crate::manifest::core_f2::GetCurrentTimestamp;
+#[cfg(feature = "testing")]
+use crate::manifest::core_f2::IsInParallelMode;
+use crate::manifest::core_f2::RecoveryInProgress;
+use crate::manifest::core_f2::cf2_rel_flags;
+use crate::manifest::core_f2::sift_cache_commit;
+use crate::manifest::core_f2::sift_cache_room;
+#[cfg(feature = "testing")]
+use crate::manifest::core_f2::sift_cf2_rt_proc_info;
+use crate::manifest::core_f2::sift_cf2_rt_spin_acquire;
+use crate::manifest::core_f2::sift_cf2_rt_spin_init;
+use crate::manifest::core_f2::sift_cf2_rt_spin_release;
+use crate::manifest::core_f2::sift_cf2_rt_swept_cache_register;
+use crate::manifest::core_f2::sift_cf2_rt_tranche_new;
+use crate::manifest::core_f2::sift_cf2_rt_tranche_register;
+use crate::manifest::core_f2::sift_comb_queue_init;
+use crate::manifest::core_f2::sift_mc_init;
+use crate::manifest::core_f2::sift_shm_dhash_attach;
+use crate::manifest::core_f2::sift_shm_dhash_ctrl_init;
+use crate::manifest::core_f2::sift_shm_is_exiting;
+use crate::manifest::mf::io::CSiftManifestEntryDelta;
+use crate::manifest::mf::io::SIFT_MC_MAX_BATCH;
+use crate::manifest::mf::io::SiftMcPublishFn;
 use sift_abi::ffi::CRelFileLocator;
 
 const PG_CACHE_LINE: usize = 128;

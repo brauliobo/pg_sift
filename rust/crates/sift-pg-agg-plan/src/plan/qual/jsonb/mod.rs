@@ -38,9 +38,9 @@ use crate::plan::qual::jsonb_vars::{
 };
 
 use crate::plan::consts::TAG_LIST;
-pub use sift_pg_agg_exec::shared::plan_qual_jsonb::TAG_CASEEXPR;
-pub use sift_pg_agg_exec::shared::plan_qual_jsonb::TAG_COALESCE;
-pub use sift_pg_agg_exec::shared::plan_qual_jsonb::TAG_COERCEVIAIO;
+pub use sift_pg_agg_exec::shared::plan::qual_jsonb::TAG_CASEEXPR;
+pub use sift_pg_agg_exec::shared::plan::qual_jsonb::TAG_COALESCE;
+pub use sift_pg_agg_exec::shared::plan::qual_jsonb::TAG_COERCEVIAIO;
 
 pub const IS_NOT_NULL_TEST: u64 = 1;
 pub const BOOL_IS_FALSE: u64 = 2;

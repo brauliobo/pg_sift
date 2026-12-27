@@ -15,8 +15,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 #[cfg(feature = "testing")]
-use crate::c_host::sift_host_alloc;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_alloc;
+use crate::c::sift_host_free;
 use crate::host::types::CSiftShredSpec;
 use crate::{
     shred::abi::CSiftShred, shred::abi::SIFT_SHRED_BOOL, shred::abi::SIFT_SHRED_FLOAT4,

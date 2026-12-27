@@ -1,6 +1,6 @@
 //! Pure-Rust bitmap & array-layout kernels for `src/agg/expr/pg.h`.
 
-use crate::agg2_core::unnest_float_to_int;
+use crate::agg2::unnest_float_to_int;
 
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
 

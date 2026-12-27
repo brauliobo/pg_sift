@@ -20,8 +20,8 @@ use sift_f2_agg::two_scope::{
 use sift_f2_cube::shape::scope_month_first;
 
 use crate::f2::scope::common::{Datum, Oid, check_interrupts};
-use crate::f2::scope::exec::run::core_bridge::{int_key_datum, switch_cx};
-use crate::f2::scope::exec::run::pg_leaf::{
+use crate::f2::scope::exec::run::core::{int_key_datum, switch_cx};
+use crate::f2::scope::exec::run::pg::{
     PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, f2s_pg_phase_visit, f2s_pg_two_op,
     init_expr, list_nth, pg_alloc, pg_alloc_aligned, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
     plan_arm_att_typid, scope_dict_text, scope_view, two_base_type, two_const_unpack, two_ecxt_op,
@@ -111,7 +111,7 @@ impl TwoSpoolBuf {
         if self.file.is_null() {
             let mut f = ptr::null_mut();
             let old = unsafe { switch_cx(self.owner.cast()) };
-            let st = unsafe { crate::c_host::sift_host_buffile_create_temp(false, &mut f, err) };
+            let st = unsafe { crate::c::sift_host_buffile_create_temp(false, &mut f, err) };
             unsafe { switch_cx(old.cast()) };
             if st != SiftStatus::Ok || f.is_null() {
                 return Err(if st != SiftStatus::Ok {
@@ -123,7 +123,7 @@ impl TwoSpoolBuf {
             self.file = f;
             if !self.mem.is_empty() {
                 crate::check_status(unsafe {
-                    crate::c_host::sift_host_buffile_write(
+                    crate::c::sift_host_buffile_write(
                         self.file,
                         self.mem.as_ptr(),
                         self.mem.len(),
@@ -135,7 +135,7 @@ impl TwoSpoolBuf {
             }
         }
         crate::check_status(unsafe {
-            crate::c_host::sift_host_buffile_write(self.file, data.as_ptr(), data.len(), err)
+            crate::c::sift_host_buffile_write(self.file, data.as_ptr(), data.len(), err)
         })?;
         self.total_len += data.len() as u64;
         Ok(())
@@ -145,7 +145,7 @@ impl TwoSpoolBuf {
         self.read_pos = 0;
         if !self.file.is_null() {
             crate::check_status(unsafe {
-                crate::c_host::sift_host_buffile_seek(self.file, 0, 0, 0, err)
+                crate::c::sift_host_buffile_seek(self.file, 0, 0, 0, err)
             })?;
         }
         Ok(())
@@ -162,7 +162,7 @@ impl TwoSpoolBuf {
             return Ok(());
         }
         let st = unsafe {
-            crate::c_host::sift_host_buffile_read_exact(self.file, dst.as_mut_ptr(), dst.len(), err)
+            crate::c::sift_host_buffile_read_exact(self.file, dst.as_mut_ptr(), dst.len(), err)
         };
         if st != SiftStatus::Ok {
             Err(st)
@@ -173,7 +173,7 @@ impl TwoSpoolBuf {
 
     pub unsafe fn close(&mut self) {
         if !self.file.is_null() {
-            unsafe { crate::c_host::sift_host_buffile_close(self.file) };
+            unsafe { crate::c::sift_host_buffile_close(self.file) };
             self.file = ptr::null_mut();
         }
         self.mem.clear();
@@ -248,7 +248,7 @@ fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
             SVEC_BOOL => *v.data.cast::<u8>() = u8::from(d != 0),
             SVEC_STRVIEW => {
                 let mut len = 0u32;
-                let p = crate::f2::scope::exec::run::pg_leaf::sift_f2e_pg_varlena_bytes(
+                let p = crate::f2::scope::exec::run::pg::sift_f2e_pg_varlena_bytes(
                     d as *const core::ffi::c_char,
                     &mut len,
                 );

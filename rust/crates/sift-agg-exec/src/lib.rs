@@ -11,7 +11,7 @@
 pub mod agg_tail;
 pub mod argext;
 pub mod bounds;
-pub mod filter_ops;
+pub mod filter;
 pub mod inset;
 pub mod join_exec_driver;
 pub mod open_scan;
@@ -21,14 +21,7 @@ pub mod star_lazy_index;
 pub mod topn;
 pub mod topn_scan;
 pub mod tseries_fast;
-pub mod unnest_dead;
-pub mod unnest_emit;
-pub mod unnest_exists;
-pub mod unnest_leaf;
-pub mod unnest_path;
-pub mod unnest_plan;
-pub mod unnest_plan_exec;
-pub mod unnest_test;
+pub mod unnest;
 pub mod win;
 
 pub use sip::{

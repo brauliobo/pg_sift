@@ -103,18 +103,25 @@ pub use crate::lock::api::{
     sift_touched_add_by,
 };
 
-pub use crate::pg_leaf::lock::{
-    ask_answer_try as sift_r3_t1_ask_answer_try, hold_do_try as sift_r3_t1_hold_do_try,
-    hold_done as sift_hold_done, mx_free as sift_mx_free, mx_read_try as sift_r3_t1_mx_read_try,
-    t1_cur_fxid as sift_r3_t1_cur_fxid, t1_grow_lock as sift_r3_t1_grow_lock,
-    t1_oldest_needed as sift_r3_t1_oldest_needed,
-    t1_point_prepare_rows as sift_r3_t1_point_prepare_rows, t1_rel_loc as sift_r3_t1_rel_loc,
-    t1_spec_range_key as sift_r3_t1_spec_range_key, t1_spin_backoff as sift_r3_t1_spin_backoff,
-    t1_stripe_cond_acquire as sift_r3_t1_stripe_cond_acquire,
-    t1_stripe_empty as sift_r3_t1_stripe_empty, t1_stripe_entries as sift_r3_t1_stripe_entries,
-    t1_stripe_of as sift_r3_t1_stripe_of, t1_stripe_unlock as sift_r3_t1_stripe_unlock,
-    t1_top_fxid_at as sift_r3_t1_top_fxid_at, t1_xact_xmin as sift_r3_t1_xact_xmin,
-};
+pub use crate::leaf::lock::ask_answer_try as sift_r3_t1_ask_answer_try;
+pub use crate::leaf::lock::hold_do_try as sift_r3_t1_hold_do_try;
+pub use crate::leaf::lock::hold_done as sift_hold_done;
+pub use crate::leaf::lock::mx_free as sift_mx_free;
+pub use crate::leaf::lock::mx_read_try as sift_r3_t1_mx_read_try;
+pub use crate::leaf::lock::t1_cur_fxid as sift_r3_t1_cur_fxid;
+pub use crate::leaf::lock::t1_grow_lock as sift_r3_t1_grow_lock;
+pub use crate::leaf::lock::t1_oldest_needed as sift_r3_t1_oldest_needed;
+pub use crate::leaf::lock::t1_point_prepare_rows as sift_r3_t1_point_prepare_rows;
+pub use crate::leaf::lock::t1_rel_loc as sift_r3_t1_rel_loc;
+pub use crate::leaf::lock::t1_spec_range_key as sift_r3_t1_spec_range_key;
+pub use crate::leaf::lock::t1_spin_backoff as sift_r3_t1_spin_backoff;
+pub use crate::leaf::lock::t1_stripe_cond_acquire as sift_r3_t1_stripe_cond_acquire;
+pub use crate::leaf::lock::t1_stripe_empty as sift_r3_t1_stripe_empty;
+pub use crate::leaf::lock::t1_stripe_entries as sift_r3_t1_stripe_entries;
+pub use crate::leaf::lock::t1_stripe_of as sift_r3_t1_stripe_of;
+pub use crate::leaf::lock::t1_stripe_unlock as sift_r3_t1_stripe_unlock;
+pub use crate::leaf::lock::t1_top_fxid_at as sift_r3_t1_top_fxid_at;
+pub use crate::leaf::lock::t1_xact_xmin as sift_r3_t1_xact_xmin;
 
 unsafe extern "C" {
     pub fn sift_pg_mxid_precedes(a: u32, b: u32) -> bool;

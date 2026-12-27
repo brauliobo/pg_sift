@@ -11,7 +11,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPathCost, SiftRsQueryIr};
 use crate::plan::ir::builder::{
     SiftRsRelDesc, sift_rs_catalog_add_store, sift_rs_catalog_drop, sift_rs_catalog_new,
@@ -22,11 +22,16 @@ use crate::plan::ir::builder::{
 };
 
 use crate::ile::keys_src::sift_agg_rel_scannable;
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::{
-    leaf_q, list_len, list_nth, node_kind, planner_pg, sift_pg_cost_params,
-    sift_pg_path_disabled_nodes, sift_pg_plan_caps, strip_relabel_node,
-};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::leaf_q;
+use crate::plan::bridge::support::list_len;
+use crate::plan::bridge::support::list_nth;
+use crate::plan::bridge::support::node_kind;
+use crate::plan::bridge::support::sift_pg_cost_params;
+use crate::plan::bridge::support::sift_pg_path_disabled_nodes;
+use crate::plan::bridge::support::sift_pg_plan_caps;
+use crate::plan::bridge::support::strip_relabel_node;
 
 pub use crate::plan::consts::AGG_REFUSE_WHERE_WORD as AGG_REFUSE_WHERE;
 pub use crate::plan::consts::F_JSONB_TYPEOF;
@@ -208,7 +213,7 @@ pub fn extract_expr_ir(
                     ));
                 }
                 if typ == TEXTOID {
-                    let mut a = planner_pg::TextDatumGetCstring::default();
+                    let mut a = planner::TextDatumGetCstring::default();
 
                     a.value0 = c[2];
                     a.execute()?;
@@ -362,7 +367,7 @@ pub fn extract_expr_ir(
                 ))
             }
             _ => {
-                let mut et = planner_pg::ExprType::default();
+                let mut et = planner::ExprType::default();
 
                 et.arg0 = node.cast_mut();
                 et.execute()?;
@@ -690,7 +695,7 @@ pub unsafe fn sift_pg_extract_query_ir(
     catalog_out: *mut *mut SiftRsCatalog,
 ) -> *mut SiftRsQueryIr {
     let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         out = extract_query_ir_impl(root, parse, rel, hook_stage, upper_kind, catalog_out)?;
         Ok(())
     });

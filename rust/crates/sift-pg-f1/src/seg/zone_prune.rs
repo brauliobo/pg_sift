@@ -2,7 +2,7 @@
 //! (`seg/zone.c` + `seg/prune.c` cutover).
 
 use crate::common::host_out;
-use crate::seg::seg_core::seg_read_impl;
+use crate::seg::core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -23,7 +23,8 @@ use crate::core::{
     SiftCUnitViewC, SiftCZoneC,
 };
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
-use crate::seg::gorder_sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
+use crate::seg::gorder::sub::cseg_gorder_has_impl;
+use crate::seg::gorder::sub::seg_gord_leaf_impl;
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl, seg_set_leaf_impl};
 use crate::seg::{
     LST_ANY_INL, LST_ANY_OVF, LST_HAS_JNULL, LST_HAS_OVF, LST_HAS_RANGE, LST_HAS_SUM, LST_NOKINDS,

@@ -5,7 +5,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
 use sift_agg_vexpr::agg_root::{genkeys_presize_target, genkeys_raw_probe_step};
-use sift_agg_vexpr::datum_ops::{agg_type_is_generic, next_dict_epoch};
+use sift_agg_vexpr::datum::agg_type_is_generic;
+use sift_agg_vexpr::datum::next_dict_epoch;
 use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
 use sift_plan_ir::rawkey::RawKeysCore;
@@ -32,10 +33,13 @@ use crate::plan::node::{
     SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type, own_in_cx, owned_drop, pg_free,
     pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
 };
-use crate::plan::spill::ht_pg::{
-    genkey_equal_res, genkey_find_res, genkey_free_res, genkey_intern_res, genkey_new_res,
-    genkey_reset_res, genkey_value_hash_res,
-};
+use crate::plan::spill::ht::genkey_equal_res;
+use crate::plan::spill::ht::genkey_find_res;
+use crate::plan::spill::ht::genkey_free_res;
+use crate::plan::spill::ht::genkey_intern_res;
+use crate::plan::spill::ht::genkey_new_res;
+use crate::plan::spill::ht::genkey_reset_res;
+use crate::plan::spill::ht::genkey_value_hash_res;
 
 /* ---- SiftAggGenKeys (opaque to C) ---- */
 

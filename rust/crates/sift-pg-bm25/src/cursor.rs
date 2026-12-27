@@ -8,7 +8,7 @@
 use core::ffi::c_char;
 use core::ptr;
 
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::{
     PACKED_TYPE, SIFT_GROUP_PAGES, SiftCur, active_kernels, group_width_ok, ld64u, packed_bytes,

@@ -55,7 +55,7 @@ use crate::consts::{SSC_F64, SSC_STR};
 use crate::consts::SIFT_PPRED_UNRESOLVED;
 
 /// C-ABI mirror of `SiftPreaggCubeDesc` (`src/col/f2/preagg/v2.h`, 152 bytes).
-pub use sift_pg_f2_storage::storage::compact::hybrid_splice::CSiftPreaggCubeDesc;
+pub use sift_pg_f2_storage::storage::compact::hybrid::splice::CSiftPreaggCubeDesc;
 
 pub use sift_pg_f2_storage::host::CSiftPartDescHead;
 

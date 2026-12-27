@@ -29,7 +29,7 @@ use sift_f2_wire::tags::{
     section_flags_allowed, section_known,
 };
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
     SEC_DERIVED_LIST, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,

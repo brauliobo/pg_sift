@@ -10,22 +10,42 @@ use core::ptr;
 use std::ffi::CString;
 
 use sift_host::SiftError;
-use sift_planner::join_shared_dim::{
-    SHARED_DIM_MAX_KEYS, SHARED_DIM_MAX_PAY, SharedDimCache, SharedDimOpenResult, SharedDimShape,
-    canon_agg_eligible_packed, nestloop_header_ok, nestloop_leaf_ok, nestloop_limit_one_ok,
-    rewrite_param_rule, rewrite_var_rule,
-};
+use sift_planner::join::shared_dim::SHARED_DIM_MAX_KEYS;
+use sift_planner::join::shared_dim::SHARED_DIM_MAX_PAY;
+use sift_planner::join::shared_dim::SharedDimCache;
+use sift_planner::join::shared_dim::SharedDimOpenResult;
+use sift_planner::join::shared_dim::SharedDimShape;
+use sift_planner::join::shared_dim::canon_agg_eligible_packed;
+use sift_planner::join::shared_dim::nestloop_header_ok;
+use sift_planner::join::shared_dim::nestloop_leaf_ok;
+use sift_planner::join::shared_dim::nestloop_limit_one_ok;
+use sift_planner::join::shared_dim::rewrite_param_rule;
+use sift_planner::join::shared_dim::rewrite_var_rule;
 
 use crate::hooks::sift_r3_host_mcxt_delete;
 use crate::plan::consts::{INDEX_VAR, INNER_VAR, OID_INT8, OUTER_VAR};
 use crate::plan::consts::{
     SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
 };
-use crate::plan::join::pg_leaf::{
-    ExprCbHeader, bms_add, bms_free, bms_is_subset, list_append, list_concat_copy, list_len,
-    list_make_ptrs, list_nth, p_u64, pc_u64, pg_call, pg_call_ret, pg_copy_object, pg_node_tag,
-    pg_node_to_string, pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::ExprCbHeader;
+use crate::plan::join::pg::bms_add;
+use crate::plan::join::pg::bms_free;
+use crate::plan::join::pg::bms_is_subset;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_concat_copy;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_make_ptrs;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_call;
+use crate::plan::join::pg::pg_call_ret;
+use crate::plan::join::pg::pg_copy_object;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_node_to_string;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use crate::plan::star::exec::sift_star_dim_view;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};

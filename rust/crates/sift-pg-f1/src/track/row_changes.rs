@@ -27,8 +27,8 @@ use crate::dml::tomb_dv::sift_dv_encode;
 use crate::leaf::segment_callbacks::{
     sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
+use crate::store::ops::CSiftDirSnapshot;
 use crate::store::store::sift_rs_f1_dir_reload;
-use crate::store::store_ops::CSiftDirSnapshot;
 use crate::track::dv::DvCutInitC;
 use crate::track::{INVALID_OID, SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC, TrackSegInfoC};
 

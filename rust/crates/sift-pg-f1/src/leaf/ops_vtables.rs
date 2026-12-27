@@ -50,15 +50,15 @@ pub static sift_f1_journal_ops: F1ColJournalOpsC = F1ColJournalOpsC {
     accepts_auto_key: false,
     fns: [
         ptr::null(), // ready
-        crate::conn::pg_conn_ops::sift_conn_journal_on as *const c_void,
-        crate::conn::pg_conn_walk::sift_rs_f1_jops_take as *const c_void,
-        crate::conn::pg_conn_walk::sift_conn_vouches as *const c_void,
-        crate::conn::pg_conn_walk::sift_conn_inserted_rows as *const c_void,
-        crate::conn::pg_conn_walk::sift_conn_changed as *const c_void,
+        crate::conn::pg::io::sift_conn_journal_on as *const c_void,
+        crate::conn::pg::walk::sift_rs_f1_jops_take as *const c_void,
+        crate::conn::pg::walk::sift_conn_vouches as *const c_void,
+        crate::conn::pg::walk::sift_conn_inserted_rows as *const c_void,
+        crate::conn::pg::walk::sift_conn_changed as *const c_void,
         ptr::null(), // unchanged
-        crate::conn::pg_conn_walk::sift_rs_f1_jops_state as *const c_void,
-        crate::conn::pg_conn_walk::sift_rs_f1_jops_alter as *const c_void,
-        crate::conn::pg_conn_walk::sift_rs_f1_jops_fill as *const c_void,
+        crate::conn::pg::walk::sift_rs_f1_jops_state as *const c_void,
+        crate::conn::pg::walk::sift_rs_f1_jops_alter as *const c_void,
+        crate::conn::pg::walk::sift_rs_f1_jops_fill as *const c_void,
     ],
 };
 
@@ -77,13 +77,13 @@ unsafe impl Sync for F1OrderOpsC {}
 
 #[unsafe(no_mangle)]
 pub static f1_order_ops: F1OrderOpsC = F1OrderOpsC {
-    sorted_by: crate::engine::pg_topn::sift_rs_f1_ord_sorted_by as *const c_void,
-    lead_att: crate::engine::pg_topn::sift_rs_f1_ord_lead_att as *const c_void,
-    scan_rows: crate::engine::pg_topn::sift_rs_f1_ord_scan_rows as *const c_void,
-    rows_end: crate::engine::pg_topn::sift_rs_f1_ord_rows_end as *const c_void,
+    sorted_by: crate::engine::pg::topn::sift_rs_f1_ord_sorted_by as *const c_void,
+    lead_att: crate::engine::pg::topn::sift_rs_f1_ord_lead_att as *const c_void,
+    scan_rows: crate::engine::pg::topn::sift_rs_f1_ord_scan_rows as *const c_void,
+    rows_end: crate::engine::pg::topn::sift_rs_f1_ord_rows_end as *const c_void,
     rows_serves: 1, // SIFT_ROWS_ALL
-    walk_rows: crate::engine::pg_topn::sift_rs_f1_ord_walk_rows as *const c_void,
-    topn_open: crate::engine::pg_topn::sift_rs_f1_ord_topn_open as *const c_void,
+    walk_rows: crate::engine::pg::topn::sift_rs_f1_ord_walk_rows as *const c_void,
+    topn_open: crate::engine::pg::topn::sift_rs_f1_ord_topn_open as *const c_void,
 };
 
 #[repr(C)]
@@ -100,13 +100,13 @@ pub static f1_hybrid_ops: F1HybridOpsC = F1HybridOpsC {
     numeric_keys: false,
     facet_docvalues: false,
     fns: [
-        crate::engine::pg_hyb_scope::sift_rs_f1_hyb_scan_entry as *const c_void,
-        crate::engine::pg_hyb_scope::sift_rs_f1_hyb_survey_entry as *const c_void,
-        crate::engine::pg_hyb_scope::sift_rs_f1_hyb_table_has_preds as *const c_void,
-        crate::engine::pg_hyb_scope::sift_rs_f1_hyb_fold_begin_entry as *const c_void,
+        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_scan_entry as *const c_void,
+        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_survey_entry as *const c_void,
+        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_table_has_preds as *const c_void,
+        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_begin_entry as *const c_void,
         crate::engine::misc_driver::sift_rs_f1_hyb_fold_cols as *const c_void,
-        crate::engine::pg_hyb_scope::sift_rs_f1_hyb_fold_batch_entry as *const c_void,
-        crate::engine::pg_hyb_scope::sift_rs_f1_hyb_fold_end_entry as *const c_void,
+        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_batch_entry as *const c_void,
+        crate::engine::pg::hyb_scope::sift_rs_f1_hyb_fold_end_entry as *const c_void,
         ptr::null(), // can_hybrid
         ptr::null(), // open_hybrid
         ptr::null(), // batch_scores
@@ -120,9 +120,9 @@ unsafe impl Sync for F1PreaggOpsC {}
 
 #[unsafe(no_mangle)]
 pub static f1_preagg_ops: F1PreaggOpsC = F1PreaggOpsC([
-    crate::engine::pg_cube_ops::sift_rs_f1_pa_keeps_cubes as *const c_void,
-    crate::engine::pg_cube_ops::sift_rs_f1_pa_answered as *const c_void,
-    crate::engine::pg_cube_ops::sift_rs_f1_pa_stored_share as *const c_void,
+    crate::engine::pg::cube::sift_rs_f1_pa_keeps_cubes as *const c_void,
+    crate::engine::pg::cube::sift_rs_f1_pa_answered as *const c_void,
+    crate::engine::pg::cube::sift_rs_f1_pa_stored_share as *const c_void,
     ptr::null(), // stored_read_cost
     ptr::null(), // cohort_worth_stored
 ]);
@@ -134,12 +134,12 @@ unsafe impl Sync for F1StoreParOpsC {}
 
 #[unsafe(no_mangle)]
 pub static sift_f1_unnest_par_ops: F1StoreParOpsC = F1StoreParOpsC([
-    crate::engine::pg_unnest_par::sift_rs_f1_unpar_begin as *const c_void,
-    crate::engine::pg_unnest_par::sift_rs_f1_unpar_plan as *const c_void,
-    crate::engine::pg_unnest_par::sift_rs_f1_unpar_morsel_begin as *const c_void,
-    crate::engine::pg_unnest_par::sift_rs_f1_unpar_morsel as *const c_void,
+    crate::engine::pg::unnest_par::sift_rs_f1_unpar_begin as *const c_void,
+    crate::engine::pg::unnest_par::sift_rs_f1_unpar_plan as *const c_void,
+    crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel_begin as *const c_void,
+    crate::engine::pg::unnest_par::sift_rs_f1_unpar_morsel as *const c_void,
     ptr::null(), // unmatched
-    crate::engine::pg_unnest_par::sift_rs_f1_unpar_end as *const c_void,
+    crate::engine::pg::unnest_par::sift_rs_f1_unpar_end as *const c_void,
     ptr::null(), // zones
     ptr::null(), // source_plan
     ptr::null(), // plan_window
@@ -155,17 +155,17 @@ unsafe impl Sync for F1ScopeOpsC {}
 
 #[unsafe(no_mangle)]
 pub static sift_f1_scope_ops: F1ScopeOpsC = F1ScopeOpsC([
-    crate::engine::pg_hyb_scope::sift_rs_f1_scp_readable as *const c_void,
+    crate::engine::pg::hyb_scope::sift_rs_f1_scp_readable as *const c_void,
     ptr::null(), // readiness
     ptr::null(), // derived_readiness
-    crate::engine::pg_hyb_scope::sift_rs_f1_scp_count as *const c_void,
+    crate::engine::pg::hyb_scope::sift_rs_f1_scp_count as *const c_void,
     f1_scope_layout as *const c_void,
     ptr::null(), // derived_layout
     ptr::null(), // excl_ok
     ptr::null(), // ring_col
-    crate::engine::pg_hyb_scope::sift_rs_f1_scp_key_codes as *const c_void,
+    crate::engine::pg::hyb_scope::sift_rs_f1_scp_key_codes as *const c_void,
     ptr::null(), // exec
-    crate::engine::pg_hyb_scope::sift_rs_f1_scp_key_members_entry as *const c_void,
+    crate::engine::pg::hyb_scope::sift_rs_f1_scp_key_members_entry as *const c_void,
     f1a2_scope_upper_paths as *const c_void,
     ptr::null(), // topk_paths
     ptr::null(), // route_key
@@ -230,18 +230,18 @@ pub static sift_col_f1_ops: F1ColFormatOpsC = F1ColFormatOpsC {
     major: 1,
     name: c"f1".as_ptr(),
     first_build_phase: i64::MIN,
-    max_leaves: crate::root::rel_ops::sift_f1_max_leaves as *const c_void,
+    max_leaves: crate::root::rel::sift_f1_max_leaves as *const c_void,
     infer_paths: false,
-    derived_leaves: crate::root::rel_ops::sift_f1_derived_leaves as *const c_void,
-    init_rel: crate::root::rel_ops::sift_f1_init_rel as *const c_void,
-    stored_layout: crate::root::rel_ops::sift_f1_stored_layout as *const c_void,
-    rekey_layout: crate::root::rel_ops::sift_f1_rekey_layout as *const c_void,
+    derived_leaves: crate::root::rel::sift_f1_derived_leaves as *const c_void,
+    init_rel: crate::root::rel::sift_f1_init_rel as *const c_void,
+    stored_layout: crate::root::rel::sift_f1_stored_layout as *const c_void,
+    rekey_layout: crate::root::rel::sift_f1_rekey_layout as *const c_void,
     take_leaves: ptr::null(),
-    alter_check: crate::root::rel_ops::sift_f1_alter_check as *const c_void,
-    check_build_features: crate::root::rel_ops::sift_f1_check_build_features as *const c_void,
-    ambuild: crate::build::pg_build_ops::sift_col_ambuild as *const c_void,
-    ambuildempty: crate::build::pg_build_ops::sift_col_ambuildempty as *const c_void,
-    ambuildphasename: crate::build::pg_build_ops::sift_col_ambuildphasename as *const c_void,
+    alter_check: crate::root::rel::sift_f1_alter_check as *const c_void,
+    check_build_features: crate::root::rel::sift_f1_check_build_features as *const c_void,
+    ambuild: crate::build::pg::ops::sift_col_ambuild as *const c_void,
+    ambuildempty: crate::build::pg::ops::sift_col_ambuildempty as *const c_void,
+    ambuildphasename: crate::build::pg::ops::sift_col_ambuildphasename as *const c_void,
     aminsert: crate::root::am::sift_col_aminsert as *const c_void,
     ambulkdelete: crate::maint::maintenance_exports::sift_col_ambulkdelete as *const c_void,
     amvacuumcleanup: crate::maint::maintenance_exports::sift_col_amvacuumcleanup as *const c_void,
@@ -333,17 +333,17 @@ unsafe impl Sync for F1JsonbOpsC {}
 
 #[unsafe(no_mangle)]
 pub static f1_jsonb_ops: F1JsonbOpsC = F1JsonbOpsC {
-    key_leaf: crate::engine::pg_src_jsonb::sift_rs_f1_jb_key_leaf as *const c_void,
-    member_leaf: crate::engine::pg_src_jsonb::sift_rs_f1_jb_member_leaf as *const c_void,
+    key_leaf: crate::engine::pg::src_jsonb::sift_rs_f1_jb_key_leaf as *const c_void,
+    member_leaf: crate::engine::pg::src_jsonb::sift_rs_f1_jb_member_leaf as *const c_void,
     flags_a: [true, true, false, false, true],
     paths_fns: [ptr::null(); 4],
     flags_b: [
         true, true, true, true, true, true, false, false, false, true, true, true,
     ],
     tail_fns: [
-        crate::engine::pg_src_jsonb::sift_rs_f1_jb_path_declared as *const c_void,
-        crate::engine::pg_unnest_par::sift_f1_unnest_run as *const c_void,
-        crate::engine::pg_unnest_par::sift_f1_unnest_run_arms as *const c_void,
+        crate::engine::pg::src_jsonb::sift_rs_f1_jb_path_declared as *const c_void,
+        crate::engine::pg::unnest_par::sift_f1_unnest_run as *const c_void,
+        crate::engine::pg::unnest_par::sift_f1_unnest_run_arms as *const c_void,
         ptr::null(),
         ptr::null(),
         ptr::null(),
@@ -377,13 +377,13 @@ pub static sift_tbl_f1_ops: F1TableFormatOpsC = F1TableFormatOpsC {
         ptr::null(), // option_check_set
         ptr::null(), // options_unapplied
         ptr::null(), // option_known
-        sift_pg_table::am::opts_leaf::sift_tbl_f1_option_names as *const c_void,
+        sift_pg_table::am::opts::sift_tbl_f1_option_names as *const c_void,
         sift_pg_table::am::opts_orch::sift_tbl_f1_option_default as *const c_void,
         ptr::null(), // ddl_before
         ptr::null(), // ddl_after
         ptr::null(), // paths_changed
         crate::dml::seg_layout::sift_tbl_f1_paths_check as *const c_void,
-        crate::dml::scan_exec::sift_tbl_filter_page as *const c_void,
+        crate::dml::scan::exec::sift_tbl_filter_page as *const c_void,
         ptr::null(), // fetch_order
         crate::dml::core_fetch::sift_tbl_nvblocks as *const c_void,
         crate::dml::core_orch::sift_tbl_f1_chain_end as *const c_void,

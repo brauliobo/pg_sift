@@ -25,7 +25,7 @@ pub unsafe fn cseg_dirty_any_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::seg_core_exports::sift_rs_cseg_dirty_any(seg, from, n, out, err),
+            crate::seg::core_exports::sift_rs_cseg_dirty_any(seg, from, n, out, err),
         )
     }
 }
@@ -126,7 +126,9 @@ pub unsafe fn cseg_gorder_info_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_core_exports::sift_rs_cseg_gorder(seg, col, entries, values, out)
+                crate::seg::gorder::core_exports::sift_rs_cseg_gorder(
+                    seg, col, entries, values, out,
+                )
             }),
         )
     }
@@ -187,7 +189,7 @@ pub unsafe fn cseg_live_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::seg_core_exports::sift_rs_cseg_live(seg, u, bits)
+                crate::seg::core_exports::sift_rs_cseg_live(seg, u, bits)
             }),
         )
     }
@@ -211,7 +213,7 @@ pub unsafe fn cseg_gorder_group_at_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_core_exports::sift_rs_cseg_gorder_group_at(
+                crate::seg::gorder::core_exports::sift_rs_cseg_gorder_group_at(
                     seg, slot, gi, group, vs, ve, ns, ne,
                 )
             }),
@@ -236,7 +238,7 @@ pub unsafe fn cseg_gorder_ends_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_core_exports::sift_rs_cseg_gorder_ends(
+                crate::seg::gorder::core_exports::sift_rs_cseg_gorder_ends(
                     seg, slot, entries, values, head, vtotal, out,
                 )
             }),
@@ -261,7 +263,7 @@ pub unsafe fn cseg_gorder_range_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_core_exports::sift_rs_cseg_gorder_range(
+                crate::seg::gorder::core_exports::sift_rs_cseg_gorder_range(
                     seg, slot, gval, vs, ve, ns, ne,
                 )
             }),
@@ -287,7 +289,7 @@ pub unsafe fn cseg_gorder_seek_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_scan::sift_rs_cseg_gorder_seek(
+                crate::seg::gorder::scan::sift_rs_cseg_gorder_seek(
                     seg,
                     slot,
                     vs,
@@ -322,7 +324,7 @@ pub unsafe fn cseg_gorder_before_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_scan::sift_rs_cseg_gorder_before(
+                crate::seg::gorder::scan::sift_rs_cseg_gorder_before(
                     seg,
                     slot,
                     vs,
@@ -354,7 +356,7 @@ pub unsafe fn cseg_gorder_fill_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_core_exports::sift_rs_cseg_gorder_fill(
+                crate::seg::gorder::core_exports::sift_rs_cseg_gorder_fill(
                     seg,
                     slot,
                     p,
@@ -381,7 +383,7 @@ pub unsafe fn cseg_gorder_str_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_exports::sift_rs_cseg_gorder_str(seg, slot, key, len, out)
+                crate::seg::gorder::exports::sift_rs_cseg_gorder_str(seg, slot, key, len, out)
             }),
         )
     }
@@ -403,7 +405,7 @@ pub unsafe fn cseg_gorder_strrank_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_exports::sift_rs_cseg_gorder_strrank(
+                crate::seg::gorder::exports::sift_rs_cseg_gorder_strrank(
                     seg, slot, s, len, after, out,
                 )
             }),
@@ -424,7 +426,7 @@ pub unsafe fn cseg_unit_view_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::seg_core_exports::sift_rs_cseg_unit_view(seg, u, v, out, err),
+            crate::seg::core_exports::sift_rs_cseg_unit_view(seg, u, v, out, err),
         )
     }
 }
@@ -441,7 +443,7 @@ pub unsafe fn cseg_live_rows_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::seg_core_exports::sift_rs_cseg_live_rows(seg, out)
+                crate::seg::core_exports::sift_rs_cseg_live_rows(seg, out)
             }),
         )
     }
@@ -459,7 +461,7 @@ pub unsafe fn cseg_dirty_units_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::seg_core_exports::sift_rs_cseg_dirty_units(seg, dirty)
+                crate::seg::core_exports::sift_rs_cseg_dirty_units(seg, dirty)
             }),
         )
     }
@@ -536,7 +538,7 @@ pub unsafe fn cseg_gorder_grouped_by(
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_grouped_by`.
     direct_out(false, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_grouped_by(seg, col, gcol, out)
+            crate::seg::gorder::exports::sift_rs_cseg_gorder_grouped_by(seg, col, gcol, out)
         })
     })
 }
@@ -578,7 +580,7 @@ pub unsafe fn cseg_gorder_group(
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_group`.
     direct_out(-1, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_group(seg, slot, out)
+            crate::seg::gorder::core_exports::sift_rs_cseg_gorder_group(seg, slot, out)
         })
     })
 }
@@ -679,7 +681,7 @@ pub unsafe fn cseg_gorder_has(
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_has`.
     direct_out(false, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_has(seg, col, out)
+            crate::seg::gorder::exports::sift_rs_cseg_gorder_has(seg, col, out)
         })
     })
 }
@@ -694,7 +696,7 @@ pub unsafe fn cseg_gorder_slot(
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_slot`.
     direct_out(-1, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_slot(seg, col, grouped, out)
+            crate::seg::gorder::core_exports::sift_rs_cseg_gorder_slot(seg, col, grouped, out)
         })
     })
 }
@@ -708,7 +710,7 @@ pub unsafe fn cseg_gorder_ngroups(
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_ngroups`.
     direct_out(0, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_ngroups(seg, slot, out)
+            crate::seg::gorder::core_exports::sift_rs_cseg_gorder_ngroups(seg, slot, out)
         })
     })
 }
@@ -722,7 +724,7 @@ pub unsafe fn cseg_gorder_collation(
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_collation`.
     direct_out(0, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_collation(seg, slot, out)
+            crate::seg::gorder::exports::sift_rs_cseg_gorder_collation(seg, slot, out)
         })
     })
 }
@@ -736,7 +738,7 @@ pub unsafe fn cseg_gorder_compact(
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_compact`.
     direct_out(false, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_compact(seg, slot, out)
+            crate::seg::gorder::core_exports::sift_rs_cseg_gorder_compact(seg, slot, out)
         })
     })
 }

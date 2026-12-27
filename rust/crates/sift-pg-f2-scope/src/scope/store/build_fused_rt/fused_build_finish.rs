@@ -22,10 +22,6 @@ use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::build_rt::{
     sift_f2s_decide, sift_f2s_parts_rows, sift_f2s_spec_init, use_l1_meas_only,
 };
-use super::super::cfg_api::sift_f2s_cfg;
-use super::super::cfg_maps::sift_f2s_bind_maps;
-use super::super::cfg_structs::{CF2Store, CScopeCfgFull};
-use super::super::cow_api::{sift_lz4r_read, sift_lz4w_write};
 use super::super::ent_cb_rt::sift_f2s_source;
 use super::super::ent_rt::{
     sift_f2s_leaf_direct, sift_f2s_leaf_shape, sift_f2s_parts_add, sift_f2s_parts_new,
@@ -34,8 +30,6 @@ use super::super::fuse_refresh::{
     F2bFuseSpecHoldC, sift_rs_f2b_fuse_can_use_phase3, sift_rs_f2b_fuse_part_align,
     sift_rs_f2b_fuse_parts_covered, sift_rs_f2b_fuse_spec_holds,
 };
-use super::super::lineage_api::sift_f2s_dims_hold;
-use super::super::list_meas_rt::sift_f2s_bind_lists;
 use super::super::pack_open::CSiftManifestScopeRef;
 use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch};
 use super::super::slot_abi::CScopeSlotFull;
@@ -44,13 +38,31 @@ use super::super::storage_api::{
     sift_f2s_commit_scopes, sift_f2s_fuse_parts_gen_map, sift_f2s_fuse_srcs_close,
     sift_f2s_fuse_srcs_open, sift_f2s_obj_append, sift_f2s_obj_init, sift_f2s_write_object,
 };
-use super::super::store_abi::{
-    CF2ScopeFuse, CF2sShapes, CFuseParSrcs, CLz4Reader, CScopeBuildSpec, CScopeLeafShape,
-    CScopeStorageFull, SIFT_SCOPE_PART_ALIGN_GRANS, SIFT_SCOPEREF_PREBUILT, SIFT_SMETA_CLUSTERED,
-    SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY, SIFT_SMETA_OPEN_LAZY_TOPK, with_refreshes,
-};
-use super::super::store_structs::{CGenMap, CManifestRead};
 use super::super::structs::CScopeParts;
+use crate::scope::store::abi::CF2ScopeFuse;
+use crate::scope::store::abi::CF2sShapes;
+use crate::scope::store::abi::CFuseParSrcs;
+use crate::scope::store::abi::CLz4Reader;
+use crate::scope::store::abi::CScopeBuildSpec;
+use crate::scope::store::abi::CScopeLeafShape;
+use crate::scope::store::abi::CScopeStorageFull;
+use crate::scope::store::abi::SIFT_SCOPE_PART_ALIGN_GRANS;
+use crate::scope::store::abi::SIFT_SCOPEREF_PREBUILT;
+use crate::scope::store::abi::SIFT_SMETA_CLUSTERED;
+use crate::scope::store::abi::SIFT_SMETA_L1_MEAS_ONLY;
+use crate::scope::store::abi::SIFT_SMETA_L2_ONLY;
+use crate::scope::store::abi::SIFT_SMETA_OPEN_LAZY_TOPK;
+use crate::scope::store::abi::with_refreshes;
+use crate::scope::store::cfg::api::sift_f2s_cfg;
+use crate::scope::store::cfg::maps::sift_f2s_bind_maps;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cow::api::sift_lz4r_read;
+use crate::scope::store::cow::api::sift_lz4w_write;
+use crate::scope::store::lineage::api::sift_f2s_dims_hold;
+use crate::scope::store::list::meas_rt::sift_f2s_bind_lists;
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::CManifestRead;
 
 use super::*;
 
@@ -562,7 +574,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             );
             sift_f2s_obj_init(
                 out.as_mut_ptr().cast(),
-                super::super::cow_root::sift_f2s_obj_limit(),
+                crate::scope::store::cow::root::sift_f2s_obj_limit(),
             );
 
             let use_pids = parts_allow_part_align(parts.as_ptr(), part_ids.as_ptr(), pn as u32);

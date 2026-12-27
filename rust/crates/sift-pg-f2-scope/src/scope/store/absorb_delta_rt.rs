@@ -9,7 +9,7 @@ use core::{ptr, slice};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_free, sift_host_realloc};
 use crate::f2::cube::abi::{
     SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeMetaC, SiftScopeRowsFullC,
 };
@@ -28,11 +28,6 @@ use super::absorb_rt::{
     sift_pg_f2_store_open, sift_pg_f24_ext_write_allowed, sift_pg_gran_counted_check,
     sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_storage_cfg_build,
 };
-use super::cfg_structs::{
-    CScopeCfgFull, base_measures_of, sift_pg_f2_delta_attnum, sift_pg_slot_phys_direct,
-};
-use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
-use super::dims_lin_rt::sift_pg_gen_map_find;
 use super::hooks_exec2::{
     sift_rs_f2b_diff_absorbed_cells, sift_rs_f2b_plain_meas_leaf,
     sift_rs_f2b_verify_absorbed_subset,
@@ -41,10 +36,19 @@ use super::pg_leaf::{
     create_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_switch, sift_pg_part_open_desc,
     sift_pg_seg_corrupt,
 };
-use super::refresh_budget::CSiftF2PartDiff;
 use super::scan_storage::CSiftScopeStorage;
-use super::store_structs::{CGenMap, CManifestRead, sift_pg_meta_map};
 use super::structs::{CScopeParts, CScopeSlot};
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::base_measures_of;
+use crate::scope::store::cfg::structs::sift_pg_f2_delta_attnum;
+use crate::scope::store::cfg::structs::sift_pg_slot_phys_direct;
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
+use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::CManifestRead;
+use crate::scope::store::types::sift_pg_meta_map;
 
 use crate::abi::consts::{SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL};
 use crate::f2::consts::{SIFT_CDCOL_KEY_ABSENT, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED};

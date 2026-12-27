@@ -247,9 +247,9 @@ impl Default for ScopeSpecInfo {
 #[inline]
 pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     // SAFETY: `sift_host_interrupt_pending` reads PG's atomic flag without throwing.
-    if unsafe { crate::c_host::sift_host_interrupt_pending() } {
+    if unsafe { crate::c::sift_host_interrupt_pending() } {
         // SAFETY: `sift_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS` in `SIFT_HOST_TRY`.
-        crate::check_status(unsafe { crate::c_host::sift_host_check_interrupts(err) })?;
+        crate::check_status(unsafe { crate::c::sift_host_check_interrupts(err) })?;
     }
     Ok(())
 }
@@ -258,7 +258,7 @@ pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
 pub(crate) use crate::f2::scope::exec::run::abi::{
     read_agg_desc, read_dim_filter_desc, read_spec_info,
 };
-pub(crate) use crate::f2::scope::exec::run::execution_host::{
+pub(crate) use crate::f2::scope::exec::run::execution::{
     pg_scope_fclause_info, pg_scope_join_filter_match, pg_scope_phase_visit_map_dim,
     pg_scope_phase_visit_merge_sort,
 };

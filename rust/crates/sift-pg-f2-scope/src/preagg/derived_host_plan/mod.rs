@@ -1,9 +1,9 @@
 //! Rust implementations of derived plan, inspect, refresh, step, and source-collection
 //! operations replacing ~1,000 LOC previously in `src/host_pg/f2_derived_pg_ops2.c`.
 
-use crate::f2::preagg::pdl_pg::derived_am::sift_derived_ops;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_index_has_lookup;
-use crate::f2::preagg::pdl_pg::preagg_core::{
+use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_index_has_lookup;
+use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_is_parallel_worker, sift_preagg_index_granularity,
 };
 
@@ -20,13 +20,11 @@ use crate::host::sift_tbl_f2_vis_begin;
 use crate::host::sift_transform_max_seq_at_version;
 use crate::host::sift_vacuum_maint_snap;
 
-use crate::f2::preagg::lookup_host_rs::{
+use crate::f2::preagg::lookup::orch::{
     sift_derived_list_mvcc_ok, sift_derived_list_prepare_on, sift_derived_list_unlock,
     sift_derived_list_view_end, sift_lookup_planner_close, sift_lookup_planner_open,
 };
-use crate::f2::preagg::part_helpers::{
-    sift_host_stat_add as sift_stat_add, u64set_has as sift_u64set_has,
-};
+use crate::f2::preagg::part::{sift_host_stat_add as sift_stat_add, u64set_has as sift_u64set_has};
 use crate::host::sift_horizon_read_unguard;
 use crate::host::sift_mem_budget_bytes;
 use crate::host::sift_mem_end;
@@ -37,18 +35,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::SiftPartDesc;
 
 use super::api::abi::{CColMetaPageData, CDerivedBase, CDerivedOps, CPreaggIndexSpec};
-use super::derived_abi::{
-    SiftConnStamp, SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord,
-    SiftDerivedResumeCursor, SiftDerivedSourcePart,
-};
-use super::derived_epochs::SiftDerivedEpoch;
-use super::derived_host_ops::{sift_host_derived_ops_prepare, sift_host_derived_repalloc_sources};
 use super::derived_ledger_api::retain::derived_epoch_add;
 use super::derived_ledger_api::sift_derived_record;
 use super::derived_maint_api::step::CRefreshMetaSnap;
@@ -56,8 +48,17 @@ use super::derived_plan_api::{
     CPlanSpecMeta, sift_derived_dirty_plan_build, sift_derived_dirty_plan_free,
     sift_derived_source_current,
 };
-use super::derived_status::sift_derived_dirty_add_part;
-use super::lookup_deps::SiftDerivedListPart;
+use crate::preagg::derived::abi::SiftConnStamp;
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedResumeCursor;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
+use crate::preagg::derived::status::sift_derived_dirty_add_part;
+use crate::preagg::derived_run::sift_host_derived_ops_prepare;
+use crate::preagg::derived_run::sift_host_derived_repalloc_sources;
+use crate::preagg::lookup::deps::SiftDerivedListPart;
 use sift_f2_derived::status::SiftDerivedDirty;
 
 use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_JOB_ROLLUP};
@@ -189,7 +190,7 @@ use crate::pg::externs::qsort;
 
 use crate::f2::preagg::common::{sift_f2c_phase_visit, sift_manifest_new_gen};
 
-use crate::f2::preagg::derived_host_ops::sift_col_meta_read;
+use crate::f2::preagg::derived_run::sift_col_meta_read;
 
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 

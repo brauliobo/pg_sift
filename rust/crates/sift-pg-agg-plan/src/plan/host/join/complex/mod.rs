@@ -3,7 +3,7 @@ pub mod tail;
 
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -76,9 +76,9 @@ pub fn bitmap(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
         let input = inp.as_ptr().cast_mut().cast();
         let count = inp.len() as u64;
         out[0] = p2u(match c {
-            2 => pg_leaf::make_bitmap(input, count)?,
-            1 => pg_leaf::make_ints(input, count)?,
-            _ => pg_leaf::make_list(input, count)?,
+            2 => pg::make_bitmap(input, count)?,
+            1 => pg::make_ints(input, count)?,
+            _ => pg::make_list(input, count)?,
         });
     };
     Ok(out)
@@ -88,13 +88,13 @@ pub fn ast(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut ap = SiftApArgs::default();
     let mut out = [0u64; 4];
     match c {
-        0 => out[0] = p2u(pg_leaf::ast_varattnos(u2p(a), b)?),
-        1 => out[0] = pg_leaf::walk_expr_children(u2p(a))? as u64,
+        0 => out[0] = p2u(pg::ast_varattnos(u2p(a), b)?),
+        1 => out[0] = pg::walk_expr_children(u2p(a))? as u64,
         2..=5 => {
             let v = if c == 2 {
-                pg_leaf::make_var(a, b as i64, g(0), i64::from(g(1) as i32), g(2), g(3))?
+                pg::make_var(a, b as i64, g(0), i64::from(g(1) as i32), g(2), g(3))?
             } else {
-                pg_leaf::ast_copy(u2p(a))?
+                pg::ast_copy(u2p(a))?
             };
             if c == 2 && inp.len() >= 5 && g(4) != 0 {
                 fd_set_batch(v, [(FD_VAR_VARNOSYN, a), (FD_VAR_VARATTNOSYN, b)]);
@@ -130,14 +130,14 @@ pub fn ast(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
                 );
                 p
             } else {
-                let p = pg_leaf::ast_copy(u2p(a))?;
+                let p = pg::ast_copy(u2p(a))?;
                 fd_set(p, FD_PARAM_PARAMID, b);
                 p
             };
             out[0] = p2u(pa);
         }
         8 => {
-            let cp = pg_leaf::ast_copy(u2p(a))?;
+            let cp = pg::ast_copy(u2p(a))?;
             fd_set(cp, FD_NULLTEST_ARG, b);
             out[0] = p2u(cp);
         }
@@ -175,11 +175,11 @@ pub fn ast(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
             ];
         }
         _ => {
-            let gr = pg_leaf::ast_copy(u2p(a))?;
+            let gr = pg::ast_copy(u2p(a))?;
             fd_set(gr, FD_AGGREF_AGGFILTER, 0);
-            let v = pg_leaf::make_var(1, b as i64, g(0), -1, 0, 0)?;
-            let tle = pg_leaf::target_entry(v, 1, core::ptr::null_mut(), 0, 0)?;
-            let l1 = pg_leaf::list1(tle)?;
+            let v = pg::make_var(1, b as i64, g(0), -1, 0, 0)?;
+            let tle = pg::target_entry(v, 1, core::ptr::null_mut(), 0, 0)?;
+            let l1 = pg::list1(tle)?;
             fd_set(gr, FD_AGGREF_ARGS, p2u(l1));
             out[0] = p2u(gr);
         }
@@ -191,7 +191,7 @@ pub fn build_expr(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftE
     let mut out = [0u64; 4];
     match c {
         0 => {
-            let e = pg_leaf::make_op(a, g(0), 0, u2p(b), u2p(g(1)), 0, g(2), 1)?;
+            let e = pg::make_op(a, g(0), 0, u2p(b), u2p(g(1)), 0, g(2), 1)?;
             if g(3) == 1 || g(3) == 2 {
                 let g6 = crate::plan::host::snapshot::immutable_tags();
                 let tag = if g(3) == 1 {
@@ -209,9 +209,9 @@ pub fn build_expr(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftE
         }
         1 | 4 => {
             let cx = if c == 1 {
-                pg_leaf::make_or_copy(11, core::ptr::null_mut())?
+                pg::make_or_copy(11, core::ptr::null_mut())?
             } else {
-                pg_leaf::ast_copy(u2p(a))?
+                pg::ast_copy(u2p(a))?
             };
             fd_set_batch(
                 cx,
@@ -234,7 +234,7 @@ pub fn build_expr(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftE
                             (FD_CASEWHEN_LOCATION, (-1i64) as u64),
                         ],
                     )?;
-                    args = pg_leaf::append(args, w)?;
+                    args = pg::append(args, w)?;
                     i += 2;
                 }
                 fd_set(cx, FD_CASEEXPR_ARGS, p2u(args));
@@ -254,9 +254,9 @@ pub fn build_expr(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftE
             out[0] = p2u(co);
         }
         _ => {
-            let q = pg_leaf::make_or_copy(18, core::ptr::null_mut())?;
-            let oc = pg_leaf::operator_info(a)?;
-            let l2 = pg_leaf::list2(u2p(b), u2p(g(0)))?;
+            let q = pg::make_or_copy(18, core::ptr::null_mut())?;
+            let oc = pg::operator_info(a)?;
+            let l2 = pg::list2(u2p(b), u2p(g(0)))?;
             fd_set_batch(
                 q,
                 [
@@ -277,11 +277,11 @@ pub fn type_info(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftEr
     let mut out = [0u64; 4];
     match c {
         0 => {
-            let ap = pg_leaf::type_layout(a as u32)?;
+            let ap = pg::type_layout(a as u32)?;
             out = [ap.len as u64, ap.byval, ap.align, ap.collation];
         }
         1 => {
-            let ap = pg_leaf::type_cache(a, 0x800 | 0x200 | 2)?;
+            let ap = pg::type_cache(a, 0x800 | 0x200 | 2)?;
             out = [
                 ap.btree_family,
                 ap.lt,
@@ -294,37 +294,37 @@ pub fn type_info(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftEr
             ];
         }
         2 => {
-            let ap = pg_leaf::join_support(a, b)?;
+            let ap = pg::join_support(a, b)?;
             out = [ap.flags, ap.lhs, ap.rhs, 0];
         }
-        3 => out[0] = pg_leaf::equal_image(a as u32)?,
+        3 => out[0] = pg::equal_image(a as u32)?,
         4 => {
             if b == 0 {
-                out[0] = pg_leaf::type_array(a as u32)?
+                out[0] = pg::type_array(a as u32)?
             } else {
-                let ap = pg_leaf::attribute_layout(a, b as i64)?;
+                let ap = pg::attribute_layout(a, b as i64)?;
                 let (t1, tm, co) = (ap.ty, ap.typmod as u64, ap.collation);
-                let ap = pg_leaf::attribute_type(a, b as i64)?;
+                let ap = pg::attribute_type(a, b as i64)?;
                 out = [t1, tm, co, ap];
             }
         }
         5 => {
-            let ap = pg_leaf::range_bounds(a, b)?;
+            let ap = pg::range_bounds(a, b)?;
             out = [ap.flags, ap.lo, ap.hi, 0];
         }
         6 => {
             out[0] = if g(1) == 0 {
-                pg_leaf::range_compare(u2p(a), u2p(b), u2p(g(0)))? as u64
+                pg::range_compare(u2p(a), u2p(b), u2p(g(0)))? as u64
             } else {
-                pg_leaf::range_overlap(u2p(a), u2p(b), u2p(g(0)))?
+                pg::range_overlap(u2p(a), u2p(b), u2p(g(0)))?
             };
         }
         7 => {
-            let ap = pg_leaf::equality_operator(a)?;
+            let ap = pg::equality_operator(a)?;
             out = [u64::from(ap.eq != 0), ap.reverse, 0, 0];
         }
         _ => {
-            let ap = pg_leaf::transaction_info(a)?;
+            let ap = pg::transaction_info(a)?;
             out = [ap.subclass, ap.user_id, ap.finite, ap.timestamp];
         }
     };

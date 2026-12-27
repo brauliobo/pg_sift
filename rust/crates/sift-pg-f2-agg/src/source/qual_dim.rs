@@ -9,10 +9,12 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{dyn_int_range, range_bound_limits};
 
 use crate::common::{err_failed, err_status, finish_out};
-use crate::leaf::pg_leaf::{
-    rd_off, sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_map_dim_cell, sift_f2as_pg_pgexpr_eval,
-    sift_f2as_pg_scan_set_dyn_preds, wr_off,
-};
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_agg_dyn_preds;
+use crate::leaf::pg::sift_f2as_pg_map_dim_cell;
+use crate::leaf::pg::sift_f2as_pg_pgexpr_eval;
+use crate::leaf::pg::sift_f2as_pg_scan_set_dyn_preds;
+use crate::leaf::pg::wr_off;
 use sift_pg_agg_exec::CSiftVec;
 
 // Verified offsets in `SiftAggMapPreagg`, `MapDimCtx`, `MapResidExpr`, `SiftUnEmit`, `SiftBatchSel`, `SiftAggPgExpr`.
@@ -136,7 +138,7 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
         let nresid: c_int = rd_off(dc, OFF_DC_NRESID);
         let n_raw: u16 = rd_off(bs, OFF_BS_NRAW);
         let nw = (n_raw as usize).div_ceil(64);
-        let em_out: *const *const CSiftVec = crate::leaf::pg_leaf::sift_f2as_pg_map_em_out(m);
+        let em_out: *const *const CSiftVec = crate::leaf::pg::sift_f2as_pg_map_em_out(m);
         let lvec = dc.byte_add(OFF_DC_LVEC).cast::<CSiftVec>();
         let kvec = dc.byte_add(OFF_DC_KVEC).cast::<CSiftVec>();
         let ev0 = m.byte_add(OFF_MP_EV).cast::<CSiftVec>();

@@ -6,46 +6,110 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use sift_vec::cte_plan_ops::pg_host::PgAstHost;
-use sift_vec::scope_plan_ops::cover_engine::{
-    cover_semi_cand_better, cover_semi_ec_better, run_outer_join, semi_ok_check,
-};
-use sift_vec::scope_plan_ops::cube_dim_engine::{
-    DerivedDimState, lc_assign_group_slot, lc_finalize_flags_ok, lc_find_or_add_out_col,
-    lc_path_matches_col, map_path_key_ok,
-};
-use sift_vec::scope_plan_ops::keys_engine::{bin_filter_op_mask, key_count_ok_pure};
-use sift_vec::scope_plan_ops::path_engine::{
-    ReadPriceIn, ScanPriceIn, candidate_cost_total, limit_cost, out_price_delta,
-    read_price_compute, scan_price_compute,
-};
-use sift_vec::scope_plan_ops::periods_math::{
-    PG_DATE_NOBEGIN, PG_DATE_NOEND, PG_END_TIMESTAMP, PG_MIN_TIMESTAMP, PG_TS_NOBEGIN, PG_TS_NOEND,
-    PG_USECS_PER_DAY, SpanNorm, TimeBound, TimeSpan, bound_finite, const_hi_micros,
-    date_to_ts_checked, guc_indep_io_or_uuid, guc_indep_jsonb_arg, is_valid_date,
-    negate_interval_checked, norm_span, period_label_type_ok, refine_span_by_arms, span_before,
-    span_contains, span_nonempty, spans_pairwise_disjoint, step_bound, text_is_safe_date_literal,
-    tighten_hi, tighten_lo,
-};
-use sift_vec::scope_plan_ops::rewrite_keyrels_host::{
-    run_stmt_has, side_keys_scope_ok, verify_key_side_tree,
-};
-use sift_vec::scope_plan_ops::route_engine::{
-    ROUTE_CANDS_MAX, combine_route_chain_shares, route_cand_better, route_cand_insert_slot,
-    route_price_join_share, route_why_str, route_why_to_code, routing_key_ok,
-};
-use sift_vec::scope_plan_ops::spec_codec::{
-    InputLayoutError, InputLayoutParams, ScopeSpecExtra, ScopeSpecHeader, SpecAggWire,
-    SpecCodecError, SpecIntervalWire, SpecKeyGroupWire, SpecLcFilterWire, SpecLookupGroupWire,
-    SpecLookupJoinWire, SpecLookupKeyWire, SpecTopkDimWire, compute_input_layout, pack_spec_extra,
-    pack_spec_ints, unpack_spec_extra, unpack_spec_ints,
-};
-use sift_vec::scope_plan_ops::{
-    AGG_COUNT, AGG_COUNT_DISTINCT, BOUND_FLAG_UTC_ONLY, BT_EQUAL, BT_GREATER_EQUAL, BT_LESS,
-    BT_LESS_EQUAL, COL_KEYS, FCLAUSE_DIST_NOTNULL, LC_FLT_EQ, LC_FLT_NE, OID_BOOL, OID_DATE,
-    OID_INT2, OID_INT4, OID_INT8, OID_JSON, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
-    OID_UNKNOWN, OID_UUID, OID_VARCHAR, SP_LIST, SP_NODE, STRATEGY_NE,
-};
+use sift_vec::cte_plan::pg::PgAstHost;
+use sift_vec::scope_plan::AGG_COUNT;
+use sift_vec::scope_plan::AGG_COUNT_DISTINCT;
+use sift_vec::scope_plan::BOUND_FLAG_UTC_ONLY;
+use sift_vec::scope_plan::BT_EQUAL;
+use sift_vec::scope_plan::BT_GREATER_EQUAL;
+use sift_vec::scope_plan::BT_LESS;
+use sift_vec::scope_plan::BT_LESS_EQUAL;
+use sift_vec::scope_plan::COL_KEYS;
+use sift_vec::scope_plan::FCLAUSE_DIST_NOTNULL;
+use sift_vec::scope_plan::LC_FLT_EQ;
+use sift_vec::scope_plan::LC_FLT_NE;
+use sift_vec::scope_plan::OID_BOOL;
+use sift_vec::scope_plan::OID_DATE;
+use sift_vec::scope_plan::OID_INT2;
+use sift_vec::scope_plan::OID_INT4;
+use sift_vec::scope_plan::OID_INT8;
+use sift_vec::scope_plan::OID_JSON;
+use sift_vec::scope_plan::OID_JSONB;
+use sift_vec::scope_plan::OID_TEXT;
+use sift_vec::scope_plan::OID_TIMESTAMP;
+use sift_vec::scope_plan::OID_TIMESTAMPTZ;
+use sift_vec::scope_plan::OID_UNKNOWN;
+use sift_vec::scope_plan::OID_UUID;
+use sift_vec::scope_plan::OID_VARCHAR;
+use sift_vec::scope_plan::SP_LIST;
+use sift_vec::scope_plan::SP_NODE;
+use sift_vec::scope_plan::STRATEGY_NE;
+use sift_vec::scope_plan::cover_engine::cover_semi_cand_better;
+use sift_vec::scope_plan::cover_engine::cover_semi_ec_better;
+use sift_vec::scope_plan::cover_engine::run_outer_join;
+use sift_vec::scope_plan::cover_engine::semi_ok_check;
+use sift_vec::scope_plan::cube_dim_engine::DerivedDimState;
+use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
+use sift_vec::scope_plan::cube_dim_engine::lc_finalize_flags_ok;
+use sift_vec::scope_plan::cube_dim_engine::lc_find_or_add_out_col;
+use sift_vec::scope_plan::cube_dim_engine::lc_path_matches_col;
+use sift_vec::scope_plan::cube_dim_engine::map_path_key_ok;
+use sift_vec::scope_plan::keys_engine::bin_filter_op_mask;
+use sift_vec::scope_plan::keys_engine::key_count_ok_pure;
+use sift_vec::scope_plan::path_engine::ReadPriceIn;
+use sift_vec::scope_plan::path_engine::ScanPriceIn;
+use sift_vec::scope_plan::path_engine::candidate_cost_total;
+use sift_vec::scope_plan::path_engine::limit_cost;
+use sift_vec::scope_plan::path_engine::out_price_delta;
+use sift_vec::scope_plan::path_engine::read_price_compute;
+use sift_vec::scope_plan::path_engine::scan_price_compute;
+use sift_vec::scope_plan::periods_math::PG_DATE_NOBEGIN;
+use sift_vec::scope_plan::periods_math::PG_DATE_NOEND;
+use sift_vec::scope_plan::periods_math::PG_END_TIMESTAMP;
+use sift_vec::scope_plan::periods_math::PG_MIN_TIMESTAMP;
+use sift_vec::scope_plan::periods_math::PG_TS_NOBEGIN;
+use sift_vec::scope_plan::periods_math::PG_TS_NOEND;
+use sift_vec::scope_plan::periods_math::PG_USECS_PER_DAY;
+use sift_vec::scope_plan::periods_math::SpanNorm;
+use sift_vec::scope_plan::periods_math::TimeBound;
+use sift_vec::scope_plan::periods_math::TimeSpan;
+use sift_vec::scope_plan::periods_math::bound_finite;
+use sift_vec::scope_plan::periods_math::const_hi_micros;
+use sift_vec::scope_plan::periods_math::date_to_ts_checked;
+use sift_vec::scope_plan::periods_math::guc_indep_io_or_uuid;
+use sift_vec::scope_plan::periods_math::guc_indep_jsonb_arg;
+use sift_vec::scope_plan::periods_math::is_valid_date;
+use sift_vec::scope_plan::periods_math::negate_interval_checked;
+use sift_vec::scope_plan::periods_math::norm_span;
+use sift_vec::scope_plan::periods_math::period_label_type_ok;
+use sift_vec::scope_plan::periods_math::refine_span_by_arms;
+use sift_vec::scope_plan::periods_math::span_before;
+use sift_vec::scope_plan::periods_math::span_contains;
+use sift_vec::scope_plan::periods_math::span_nonempty;
+use sift_vec::scope_plan::periods_math::spans_pairwise_disjoint;
+use sift_vec::scope_plan::periods_math::step_bound;
+use sift_vec::scope_plan::periods_math::text_is_safe_date_literal;
+use sift_vec::scope_plan::periods_math::tighten_hi;
+use sift_vec::scope_plan::periods_math::tighten_lo;
+use sift_vec::scope_plan::rewrite_keyrels::run_stmt_has;
+use sift_vec::scope_plan::rewrite_keyrels::side_keys_scope_ok;
+use sift_vec::scope_plan::rewrite_keyrels::verify_key_side_tree;
+use sift_vec::scope_plan::route_engine::ROUTE_CANDS_MAX;
+use sift_vec::scope_plan::route_engine::combine_route_chain_shares;
+use sift_vec::scope_plan::route_engine::route_cand_better;
+use sift_vec::scope_plan::route_engine::route_cand_insert_slot;
+use sift_vec::scope_plan::route_engine::route_price_join_share;
+use sift_vec::scope_plan::route_engine::route_why_str;
+use sift_vec::scope_plan::route_engine::route_why_to_code;
+use sift_vec::scope_plan::route_engine::routing_key_ok;
+use sift_vec::scope_plan::spec_codec::InputLayoutError;
+use sift_vec::scope_plan::spec_codec::InputLayoutParams;
+use sift_vec::scope_plan::spec_codec::ScopeSpecExtra;
+use sift_vec::scope_plan::spec_codec::ScopeSpecHeader;
+use sift_vec::scope_plan::spec_codec::SpecAggWire;
+use sift_vec::scope_plan::spec_codec::SpecCodecError;
+use sift_vec::scope_plan::spec_codec::SpecIntervalWire;
+use sift_vec::scope_plan::spec_codec::SpecKeyGroupWire;
+use sift_vec::scope_plan::spec_codec::SpecLcFilterWire;
+use sift_vec::scope_plan::spec_codec::SpecLookupGroupWire;
+use sift_vec::scope_plan::spec_codec::SpecLookupJoinWire;
+use sift_vec::scope_plan::spec_codec::SpecLookupKeyWire;
+use sift_vec::scope_plan::spec_codec::SpecTopkDimWire;
+use sift_vec::scope_plan::spec_codec::compute_input_layout;
+use sift_vec::scope_plan::spec_codec::pack_spec_extra;
+use sift_vec::scope_plan::spec_codec::pack_spec_ints;
+use sift_vec::scope_plan::spec_codec::unpack_spec_extra;
+use sift_vec::scope_plan::spec_codec::unpack_spec_ints;
 
 #[test]
 fn input_layout_computes_and_validates_slices() {

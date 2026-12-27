@@ -20,7 +20,8 @@ use crate::core::store_card::SiftColZonesC;
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::read::sift_cpagg_census;
 use crate::pagg::types::{SIFT_PAGG_ROLLUP_TUPLES, SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::seg::gorder_sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
+use crate::seg::gorder::sub::seg_gord_dirent_impl;
+use crate::seg::gorder::sub::seg_gord_leaf_impl;
 use crate::seg::sets::cseg_prune_sets_impl;
 use crate::seg::zone_prune::{
     cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone,

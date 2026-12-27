@@ -17,7 +17,7 @@ use crate::gpu::scan_api::{
 };
 use crate::group::rec::CSiftAggStrIn;
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
-use crate::shared::f2_source_store_ops_prefetch::CSiftGpuOps;
+use crate::shared::f2::prefetch::CSiftGpuOps;
 use crate::vexpr::compile::sift_vexpr_compile;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;

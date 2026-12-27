@@ -14,7 +14,7 @@ use sift_host::SiftError;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::{cb_missing, cb_status_ok};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 /// Opaque Rust handle owning a collected `Vec<DirtySb>` + `BoundHeap`.
 #[derive(Debug)]

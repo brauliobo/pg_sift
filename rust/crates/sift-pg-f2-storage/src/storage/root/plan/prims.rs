@@ -9,7 +9,7 @@ use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::root::cache::CPlanPartStats;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::plan::cluster::CClusterZone;
@@ -59,7 +59,7 @@ pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
         crate::guard::run_ffi(err, || {
             let e = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
+            crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
             *has_out = tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER;
             Ok(())
         })
@@ -122,7 +122,7 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
             leaf::f2r_index_size(index, true, output, eb)
         })?;
         *ncols_out = c.ncols;
-        let _ = crate::f2::manifest::rt_inspect::inspect_partitions_with(
+        let _ = crate::f2::manifest::rt::inspect::inspect_partitions_with(
             index,
             true,
             |e, _tail, parts| {
@@ -362,7 +362,7 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                     break;
                 }
             }
-            wanted = crate::f2::storage::root::journal::host_ops::has_consumer(origin, hoid)?;
+            wanted = crate::f2::storage::root::journal::host::has_consumer(origin, hoid)?;
             if wanted {
                 break;
             }
@@ -382,7 +382,7 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
             }
             if bound == 0 {
                 host_result!(
-                    crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_consumer_key_try(
+                    crate::f2::storage::root::journal::host::sift_f2s3_jrnl_consumer_key_try(
                         origin, heap, &mut bound
                     )
                 )?;
@@ -420,8 +420,8 @@ pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
     fallback_stats: &mut CPlanPartStats,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2::manifest::mf_io::free_opt;
-    use crate::f2::manifest::mf_rt_read::{
+    use crate::f2::manifest::mf::io::free_opt;
+    use crate::f2::manifest::mf::rt_read::{
         StructReadGuard, open_walk_from_read, walk_entries_inner,
     };
 

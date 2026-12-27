@@ -40,7 +40,7 @@ use crate::two::shared::cache::{
     two_preagg_bind_part, two_preagg_has_viable_stored, two_preagg_shared_flush_all,
     two_preagg_shared_open_part,
 };
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};

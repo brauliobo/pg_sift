@@ -19,9 +19,10 @@ use sift_table_f2::row::{
 
 use crate::host_helpers::{si_append, si_reset};
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-use sift_pg_base::c_host::{
-    CAbiHost, sift_host_check_interrupts, sift_host_colz_available, sift_host_colz_bound,
-};
+use sift_pg_base::c::CAbiHost;
+use sift_pg_base::c::sift_host_check_interrupts;
+use sift_pg_base::c::sift_host_colz_available;
+use sift_pg_base::c::sift_host_colz_bound;
 
 pub const RPACK_NO_VALUE: u32 = u32::MAX;
 

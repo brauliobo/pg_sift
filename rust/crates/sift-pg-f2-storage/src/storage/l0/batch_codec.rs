@@ -56,7 +56,7 @@ use crate::f2::storage::build::granule_hooks::{
 };
 use crate::f2::storage::build::hooks::sift_f2d_rowbuf_add_try;
 
-use crate::f2::storage::root::stor_pg::{
+use crate::f2::storage::root::stor::{
     sift_f2d_make_strinfo_bytes_try, sift_f2d_phase_stage_decode,
 };
 

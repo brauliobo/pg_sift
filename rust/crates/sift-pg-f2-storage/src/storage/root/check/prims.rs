@@ -338,8 +338,8 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     hw_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2::manifest::fsm_rt_release::meta_pool_drain_inner;
-    use crate::f2::manifest::fsm_rt_sweep::{
+    use crate::f2::manifest::fsm::rt_release::meta_pool_drain_inner;
+    use crate::f2::manifest::fsm::rt_sweep::{
         sift_fsm_names_all_extents, sift_fsm_sweep_due, sweep_orphans_inner,
     };
     unsafe {

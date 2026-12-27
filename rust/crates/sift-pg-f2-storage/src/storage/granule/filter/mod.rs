@@ -46,9 +46,9 @@ use crate::f2::storage::abi::granule_gp::{
     sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try,
     sift_r3_f2_str_verdict_try, view_hdr_chunks,
 };
-use crate::f2::storage::codec::cfilt_cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
-use crate::f2::storage::codec::cfilt_kern::sift_cf_bool;
-use crate::f2::storage::codec::cfilt_types::SiftCfResult;
+use crate::f2::storage::codec::cfilt::cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
+use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;
+use crate::f2::storage::codec::cfilt::types::SiftCfResult;
 use crate::f2::storage::codec::core::{
     sift_rs_cc_decode, sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_max,
     sift_rs_cc_min,

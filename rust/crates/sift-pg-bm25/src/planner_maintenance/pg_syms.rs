@@ -1,14 +1,15 @@
 //! Verified PostgreSQL server `extern "C"` symbols called exclusively inside
 //! `SIFT_HOST_TRY` (`guarded_call`), eliminating ~1,500 LOC of trivial C leaf wrappers.
 
-pub(crate) use crate::bm25_host::{sift_agg_adaptive_branch, sift_agg_semi_paths};
+pub(crate) use crate::bm25::sift_agg_adaptive_branch;
+pub(crate) use crate::bm25::sift_agg_semi_paths;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_host::SiftError;
 
 pub(crate) use sift_abi::pg::BYTEAOID;
 
-pub(crate) use crate::bm25_host::sift_agg_refuse;
+pub(crate) use crate::bm25::sift_agg_refuse;
 pub(crate) use crate::consts::SIFT_SEG_WBUF_SEALED;
 use crate::index_access::guarded_call;
 pub(crate) use crate::pg::externs::GetCurrentTransactionId;

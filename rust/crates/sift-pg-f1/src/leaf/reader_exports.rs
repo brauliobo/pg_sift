@@ -21,11 +21,12 @@ use crate::scan::point_scope::{
 use crate::scan::read::ops::sift_rs_col_read;
 use crate::scan::source::ops::{sift_rs_col_begin_zones, sift_rs_col_rescan};
 use crate::scan::unit::seg::sift_rs_unit_pages_allvisible;
-use crate::store_ops::batch::sift_rs_f1_src_fetch;
-use crate::store_ops::open::sift_rs_f1_open_reader;
-use crate::store_ops::par::sift_rs_f1_par_plan;
-use crate::store_ops::prune::sift_rs_f1_source_range;
-use crate::store_ops::widescan::{sift_rs_colw_ovf_rows, sift_rs_colw_sel_copy};
+use crate::store_run::batch::sift_rs_f1_src_fetch;
+use crate::store_run::open::sift_rs_f1_open_reader;
+use crate::store_run::par::sift_rs_f1_par_plan;
+use crate::store_run::prune::sift_rs_f1_source_range;
+use crate::store_run::widescan::sift_rs_colw_ovf_rows;
+use crate::store_run::widescan::sift_rs_colw_sel_copy;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 pub unsafe fn sift_colw_sel_copy(

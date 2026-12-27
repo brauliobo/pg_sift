@@ -97,13 +97,19 @@ pub struct SiftColDeltaScanRs {
     bytes: usize,
 }
 
-use crate::pg_leaf::cd_exec::{
-    cdp_inc_v2_neg, cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info,
-    cds_gate_scan_view, cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
-    cds_map_key_now_try as sift_r3_cds_map_key_now_try,
-    cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail, cds_view_tail,
-    cds_vis_info,
-};
+use crate::leaf::cd_exec::cdp_inc_v2_neg;
+use crate::leaf::cd_exec::cds_alloc_holders_try;
+use crate::leaf::cd_exec::cds_attach_gb_try;
+use crate::leaf::cd_exec::cds_entry_pin_info;
+use crate::leaf::cd_exec::cds_gate_scan_view;
+use crate::leaf::cd_exec::cds_gb_pin_gran;
+use crate::leaf::cd_exec::cds_gran_changes;
+use crate::leaf::cd_exec::cds_load_map_try;
+use crate::leaf::cd_exec::cds_map_key_now_try as sift_r3_cds_map_key_now_try;
+use crate::leaf::cd_exec::cds_point_read_try as sift_r3_cds_point_read_try;
+use crate::leaf::cd_exec::cds_set_par_tail;
+use crate::leaf::cd_exec::cds_view_tail;
+use crate::leaf::cd_exec::cds_vis_info;
 
 const _: () = {
     let _ = (

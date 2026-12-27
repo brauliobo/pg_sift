@@ -16,7 +16,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::SIFT_VK_MAXCOLS;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::f2::prefetch::CGranuleDesc;
 use crate::host::agg::sift_gpu_dead_count;
 use crate::host::types::CZone;

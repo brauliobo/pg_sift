@@ -152,7 +152,7 @@ unsafe extern "C" {
     pub(crate) fn f2e_emit(
         fcinfo: *mut sift_abi::HostCallInfo,
         rsi: *mut c_void,
-        fields: *const super::maint_sql::F2eField,
+        fields: *const crate::storage::root::maint::sql::F2eField,
         n: usize,
         result: *mut usize,
         err: *mut SiftErrBuf,

@@ -5,32 +5,23 @@ pub mod hybrid_driver;
 pub mod io_meta;
 pub mod io_reader;
 pub mod io_stream;
-pub(crate) mod leaf_actions;
-pub(crate) mod leaf_op;
-pub(crate) mod leaf_op_io;
-pub(crate) mod leaf_op_par;
-pub(crate) mod leaf_op_rt;
-pub(crate) mod leaf_op_sql;
-pub(crate) mod leaf_q;
-pub(crate) mod leaf_q_rt;
-pub(crate) mod leaf_q_sql;
-pub(crate) mod leaf_queries;
+pub(crate) mod leaf;
 pub mod memory_transactions;
-pub mod misc_host;
-pub mod par_host;
+pub mod misc;
+pub mod par;
 mod pg;
 pub mod pg_syms;
 pub(crate) mod prog_sql;
 pub mod prog_sql_emit;
 pub(crate) mod prog_sql_rows;
 pub mod runtime;
+pub mod shm;
+pub mod shm_budget;
+pub mod sql;
+pub mod sql_inspect;
+pub mod store;
 pub use memory_transactions as runtime_ext;
-pub mod shm_budget_host;
-pub mod shm_host;
 pub(crate) mod sql_entry;
-pub mod sql_host;
-pub mod sql_misc;
-pub mod store_host;
 pub mod worker_par;
 
 use core::ffi::{c_char, c_int, c_void};
@@ -189,7 +180,12 @@ pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(
 ) {
     unsafe {
         super::pg_rs_call(ptr::null_mut(), |eb| {
-            leaf_actions::inspect_cat_trig_chk(p0, p1.cast_mut().cast(), p2.cast_mut().cast(), eb)
+            crate::crt::host::leaf::actions::inspect_cat_trig_chk(
+                p0,
+                p1.cast_mut().cast(),
+                p2.cast_mut().cast(),
+                eb,
+            )
         });
     }
 }

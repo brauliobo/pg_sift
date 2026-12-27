@@ -35,7 +35,7 @@ pub struct SiftPinCache {
     pub lru: SiftPinLru,
 }
 
-pub use sift_pg_agg_abi::sys_root_cache_slot::PgMemCtxCallback;
+pub use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
 
 /// Pin handle registered on a reader's `MemoryContext` (`SiftCachePin`).
 #[repr(C)]

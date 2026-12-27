@@ -11,7 +11,7 @@ use sift_shm::RelFileLocator;
 use crate::common::{rs_out, rs_void};
 use crate::f2::gcache::CStrCell;
 
-use crate::pg_leaf::mvcc::vis_rel;
+use crate::leaf::mvcc::vis_rel;
 
 /* ---- MVCC visibility ---- */
 
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_ptr(rel, || {
-            crate::pg_leaf::mvcc::pending_index_head_res(rel, part_id, pd_head, snap)
+            crate::leaf::mvcc::pending_index_head_res(rel, part_id, pd_head, snap)
         })
     }
 }
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_out(rel, false, |out| {
-            crate::pg_leaf::mvcc::tuple_satisfies_try(rel, slot, snap, out)
+            crate::leaf::mvcc::tuple_satisfies_try(rel, slot, snap, out)
         })
     }
 }

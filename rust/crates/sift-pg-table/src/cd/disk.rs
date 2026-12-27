@@ -10,10 +10,13 @@ use sift_host::SiftError;
 use sift_table_f2::col_delta::dir_cov::{
     self, DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF,
 };
-use sift_table_f2::col_delta::disk_ops::{
-    self, BatchDirSummary, DirEntryItem, DirHeadSnapshot, DiskDirHost, XlCddirAppendRec,
-    XlCddirNewHdrRec,
-};
+use sift_table_f2::col_delta::disk;
+use sift_table_f2::col_delta::disk::BatchDirSummary;
+use sift_table_f2::col_delta::disk::DirEntryItem;
+use sift_table_f2::col_delta::disk::DirHeadSnapshot;
+use sift_table_f2::col_delta::disk::DiskDirHost;
+use sift_table_f2::col_delta::disk::XlCddirAppendRec;
+use sift_table_f2::col_delta::disk::XlCddirNewHdrRec;
 
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov_pg::CSiftCdCoverage;
@@ -557,7 +560,7 @@ pub unsafe fn sift_rs_disk_dir_add(
         acov: ptr::null_mut(),
         ancov: 0,
     };
-    let res = disk_ops::run_disk_dir_add(
+    let res = disk::run_disk_dir_add(
         &mut host,
         part_id,
         is_index,
@@ -582,7 +585,7 @@ pub unsafe fn sift_rs_disk_dir_add(
 
 /// Checks whether a promoted directory page fits CDDIR v2 format.
 pub fn sift_rs_cddir_promote_fits_v2(npages: c_int, ncov: u32) -> bool {
-    disk_ops::promote_fits_v2(npages.max(0) as usize, ncov as usize)
+    disk::promote_fits_v2(npages.max(0) as usize, ncov as usize)
 }
 
 /// Initializes a CDDIR v2 page payload in safe Rust (caller seals page after).
@@ -597,5 +600,5 @@ pub unsafe extern "C" fn sift_rs_cddir_cov_page_init_payload(
 ) {
     // SAFETY: `page` points to an 8192-byte writable page when non-null.
     let buf = unsafe { opt_slice_mut(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
-    disk_ops::init_v2_dir_page_payload(buf, next_dir_blk, pages_before, part_id);
+    disk::init_v2_dir_page_payload(buf, next_dir_blk, pages_before, part_id);
 }

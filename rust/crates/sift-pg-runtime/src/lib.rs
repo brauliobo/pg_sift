@@ -5,8 +5,7 @@
 extern crate sift_pg_core;
 
 use sift_abi::SiftRsCpu;
-use sift_pg_base::guard;
-use sift_pg_base::{abi, c_host};
+use sift_pg_base::{abi, c, guard};
 #[cfg(feature = "host-pg")]
 use sift_pg_base::{pg, try_status};
 use sift_pg_bm25 as bm25;

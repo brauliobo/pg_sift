@@ -5,7 +5,7 @@ use crate::plan::host::inlines::{host_op, pack, pointer_op};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -23,17 +23,17 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         2 => match a3 {
             1 => {
                 let opened = if a2 != 0 {
-                    pg_leaf::table_open(a1, 1)?
+                    pg::table_open(a1, 1)?
                 } else {
-                    pg_leaf::index_open(a1, 1)?
+                    pg::index_open(a1, 1)?
                 };
                 Ok(p2u(opened))
             }
             2 => {
                 if a2 != 0 {
-                    pg_leaf::table_close(u2p(a1), 1)?
+                    pg::table_close(u2p(a1), 1)?
                 } else {
-                    pg_leaf::index_close(u2p(a1), 1)?
+                    pg::index_close(u2p(a1), 1)?
                 };
                 Ok(0)
             }
@@ -299,7 +299,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         28 => match a1 {
             0 => {
                 let ng = inspect::integer_value(u2p(a3));
-                let td = pg_leaf::template_desc(ng as i64)?;
+                let td = pg::template_desc(ng as i64)?;
                 io.out[1] = p2u(td);
                 let es = fd_get(u2p(a0), FD_PLANSTATE_STATE);
                 let pl = fd_get(u2p(es), FD_ESTATE_ES_PARAM_LIST_INFO);
@@ -342,8 +342,8 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             5 => {
                 let sl = u2p(fd_get(u2p(a0), FD_SCANSTATE_SS_SCANTUPLESLOT));
-                let sa = pg_leaf::slot_info(sl, 0)?;
-                let ms = pg_leaf::single_slot(sa.desc, 1)?;
+                let sa = pg::slot_info(sl, 0)?;
+                let ms = pg::single_slot(sa.desc, 1)?;
                 io.out[1] = p2u(ms);
                 pack!(ap, p = [u2p(a0)], u[1] = [8, 10, 2], i = [10]);
                 Ok(p2u(op_e(operations::star_exec, 4, ap)?.p[0]))
@@ -405,7 +405,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             12 => invoke::call!(sift_agg_group_finish, void_ptr, a2).map(|_| 0),
             13 => invoke::call!(sift_agg_group_free, void_ptr, a2).map(|_| 0),
             14 => {
-                let ap = pg_leaf::slot_info(u2p(a3), 0)?;
+                let ap = pg::slot_info(u2p(a3), 0)?;
                 invoke::call!(
                     sift_agg_group_next,
                     bool_ptr_ptr_ptr,
@@ -426,7 +426,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 pack!(ap, p = [u2p(a0)], u[1] = [8, 9, a2, 2], i = [10]);
                 op_e(operations::star_exec, 4, ap).map(|_| 0)
             }
-            18 => pg_leaf::custom_rescan(u2p(a0)).map(|_| 0),
+            18 => pg::custom_rescan(u2p(a0)).map(|_| 0),
             19 => {
                 ap.u[0] = 6;
                 ap.i[0] = 5;
@@ -442,7 +442,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 ap.u[3] = 10;
                 ap.i[0] = 10;
                 let hs = op_e(operations::star_exec, 4, ap)?.p[0];
-                let sa = pg_leaf::slot_info(hs, 0)?;
+                let sa = pg::slot_info(hs, 0)?;
                 let tuple_attr = inspect::tuple_attr(sa.desc, a2 as i64 - 1);
                 Ok(tuple_attr.ty)
             }
@@ -469,7 +469,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 op_e(operations::star_exec, 4, ap).map(|_| 0)
             }
             24 => {
-                pg_leaf::runtime_keys(u2p(a2), u2p(a3), a4 as i64)?;
+                pg::runtime_keys(u2p(a2), u2p(a3), a4 as i64)?;
                 Ok(0)
             }
             25 => {
@@ -501,7 +501,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             _ => match a2 {
                 0 => {
-                    pg_leaf::explain_text(u2p(a0), u2p(a3), u2p(a4))?;
+                    pg::explain_text(u2p(a0), u2p(a3), u2p(a4))?;
                     Ok(0)
                 }
                 1 => {
@@ -611,16 +611,16 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             21 => invoke::hybrid_stats(a2),
             22 => match a2 {
                 0 => {
-                    let ap = pg_leaf::float4(io.f[0])?;
+                    let ap = pg::float4(io.f[0])?;
                     Ok(ap)
                 }
                 1 => {
-                    let ap = pg_leaf::widen(a3)?;
+                    let ap = pg::widen(a3)?;
                     io.f[0] = ap;
                     Ok(0)
                 }
                 2 => {
-                    let ap = pg_leaf::numeric_key(a3, 1, a4 as i64)?;
+                    let ap = pg::numeric_key(a3, 1, a4 as i64)?;
                     Ok(ap.key)
                 }
                 _ => {

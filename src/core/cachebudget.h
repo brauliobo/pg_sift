@@ -2,7 +2,7 @@
 #define SIFT_CACHEBUDGET_H
 #include <stdbool.h>
 #include <stdint.h>
-#include "core/bounds_gen.h"
+#include "core/bounds/gen.h"
 typedef enum SiftPhaseId
 {
 #define X(key, ...) SIFT_PHASE_##key,

@@ -12,7 +12,7 @@ use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
-use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::source_root::{sift_f2rs_pin_win_note_zone, sift_f2rs_pin_win_slab_cap};
 use crate::guard::{opt_slice, run_ffi};
 
@@ -91,16 +91,25 @@ pub struct PinWin {
     pub(super) slots: Box<[CPinSlot; SIFT_PIN_WIN_SLOTS_MAX]>,
 }
 
-pub(super) use super::scan_prims::{
-    sift_f2s3_pin_slot_decode_view_a, sift_f2s3_pin_slot_err_serial, sift_f2s3_pin_slot_mask_and,
-    sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try,
-    sift_f2s3_pin_win_check_gran_try, sift_f2s3_pin_win_drain_batch_try,
-    sift_f2s3_pin_win_feed_try, sift_f2s3_pin_win_gran_len, sift_f2s3_pin_win_init_cx_try,
-    sift_f2s3_pin_win_json_has_kinds, sift_f2s3_pin_win_memo_new_try,
-    sift_f2s3_pin_win_read_tids_try, sift_f2s3_pin_win_release_part, sift_f2s3_pin_win_replay_try,
-    sift_f2s3_pin_win_scan_cx_swap, sift_f2s3_pin_win_table_preds_try,
-    sift_f2s3_pin_win_take_check_try, sift_f2s3_pin_win_take_table_try,
-};
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_slot_decode_view_a;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_slot_err_serial;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_slot_mask_and;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_slot_part_preds;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_attach_part_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_check_gran_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_drain_batch_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_feed_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_gran_len;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_init_cx_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_json_has_kinds;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_memo_new_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_read_tids_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_release_part;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_replay_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_scan_cx_swap;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_table_preds_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_take_check_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_pin_win_take_table_try;
 
 unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     if arg.is_null() {

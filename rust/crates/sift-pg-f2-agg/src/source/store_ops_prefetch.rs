@@ -6,19 +6,23 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
-pub use sift_pg_agg_exec::shared::f2_source_store_ops_prefetch::CSiftGpuOps;
+pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
 
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::PrefetchSpans;
 
 use crate::common::{err_failed, err_status};
-use crate::leaf::pg_leaf::{
-    rd_off, sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
-    sift_f2as_pg_store_pf_granule_wanted, sift_f2as_pg_store_pf_remote_emit,
-    sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
-    sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp, wr_off,
-};
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_prefetch_cols;
+use crate::leaf::pg::sift_f2as_pg_proj_sort_offered;
+use crate::leaf::pg::sift_f2as_pg_store_pf_granule_wanted;
+use crate::leaf::pg::sift_f2as_pg_store_pf_remote_emit;
+use crate::leaf::pg::sift_f2as_pg_store_pf_remote_op;
+use crate::leaf::pg::sift_f2as_pg_store_pf_sel_info;
+use crate::leaf::pg::sift_f2as_pg_zone_bind_quals_tramp;
+use crate::leaf::pg::sift_f2as_pg_zone_compile_quals_tramp;
+use crate::leaf::pg::wr_off;
 use crate::scan::unit_zones::sift_agg_scan_zones;
 use sift_pg_col::f2::gpu_plan_ops::{
     sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,

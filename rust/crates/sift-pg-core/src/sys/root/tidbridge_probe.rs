@@ -7,10 +7,13 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 
 use sift_abi::HostMemCtx;
-use sift_col_am::tidbridge_ops::{
-    TidProbeState, extract_block_mask, find_sb, granule_may_match, index_superblocks, locate_tid,
-    probe_vec_slices,
-};
+use sift_col_am::tidbridge::TidProbeState;
+use sift_col_am::tidbridge::extract_block_mask;
+use sift_col_am::tidbridge::find_sb;
+use sift_col_am::tidbridge::granule_may_match;
+use sift_col_am::tidbridge::index_superblocks;
+use sift_col_am::tidbridge::locate_tid;
+use sift_col_am::tidbridge::probe_vec_slices;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 

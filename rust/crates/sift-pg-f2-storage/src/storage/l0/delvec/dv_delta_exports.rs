@@ -4,7 +4,7 @@ use super::dv_delta::*;
 use super::*;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
 use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
-use crate::f2::storage::l0::delvec::dv_core::dv_read_stream_impl;
+use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
 use core::ffi::{c_char, c_int};
 use core::ptr;

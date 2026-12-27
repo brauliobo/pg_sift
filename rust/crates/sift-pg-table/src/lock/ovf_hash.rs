@@ -100,15 +100,17 @@ thread_local! {
     pub static OVF_OWNER: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
 
-pub use crate::pg_leaf::lock::{
-    ovf_area_of as sift_r3_ovf_area_of, ovf_chunks_out_add as sift_r3_ovf_chunks_out_add,
-    ovf_chunks_out_read as sift_r3_ovf_chunks_out_read,
-    ovf_dsa_alloc_chunk as sift_r3_ovf_dsa_alloc_chunk, ovf_handle_of as sift_r3_ovf_handle_of,
-    ovf_kept_read as sift_r3_ovf_kept_read, ovf_kept_write as sift_r3_ovf_kept_write,
-    ovf_point_spare_taken as sift_r3_ovf_point_spare_taken,
-    ovf_stripe_lwlock as sift_r3_ovf_stripe_lwlock, ovf_stripe_view as sift_r3_ovf_stripe_view,
-    ovf_total_n_add as sift_r3_ovf_total_n_add,
-};
+pub use crate::leaf::lock::ovf_area_of as sift_r3_ovf_area_of;
+pub use crate::leaf::lock::ovf_chunks_out_add as sift_r3_ovf_chunks_out_add;
+pub use crate::leaf::lock::ovf_chunks_out_read as sift_r3_ovf_chunks_out_read;
+pub use crate::leaf::lock::ovf_dsa_alloc_chunk as sift_r3_ovf_dsa_alloc_chunk;
+pub use crate::leaf::lock::ovf_handle_of as sift_r3_ovf_handle_of;
+pub use crate::leaf::lock::ovf_kept_read as sift_r3_ovf_kept_read;
+pub use crate::leaf::lock::ovf_kept_write as sift_r3_ovf_kept_write;
+pub use crate::leaf::lock::ovf_point_spare_taken as sift_r3_ovf_point_spare_taken;
+pub use crate::leaf::lock::ovf_stripe_lwlock as sift_r3_ovf_stripe_lwlock;
+pub use crate::leaf::lock::ovf_stripe_view as sift_r3_ovf_stripe_view;
+pub use crate::leaf::lock::ovf_total_n_add as sift_r3_ovf_total_n_add;
 
 unsafe extern "C" {
     pub fn dsa_get_address(area: *mut sift_abi::PgDsaArea, dp: u64) -> *mut c_void;

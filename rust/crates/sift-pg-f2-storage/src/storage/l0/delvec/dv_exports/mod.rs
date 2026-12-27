@@ -7,7 +7,6 @@ pub use self::tail::{
     sift_r3_dv_settle_part, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
 };
 
-use super::dv_core::*;
 use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -18,6 +17,7 @@ use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
 use crate::f2::storage::l0::delvec::write::{
     dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv, sift_dvb_new,
 };
+use crate::storage::l0::delvec::dv::*;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};

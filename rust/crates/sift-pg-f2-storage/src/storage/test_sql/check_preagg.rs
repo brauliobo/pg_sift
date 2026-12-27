@@ -9,12 +9,12 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::f2::manifest::fsm_release_guard::{
+use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_part,
 };
 use crate::f2::storage::abi::base::{CPartBuf, SEC_PREAGG, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPreaggSecHdr};
-use crate::f2::storage::compact::hybrid_splice::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
+use crate::f2::storage::compact::hybrid::splice::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_read_sec_rs};
 use crate::f2::storage::test_sql::host::{F2tCall, check_st, err_msg, host_call};

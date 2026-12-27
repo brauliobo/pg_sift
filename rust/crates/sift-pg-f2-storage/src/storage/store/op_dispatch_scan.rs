@@ -11,7 +11,7 @@ use sift_abi::col::{
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::compact::exec_core::pg_try::{part_has_col_delta, pg_try};
+use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 
 use super::op_dispatch::{
     CSiftF2PinSlot, CSiftPendDelIndex, pin_slot_attach, pin_slot_detach, sift_f2st_phase_visit,
@@ -45,7 +45,7 @@ struct CParPartRefFull {
 }
 const _: () = assert!(size_of::<CParPartRefFull>() == 456);
 
-use crate::f2::storage::root::stor_pg::gbuf_pg::sift_f2_gbuf_open_sliced;
+use crate::f2::storage::root::stor::gbuf::sift_f2_gbuf_open_sliced;
 use crate::host::{
     sift_f2_scan_sink, sift_f2_scan_sink_maybe, sift_store_prefetch_advance,
     sift_store_prefetch_close, sift_store_prefetch_morsel, sift_store_prefetch_window,
@@ -72,7 +72,7 @@ unsafe fn sift_col_delta_patch_widened(
 
 #[inline]
 pub unsafe fn list_free(list: *mut sift_abi::PgList) {
-    unsafe { crate::f2::storage::compact::exec_core::f2cv_vac_op::list_free(list) };
+    unsafe { crate::f2::storage::compact::runner::f2cv_vac_op::list_free(list) };
 }
 
 #[inline]
@@ -176,7 +176,7 @@ pub(super) fn release_pending(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
+            crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release(
                 index.cast(),
                 parent.cast(),
             );
@@ -662,7 +662,7 @@ pub(super) fn stage_dead(
             let mut count: c_int = 0;
             super::types::sift_store_count_scan(rel);
             let dead: *mut c_void =
-                crate::f2::storage::l0::ops::stage_api::sift_stage_dead(rel, snap, &mut count)
+                crate::f2::storage::l0::ops::stage::api::sift_stage_dead(rel, snap, &mut count)
                     .cast();
             (dead, count)
         })
@@ -705,7 +705,7 @@ pub(super) fn release_indexes(
     unsafe {
         pg_try(move || {
             for i in 0..n {
-                crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
+                crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release(
                     (*ptrs.add(i)).cast(),
                     parent.cast(),
                 );

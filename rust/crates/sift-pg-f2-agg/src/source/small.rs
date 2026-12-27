@@ -15,7 +15,8 @@ use sift_f2_agg::two_preagg::{
 };
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
-use crate::leaf::pg_leaf::{rd_off, wr_off};
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::wr_off;
 use crate::preagg::cost_hdr::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;

@@ -15,19 +15,23 @@ use crate::dml::c_prims::{
     CSiftColVecRaw, MemoryContextSwitchTo, col_off, dir_off, mcxt_create_default, mcxt_reset,
     ptr_at, rd_at, rel_off, sift_col_bit_test, src_off, wr_at,
 };
-use crate::dml::core_ops::{refresh_rs, wbuf_page_rs};
+use crate::dml::core::refresh_rs;
+use crate::dml::core::wbuf_page_rs;
 use crate::dml::core_orch::{sift_tbl_vers_sb, tbl_rel_impl};
 use crate::dml::leaf::{CSiftTblSeg, SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SRC_CAL, SIFT_SRC_PAD};
 use crate::dml::reader_exec::{SiftF1TblRs, TblPartRs};
-use crate::dml::scan_exec::filter_page_vers_rs;
-use crate::dml::scan_reader::{
-    RsWideDict, sift_rs_f1_reader_exact_share, sift_rs_f1_wide_dict_drop,
-    sift_rs_f1_wide_dict_intern, sift_rs_f1_wide_dict_new, sift_rs_f1_wide_dict_view,
-};
+use crate::dml::scan::exec::filter_page_vers_rs;
+use crate::dml::scan::reader::RsWideDict;
+use crate::dml::scan::reader::sift_rs_f1_reader_exact_share;
+use crate::dml::scan::reader::sift_rs_f1_wide_dict_drop;
+use crate::dml::scan::reader::sift_rs_f1_wide_dict_intern;
+use crate::dml::scan::reader::sift_rs_f1_wide_dict_new;
+use crate::dml::scan::reader::sift_rs_f1_wide_dict_view;
 use crate::dml::seg_layout::{layout_of_rs, pagg_spec_rs};
 use crate::pagg::reader_preagg::sift_src_preagg_spec;
 use crate::scan::unit::seg::sift_col_unit_stored;
-use crate::store_ops::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
+use crate::store_run::sel::sift_src_vtype_size;
+use crate::store_run::sel::sift_srcsel_rows_left;
 use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
@@ -91,8 +95,8 @@ fn rdr_wide_read_rs(
     }
     mcxt_reset(t.wcxt[leaf].cast())?;
     let wd_cap = unsafe {
-        crate::c_host::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64)
-            .max(1) as usize
+        crate::c::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64).max(1)
+            as usize
     };
     let wd = WideDictGuard(sift_rs_f1_wide_dict_new(wd_cap));
     let b_data: *mut u32 = unsafe { rd_at(b_ptr, src_off::LBUF_DATA) };

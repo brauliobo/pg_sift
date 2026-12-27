@@ -1,13 +1,13 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/merge_index.c`.
 
-use crate::f2::preagg::pdl_pg::preagg_core::{
+use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit,
 };
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::host::sift_granule_state_read;
 
-use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+use crate::f2::preagg::api::am::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_decoded_size(
     rel: *mut sift_abi::HostRel,
@@ -48,7 +48,7 @@ unsafe fn sift_transform_read_preagg_corrs(
 unsafe fn sift_transform_preagg_corrs_free(corrs: *mut CTransformPreaggCorrs) {
     unsafe { crate::host::sift_transform_preagg_corrs_free(corrs.cast()) }
 }
-use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -64,10 +64,6 @@ use crate::shared::CSiftCompactLineageView;
 use crate::shared::SiftPartDesc;
 
 use super::super::corr::SiftPreaggCorrFilterC;
-use super::super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
-};
-use super::super::derived_budget::sift_derived_progress_copied;
 use super::super::derived_ledger_api::{
     sift_derived_append, sift_derived_get, sift_derived_record,
 };
@@ -80,6 +76,11 @@ use super::merge_relink::relink_or_lookup_merge;
 use super::merge_runs::{
     sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run,
 };
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::budget::sift_derived_progress_copied;
 
 use crate::f2::consts::{
     SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS, SIFT_F24_LOGICAL_LINEAGE, SIFT_PREAGG_GLOBAL,
@@ -96,7 +97,7 @@ use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 
-use crate::f2::preagg::api::am_bridge::sift_col_meta_read;
+use crate::f2::preagg::api::am::sift_col_meta_read;
 
 use sift_pg_core::sys::runtime::spool::sift_spool_budget;
 use sift_pg_core::sys::runtime::spool::sift_spool_close;

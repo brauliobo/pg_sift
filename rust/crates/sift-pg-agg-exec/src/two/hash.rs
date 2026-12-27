@@ -8,7 +8,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_free};
+use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 
 pub const TWO_HASH_MAX_LEVEL: u32 = 4;

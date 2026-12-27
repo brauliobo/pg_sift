@@ -9,14 +9,14 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 mod api;
+pub mod cuts_api;
 mod cuts_shrink;
+pub mod entry;
 mod io;
 mod merge_docs;
 mod merge_terms;
 mod reader;
-pub mod runs_api;
-pub mod runs_cuts_api;
-pub mod runs_segs_api;
+pub mod segs_api;
 
 pub use cuts_shrink::{
     sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts,
@@ -176,11 +176,13 @@ pub struct CSiftTermCut {
     pub term: [u8; SIFT_MAX_TERM_BYTES],
 }
 
-pub(super) use crate::host_ops::eval_ops::{
-    runs_limit_resident, runs_report_progress, runs_test_fanin, runs_test_merge_term,
-    runs_test_sample_bytes, runs_visit_finish,
-};
-pub(super) use crate::host_ops::io_ops::runs_spool_export;
+pub(super) use crate::dispatch::eval::runs_limit_resident;
+pub(super) use crate::dispatch::eval::runs_report_progress;
+pub(super) use crate::dispatch::eval::runs_test_fanin;
+pub(super) use crate::dispatch::eval::runs_test_merge_term;
+pub(super) use crate::dispatch::eval::runs_test_sample_bytes;
+pub(super) use crate::dispatch::eval::runs_visit_finish;
+pub(super) use crate::dispatch::io::runs_spool_export;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn runs_postw_add_source(

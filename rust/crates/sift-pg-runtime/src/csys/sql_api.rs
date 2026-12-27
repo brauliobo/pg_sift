@@ -4,17 +4,29 @@
 //! TupleDesc validation, half-up hundredths percent/ratio formatting,
 //! `sift.index_format`, `sift.parts`, `sift.space`, and `sift.maintain`.
 
-pub(crate) use crate::crt::host::sql_host::{
-    sift_sql_host_api_close, sift_sql_host_api_open, sift_sql_host_derived_maintain,
-    sift_sql_host_get_am_name, sift_sql_host_inspect_long_words, sift_sql_host_inspect_maintain,
-    sift_sql_host_inspect_space, sift_sql_host_maintain_f2_probe,
-    sift_sql_host_maintain_fg_pace_enter, sift_sql_host_maintain_fg_pace_leave,
-    sift_sql_host_maintain_fg_pace_pay, sift_sql_host_note_maintain_obs, sift_sql_host_now_and_wal,
-    sift_sql_host_parts_run, sift_sql_host_prevent_ro_or_recovery,
-    sift_sql_host_raise_bm25_no_parts, sift_sql_host_recovery_in_progress, sift_sql_host_rel_am,
-    sift_sql_host_rel_nblocks, sift_sql_host_relid_is_derived, sift_sql_host_resolve_format,
-    sift_sql_host_shrink_block_name, sift_sql_host_text_datum,
-};
+pub(crate) use crate::crt::host::sql::sift_sql_host_api_close;
+pub(crate) use crate::crt::host::sql::sift_sql_host_api_open;
+pub(crate) use crate::crt::host::sql::sift_sql_host_derived_maintain;
+pub(crate) use crate::crt::host::sql::sift_sql_host_get_am_name;
+pub(crate) use crate::crt::host::sql::sift_sql_host_inspect_long_words;
+pub(crate) use crate::crt::host::sql::sift_sql_host_inspect_maintain;
+pub(crate) use crate::crt::host::sql::sift_sql_host_inspect_space;
+pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_f2_probe;
+pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_fg_pace_enter;
+pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_fg_pace_leave;
+pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_fg_pace_pay;
+pub(crate) use crate::crt::host::sql::sift_sql_host_note_maintain_obs;
+pub(crate) use crate::crt::host::sql::sift_sql_host_now_and_wal;
+pub(crate) use crate::crt::host::sql::sift_sql_host_parts_run;
+pub(crate) use crate::crt::host::sql::sift_sql_host_prevent_ro_or_recovery;
+pub(crate) use crate::crt::host::sql::sift_sql_host_raise_bm25_no_parts;
+pub(crate) use crate::crt::host::sql::sift_sql_host_recovery_in_progress;
+pub(crate) use crate::crt::host::sql::sift_sql_host_rel_am;
+pub(crate) use crate::crt::host::sql::sift_sql_host_rel_nblocks;
+pub(crate) use crate::crt::host::sql::sift_sql_host_relid_is_derived;
+pub(crate) use crate::crt::host::sql::sift_sql_host_resolve_format;
+pub(crate) use crate::crt::host::sql::sift_sql_host_shrink_block_name;
+pub(crate) use crate::crt::host::sql::sift_sql_host_text_datum;
 use crate::try_status;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -67,7 +79,7 @@ static AM_NAMES: [&[u8]; 6] = [
 ];
 
 pub use crate::crt::meta_peek::CMetaPeek;
-pub use sift_pg_f2_storage::manifest::rt_inspect::CMaintainResult;
+pub use sift_pg_f2_storage::manifest::rt::inspect::CMaintainResult;
 
 /// Exact C-ABI mirror of `SiftApiRel` in `src/core/scan_types.h`.
 #[repr(C)]

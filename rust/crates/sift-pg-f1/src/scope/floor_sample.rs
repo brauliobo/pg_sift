@@ -19,7 +19,9 @@ use crate::scope::fill::{
     SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
     sift_rs_scope_fill_expand, sift_scope_fill_stamps, sift_scope_stamp_older,
 };
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
+use crate::seg::core::sift_r3_dir_segs;
 
 const SCOPE_SAMPLE_MIN_BLOCKS: u32 = 2048;
 const SCOPE_SAMPLE_RUNS: usize = 32;
@@ -32,13 +34,21 @@ unsafe extern "C" {
     static sift_test_scope_sample_blocks: c_int;
 }
 
-use crate::conn::pg_ops::{
-    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
-    sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
-    sift_r3_scope_dir_update_lower, sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info,
-    sift_r3_scope_precheck_minor_err, sift_r3_scope_sample_check_refuse,
-    sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
-};
+use crate::conn::pg::dispatch::sift_r3_dir_read_full;
+use crate::conn::pg::dispatch::sift_r3_dir_segs_raw;
+use crate::conn::pg::dispatch::sift_r3_meta_floor_get;
+use crate::conn::pg::dispatch::sift_r3_meta_floor_put;
+use crate::conn::pg::dispatch::sift_r3_pg_prng_range;
+use crate::conn::pg::dispatch::sift_r3_pg_prng_seed;
+use crate::conn::pg::dispatch::sift_r3_scope_carry_info;
+use crate::conn::pg::dispatch::sift_r3_scope_dir_update_lower;
+use crate::conn::pg::dispatch::sift_r3_scope_dir_update_put;
+use crate::conn::pg::dispatch::sift_r3_scope_precheck_info;
+use crate::conn::pg::dispatch::sift_r3_scope_precheck_minor_err;
+use crate::conn::pg::dispatch::sift_r3_scope_sample_check_refuse;
+use crate::conn::pg::dispatch::sift_r3_scope_sample_close;
+use crate::conn::pg::dispatch::sift_r3_scope_sample_open;
+use crate::conn::pg::dispatch::sift_r3_scope_sample_run;
 
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
     segs.iter()

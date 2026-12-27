@@ -2,10 +2,10 @@
 
 crate::agg_exec_hooks! {
     sys: SysHooks;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_register(kind: *const crate::shared::sys_crt_cachebudget::CCacheKind);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_register(kind: *const crate::shared::sys::crt_cachebudget::CCacheKind);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_cache_tick() -> u64;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
-    #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_callback(fn_ptr: crate::shared::sys_crt_dispatch::CXactCb, arg: *mut core::ffi::c_void) -> i32;
+    #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_callback(fn_ptr: crate::shared::sys::crt_dispatch::CXactCb, arg: *mut core::ffi::c_void) -> i32;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_touch();
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_pop(ctx: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_push(ctx: *mut core::ffi::c_void, relid: u32);
@@ -27,7 +27,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_commit(grant: *mut core::ffi::c_void, cx: *mut sift_abi::HostMemCtx, bytes: usize);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_shm_register_before_exit(func: crate::shared::sys_crt_host_shm_budget_host::PgOnExitCb, arg: usize);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_shm_register_before_exit(func: crate::shared::sys::shm_budget::PgOnExitCb, arg: usize);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_store_ops_require(relid: u32, is_table: bool) -> *const core::ffi::c_void;
@@ -42,7 +42,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_morsel_size(n_parts: u32) -> usize;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_col_nan_numeric() -> usize;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_cover(z: *mut crate::shared::sys_root_zoneoff::ZoneOff, lo: i64, hi: i64);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn zone_local_offset(z: *const crate::shared::sys_root_zoneoff::ZoneOff, local: i64) -> i64;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_offset_at(z: *const crate::shared::sys_root_zoneoff::ZoneOff, t: i64) -> i64;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_cover(z: *mut crate::shared::sys::root_zoneoff::ZoneOff, lo: i64, hi: i64);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn zone_local_offset(z: *const crate::shared::sys::root_zoneoff::ZoneOff, local: i64) -> i64;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_offset_at(z: *const crate::shared::sys::root_zoneoff::ZoneOff, t: i64) -> i64;
 }

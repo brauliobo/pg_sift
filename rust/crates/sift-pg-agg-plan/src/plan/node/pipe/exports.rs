@@ -7,10 +7,17 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::star::SIFT_STAR_MAX_KEYS;
 use crate::plan::common::write_opt;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::pipe_ops::{
-    PIPE_MAX_DIMS, PIPE_SERIES_DIM, compute_resid_below, compute_slot_layout, count_active,
-    mask_any_active, pay_vec_type, run_finish, run_pipe, run_unmatched, semi_pass_dim,
-};
+use sift_agg_vexpr::pipe::PIPE_MAX_DIMS;
+use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
+use sift_agg_vexpr::pipe::compute_resid_below;
+use sift_agg_vexpr::pipe::compute_slot_layout;
+use sift_agg_vexpr::pipe::count_active;
+use sift_agg_vexpr::pipe::mask_any_active;
+use sift_agg_vexpr::pipe::pay_vec_type;
+use sift_agg_vexpr::pipe::run_finish;
+use sift_agg_vexpr::pipe::run_pipe;
+use sift_agg_vexpr::pipe::run_unmatched;
+use sift_agg_vexpr::pipe::semi_pass_dim;
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_vec::VEC_WORDS;

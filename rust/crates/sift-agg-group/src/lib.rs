@@ -10,7 +10,7 @@
 
 pub mod filter;
 pub mod grouping_sets;
-pub mod keytab_ops;
+pub mod keytab;
 pub mod lock_k;
 pub mod osa;
 pub mod pack;

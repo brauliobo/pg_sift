@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeReadMaskC,
     SiftScopeRowsFullC, sift_f2a_scope_root_at,
@@ -18,10 +18,7 @@ use crate::f2::cube::topk::{
 };
 
 use super::caches::CSiftScopeSpan;
-use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use super::hot_cache::CSiftScopeNeedMask;
-use super::over_core::sift_rs_f2b_keys_mask;
-use super::over_dv::{sift_rs_f2b_dv_entry_rows, sift_rs_f2b_slot_dirty};
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::query_rt::{
     SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, ZoneNnullPrefix,
@@ -32,6 +29,11 @@ use super::query_rt::{
     sift_pg_part_swap_read_page, sift_pg_xs_add_gone,
 };
 use super::structs::{CScopeDv, CScopeDvDeltaEntry, CScopeParts, CScopeSlot};
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
+use crate::scope::store::over::core::sift_rs_f2b_keys_mask;
+use crate::scope::store::over::dv::sift_rs_f2b_dv_entry_rows;
+use crate::scope::store::over::dv::sift_rs_f2b_slot_dirty;
 
 /* ---- DV entry / slot_dirty / gone orchestration ---- */
 

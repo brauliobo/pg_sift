@@ -3,7 +3,7 @@ pub use crate::hooks::{sift_jrnl_changed, sift_jrnl_inserted_rows, sift_jrnl_vou
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
@@ -132,30 +132,30 @@ pub use crate::plan::node::explain::sift_agg_explain_join_names;
 pub use crate::plan::node::misc::sift_agg_exec_begin;
 pub use crate::plan::node::misc::sift_agg_exec_reset;
 pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
-pub use crate::plan::pb::exports::part2::sift_agg_agg_cost;
-pub use crate::plan::pb::exports::part2::sift_agg_aggs_row_cost;
-pub use crate::plan::pb::exports::part2::sift_agg_base_lead_att;
-pub use crate::plan::pb::exports::part2::sift_agg_cte_root;
-pub use crate::plan::pb::exports::part2::sift_agg_dim_cost;
-pub use crate::plan::pb::exports::part2::sift_agg_join_dim_always_read;
-pub use crate::plan::pb::exports::part2::sift_agg_join_dim_quals_raise;
-pub use crate::plan::pb::exports::part2::sift_agg_join_eclasses_raise;
-pub use crate::plan::pb::exports::part2::sift_agg_join_key_share;
-pub use crate::plan::pb::exports::part2::sift_agg_join_path_always_read_first;
-pub use crate::plan::pb::exports::part2::sift_agg_join_rel_raises;
-pub use crate::plan::pb::exports::part2::sift_agg_key_skew;
-pub use crate::plan::pb::exports::part2::sift_agg_lead_heap_att;
-pub use crate::plan::pb::exports::part2::sift_agg_lookups_guess;
-pub use crate::plan::pb::exports::part2::sift_agg_quals_sel;
-pub use crate::plan::pb::exports::part2::sift_agg_read_cost;
-pub use crate::plan::pb::exports::part2::sift_agg_reads_other_score;
-pub use crate::plan::pb::exports::part2::sift_agg_series_quals;
-pub use crate::plan::pb::exports::part2::sift_agg_series_rte;
-pub use crate::plan::pb::exports::part2::sift_agg_series_seed;
-pub use crate::plan::pb::exports::part3::sift_agg_join_dim_raises;
-pub use crate::plan::pb::exports::part3::sift_agg_join_fact_probe_quals;
-pub use crate::plan::pb::exports::part3::sift_agg_join_memoize_params_may_raise;
-pub use crate::plan::pb::exports::part3::sift_agg_stat_int_span;
+pub use crate::plan::pb::exports::card::sift_agg_agg_cost;
+pub use crate::plan::pb::exports::card::sift_agg_aggs_row_cost;
+pub use crate::plan::pb::exports::card::sift_agg_base_lead_att;
+pub use crate::plan::pb::exports::card::sift_agg_cte_root;
+pub use crate::plan::pb::exports::card::sift_agg_dim_cost;
+pub use crate::plan::pb::exports::card::sift_agg_join_dim_always_read;
+pub use crate::plan::pb::exports::card::sift_agg_join_dim_quals_raise;
+pub use crate::plan::pb::exports::card::sift_agg_join_eclasses_raise;
+pub use crate::plan::pb::exports::card::sift_agg_join_key_share;
+pub use crate::plan::pb::exports::card::sift_agg_join_path_always_read_first;
+pub use crate::plan::pb::exports::card::sift_agg_join_rel_raises;
+pub use crate::plan::pb::exports::card::sift_agg_key_skew;
+pub use crate::plan::pb::exports::card::sift_agg_lead_heap_att;
+pub use crate::plan::pb::exports::card::sift_agg_lookups_guess;
+pub use crate::plan::pb::exports::card::sift_agg_quals_sel;
+pub use crate::plan::pb::exports::card::sift_agg_read_cost;
+pub use crate::plan::pb::exports::card::sift_agg_reads_other_score;
+pub use crate::plan::pb::exports::card::sift_agg_series_quals;
+pub use crate::plan::pb::exports::card::sift_agg_series_rte;
+pub use crate::plan::pb::exports::card::sift_agg_series_seed;
+pub use crate::plan::pb::exports::join::sift_agg_join_dim_raises;
+pub use crate::plan::pb::exports::join::sift_agg_join_fact_probe_quals;
+pub use crate::plan::pb::exports::join::sift_agg_join_memoize_params_may_raise;
+pub use crate::plan::pb::exports::join::sift_agg_stat_int_span;
 pub use crate::plan::pb::exports::sift_agg_arm_refused_cat;
 pub use crate::plan::pb::exports::sift_agg_arm_refused_rows;
 pub use crate::plan::pb::exports::sift_agg_group_exprs_of;
@@ -169,9 +169,9 @@ pub use crate::plan::rewrites::partition::sift_agg_partitioned_rel_ok;
 pub use crate::plan::rewrites::path_build::sift_agg_explain_count;
 pub use crate::plan::rewrites::path_build::sift_agg_explain_index;
 pub use crate::plan::rewrites::path_build::sift_agg_spec_collect_params;
-pub use crate::plan::rewrites::plan_core::sift_agg_add_join_path;
-pub use crate::plan::rewrites::plan_core::sift_agg_compile_on;
-pub use crate::plan::rewrites::plan_core::sift_agg_index_owned;
+pub use crate::plan::rewrites::plan::sift_agg_add_join_path;
+pub use crate::plan::rewrites::plan::sift_agg_compile_on;
+pub use crate::plan::rewrites::plan::sift_agg_index_owned;
 pub use crate::plan::s1::exports::sift_agg_pgexpr_item;
 pub use crate::plan::s1::exports::sift_agg_pgexpr_plan_ok;
 pub use crate::plan::scope::route_plan::plan::sift_agg_scope_route_attach;
@@ -230,7 +230,7 @@ pub fn call_short_mutator(a: &mut [u64; 5]) -> Result<u64, SiftError> {
 }
 
 pub fn detoast_range_datum(d: u64) -> Result<u64, SiftError> {
-    let ap = pg_leaf::range_value(d)?;
+    let ap = pg::range_value(d)?;
     Ok(p2u(ap))
 }
 
@@ -363,7 +363,7 @@ pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
 pub fn result_type(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
         if a != 0 {
-            u64::from(sift_agg_vexpr::datum_ops::agg_result_vec_type(a as i32))
+            u64::from(sift_agg_vexpr::datum::agg_result_vec_type(a as i32))
         } else {
             0
         },
@@ -444,7 +444,7 @@ pub fn relation_checks(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], 
     bind_join!(a, b, g);
     let value = match c {
         0 => u64::from(crate::ile::util::rel_owned_impl(a as u32, b != 0)?),
-        1 => u64::from(crate::plan::rewrites::plan_core::index_owned_impl(a)?),
+        1 => u64::from(crate::plan::rewrites::plan::index_owned_impl(a)?),
         2 => u64::from(crate::plan::host::inlines::sift_agg_rte_stored(u2p(a))),
         3 => invoke::call!(sift_agg_rel_scannable, bool_u32, a)?,
         4 => invoke::call!(sift_agg_rel_ordered, bool_u32_bool, a, b)?,
@@ -612,16 +612,16 @@ pub fn plan_inputs(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
     let value = match c {
-        0 => p2u(crate::plan::pb::core_bridge::plan_base_relids_rs(
+        0 => p2u(crate::plan::pb::core::plan_base_relids_rs(
             u2p(a).cast(),
             u2p(b).cast(),
         )?),
-        1 => u64::from(crate::plan::pb::core_bridge::plan_fact_ok_rs(
+        1 => u64::from(crate::plan::pb::core::plan_fact_ok_rs(
             u2p(a).cast(),
             u2p(b).cast(),
         )?),
         2 => invoke::call!(sift_agg_partitioned_rel_ok, bool_ptr_ptr, a, b)?,
-        3 => u64::from(crate::plan::pb::core_bridge::plan_query_ok_rs(
+        3 => u64::from(crate::plan::pb::core::plan_query_ok_rs(
             u2p(a).cast(),
             u2p(b).cast(),
         )?),

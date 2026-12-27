@@ -21,7 +21,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 #[inline]
 pub unsafe fn sift_r3_host_maint_is_autovacuum() -> bool {
-    super::leaf_q_rt::maint_autovac() != 0
+    crate::crt::host::leaf::q_rt::maint_autovac() != 0
 }
 
 #[inline]
@@ -56,7 +56,7 @@ pub(crate) fn sift_r3_host_hash_mem_limit() -> usize {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) {
-    unsafe { super::leaf_q::mcxt_reset(cx) };
+    unsafe { crate::crt::host::leaf::q::mcxt_reset(cx) };
 }
 
 #[inline]
@@ -64,14 +64,16 @@ pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(
     cx: *mut HostMemCtx,
     bytes: usize,
 ) -> *mut c_void {
-    unsafe { super::leaf_q::mcxt_alloc_nooom(cx.cast(), bytes as i64) as usize as *mut c_void }
+    unsafe {
+        crate::crt::host::leaf::q::mcxt_alloc_nooom(cx.cast(), bytes as i64) as usize as *mut c_void
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
     #[cfg(feature = "testing")]
     unsafe {
-        crate::crt::test_pg::mem_leak::sift_memtrack_begin(t.cast())
+        crate::crt::test::mem_leak::sift_memtrack_begin(t.cast())
     };
     #[cfg(not(feature = "testing"))]
     let _ = t;
@@ -81,7 +83,7 @@ pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
 pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize) {
     #[cfg(feature = "testing")]
     unsafe {
-        crate::crt::test_pg::mem_leak::sift_memtrack_note(t.cast(), used)
+        crate::crt::test::mem_leak::sift_memtrack_note(t.cast(), used)
     };
     #[cfg(not(feature = "testing"))]
     let _ = (t, used);
@@ -89,17 +91,17 @@ pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize
 
 #[inline]
 pub(crate) fn sift_r3_host_malloc_trim() {
-    super::leaf_q_rt::malloc_trim();
+    crate::crt::host::leaf::q_rt::malloc_trim();
 }
 
 #[inline]
 pub(crate) fn sift_r3_host_heap_free_bytes() -> usize {
-    super::leaf_q_rt::heap_free_bytes() as usize
+    crate::crt::host::leaf::q_rt::heap_free_bytes() as usize
 }
 
 #[inline]
 pub(crate) fn sift_r3_host_have_mallinfo2() -> bool {
-    super::leaf_q_rt::have_mallinfo2() != 0
+    crate::crt::host::leaf::q_rt::have_mallinfo2() != 0
 }
 
 #[unsafe(no_mangle)]
@@ -178,7 +180,7 @@ pub(crate) fn sift_r3_host_errctx_stack_get() -> *mut CErrorContextCallback {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_errctx_stack_set(top: *mut CErrorContextCallback) {
-    unsafe { super::leaf_q_rt::errctx_set(top.cast()) };
+    unsafe { crate::crt::host::leaf::q_rt::errctx_set(top.cast()) };
 }
 
 #[inline]
@@ -186,7 +188,7 @@ pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
     unsafe { pg::sift_crt_pg_can_interrupt() != 0 }
 }
 
-pub(crate) use super::leaf_q_rt::sift_r3_host_errctx_lookup_name;
+pub(crate) use crate::crt::host::leaf::q_rt::sift_r3_host_errctx_lookup_name;
 
 pub(crate) unsafe fn sift_r3_host_errctx_report(
     what: *const c_char,
@@ -238,7 +240,7 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
     unsafe {
-        if super::leaf_q_rt::test_disk_check(i64::from(nblocks)) != 0 {
+        if crate::crt::host::leaf::q_rt::test_disk_check(i64::from(nblocks)) != 0 {
             pg_rs_call(ptr::null_mut(), |eb| {
                 pg::sift_crt_pg_disk_limit(u64::from(nblocks), eb)
             });
@@ -263,12 +265,12 @@ pub(crate) unsafe fn sift_r3_host_lock_rel_ext(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_unlock_rel_ext(rel: *mut HostRel) {
-    unsafe { super::leaf_q_rt::unlock_rel_ext(rel.cast()) };
+    unsafe { crate::crt::host::leaf::q_rt::unlock_rel_ext(rel.cast()) };
 }
 
 #[inline]
 pub(crate) fn sift_r3_host_ext_held(id: CLockRelId) -> bool {
-    unsafe { super::leaf_q_rt::ext_held((&raw const id).cast()) != 0 }
+    unsafe { crate::crt::host::leaf::q_rt::ext_held((&raw const id).cast()) != 0 }
 }
 
 #[inline]
@@ -355,7 +357,7 @@ pub unsafe extern "C" fn sift_extend_zeroed_locked_to(
 
 #[inline]
 pub(crate) fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
-    super::leaf_q_rt::check_is_prob(i64::from(sqlerrcode)) != 0
+    crate::crt::host::leaf::q_rt::check_is_prob(i64::from(sqlerrcode)) != 0
 }
 
 pub(crate) unsafe fn sift_r3_host_check_run_direct(
@@ -383,7 +385,7 @@ pub(crate) unsafe fn sift_r3_host_check_put_problem_and_free(
     edata: *mut PgErrorData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::leaf_op_rt::check_put_prob(ck.cast(), edata, segment, err) }
+    unsafe { crate::crt::host::leaf::op_rt::check_put_prob(ck.cast(), edata, segment, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_rethrow_edata(
@@ -400,7 +402,7 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::leaf_op_rt::check_dispatch_rel(
+        crate::crt::host::leaf::op_rt::check_dispatch_rel(
             ck.cast(),
             u64::from(relid),
             u64::from(heapallindexed),
@@ -411,14 +413,14 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> bool {
-    unsafe { super::leaf_q_rt::subxact_must_rethrow(e) != 0 }
+    unsafe { crate::crt::host::leaf::q_rt::subxact_must_rethrow(e) != 0 }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            if super::leaf_q_rt::subxact_must_rethrow(ptr::null()) != 0 {
+            if crate::crt::host::leaf::q_rt::subxact_must_rethrow(ptr::null()) != 0 {
                 st_try!(sift_r3_host_check_interrupts(eb));
             }
             sift_r3_host_check_rethrow_edata(e, eb)
@@ -458,7 +460,7 @@ pub(crate) unsafe fn sift_crt_check_one(
 ) -> SiftStatus {
     st_try!(unsafe { sift_rs_r3_check_validate_max(max_problems, err) });
     unsafe {
-        super::leaf_op_rt::check_one_exec(
+        crate::crt::host::leaf::op_rt::check_one_exec(
             fcinfo.cast(),
             u64::from(relid),
             u64::from(heapallindexed),

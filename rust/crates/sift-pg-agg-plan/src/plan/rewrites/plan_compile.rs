@@ -15,9 +15,9 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{DATEOID, INT4OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_vec::cte_plan_ops::plan_core::{
-    affine_key_prepare, native_agg_post_check, xdim_key_is_map_key,
-};
+use sift_vec::cte_plan::plan::affine_key_prepare;
+use sift_vec::cte_plan::plan::native_agg_post_check;
+use sift_vec::cte_plan::plan::xdim_key_is_map_key;
 
 use crate::hooks::sift_datebin_init;
 use crate::hooks::sift_dkey_datum_type;
@@ -42,18 +42,29 @@ use crate::plan::abi::rewrite::{
     agg_refused_at, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
-use crate::plan::bridge::pg_ops::{
-    bms_is_empty, bms_is_member, copy_object, expr_type_mod_coll, lappend, list_len, list_make1,
-    list_member_int, list_nth, list_to_vec, palloc, pg_equal, tag_of, tlist_add,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::bms_is_member;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_member_int;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::palloc;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{
     AGG_REFUSE_KEY, PG_CATALOG_NAMESPACE, SAGG_E_EACH, SAGG_E_EACH_TEXT, SVD_NUM_EXPR,
 };
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-use crate::plan::pb::exports::part2::sift_agg_score_col;
+use crate::plan::pb::exports::card::sift_agg_score_col;
 use crate::plan::pb::exports::{
     sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_const_grouping_ok,
     sift_agg_cut_find, sift_agg_kind_takes, sift_agg_kind_takes_col,
@@ -144,14 +155,14 @@ fn spec_room(p: *mut CAggPlan, func: bool) -> Result<(), SiftError> {
         ap.spec.func = u2p(if ap.spec.func.is_null() {
             palloc(bytes)?
         } else {
-            crate::plan::host::pg_leaf::resize(p2u(ap.spec.func) as *mut _, bytes as u64)? as u64
+            crate::plan::host::pg::resize(p2u(ap.spec.func) as *mut _, bytes as u64)? as u64
         });
     } else {
         let bytes = (*cap as usize) * core::mem::size_of::<CSiftAggCall>();
         ap.spec.agg = u2p(if ap.spec.agg.is_null() {
             palloc(bytes)?
         } else {
-            crate::plan::host::pg_leaf::resize(p2u(ap.spec.agg) as *mut _, bytes as u64)? as u64
+            crate::plan::host::pg::resize(p2u(ap.spec.agg) as *mut _, bytes as u64)? as u64
         });
     }
     Ok(())

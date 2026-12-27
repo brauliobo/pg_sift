@@ -1,7 +1,7 @@
 //! Direct C-ABI entrypoints for pre-aggregate excluded/pending/dead/unseen row sets
 //! (replaces `src/col/f2/preagg/delta_rows.c`).
 
-use crate::f2::preagg::pdl_pg::preagg_core::{
+use crate::f2::preagg::pdl::preagg::{
     sift_preagg_host_pending_mask_visit, sift_preagg_host_pending_rows,
     sift_preagg_host_unseen_rows,
 };

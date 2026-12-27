@@ -33,7 +33,7 @@ use sift_pg_agg_plan::plan::star::push::sift_star_push;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::core::sift_f2_unnest_bin_mask;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
-use sift_pg_f2_storage::storage::compact::hybrid_ops::CSiftZone;
+use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 

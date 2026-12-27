@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_buffile_close, sift_host_free};
+use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::hooks::sift_ht_destroy;
 use sift_pg_agg_abi::vector::{CSiftRecBuf, CSiftSaltedHT, SIFT_HT_NO_EXT};
 

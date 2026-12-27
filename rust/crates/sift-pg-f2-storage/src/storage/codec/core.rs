@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, CcInfo, CcKind, CcPolicy, encode_chunk};
 use sift_host::SiftError;
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::common::corrupt_data;
 /// Opaque Rust chunk handle held inside C `SiftCc`.

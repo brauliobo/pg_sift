@@ -10,7 +10,7 @@ use sift_pg_base::host_result;
 
 use super::read::*;
 use super::*;
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::abi::granule_gp::{
@@ -23,7 +23,7 @@ use crate::f2::storage::common::{
 use crate::f2::storage::granule::dec::{
     sift_r3_chunk_nonnull_rows, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
 };
-use crate::f2::storage::l0::del_ops::delete::{
+use crate::f2::storage::l0::del::delete::{
     sift_r3_del_part_read_sec_try, sift_r3_del_part_section,
 };
 use crate::f2::storage::l0::gbuf::CByteRange;

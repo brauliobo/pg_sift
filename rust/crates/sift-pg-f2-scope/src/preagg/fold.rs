@@ -13,7 +13,7 @@ use sift_f2_preagg::fold::{
 use sift_f2_preagg::image::{PreaggImageSet, dict_find_sorted, strip_pg_varlena};
 use sift_f2_preagg::wire::{PreaggCubeDesc, PreaggSketchSpec};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 use crate::host::part_buf_append;

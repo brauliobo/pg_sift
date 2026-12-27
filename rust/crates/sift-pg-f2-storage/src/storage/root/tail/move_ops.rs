@@ -13,7 +13,7 @@ use sift_f2_part::SIFT_EXTLIST_CAP;
 use sift_f2_wire::tail_plan::{Pick, Span};
 use sift_host::SiftError;
 
-use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_set;
+use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{check_eb, err_from_buf};

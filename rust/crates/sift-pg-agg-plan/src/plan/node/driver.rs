@@ -7,10 +7,15 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_agg_vexpr::exec_ops::{
-    FoldStatsInput, agg_fusable_ok, arm_budget_share, compute_stat_deltas, exec_source_count,
-    fusable_source_ok, partition_fused_arms, rank_star_arms, rows_skip_for_spec,
-};
+use sift_agg_vexpr::exec::FoldStatsInput;
+use sift_agg_vexpr::exec::agg_fusable_ok;
+use sift_agg_vexpr::exec::arm_budget_share;
+use sift_agg_vexpr::exec::compute_stat_deltas;
+use sift_agg_vexpr::exec::exec_source_count;
+use sift_agg_vexpr::exec::fusable_source_ok;
+use sift_agg_vexpr::exec::partition_fused_arms;
+use sift_agg_vexpr::exec::rank_star_arms;
+use sift_agg_vexpr::exec::rows_skip_for_spec;
 use sift_host::SiftError;
 
 use crate::guard::{opt_slice, opt_slice_mut};

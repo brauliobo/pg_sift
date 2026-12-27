@@ -4,7 +4,7 @@ use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch, list_p
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::inspect;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use crate::plan::unnest::host::requests;
 use sift_host::SiftError;
 
@@ -13,7 +13,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
     if op == 35 {
         match k {
             1 => {
-                let sl = pg_leaf::make_or_copy(19, core::ptr::null_mut())?;
+                let sl = pg::make_or_copy(19, core::ptr::null_mut())?;
                 fd_set_batch(
                     sl,
                     [
@@ -22,11 +22,11 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                         (FD_SUBLINK_LOCATION, i64::from(r.i32s[1]) as u64),
                     ],
                 );
-                let sa = pg_leaf::make_or_copy(18, core::ptr::null_mut())?;
-                let oc = pg_leaf::operator_info(u64::from(r.u32s[0]))?;
+                let sa = pg::make_or_copy(18, core::ptr::null_mut())?;
+                let oc = pg::operator_info(u64::from(r.u32s[0]))?;
                 let opfunc = oc.function;
-                let lhs = pg_leaf::ast_copy(r.arg0)?;
-                let args = pg_leaf::list2(lhs, sl)?;
+                let lhs = pg::ast_copy(r.arg0)?;
+                let args = pg::list2(lhs, sl)?;
                 fd_set_batch(
                     sa,
                     [
@@ -64,8 +64,8 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                         (FD_CASEWHEN_RESULT, p2u(r.arg1)),
                     ],
                 )?;
-                let c = pg_leaf::make_or_copy(11, core::ptr::null_mut())?;
-                let wl = pg_leaf::list1(w)?;
+                let c = pg::make_or_copy(11, core::ptr::null_mut())?;
+                let wl = pg::list1(w)?;
                 fd_set_batch(
                     c,
                     [
@@ -77,12 +77,12 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 r.arg0 = c;
             }
             4 => {
-                let rtr = pg_leaf::make_or_copy(3, core::ptr::null_mut())?;
+                let rtr = pg::make_or_copy(3, core::ptr::null_mut())?;
                 fd_set(rtr, FD_RANGETBLREF_RTINDEX, u64::from(r.u32s[0]));
                 r.arg0 = rtr;
             }
             5 => {
-                let rte = pg_leaf::make_or_copy(2, core::ptr::null_mut())?;
+                let rte = pg::make_or_copy(2, core::ptr::null_mut())?;
                 fd_set_batch(
                     rte,
                     [
@@ -125,14 +125,14 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 fd_set(r.arg0, FD_VAR_VARNULLINGRELS, 0);
             } else if r.i32s[4] == 2 {
                 let cur = u2p(fd_get(r.arg0, FD_VAR_VARNULLINGRELS));
-                let nw = pg_leaf::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
+                let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
                 fd_set(r.arg0, FD_VAR_VARNULLINGRELS, p2u(nw));
             }
         }
         2 => {
             if r.u32s[0] > 0 {
                 let cur = u2p(fd_get(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS));
-                let nw = pg_leaf::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
+                let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
                 fd_set(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS, p2u(nw));
             }
             if !r.arg1.is_null() {
@@ -208,7 +208,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
 impl requests::Equal {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::ast_equal(r.arg0, r.arg1)?;
+        r.u64s[0] = pg::ast_equal(r.arg0, r.arg1)?;
         Ok(r)
     }
 }
@@ -216,7 +216,7 @@ impl requests::Equal {
 impl requests::CopyNode {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_copy(r.arg0)?;
+        r.arg0 = pg::ast_copy(r.arg0)?;
         Ok(r)
     }
 }
@@ -224,7 +224,7 @@ impl requests::CopyNode {
 impl requests::ExpressionInfo {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::expression_info(r.arg0)?;
+        let a = pg::expression_info(r.arg0)?;
         r.u64s[0] = match op {
             3 => a.ty,
             4 => a.typmod as u64,
@@ -239,7 +239,7 @@ impl requests::ExpressionInfo {
 impl requests::StripRelabel {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_strip_relabel(r.arg0);
+        r.arg0 = pg::ast_strip_relabel(r.arg0);
         Ok(r)
     }
 }
@@ -247,7 +247,7 @@ impl requests::StripRelabel {
 impl requests::FunctionArgs {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_func_args(r.arg0)?;
+        r.arg0 = pg::ast_func_args(r.arg0)?;
         Ok(r)
     }
 }
@@ -258,7 +258,7 @@ impl requests::MakeValue {
         let [first, second, ..] = r.u32s;
         let [index, modifier, ..] = r.i32s;
         r.arg0 = if op == 10 {
-            pg_leaf::make_var(
+            pg::make_var(
                 first.into(),
                 index.into(),
                 second.into(),
@@ -267,7 +267,7 @@ impl requests::MakeValue {
                 r.u32s[3].into(),
             )?
         } else {
-            pg_leaf::make_const(
+            pg::make_const(
                 first.into(),
                 index.into(),
                 second.into(),
@@ -285,7 +285,7 @@ impl requests::MakeValue {
 impl requests::BooleanConstant {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::bool_const(u64::from(r.i32s[0] != 0), u64::from(r.i32s[1] != 0))?;
+        r.arg0 = pg::bool_const(u64::from(r.i32s[0] != 0), u64::from(r.i32s[1] != 0))?;
 
         Ok(r)
     }
@@ -294,7 +294,7 @@ impl requests::BooleanConstant {
 impl requests::NullConstant {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::null_const(
+        r.arg0 = pg::null_const(
             u64::from(r.u32s[0]),
             i64::from(r.i32s[0]),
             u64::from(r.u32s[1]),
@@ -307,7 +307,7 @@ impl requests::NullConstant {
 impl requests::BooleanExpression {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::bool_expr(i64::from(r.i32s[0]), r.arg0, i64::from(r.i32s[1]))?;
+        r.arg0 = pg::bool_expr(i64::from(r.i32s[0]), r.arg0, i64::from(r.i32s[1]))?;
 
         Ok(r)
     }
@@ -316,7 +316,7 @@ impl requests::BooleanExpression {
 impl requests::MakeOperator {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::make_op(
+        r.arg0 = pg::make_op(
             u64::from(r.u32s[0]),
             u64::from(r.u32s[1]),
             u64::from(r.i32s[0] != 0),
@@ -334,7 +334,7 @@ impl requests::MakeOperator {
 impl requests::ImplicitAnd {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_ands_implicit(r.arg0)?;
+        r.arg0 = pg::ast_ands_implicit(r.arg0)?;
         Ok(r)
     }
 }
@@ -342,7 +342,7 @@ impl requests::ImplicitAnd {
 impl requests::ExplicitAnd {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_ands_explicit(r.arg0)?;
+        r.arg0 = pg::ast_ands_explicit(r.arg0)?;
         Ok(r)
     }
 }
@@ -350,7 +350,7 @@ impl requests::ExplicitAnd {
 impl requests::FromExpression {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::from_expr(r.arg0, r.arg1)?;
+        r.arg0 = pg::from_expr(r.arg0, r.arg1)?;
 
         Ok(r)
     }
@@ -359,7 +359,7 @@ impl requests::FromExpression {
 impl requests::TargetEntry {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::target_entry(
+        r.arg0 = pg::target_entry(
             r.arg0,
             i64::from(r.i32s[0]),
             r.arg1,
@@ -374,7 +374,7 @@ impl requests::TargetEntry {
 impl requests::MakeString {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::make_string(r.arg0, 1)?;
+        r.arg0 = pg::make_string(r.arg0, 1)?;
 
         Ok(r)
     }
@@ -383,7 +383,7 @@ impl requests::MakeString {
 impl requests::VarClause {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_var_clause(r.arg0, i64::from(r.i32s[0]))?;
+        r.arg0 = pg::ast_var_clause(r.arg0, i64::from(r.i32s[0]))?;
         Ok(r)
     }
 }
@@ -391,7 +391,7 @@ impl requests::VarClause {
 impl requests::VarNumbers {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_varnos(r.arg1, r.arg0)?;
+        r.arg0 = pg::ast_varnos(r.arg1, r.arg0)?;
         Ok(r)
     }
 }
@@ -399,7 +399,7 @@ impl requests::VarNumbers {
 impl requests::LevelVars {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_varnos_at_level(r.arg1, r.arg0, i64::from(r.i32s[0]))?;
+        r.arg0 = pg::ast_varnos_at_level(r.arg1, r.arg0, i64::from(r.i32s[0]))?;
         Ok(r)
     }
 }
@@ -407,7 +407,7 @@ impl requests::LevelVars {
 impl requests::EntryByNumber {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_tle_by_resno(r.arg0, i64::from(r.i32s[0]));
+        r.arg0 = pg::ast_tle_by_resno(r.arg0, i64::from(r.i32s[0]));
         Ok(r)
     }
 }
@@ -415,7 +415,7 @@ impl requests::EntryByNumber {
 impl requests::ChangeVars {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let r = self;
-        pg_leaf::ast_change_vars(
+        pg::ast_change_vars(
             r.arg0,
             u64::from(r.u32s[0]),
             u64::from(r.u32s[1]),
@@ -429,7 +429,7 @@ impl requests::ChangeVars {
 impl requests::FixOperators {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let r = self;
-        pg_leaf::ast_fix_ops(r.arg0)?;
+        pg::ast_fix_ops(r.arg0)?;
 
         Ok(r)
     }
@@ -438,7 +438,7 @@ impl requests::FixOperators {
 impl requests::Volatile {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::ast_volatile(r.arg0)?;
+        r.u64s[0] = pg::ast_volatile(r.arg0)?;
         Ok(r)
     }
 }
@@ -446,7 +446,7 @@ impl requests::Volatile {
 impl requests::Subplans {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::ast_subplans(r.arg0)?;
+        r.u64s[0] = pg::ast_subplans(r.arg0)?;
         Ok(r)
     }
 }
@@ -454,7 +454,7 @@ impl requests::Subplans {
 impl requests::Aggregates {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::ast_agg(r.arg0)?;
+        r.u64s[0] = pg::ast_agg(r.arg0)?;
         Ok(r)
     }
 }
@@ -462,7 +462,7 @@ impl requests::Aggregates {
 impl requests::Windows {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::ast_window(r.arg0)?;
+        r.u64s[0] = pg::ast_window(r.arg0)?;
         Ok(r)
     }
 }
@@ -470,7 +470,7 @@ impl requests::Windows {
 impl requests::Sublinks {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::ast_sublink(r.arg0)?;
+        r.u64s[0] = pg::ast_sublink(r.arg0)?;
         Ok(r)
     }
 }
@@ -478,7 +478,7 @@ impl requests::Sublinks {
 impl requests::Children {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::walk_expr_children(r.arg0)?;
+        r.arg0 = pg::walk_expr_children(r.arg0)?;
         Ok(r)
     }
 }
@@ -487,9 +487,9 @@ impl requests::Mutate {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.arg0 = match r.i32s[0] {
-            0 => pg_leaf::mutate_expr(r.arg0, r.arg1, r.arg2)?,
-            1 => pg_leaf::mutate_query(r.arg0, r.arg1, r.arg2, r.i32s[1])?,
-            _ => pg_leaf::short_mutate(r.arg0, r.arg1, r.arg2, r.arg3.cast(), r.arg4)?,
+            0 => pg::mutate_expr(r.arg0, r.arg1, r.arg2)?,
+            1 => pg::mutate_query(r.arg0, r.arg1, r.arg2, r.i32s[1])?,
+            _ => pg::short_mutate(r.arg0, r.arg1, r.arg2, r.arg3.cast(), r.arg4)?,
         };
 
         Ok(r)
@@ -500,9 +500,9 @@ impl requests::Walk {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.u64s[0] = if r.i32s[0] == 0 {
-            pg_leaf::walk_expr(r.arg0, r.arg1, r.arg2)?
+            pg::walk_expr(r.arg0, r.arg1, r.arg2)?
         } else {
-            pg_leaf::walk_query(r.arg0, r.arg1, r.arg2, r.i32s[1])?
+            pg::walk_query(r.arg0, r.arg1, r.arg2, r.i32s[1])?
         };
 
         Ok(r)
@@ -520,7 +520,7 @@ impl requests::EditNode {
 impl requests::CheckStack {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let r = self;
-        pg_leaf::ast_check_stack()?;
+        pg::ast_check_stack()?;
 
         Ok(r)
     }
@@ -529,7 +529,7 @@ impl requests::CheckStack {
 impl requests::ExpandRte {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let out = pg_leaf::ast_expand_rte(r.arg0, i64::from(r.i32s[0]))?;
+        let out = pg::ast_expand_rte(r.arg0, i64::from(r.i32s[0]))?;
         r.arg0 = out.names;
         r.arg1 = out.columns;
 
@@ -540,7 +540,7 @@ impl requests::ExpandRte {
 impl requests::Permissions {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::ast_permissions(r.arg0, r.arg1)?;
+        r.arg0 = pg::ast_permissions(r.arg0, r.arg1)?;
         Ok(r)
     }
 }
@@ -548,7 +548,7 @@ impl requests::Permissions {
 impl requests::BaseType {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::type_base(r.u32s[0])?;
+        r.u64s[0] = pg::type_base(r.u32s[0])?;
         Ok(r)
     }
 }
@@ -556,7 +556,7 @@ impl requests::BaseType {
 impl requests::ElementType {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::type_element(r.u32s[0])?;
+        r.u64s[0] = pg::type_element(r.u32s[0])?;
         Ok(r)
     }
 }
@@ -564,7 +564,7 @@ impl requests::ElementType {
 impl requests::ArrayType {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::type_array(r.u32s[0])?;
+        r.u64s[0] = pg::type_array(r.u32s[0])?;
         Ok(r)
     }
 }
@@ -572,7 +572,7 @@ impl requests::ArrayType {
 impl requests::OperatorInfo {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::operator_info(u64::from(r.u32s[0]))?;
+        let a = pg::operator_info(u64::from(r.u32s[0]))?;
         match op {
             4 => r.u64s[0] = a.function,
             5 => r.u64s[0] = a.commutator,
@@ -588,7 +588,7 @@ impl requests::OperatorInfo {
 impl requests::FunctionInfo {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::function_info(u64::from(r.u32s[0]))?;
+        let a = pg::function_info(u64::from(r.u32s[0]))?;
         r.u64s[0] = match op {
             7 => a.result_type,
             12 => a.strict,
@@ -602,7 +602,7 @@ impl requests::FunctionInfo {
 impl requests::Deterministic {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::deterministic(r.u32s[0])?;
+        r.u64s[0] = pg::deterministic(r.u32s[0])?;
         Ok(r)
     }
 }
@@ -610,7 +610,7 @@ impl requests::Deterministic {
 impl requests::JoinSupport {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::join_support(u64::from(r.u32s[0]), u64::from(r.u32s[1]))?;
+        let a = pg::join_support(u64::from(r.u32s[0]), u64::from(r.u32s[1]))?;
         r.u64s[0] = (a.flags >> 1) & 1;
 
         Ok(r)
@@ -620,7 +620,7 @@ impl requests::JoinSupport {
 impl requests::TypeLayout {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::type_layout(r.u32s[0])?;
+        let a = pg::type_layout(r.u32s[0])?;
         r = Self::default();
         r.i32s[0] = a.len as i32;
         r.i32s[1] = a.byval as i32;
@@ -633,7 +633,7 @@ impl requests::TypeLayout {
 impl requests::TypeCache {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::type_cache(u64::from(r.u32s[0]), if op == 15 { 1 } else { 0x200 })?;
+        let a = pg::type_cache(u64::from(r.u32s[0]), if op == 15 { 1 } else { 0x200 })?;
         r.u64s[0] = if op == 15 { a.eq } else { a.btree_family };
 
         Ok(r)
@@ -643,9 +643,9 @@ impl requests::TypeCache {
 impl requests::BtreeClass {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::btree_class(r.u32s[0])?;
+        let a = pg::btree_class(r.u32s[0])?;
         let opc = a;
-        let a = pg_leaf::opclass_family(opc as u32)?;
+        let a = pg::opclass_family(opc as u32)?;
         r.u64s[0] = a;
 
         Ok(r)
@@ -655,7 +655,7 @@ impl requests::BtreeClass {
 impl requests::BtreeFamily {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::btree_family(r.u32s[0])?;
+        r.u64s[0] = pg::btree_family(r.u32s[0])?;
         Ok(r)
     }
 }
@@ -663,7 +663,7 @@ impl requests::BtreeFamily {
 impl requests::OperatorStrategy {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::operator_strategy(u64::from(r.u32s[0]), u64::from(r.u32s[1]))?;
+        r.u64s[0] = pg::operator_strategy(u64::from(r.u32s[0]), u64::from(r.u32s[1]))?;
         Ok(r)
     }
 }
@@ -671,7 +671,7 @@ impl requests::OperatorStrategy {
 impl requests::FamilyMember {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::family_member(
+        let a = pg::family_member(
             u64::from(r.u32s[0]),
             u64::from(r.u32s[1]),
             u64::from(r.u32s[2]),
@@ -686,7 +686,7 @@ impl requests::FamilyMember {
 impl requests::AttributeLayout {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::attribute_layout(u64::from(r.u32s[0]), i64::from(r.i32s[0]))?;
+        let a = pg::attribute_layout(u64::from(r.u32s[0]), i64::from(r.i32s[0]))?;
         r.u32s[0] = a.ty as u32;
         r.i32s[0] = a.typmod as i32;
         r.u32s[1] = a.collation as u32;
@@ -698,7 +698,7 @@ impl requests::AttributeLayout {
 impl requests::AttributeName {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::lookup_operator(u64::from(r.u32s[0]), u64::from(r.u32s[1]), 1, r.arg0)?;
+        let a = pg::lookup_operator(u64::from(r.u32s[0]), u64::from(r.u32s[1]), 1, r.arg0)?;
         r.u64s[0] = a;
 
         Ok(r)
@@ -708,7 +708,7 @@ impl requests::AttributeName {
 impl requests::PageCost {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.f64s[0] = pg_leaf::page_costs(u64::from(r.u32s[0]))?.random;
+        r.f64s[0] = pg::page_costs(u64::from(r.u32s[0]))?.random;
         Ok(r)
     }
 }
@@ -716,7 +716,7 @@ impl requests::PageCost {
 impl requests::HasSubclass {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.u64s[0] = pg_leaf::has_subclass(u64::from(r.u32s[0]))?;
+        r.u64s[0] = pg::has_subclass(u64::from(r.u32s[0]))?;
         Ok(r)
     }
 }
@@ -734,7 +734,7 @@ impl requests::RelationInfo {
 impl requests::IndexPredicate {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::index_predicate(r.arg0)?;
+        let a = pg::index_predicate(r.arg0)?;
         r.arg0 = a;
 
         Ok(r)
@@ -775,7 +775,7 @@ impl requests::PlannerSettings {
 impl requests::ClampRows {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::clamp_rows(r.f64s[0])?;
+        let a = pg::clamp_rows(r.f64s[0])?;
         r.f64s[0] = a;
 
         Ok(r)
@@ -785,7 +785,7 @@ impl requests::ClampRows {
 impl requests::QualCost {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::qual_cost(r.arg0, r.arg1.cast(), 0)?;
+        let a = pg::qual_cost(r.arg0, r.arg1.cast(), 0)?;
         r = Self::default();
         r.f64s[..2].copy_from_slice(&[a.startup, a.per_tuple]);
 
@@ -796,7 +796,7 @@ impl requests::QualCost {
 impl requests::Selectivity {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::clauselist_selectivity(
+        let a = pg::clauselist_selectivity(
             r.arg0.cast(),
             r.arg1,
             i64::from(r.i32s[0]),
@@ -812,7 +812,7 @@ impl requests::Selectivity {
 impl requests::VariableStats {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::variable_stats(r.arg0, r.arg1, 1, r.f64s[0])?;
+        let a = pg::variable_stats(r.arg0, r.arg1, 1, r.f64s[0])?;
         r.f64s[0] = a.value;
 
         Ok(r)

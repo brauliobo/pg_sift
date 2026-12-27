@@ -96,8 +96,7 @@ fn kind_of(g: &CDvGran) -> u16 {
         return SIFT_DV_ALL_DEAD;
     }
     // SAFETY: reads `dv_array_max` limit via `sift_host_limit_get`.
-    let max_arr =
-        unsafe { crate::c_host::sift_host_limit_get(c"dv_array_max".as_ptr(), 512) } as u32;
+    let max_arr = unsafe { crate::c::sift_host_limit_get(c"dv_array_max".as_ptr(), 512) } as u32;
     if (g.ndead as u32) > max_arr {
         SIFT_DV_BITMAP
     } else {
@@ -665,7 +664,7 @@ fn dv_write_streams_body_impl(
 
             sift_r3_dv_set_meta_try(rel, part_id, h, desc)?;
             if fail {
-                use crate::f2::storage::root::stor_pg::sift_r3_raise_disk_full_try;
+                use crate::f2::storage::root::stor::sift_r3_raise_disk_full_try;
                 let mut feb = SiftErrBuf::zeroed();
                 let fst = sift_r3_raise_disk_full_try(
                     c"sift test: replacement deletion vector write failed (dv_replace_write)"

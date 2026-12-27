@@ -9,7 +9,7 @@ use sift_abi::hash::fmix64;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::eval_abi::{
     CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, eval_call_group_verify,

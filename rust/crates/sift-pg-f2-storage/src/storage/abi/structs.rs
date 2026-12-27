@@ -264,7 +264,7 @@ pub struct CSiftEpochSink {
     pub _pad0: u32,
 }
 
-pub use crate::f2::storage::compact::exec_core::pg_try::CSiftCompactIn;
+pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactIn;
 
 /// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/journal.h`, 344 bytes).
 #[repr(C)]
@@ -348,10 +348,10 @@ pub struct CSiftHybridCtx {
     pub km_spec_ncols: u8,
     pub km_spec_key_bytes: u8,
     pub _km_rest: [u8; 22],
-    pub in_parts: *mut crate::f2::storage::compact::hybrid_emit::CSiftHybridIn,
+    pub in_parts: *mut crate::f2::storage::compact::hybrid::emit::CSiftHybridIn,
     pub ngens: c_int,
     pub _pad1: u32,
-    pub dp: crate::f2::storage::compact::hybrid_dict::CSiftHybridDictPlan,
+    pub dp: crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan,
     pub range_types: *const u32,
     pub pa_plan: crate::host::SiftPreaggPlan,
     pub has_preagg: bool,

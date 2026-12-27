@@ -33,7 +33,8 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
 
-use crate::engine::pg_pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
+use crate::engine::pg::pagg_rc::sift_cpg_pagg_attname;
+use crate::engine::pg::pagg_rc::sift_cpg_pagg_index_info;
 
 /// Host callbacks for PG type formatting (`key_text`, `w128_numeric`).
 #[derive(Copy, Clone, Debug)]

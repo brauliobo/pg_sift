@@ -2,7 +2,8 @@
 //! OLTP pacer DSM telemetry (`"sift_pacer_2"`), PG backend activity visitor,
 //! WAL rate / defer / starve / pause / worker-budget policy glue.
 
-use super::maintenance_pg::{self, Request};
+use crate::maint::pg;
+use crate::maint::pg::Request;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -16,7 +17,9 @@ use crate::runtime::pacer::{
     sift_rs_pacer_rel_wal_boost_pct, sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps,
     sift_rs_pacer_wal_rel_slot, sift_rs_pacer_worker_budget_bytes, sift_rs_pacer_yield_slot,
 };
-use crate::shm::maint_types::{SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2};
+use crate::shm::maint::types::SIFT_TIER_P0;
+use crate::shm::maint::types::SIFT_TIER_P1;
+use crate::shm::maint::types::SIFT_TIER_P2;
 
 use super::pace_crash::sift_maint_sync_standby_lag;
 use super::runtime::sift_maint_active_workers;
@@ -186,7 +189,7 @@ fn telemetry() -> &'static PacerTelemetry {
         }
         let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
         pg_call(|| {
-            let mut a = maintenance_pg::DsmTry {
+            let mut a = pg::DsmTry {
                 arg1: (c"sift_pacer_2".as_ptr().cast_mut()).cast(),
                 value0: (size_of::<PacerTelemetry>() + 64) as u64,
                 value1: 0,
@@ -629,7 +632,7 @@ pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
         )
     };
     pg_call(|| {
-        let mut a = maintenance_pg::SiftDamageOtherData {
+        let mut a = pg::SiftDamageOtherData {
             number1: 5,
             value0: u64::from(log_due),
             value1: u64::from(w.active_oltp.load(Ordering::Relaxed)),
@@ -721,7 +724,7 @@ pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) 
         if opts.enabled && sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32) {
             let wr = sift_pacer_wal_rate_kbps();
             pg_call(|| {
-                let mut a = maintenance_pg::AmOidIsDerived {
+                let mut a = pg::AmOidIsDerived {
                     arg0: (rel).cast(),
                     number1: i64::from(opts.delay),
                     number2: i64::from(wr),
@@ -791,7 +794,7 @@ pub extern "C" fn sift_maint_ring_open() {
         return;
     }
     pg_call(|| {
-        let mut a = maintenance_pg::CacheCreateContext::default();
+        let mut a = pg::CacheCreateContext::default();
         a.execute()
     });
     PACER_LOC.with(|l| l.borrow_mut().ring_cached = true);
@@ -818,7 +821,7 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     let mut out = 0usize;
     pg_call(|| {
         let paced = sift_worker_paced();
-        let mut a = maintenance_pg::MemBudgetBytes {
+        let mut a = pg::MemBudgetBytes {
             number1: if paced { 1 } else { i64::from(nparticipants) },
             number2: if paced { 1 } else { i64::from(noperators) },
             ..Default::default()

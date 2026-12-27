@@ -13,9 +13,13 @@ use crate::dml::c_prims::{
     MemoryContextSwitchTo, ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, sift_key_to_tid,
     wr_at,
 };
+use crate::dml::core::append_rs;
 #[cfg(feature = "testing")]
-use crate::dml::core_ops::close_wbuf_rs;
-use crate::dml::core_ops::{append_rs, ensure_init_rs, fetch_lazy_rs, free_row_rs, refresh_rs};
+use crate::dml::core::close_wbuf_rs;
+use crate::dml::core::ensure_init_rs;
+use crate::dml::core::fetch_lazy_rs;
+use crate::dml::core::free_row_rs;
+use crate::dml::core::refresh_rs;
 use crate::dml::core_orch::{
     SIFT_TBL_ACT_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver,
 };
@@ -30,8 +34,8 @@ use crate::dml::load_exec::{load_finish_rs, load_row_rs, load_wanted_rs};
 use crate::dml::seg_layout::bulk_refusal_rs;
 use crate::dml::seg_layout::{layout_check_rs, layout_ready_rs};
 use crate::pg::externs::heap_free_minimal_tuple;
-use crate::table::am::am_leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_values_rs};
-use crate::table::am::opts_leaf::f1_opt_bool_rs;
+use crate::table::am::leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_values_rs};
+use crate::table::am::opts::f1_opt_bool_rs;
 use crate::table::am::wal::{sift_tbl_check_publication, sift_tbl_log_change};
 use crate::table::common::{
     TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in,
@@ -402,7 +406,7 @@ pub(crate) fn slot_store_tuple_rs(
     let desc: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_DESC) };
     let vals: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_VALUES) };
     let isn: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_ISNULL) };
-    crate::table::f2::tuple_ops::deform_heap(copy, desc, vals, isn)?;
+    crate::table::f2::tuple::deform_heap(copy, desc, vals, isn)?;
     slot_own_rs(sl, copy)?;
     crate::table::f2::pg::store_virtual(sl.cast())?;
     unsafe {
@@ -477,8 +481,7 @@ fn insert_bulk_rs(
         return Ok(false);
     }
     let st = tbl_rel_impl(rel)?;
-    let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
-        unsafe { rd_at(st, rel_off::OPTS) };
+    let opts: *const crate::table::am::opts::SiftTblOptsRs = unsafe { rd_at(st, rel_off::OPTS) };
     if !f1_opt_bool_rs(opts, SIFT_TBL_OPT_BULK_GROUPS) {
         return Ok(false);
     }
@@ -793,7 +796,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             } else {
                                 &mut grains
                             };
-                            Ok(crate::table::f2::tuple_ops::integer_row(
+                            Ok(crate::table::f2::tuple::integer_row(
                                 vals.len() as i64,
                                 fcinfo.cast(),
                                 vals.as_mut_ptr().cast(),

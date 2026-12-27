@@ -7,18 +7,25 @@
 //! Throwing PostgreSQL calls go exclusively through `sift_agg_pipe_pg_host`
 //! (`SIFT_HOST_TRY`).
 
-pub use sift_pg_agg_exec::shared::plan_node_pipe::CPipePgArgs;
+pub use sift_pg_agg_exec::shared::plan::node_pipe::CPipePgArgs;
 #[cfg(feature = "host-pg")]
 pub mod exports;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_agg_vexpr::pipe_ops::{
-    DimMeta, PIPE_MAX_DIMS, PipeHost, PipeMeta, collect_unmatched_rows, count_active,
-    fill_active_mask, filter_by_hit, gather_pre_match_rows, mark_kept_extract, mode_only_marks,
-    semi_once_filter,
-};
+use sift_agg_vexpr::pipe::DimMeta;
+use sift_agg_vexpr::pipe::PIPE_MAX_DIMS;
+use sift_agg_vexpr::pipe::PipeHost;
+use sift_agg_vexpr::pipe::PipeMeta;
+use sift_agg_vexpr::pipe::collect_unmatched_rows;
+use sift_agg_vexpr::pipe::count_active;
+use sift_agg_vexpr::pipe::fill_active_mask;
+use sift_agg_vexpr::pipe::filter_by_hit;
+use sift_agg_vexpr::pipe::gather_pre_match_rows;
+use sift_agg_vexpr::pipe::mark_kept_extract;
+use sift_agg_vexpr::pipe::mode_only_marks;
+use sift_agg_vexpr::pipe::semi_once_filter;
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 

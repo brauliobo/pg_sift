@@ -14,11 +14,16 @@ use crate::col::pg_prim::{
     sift_cpg_table_close,
 };
 use crate::conn::keys_probe::sift_conn_keys_sort_unique;
-use crate::conn::pg_ops::{
-    SiftConnProbeScanC, conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs,
-    conn_probe_key_rs, conn_probe_open_rs, conn_probe_reads_rs, conn_scan_pairs_rs,
-    conn_slot_code_rs, sift_conn_rows_of,
-};
+use crate::conn::pg::dispatch::SiftConnProbeScanC;
+use crate::conn::pg::dispatch::conn_probe_begin_on_rs;
+use crate::conn::pg::dispatch::conn_probe_close_rs;
+use crate::conn::pg::dispatch::conn_probe_codec_rs;
+use crate::conn::pg::dispatch::conn_probe_key_rs;
+use crate::conn::pg::dispatch::conn_probe_open_rs;
+use crate::conn::pg::dispatch::conn_probe_reads_rs;
+use crate::conn::pg::dispatch::conn_scan_pairs_rs;
+use crate::conn::pg::dispatch::conn_slot_code_rs;
+use crate::conn::pg::dispatch::sift_conn_rows_of;
 
 use crate::scan::point_scope::sift_scope_pairs_distinct;
 use sift_abi::ffi::CSiftScopePair;

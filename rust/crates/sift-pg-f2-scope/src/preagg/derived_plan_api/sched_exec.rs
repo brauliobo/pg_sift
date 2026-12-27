@@ -1,12 +1,12 @@
 //! Direct Rust orchestration replacing claim scheduling, dispatch, and
 //! partition-visit loops from `src/host_pg/f2_derived_pg_sched.c`.
 
-use crate::f2::preagg::pdl_pg::derived_par::{
+use crate::f2::preagg::pdl::derived_par::{
     sift_bsort_begin_raw_ord, sift_host_sched_barrier_finish, sift_host_sched_barrier_lead,
     sift_host_sched_build_gate, sift_host_sched_claim_spool_create, sift_host_sched_phase_visit,
 };
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
 
@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_bsort_next_raw(
 ) -> bool {
     unsafe { crate::host::sift_bsort_next_raw(bs.cast(), data, len) }
 }
-use crate::f2::preagg::derived_host_ops::shims::sift_part_open_desc;
+use crate::f2::preagg::derived_run::shims::sift_part_open_desc;
 #[inline]
 unsafe fn sift_dv_refresh_desc(rel: *mut sift_abi::HostRel, desc: *mut SiftPartDesc) -> u32 {
     unsafe { crate::host::sift_dv_refresh_desc(rel, desc.cast()) }
@@ -72,7 +72,7 @@ unsafe fn sift_manifest_walk_partitions(
         crate::host::sift_manifest_walk_partitions(walk.cast(), cb as *const c_void, arg.cast())
     }
 }
-use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_bsort_end;
 #[cfg(feature = "testing")]
 use crate::host::sift_bsort_spilled;
@@ -86,26 +86,26 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
 use crate::f2::preagg::api::build_idx::{sift_preagg_build_range, sift_preagg_index_part};
-use crate::f2::preagg::derived_abi::{
+use crate::f2::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart,
 };
-use crate::f2::preagg::derived_epochs::SiftDerivedEpoch;
-use crate::f2::preagg::derived_host_ops::sift_host_derived_progress_part_done;
+use crate::f2::preagg::derived::epochs::SiftDerivedEpoch;
+use crate::f2::preagg::derived::ops::{
+    SiftSplitClaimC, sift_rs_derived_claim_worker_cap, sift_rs_derived_least_loaded,
+    sift_rs_derived_plan_split_claims,
+};
+use crate::f2::preagg::derived::sched_tail::{
+    SiftScheduleVisitStateC, sift_derived_record_order_cmp, sift_derived_schedule_skip_level0,
+    sift_derived_schedule_visit_part,
+};
 use crate::f2::preagg::derived_ledger_api::retain::{derived_epoch_add, derived_epoch_cmp_qsort};
 use crate::f2::preagg::derived_ledger_api::{
     CDerivedOutput, record_granule_span, sift_derived_append,
 };
-use crate::f2::preagg::derived_ops::{
-    SiftSplitClaimC, sift_rs_derived_claim_worker_cap, sift_rs_derived_least_loaded,
-    sift_rs_derived_plan_split_claims,
-};
-use crate::f2::preagg::derived_sched_tail::{
-    SiftScheduleVisitStateC, sift_derived_record_order_cmp, sift_derived_schedule_skip_level0,
-    sift_derived_schedule_visit_part,
-};
+use crate::f2::preagg::derived_run::sift_host_derived_progress_part_done;
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPartDesc;
 
@@ -220,7 +220,7 @@ struct CSourceCursor {
 
 const _: () = assert!(size_of::<CSourceCursor>() == 2824);
 
-use crate::f2::scope::store::store_structs::CSourcePage;
+use crate::f2::scope::store::types::CSourcePage;
 
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
 
@@ -264,7 +264,7 @@ unsafe fn sift_host_sched_claim_spool_open(
     rf: CSpoolRef,
 ) -> *mut c_void {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_par::sift_host_sched_claim_spool_open(
+        crate::f2::preagg::pdl::derived_par::sift_host_sched_claim_spool_open(
             arena,
             files,
             claim_idx,
@@ -280,7 +280,7 @@ unsafe fn sift_host_sched_claim_spool_delete(
     rf: CSpoolRef,
 ) {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_par::sift_host_sched_claim_spool_delete(
+        crate::f2::preagg::pdl::derived_par::sift_host_sched_claim_spool_delete(
             arena,
             files,
             claim_idx,

@@ -7,9 +7,7 @@ use core::ptr;
 use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
 use sift_planner::sort_layout::BSORT_LEN_MASK;
 
-use crate::c_host::{
-    sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts,
-};
+use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts};
 
 use super::bsort::{
     BSORT_PHASE_READ_RANDOM_ROW, BsRandHdr, BsRandPos, CSiftBlockSort, sift_apc_bsort_buffile_tell,

@@ -3,11 +3,11 @@
 
 use core::ptr;
 use sift_abi::pg::INT4OID;
-pub use sift_pg_agg_exec::shared::plan_join_series::CSiftSeriesIn;
+pub use sift_pg_agg_exec::shared::plan::join_series::CSiftSeriesIn;
 
-use sift_planner::agg2_core::series_bounds;
-pub use sift_planner::join_exec::CSiftSeriesCursor;
-use sift_planner::join_exec::series_expand;
+use sift_planner::agg2::series_bounds;
+pub use sift_planner::join::exec::CSiftSeriesCursor;
+use sift_planner::join::exec::series_expand;
 
 use sift_abi::agg::SVEC_I32;
 use sift_pg_agg_abi::vector::CSiftVec;

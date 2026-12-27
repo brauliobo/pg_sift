@@ -37,7 +37,7 @@ use crate::host::{
     sift_agg_var_nonnull, sift_agg_vexpr_quals, sift_store_ops_for_oid,
 };
 use crate::shared::ile_keys_src::CSiftAggRelSource;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::vexpr::host::sift_agg_col_order_ok;
 
 unsafe fn sort_key_text(

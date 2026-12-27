@@ -1,5 +1,5 @@
 //! Rust port of direct datum, hybrid scan, preagg cover, two_preagg_ctx, and
-//! callback helpers previously in `src/host_pg/f2_agg_pg_f2as.c` / `_ord.c` / `_scan.c` / `_sink.c`.
+//! callback helpers previously in `host_pg/f2_agg_pg_f2as.c` / `_ord.c` / `_scan.c` / `_sink.c`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;

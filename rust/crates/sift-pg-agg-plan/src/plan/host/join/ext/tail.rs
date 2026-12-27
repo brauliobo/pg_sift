@@ -3,7 +3,7 @@ use super::*;
 use crate::plan::host::inlines::{host_op, read_fields, scalar_op};
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn route(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
@@ -450,7 +450,7 @@ pub fn custom_path(a: u64) -> Result<[u64; 4], SiftError> {
     let is_join = m == p2u(join_cb(17)?);
     let is_sip = m == p2u(join_cb(25)?);
     let is_tt = m == p2u(join_cb(26)?) || m == p2u(join_cb(27)?);
-    let ap = pg_leaf::is_aggregate(u2p(a))?;
+    let ap = pg::is_aggregate(u2p(a))?;
     Ok([
         u64::from(is_grp)
             | (u64::from(is_bagg) << 1)
@@ -466,9 +466,9 @@ pub fn custom_path(a: u64) -> Result<[u64; 4], SiftError> {
 pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     if a == 2 {
-        pg_leaf::count_join()?;
+        pg::count_join()?;
     } else {
-        pg_leaf::ast_check_stack()?;
+        pg::ast_check_stack()?;
     };
     Ok(out)
 }
@@ -476,9 +476,9 @@ pub fn own(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
     if c == 0 {
-        out[0] = p2u(pg_leaf::own(u2p(a), u2p(b), u2p(g(0)))?);
+        out[0] = p2u(pg::own(u2p(a), u2p(b), u2p(g(0)))?);
     } else {
-        pg_leaf::drop_owned(u2p(a))?;
+        pg::drop_owned(u2p(a))?;
     };
     Ok(out)
 }

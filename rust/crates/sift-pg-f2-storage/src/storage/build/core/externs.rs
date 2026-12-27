@@ -1,8 +1,8 @@
 //! Split submodule of `mod`.
 
 use super::*;
-use crate::f2::storage::build::core::build::build_exports::sift_r3_f2_build_part_gen;
-use crate::f2::storage::build::core::stage::stage_exports::sift_r3_f2_stage_plan_claims;
+use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_part_gen;
+use crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims;
 use crate::f2::storage::build::core::stage_merge::{
     sift_r3_f2_stage_merge_parallel, sift_r3_f2_stage_merge_serial,
 };
@@ -13,7 +13,7 @@ use crate::f2::storage::granule::part::write::{
 use crate::f2::storage::granule::put::{
     sift_rs_granule_assemble_buf, sift_rs_granule_chunk_put_buf,
 };
-use crate::f2::storage::l0::del_ops::route_slab::sift_r3_del_route;
+use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
 use crate::f2::storage::l0::gc_retire::{sift_rs_uniq_filter_add_cols, sift_rs_uniq_filter_begin};
 use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_rowbuf_reserve_child, sift_rowbuf_free};
 use crate::f2::storage::part::base::format_exports::{
@@ -500,7 +500,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
                 crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, blocks, nb, &mut eb);
         }
         if !blocks.is_null() {
-            crate::c_host::sift_host_free(blocks);
+            crate::c::sift_host_free(blocks);
         }
     }
 }
@@ -508,10 +508,10 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
 #[inline]
 unsafe fn sift_bulk_run_abort(run: *mut c_void) {
     // SAFETY: forwards to canonical `f2_rt_bulk::sift_bulk_run_abort`.
-    unsafe { crate::f2::manifest::rt_bulk::sift_bulk_run_abort(run.cast()) };
+    unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_abort(run.cast()) };
 }
 
-pub use crate::f2::storage::build::core::pg_build::{
+pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bs_alloc_grow_try, sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try,
     sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try,
     sift_r3_bs_count_stream_part, sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try,

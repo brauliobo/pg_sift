@@ -14,8 +14,9 @@ use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftMemTrackerC};
 use crate::bm25::SiftSegEntry;
 use crate::common::check_host_st;
 use crate::seg::SiftColSegmentC;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use crate::seg::maint::sift_rs_cseg_find_live;
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::table::host_helpers::{host_alloc, host_realloc};
 use crate::track::{SIFT_COL_FORMAT_TOMBDV, SIFT_TOMB_DELETE, SiftTombC, TrackSegInfoC};
 

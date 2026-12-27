@@ -54,12 +54,7 @@ unsafe fn sift_compact_drop_row_wide(
     wide: *mut c_void,
 ) {
     unsafe {
-        crate::f2::storage::compact::exec_core::sift_compact_drop_row_wide(
-            rel,
-            one.cast(),
-            r,
-            wide,
-        );
+        crate::f2::storage::compact::runner::sift_compact_drop_row_wide(rel, one.cast(), r, wide);
     }
 }
 

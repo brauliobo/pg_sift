@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg as host_pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -572,7 +572,7 @@ impl Bitmap {
 /// `pull_var_clause(node, flags)`; `flags` are the `PVC_*` constants.
 #[inline]
 pub fn pull_vars(node: *mut c_void, flags: c_int) -> Result<*mut c_void, SiftError> {
-    Ok(pg_leaf::ast_var_clause(node, i64::from(flags))?)
+    Ok(host_pg::ast_var_clause(node, i64::from(flags))?)
 }
 
 pub use super::inspect::struct_size;

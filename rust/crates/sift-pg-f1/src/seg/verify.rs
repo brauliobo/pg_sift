@@ -1,7 +1,7 @@
 //! Format 1 segment verification of point directories, global orders, header mirror,
 //! and superunits (`seg/verify.c` + `seg/verify_super.c` cutover).
 
-use crate::seg::seg_core::seg_read_impl;
+use crate::seg::core::seg_read_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -14,10 +14,13 @@ use crate::abi::bm::{
 };
 use crate::common::align8_u64;
 use crate::core::mirror::{seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate};
-use crate::seg::gorder_sub::{
-    cseg_gorder_str_impl, seg_gord_dir_read_impl, seg_gord_dirent_impl, seg_gord_gat_impl,
-    seg_gord_leaf_impl, seg_gord_perm_impl, seg_gord_strs_impl,
-};
+use crate::seg::gorder::sub::cseg_gorder_str_impl;
+use crate::seg::gorder::sub::seg_gord_dir_read_impl;
+use crate::seg::gorder::sub::seg_gord_dirent_impl;
+use crate::seg::gorder::sub::seg_gord_gat_impl;
+use crate::seg::gorder::sub::seg_gord_leaf_impl;
+use crate::seg::gorder::sub::seg_gord_perm_impl;
+use crate::seg::gorder::sub::seg_gord_strs_impl;
 use crate::seg::{
     PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SegPrivC, SiftColSegmentC,
     TidAccC, cgord_anchor_bytes, cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen,
@@ -25,10 +28,10 @@ use crate::seg::{
     sift_r3_seg_point_list_count, sift_r3_seg_point_list_read, sift_r3_seg_points_read,
     sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
 };
-use crate::table::col::gorder_read::{
+use crate::table::col::gorder::read::{
     SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done,
 };
-use crate::table::col::gorder_seek::SiftCGOrdGrpC;
+use crate::table::col::gorder::seek::SiftCGOrdGrpC;
 use crate::table::col::point::SiftCPackParC;
 use crate::table::host_helpers::host_free;
 

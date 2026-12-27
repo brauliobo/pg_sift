@@ -5,10 +5,12 @@ use super::{set_invariant, sift_par_host_pfree};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-pub use sift_pg_agg_abi::sys_crt_host_hybrid_driver::{
-    CSiftHybridBatch, SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn,
-    SiftHybridSink,
-};
+pub use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
+pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridBatchCheck;
+pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHeapCheck;
+pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHitFn;
+pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridPageFn;
+pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridSink;
 use sift_pg_agg_plan::plan::hybrid::sel::{
     SiftGranuleSelC as CSiftGranuleSel, sift_granule_sel_compose,
 };
@@ -182,10 +184,10 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
             let mut live_p: *mut c_void = ptr::null_mut();
             let mut score_p: *mut c_void = ptr::null_mut();
             st_try!(super::return_value(&mut live_p, |result| {
-                super::leaf_op::palloc((nw * 8) as u64, result, eb)
+                crate::crt::host::leaf::op::palloc((nw * 8) as u64, result, eb)
             }));
             let st_sc = super::return_value(&mut score_p, |result| {
-                super::leaf_op::palloc((n.max(1) * 4) as u64, result, eb)
+                crate::crt::host::leaf::op::palloc((n.max(1) * 4) as u64, result, eb)
             });
             if st_sc != SiftStatus::Ok {
                 sift_par_host_pfree(live_p);
@@ -343,7 +345,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_end(run: *mut CSiftHybridRun) {
     // SAFETY: deletes hybrid run MemoryContext.
-    unsafe { super::leaf_q::mcxt_delete((*run).mcxt) };
+    unsafe { crate::crt::host::leaf::q::mcxt_delete((*run).mcxt) };
 }
 
 pub unsafe extern "C" fn sift_hybrid_set_limit(run: *mut CSiftHybridRun, limit: i64) {

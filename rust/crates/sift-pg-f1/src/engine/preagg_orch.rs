@@ -42,7 +42,8 @@ pub struct CubeAggFlatC {
     pub lin: *const c_void,
 }
 
-use crate::engine::pg_preagg_pred::{sift_f1_line_acc, sift_f1_sum_acc};
+use crate::engine::pg::preagg_pred::sift_f1_line_acc;
+use crate::engine::pg::preagg_pred::sift_f1_sum_acc;
 
 /// Pure-Rust `sift_f1_extreme_acc`: sets `out` for MIN/MAX of `n` values.
 #[inline]

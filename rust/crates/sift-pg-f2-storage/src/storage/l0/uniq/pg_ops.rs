@@ -8,14 +8,14 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::base::CColValue;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2::storage::build::du_pg::{
+use crate::f2::storage::build::du::{
     SiftF2DuReq, du_fast, du_op, du_op_res, res_to_status, reset_mcxt, unit_to_status,
 };
-use crate::f2::storage::l0::uniq::pg_leaf::{
+use crate::f2::storage::l0::uniq::pg::{
     BTEQUAL_STRATEGY, INDEX_MAX_KEYS, NUMERICOID, PublishedProbe, Row, SIFT_BUDGET_MAINT_MEM,
     SIFT_CELL_INT, SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SK_ISNULL, SNAPSHOT_DIRTY,
     UniqueBuild, UniqueInsert, UniqueKey, eq_keys, index_meta, item_ptr_eq, judge, key_equal,
@@ -330,7 +330,9 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 })();
                 let mut endr = SiftF2DuReq::default().with_i32s([7]).p(0, scan);
                 let _ = du_op_res(13, &mut endr);
-                unsafe { super::pg_leaf::du_drop_fetch_slot(fetch_unused, slot.cast()) };
+                unsafe {
+                    crate::storage::l0::uniq::pg::du_drop_fetch_slot(fetch_unused, slot.cast())
+                };
                 scan_loop?;
             }
         }
@@ -636,8 +638,8 @@ pub unsafe fn sift_r3_uniq_build_end_try(
                     Ok(())
                 })();
 
-                super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), prev.cast());
-                super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), cur.cast());
+                crate::storage::l0::uniq::pg::du_drop_fetch_slot(ptr::null_mut(), prev.cast());
+                crate::storage::l0::uniq::pg::du_drop_fetch_slot(ptr::null_mut(), cur.cast());
 
                 loop_res?;
             }

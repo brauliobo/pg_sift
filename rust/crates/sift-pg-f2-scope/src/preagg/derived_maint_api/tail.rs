@@ -1,6 +1,6 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/idle_tail.c`.
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_meta_hw, sift_host_derived_tail_page_peek,
 };
 pub(crate) use crate::host::sift_fsm_effective_high_water;
@@ -32,17 +32,17 @@ pub(crate) unsafe fn sift_uncommitted_guard_track_extents(
     unsafe { crate::host::sift_uncommitted_guard_track_extents(guard.cast(), to.cast(), n) }
 }
 pub(crate) use super::reclaim::*;
-pub(super) use crate::f2::preagg::derived_host_ops::{
+pub(super) use crate::f2::preagg::derived::maintenance::{
+    sift_host_derived_move_ready_tail, sift_host_derived_reclaim_pending,
+    sift_host_derived_rehome_meta_slabs_pg, sift_host_derived_try_move_tail_loop,
+};
+pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_maint_can_write_pages, sift_host_derived_open_part_rec,
     sift_host_derived_part_tail_info, sift_host_derived_reclaim_pacer_defer,
     sift_host_derived_reclaimable_blocks, sift_host_derived_relocate_batch_exec,
     sift_host_derived_step_budget_spent, sift_host_derived_tail_blocks_from,
     sift_host_derived_tail_coarse, sift_host_derived_tail_shrink,
     sift_host_derived_u64set_build_from_parts, sift_host_derived_u64set_free,
-};
-pub(super) use crate::f2::preagg::derived_maintenance::{
-    sift_host_derived_move_ready_tail, sift_host_derived_reclaim_pending,
-    sift_host_derived_rehome_meta_slabs_pg, sift_host_derived_try_move_tail_loop,
 };
 
 use core::ffi::{c_int, c_void};
@@ -54,24 +54,29 @@ use crate::host::sift_uncommitted_guard_init;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 
-use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
-use super::super::derived_io_read::sift_rs_derived_eval_tail_cut;
 use super::super::derived_ledger_api::dir::derived_dir_touched_pages;
 use super::super::derived_ledger_api::{CU64SetPrefix, sift_derived_get};
-use super::super::derived_ops::{
-    SiftExtentC, sift_rs_derived_batch_meta_need, sift_rs_derived_next_tail_cut,
-    sift_rs_derived_part_hi_block, sift_rs_derived_tail_take_extents,
-};
-use super::super::derived_sched_tail::{
-    SiftIdleTailCandC, sift_derived_classify_live_tail_page, sift_derived_compute_span_cut,
-    sift_derived_live_tail_part_owns_hw, sift_derived_part_touches_tail_rs,
-    sift_derived_plan_idle_tail_cands, sift_derived_reclaim_pct_due,
-    sift_derived_tail_attempt_budget_ok, sift_derived_tail_attempt_write_pages,
-    sift_derived_tail_cut_precheck,
-};
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::io_read::sift_rs_derived_eval_tail_cut;
+use crate::preagg::derived::ops::SiftExtentC;
+use crate::preagg::derived::ops::sift_rs_derived_batch_meta_need;
+use crate::preagg::derived::ops::sift_rs_derived_next_tail_cut;
+use crate::preagg::derived::ops::sift_rs_derived_part_hi_block;
+use crate::preagg::derived::ops::sift_rs_derived_tail_take_extents;
+use crate::preagg::derived::sched_tail::SiftIdleTailCandC;
+use crate::preagg::derived::sched_tail::sift_derived_classify_live_tail_page;
+use crate::preagg::derived::sched_tail::sift_derived_compute_span_cut;
+use crate::preagg::derived::sched_tail::sift_derived_live_tail_part_owns_hw;
+use crate::preagg::derived::sched_tail::sift_derived_part_touches_tail_rs;
+use crate::preagg::derived::sched_tail::sift_derived_plan_idle_tail_cands;
+use crate::preagg::derived::sched_tail::sift_derived_reclaim_pct_due;
+use crate::preagg::derived::sched_tail::sift_derived_tail_attempt_budget_ok;
+use crate::preagg::derived::sched_tail::sift_derived_tail_attempt_write_pages;
+use crate::preagg::derived::sched_tail::sift_derived_tail_cut_precheck;
 
 pub(super) use crate::f2::consts::SIFT_TAIL_SHRINK_MIN_BLOCKS;
 pub(super) const SIFT_TAIL_SHRINK_FREE_PCT: u64 = 3;

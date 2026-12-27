@@ -15,7 +15,7 @@ use crate::abi::bm::{
     SiftSectionRefC, sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write,
     sift_r3_sw_write_file, sift_sw_tell,
 };
-use crate::c_host::{
+use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_mem_budget_bytes,
 };
 use crate::common::{check_host_st, zero_si};
@@ -155,17 +155,13 @@ impl DictSpool {
             if self.file.is_null() && self.mem.len() + data.len() > self.limit {
                 host_result!(sift_host_buffile_create_temp(false, &mut self.file))?;
                 if !self.mem.is_empty() {
-                    sift_pg_base::c_host::buffile_write(
-                        self.file,
-                        self.mem.as_ptr(),
-                        self.mem.len(),
-                    )?;
+                    sift_pg_base::c::buffile_write(self.file, self.mem.as_ptr(), self.mem.len())?;
                     self.mem.clear();
                 }
             }
             if !self.file.is_null() {
                 if !data.is_empty() {
-                    sift_pg_base::c_host::buffile_write(self.file, data.as_ptr(), data.len())?;
+                    sift_pg_base::c::buffile_write(self.file, data.as_ptr(), data.len())?;
                 }
             } else {
                 self.mem.extend_from_slice(data);

@@ -6,17 +6,30 @@ use core::ptr;
 
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_I32};
 use sift_host::SiftError;
-use sift_planner::join_asof_exec::{
-    AsofExecDriver, IntColSlice, asof_decode_plan_cols, asof_pack_dim_batch, asof_scatter_row,
-};
+use sift_planner::join::asof_exec::AsofExecDriver;
+use sift_planner::join::asof_exec::IntColSlice;
+use sift_planner::join::asof_exec::asof_decode_plan_cols;
+use sift_planner::join::asof_exec::asof_pack_dim_batch;
+use sift_planner::join::asof_exec::asof_scatter_row;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::consts::{OID_DATE, OID_INT4};
 use crate::plan::join::asof::{CSiftAsofBatch, CSiftAsofStream, sift_asof_stats};
-use crate::plan::join::pg_leaf::{
-    cscan_end_owned, list_len, list_make_ptrs, list_nth, list_nth_int, mcxt_create_small,
-    mcxt_delete, mcxt_reset, opt_cstr, p_u64, pc_u64, pg_cfi, pg_own_box, u64_p, u64_pm,
-};
+use crate::plan::join::pg::cscan_end_owned;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_make_ptrs;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::list_nth_int;
+use crate::plan::join::pg::mcxt_create_small;
+use crate::plan::join::pg::mcxt_delete;
+use crate::plan::join::pg::mcxt_reset;
+use crate::plan::join::pg::opt_cstr;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_cfi;
+use crate::plan::join::pg::pg_own_box;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use sift_abi::agg::SVEC_DATUM;
 use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
 use sift_pg_agg_abi::input::{CSiftAggInCol, CSiftAggInput};

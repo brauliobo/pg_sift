@@ -394,7 +394,7 @@ pub struct CCfTest {
     pub _pad2: u32,
 }
 
-pub use crate::f2::storage::root::stor_pg::sift_r3_cf_cc_note;
+pub use crate::f2::storage::root::stor::sift_r3_cf_cc_note;
 pub use sift_pg_col::gran::host::{
     sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err,
     sift_r3_arena_leave, sift_r3_arena_scoped, sift_r3_bytes_to_bits,
@@ -544,7 +544,7 @@ pub unsafe fn host_colz_compress(
         let mut out_len = 0usize;
         let mut eb = SiftErrBuf::zeroed();
         let st = match alg as u8 {
-            SIFT_CC_ALG_LZ4 => crate::c_host::sift_host_lz4_compress(
+            SIFT_CC_ALG_LZ4 => crate::c::sift_host_lz4_compress(
                 src.cast(),
                 src_len,
                 dst.cast(),
@@ -552,7 +552,7 @@ pub unsafe fn host_colz_compress(
                 &mut out_len,
                 &mut eb,
             ),
-            SIFT_CC_ALG_ZSTD => crate::c_host::sift_host_zstd_compress(
+            SIFT_CC_ALG_ZSTD => crate::c::sift_host_zstd_compress(
                 src.cast(),
                 src_len,
                 level,

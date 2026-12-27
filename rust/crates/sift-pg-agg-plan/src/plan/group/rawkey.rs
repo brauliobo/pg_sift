@@ -2,7 +2,7 @@
 //! `sift_plan_ir::rawkey::RawKeysCore` and `sift_ht::hash::hash_bytes`.
 
 use core::ffi::c_void;
-pub use sift_pg_agg_exec::shared::plan_group_rawkey::SiftRsRawKeys;
+pub use sift_pg_agg_exec::shared::plan::group_rawkey::SiftRsRawKeys;
 
 use crate::plan::common::c_slice;
 use crate::plan::common::req_mut;

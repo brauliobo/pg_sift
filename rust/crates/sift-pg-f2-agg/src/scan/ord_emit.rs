@@ -12,12 +12,19 @@ use sift_abi::{HostF2Scan, HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::OrdWin;
 
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
-use crate::leaf::pg_leaf::{
-    CSiftLazyGranule, rd_off, sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load,
-    sift_f2as_pg_lazy_gran_open, sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid,
-    sift_f2as_pg_scan_sort_drain_begin, sift_f2as_pg_scan_sort_end_pg,
-    sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch, wr_off,
-};
+use crate::leaf::pg::CSiftLazyGranule;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_cdi_map_patch;
+use crate::leaf::pg::sift_f2as_pg_lazy_gran_load;
+use crate::leaf::pg::sift_f2as_pg_lazy_gran_open;
+use crate::leaf::pg::sift_f2as_pg_ord_form_tuple;
+use crate::leaf::pg::sift_f2as_pg_scan_emit_tid;
+use crate::leaf::pg::sift_f2as_pg_scan_sort_drain_begin;
+use crate::leaf::pg::sift_f2as_pg_scan_sort_end_pg;
+use crate::leaf::pg::sift_f2as_pg_scan_sort_put_row;
+use crate::leaf::pg::sift_f2as_pg_view_datum_idx;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
+use crate::leaf::pg::wr_off;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule};
 use crate::source::pred::CColView;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
@@ -282,9 +289,8 @@ pub(crate) unsafe fn ord_sorted_gettuple_impl(
     let sort_ptr = unsafe { rd_off::<*mut c_void>(s, OFF_S_SORT) };
     let get = unsafe { rd_off::<*mut c_void>(s, OFF_S_GET) };
     let mut t = 0u64;
-    if !unsafe {
-        crate::leaf::pg_leaf::sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, fwd, &mut t, err)
-    } || err_failed(err)
+    if !unsafe { crate::leaf::pg::sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, fwd, &mut t, err) }
+        || err_failed(err)
     {
         return false;
     }

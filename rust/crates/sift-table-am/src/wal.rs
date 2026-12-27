@@ -19,7 +19,7 @@ pub const SIFT_TBL_CHANGE_HDR_SIZE: usize = 20;
 /// Maximum logical-replication WAL change payload size (`MaxAllocSize / 2`, EXT-05).
 pub const SIFT_TBL_LOG_MAX_BYTES: u64 = 0x3FFF_FFFF / 2;
 
-/// Logical replication DML operation (`SiftTblOp` in `src/table/ffi.h`).
+/// Logical replication DML operation (`SiftTblOp` in `sift-abi`).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum TblWalOp {

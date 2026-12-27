@@ -82,7 +82,7 @@ pub struct DimGroupMeta {
     pub null_isnull: bool,
 }
 
-pub(crate) use crate::f2::scope::exec::run::execution_host::*;
+pub(crate) use crate::f2::scope::exec::run::execution::*;
 
 use crate::host::fmix64 as c_sift_fmix64;
 

@@ -8,35 +8,35 @@ use sift_pg_table as table;
 mod agg;
 pub mod alloc;
 mod bm25_host_table;
-mod col_host;
+mod col;
 mod f1_host_table;
 pub mod f2;
 #[cfg(feature = "host-pg")]
-mod f2_agg_host;
+mod f2_agg;
 #[cfg(feature = "host-pg")]
-mod f2_scope_host;
+mod f2_scope;
 #[cfg(feature = "host-pg")]
-mod f2_storage_host;
+mod f2_storage;
 #[cfg(feature = "testing")]
 pub mod selftest;
 #[cfg(feature = "host-pg")]
-mod table_host;
+mod table_bind;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_register_host() {
     #[cfg(feature = "host-pg")]
-    agg::host::install();
+    crate::agg::rt::install();
     f1_host_table::register();
     bm25_host_table::register();
     #[cfg(feature = "host-pg")]
-    f2_scope_host::register();
+    crate::f2_scope::register();
     #[cfg(feature = "host-pg")]
-    f2_agg_host::register();
+    crate::f2_agg::register();
     #[cfg(feature = "host-pg")]
-    table_host::register();
-    sift_pg_col::host::register(&col_host::COL_HOST);
+    crate::table_bind::register();
+    sift_pg_col::host::register(&crate::col::COL_HOST);
     #[cfg(feature = "host-pg")]
-    f2_storage_host::register();
+    crate::f2_storage::register();
 }
 
 use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
@@ -80,7 +80,7 @@ static RUNTIME_HOST: sys::RuntimeHost = sys::RuntimeHost {
     register: sift_rs_register_host,
     abi_version: sift_rs_abi_version,
     init: sift_rs_init,
-    install_exec: agg::exec_host::sift_rs_agg_exec_install,
+    install_exec: crate::agg::exec_bind::sift_rs_agg_exec_install,
 };
 
 #[cfg(feature = "host-pg")]

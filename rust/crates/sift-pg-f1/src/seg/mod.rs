@@ -4,16 +4,14 @@
 //! `SegHead`, `SegGOrdHead`, `SiftColLeafStats`, `SiftCPresence`, `SiftLiveAudit`,
 //! `SiftLiveUnit`, `SiftCGOrdBuf`, and `TidAcc` with compile-time layout assertions.
 
+pub mod core;
+pub mod core_exports;
 pub mod dead;
 pub mod dict;
 pub mod dict_exports;
 pub mod dict_search;
 pub mod dict_search_exports;
-pub mod gorder_core;
-pub mod gorder_core_exports;
-pub mod gorder_exports;
-pub mod gorder_scan;
-pub mod gorder_sub;
+pub mod gorder;
 pub mod hooks;
 pub mod maint;
 pub mod maint_exports;
@@ -25,16 +23,14 @@ pub mod pagg;
 pub mod pagg_super;
 pub mod pagg_super_exports;
 pub mod points;
+pub mod points_read;
 pub mod points_stream;
 pub mod probe;
 pub mod prune;
-pub mod seg_core;
-pub mod seg_core_exports;
-pub mod seg_points_read;
-#[cfg(feature = "testing")]
-pub mod seg_test;
 pub mod sets;
 pub mod sets_exports;
+#[cfg(feature = "testing")]
+pub mod test;
 #[cfg(feature = "testing")]
 pub mod test_set_damage;
 #[cfg(feature = "testing")]
@@ -47,17 +43,17 @@ pub mod zone_prune;
 
 pub use hooks::*;
 
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_open_impl;
-use core::ffi::c_int;
-use core::mem::{offset_of, size_of};
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
+use ::core::ffi::c_int;
+use ::core::mem::{offset_of, size_of};
 
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC};
 use crate::bm25::SiftSegEntry;
-use crate::table::col::gorder_read::SiftCGOrdHdrC;
+use crate::table::col::gorder::read::SiftCGOrdHdrC;
 
 pub const SIFT_SEG_NET: u16 = 0x2000;
 pub const SEGMENT_PAGE_PAYLOAD_BYTES: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
@@ -72,11 +68,11 @@ pub const DICT_PARSE_COST: u64 = 400;
 pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 pub use crate::consts::SIFT_CGORD_CAP;
-pub use crate::table::col::gorder_read::{SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS};
-pub use crate::table::col::gorder_seek::SIFT_CGORD_SUB;
+pub use crate::table::col::gorder::read::{SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS};
+pub use crate::table::col::gorder::seek::SIFT_CGORD_SUB;
 pub const SIFT_CGORD_DIR_EAGER: usize = 262_144;
 pub use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_STR_MAX};
-pub use crate::table::col::gorder_read::SIFT_CGORD_STR_BLK;
+pub use crate::table::col::gorder::read::SIFT_CGORD_STR_BLK;
 pub const SIFT_CGORD_POS_FIRST: u32 = 4;
 
 pub const LST_HAS_RANGE: u32 = 0x01;
@@ -117,7 +113,7 @@ pub struct SegPtsC {
     pub go: *mut GOrdLeafC,
 }
 
-pub use crate::table::col::gorder_read::SiftCStrPosC;
+pub use crate::table::col::gorder::read::SiftCStrPosC;
 
 /// C-ABI mirror of `SiftColLeafStats` (264 bytes).
 #[repr(C)]

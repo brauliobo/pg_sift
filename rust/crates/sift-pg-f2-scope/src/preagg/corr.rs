@@ -21,11 +21,11 @@ use crate::host::host_alloc_bytes;
 use crate::shared::CSiftTransformPreaggCorrs;
 use crate::shared::SiftPreaggCubeDesc;
 
-use super::derived_abi::SiftDerivedLinkHeader;
 use super::distinct::SiftDictEnc;
 use super::format_24_ext_write_allowed;
 use super::meta::SiftPreaggFamilyMeta;
 use super::ops::SiftPartDictC;
+use crate::preagg::derived::abi::SiftDerivedLinkHeader;
 
 /// C-ABI mirror of `SiftTransformCorrection` in `src/col/f2/journal.h` (40 bytes).
 #[repr(C)]

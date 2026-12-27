@@ -3,22 +3,27 @@ use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_f2_part::store_ops::{
-    ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost,
-};
+use sift_f2_part::store::ops::ScopeMemoKey;
+use sift_f2_part::store::ops::ScopePlanMemo;
+use sift_f2_part::store::ops::merge_scope_time_windows;
+use sift_f2_part::store::ops::twohop_dirty_lookup_pages_cost;
 use sift_host::SiftError;
 
 use crate::host::{sift_keymap_same_kind, sift_scope_word_type};
 
-use super::pg_ops::{
-    pg_close_rel, pg_errctx_pop, pg_errctx_push, pg_fresh_snap, pg_scope_l2_find,
-    pg_synopsis_find_key, pg_synopsis_may_have_key, pg_unreg_snap,
-};
 use super::store_open_impl;
 use super::types::{
     CScopeMemberArrays, CSiftScopePlanSynopsis, CSiftScopeRouter, CSiftScopeSpan, PG_USECS_PER_DAY,
     SIFT_COLT_DATE, SIFT_DERIVED_READY, SIFT_SSYN_CLUSTERED, SIFT_SSYN_HAS_SUMMARY, run_store,
 };
+use crate::storage::store::pg::pg_close_rel;
+use crate::storage::store::pg::pg_errctx_pop;
+use crate::storage::store::pg::pg_errctx_push;
+use crate::storage::store::pg::pg_fresh_snap;
+use crate::storage::store::pg::pg_scope_l2_find;
+use crate::storage::store::pg::pg_synopsis_find_key;
+use crate::storage::store::pg::pg_synopsis_may_have_key;
+use crate::storage::store::pg::pg_unreg_snap;
 
 const SCOPE_LAYOUT_BYTES: usize = 13216;
 use crate::f2::consts::SCOPE_META_BYTES;
@@ -98,9 +103,9 @@ fn with_scope_meta<F>(base_oid: u32, summary_oid: u32, ord: c_int, f: F) -> Resu
 where
     F: FnOnce(*mut c_void, *const c_void) -> Result<bool, SiftError>,
 {
-    let base = super::pg_ops::pg_try_rel(base_oid)?;
+    let base = crate::storage::store::pg::pg_try_rel(base_oid)?;
     let summary = if summary_oid != 0 {
-        match super::pg_ops::pg_try_index(summary_oid) {
+        match crate::storage::store::pg::pg_try_index(summary_oid) {
             Ok(index) => index,
             Err(e) => {
                 if !base.is_null() {
@@ -132,7 +137,7 @@ where
         }
     }
     if !summary.is_null() {
-        super::pg_ops::pg_close_index(summary.cast());
+        crate::storage::store::pg::pg_close_index(summary.cast());
     }
     if !base.is_null() {
         pg_close_rel(base.cast(), false);
@@ -151,7 +156,7 @@ fn load_fresh_scope_synopsis(
     if summary_oid == 0 {
         return Ok(false);
     }
-    let summary = super::pg_ops::pg_try_index(summary_oid)?;
+    let summary = crate::storage::store::pg::pg_try_index(summary_oid)?;
     if summary.is_null() {
         return Ok(false);
     }
@@ -178,7 +183,7 @@ fn load_fresh_scope_synopsis(
         let unch_unchanged = r?;
         Ok(unch_unchanged)
     })();
-    super::pg_ops::pg_close_index(summary.cast());
+    crate::storage::store::pg::pg_close_index(summary.cast());
     res
 }
 

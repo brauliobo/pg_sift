@@ -12,12 +12,17 @@ use sift_f2_scope_store::dim_infer::{
 use sift_f2_scope_store::dims_slot_ent_exec::DimColMeta;
 use sift_host::SiftError;
 
-use super::dims_p1::{
-    CSiftDimCand, CSiftDimStrItem, CSiftDimStrVec, CSiftScopeDimDesc, dim_cand_arr_flags,
-    dim_cand_dict, dim_vec_add_impl, sift_f2s_dim_vec_init,
-};
-use super::dims_slot_ent::{DimColMetaFfi, to_dim_meta};
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::dims::p1::CSiftDimCand;
+use crate::scope::store::dims::p1::CSiftDimStrItem;
+use crate::scope::store::dims::p1::CSiftDimStrVec;
+use crate::scope::store::dims::p1::CSiftScopeDimDesc;
+use crate::scope::store::dims::p1::dim_cand_arr_flags;
+use crate::scope::store::dims::p1::dim_cand_dict;
+use crate::scope::store::dims::p1::dim_vec_add_impl;
+use crate::scope::store::dims::p1::sift_f2s_dim_vec_init;
+use crate::scope::store::dims::slot_ent::DimColMetaFfi;
+use crate::scope::store::dims::slot_ent::to_dim_meta;
 
 use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 
@@ -55,10 +60,14 @@ pub struct CDimInfer {
 const _: () = assert!(size_of::<CDimPart>() == 24);
 const _: () = assert!(size_of::<CDimInfer>() == 56);
 
-use super::dims_rt::{
-    sift_f2b_dim_granule, sift_f2b_dim_nparts, sift_f2b_dim_part, sift_f2b_dim_sample,
-    sift_f2b_dim_seen_begin, sift_f2b_dim_seen_end, sift_f2b_dim_stats, sift_f2b_dim_stored_str,
-};
+use crate::scope::store::dims::rt::sift_f2b_dim_granule;
+use crate::scope::store::dims::rt::sift_f2b_dim_nparts;
+use crate::scope::store::dims::rt::sift_f2b_dim_part;
+use crate::scope::store::dims::rt::sift_f2b_dim_sample;
+use crate::scope::store::dims::rt::sift_f2b_dim_seen_begin;
+use crate::scope::store::dims::rt::sift_f2b_dim_seen_end;
+use crate::scope::store::dims::rt::sift_f2b_dim_stats;
+use crate::scope::store::dims::rt::sift_f2b_dim_stored_str;
 
 /// Strings deduplicated into a host `SiftDimStrVec`.
 pub(super) struct HostStrVec {

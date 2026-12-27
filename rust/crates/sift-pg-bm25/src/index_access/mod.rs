@@ -2,11 +2,6 @@
 
 pub(crate) mod am;
 pub(crate) mod build;
-pub(crate) mod build_extract;
-pub(crate) mod build_io;
-pub(crate) mod build_progress;
-pub(crate) mod build_ranges;
-pub(crate) mod build_runs;
 pub(crate) mod custom_scan;
 pub(crate) mod doc;
 pub(crate) mod facet;
@@ -16,17 +11,11 @@ pub(crate) mod facet_f2;
 pub(crate) mod facet_reduce;
 pub(crate) mod fallback;
 pub(crate) mod funcs;
-pub mod host_system;
+pub mod host;
 pub(crate) mod index_support;
 pub(crate) mod keyed_scan;
 pub(crate) mod parallel_build;
-pub use host_system as host_a;
-pub(crate) mod host_build;
-pub(crate) mod host_doc;
-pub(crate) mod host_facet;
-pub(crate) mod host_funcs;
-pub mod host_ranges;
-pub(crate) mod host_scan;
+pub use crate::index_access::host::system as host_a;
 pub(crate) mod ranges_exec;
 pub(crate) mod scan_exec;
 pub(crate) mod scan_init;
@@ -77,7 +66,7 @@ pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftEr
 #[inline]
 pub(crate) fn guarded_call<T, F: FnMut() -> T>(f: F) -> Result<T, SiftError> {
     let mut out = core::mem::MaybeUninit::<T>::uninit();
-    call_host(|eb| unsafe { crate::host_ops::host_try_out(out.as_mut_ptr(), eb, f) })?;
+    call_host(|eb| unsafe { crate::dispatch::host_try_out(out.as_mut_ptr(), eb, f) })?;
     // SAFETY: `bm25a_call_try` returned `Ok`, so `host_try_out` initialized `out`.
     Ok(unsafe { out.assume_init() })
 }
@@ -117,8 +106,12 @@ pub(crate) fn zeroed_analyzer_cfg() -> crate::SiftAnalyzerConfig {
 #[inline]
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     // SAFETY: lock-free volatile read followed by `SIFT_HOST_TRY`-guarded `CHECK_FOR_INTERRUPTS`.
-    if unsafe { crate::c_host::sift_host_interrupt_pending() } {
-        unsafe { sift_pg_base::host_result!(host_system::bm25a_check_interrupts_try()) }?;
+    if unsafe { crate::c::sift_host_interrupt_pending() } {
+        unsafe {
+            sift_pg_base::host_result!(
+                crate::index_access::host::system::bm25a_check_interrupts_try()
+            )
+        }?;
     }
     Ok(())
 }
@@ -126,14 +119,16 @@ pub(crate) fn check_interrupts() -> Result<(), SiftError> {
 /// Checks PostgreSQL stack depth safely via `SIFT_HOST_TRY`.
 #[inline]
 pub(crate) fn check_stack_depth() -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(host_system::bm25a_check_stack_try()) }
+    unsafe {
+        sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_stack_try())
+    }
 }
 
 pub(crate) fn create_sub_mcxt(
     name: &core::ffi::CStr,
     tracked: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let parent = unsafe { host_system::bm25a_mcxt_current() };
+    let parent = unsafe { crate::index_access::host::system::bm25a_mcxt_current() };
     create_child_mcxt(parent, name, tracked)
 }
 
@@ -143,7 +138,13 @@ fn create_child_mcxt(
     tracked: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
-        host_system::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked, output, eb)
+        crate::index_access::host::system::bm25a_mcxt_create_try(
+            parent,
+            name.as_ptr(),
+            tracked,
+            output,
+            eb,
+        )
     })
 }
 
@@ -155,10 +156,10 @@ pub(crate) fn with_mcxt<T>(
     f: impl FnOnce() -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     // SAFETY: `bm25a_mcxt_switch` is a non-throwing PG pointer swap.
-    let old = unsafe { host_system::bm25a_mcxt_switch(cx) };
+    let old = unsafe { crate::index_access::host::system::bm25a_mcxt_switch(cx) };
     let res = f();
     // SAFETY: restores the saved `MemoryContext` unconditionally.
-    unsafe { host_system::bm25a_mcxt_switch(old) };
+    unsafe { crate::index_access::host::system::bm25a_mcxt_switch(old) };
     res
 }
 
@@ -180,7 +181,7 @@ pub(crate) unsafe fn register_box_drop<T>(
         }
         let raw = Box::into_raw(val);
         let mut slot = core::ptr::null_mut();
-        let res = sift_pg_base::host_result!(host_system::bm25a_rs_own_try(
+        let res = sift_pg_base::host_result!(crate::index_access::host::system::bm25a_rs_own_try(
             mcxt,
             raw.cast::<c_void>(),
             drop_boxed::<T>,
@@ -207,7 +208,12 @@ pub(crate) fn pg_ereport(
     let dp: *const c_char = d.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
     let hp: *const c_char = h.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
     match unsafe {
-        sift_pg_base::host_result!(host_system::bm25a_ereport_try(code, m.as_ptr(), dp, hp))
+        sift_pg_base::host_result!(crate::index_access::host::system::bm25a_ereport_try(
+            code,
+            m.as_ptr(),
+            dp,
+            hp
+        ))
     } {
         Err(e) => e,
         Ok(()) => SiftError::Invariant {

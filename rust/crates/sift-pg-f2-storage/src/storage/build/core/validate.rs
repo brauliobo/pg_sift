@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
+use crate::c::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::build::{
     SIFT_BUDGET_MAINT_MEM, sift_r3_bld_progress_build_count, sift_r3_bld_small_allocset_try,
@@ -120,7 +120,7 @@ unsafe fn sift_r3_val_rel_nblocks(heap: *mut HostRel) -> u32 {
     unsafe { crate::f2::storage::abi::base::sift_f2d_rel_nblocks(heap) }
 }
 
-pub use crate::f2::storage::build::core::pg_par_val::{
+pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
     sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast,
     sift_r3_val_cv_init, sift_r3_val_cv_sleep_try, sift_r3_val_debug_query_len,

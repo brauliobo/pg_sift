@@ -18,7 +18,7 @@ pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 pub use crate::sys::common::SIFT_SB_SHIFT;
 
 pub use sift_pg_base::abi::engine::{BLOCK_PAGES as SIFT_BLK_PAGES, SIFT_BLK_SHIFT};

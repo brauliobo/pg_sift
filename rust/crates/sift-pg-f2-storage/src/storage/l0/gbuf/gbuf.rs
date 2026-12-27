@@ -27,7 +27,7 @@ use crate::f2::storage::granule::part::CLazyGranule;
 use crate::f2::storage::granule::part::read_exports::{
     sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc,
 };
-use crate::f2::storage::l0::del_ops::delete::sift_r3_del_part_read_sec_try;
+use crate::f2::storage::l0::del::delete::sift_r3_del_part_read_sec_try;
 use crate::f2::storage::l0::gbuf::{
     CF2Cell, CGbufPtr, CPinPtr, SEC_TID_INDEX, SIFT_F2_POINT_READS, sift_cache_commit,
     sift_cache_delete_cx_raw, sift_cache_resync_context, sift_cache_room, sift_f2_pin_uncache,

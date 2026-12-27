@@ -17,6 +17,12 @@ use crate::iter::{iter_begin_rs, iter_next_rs, sift_iter_end};
 use crate::kernels::{
     SiftHit, SiftLazyHit, SiftTopK, sift_kern_topk_init, sift_kern_topk_push, sift_kern_topk_theta,
 };
+use crate::rank::block_live_rs;
+use crate::rank::block_terms_rs;
+use crate::rank::rank_seek_unit_pages_rs;
+use crate::rank::score_block_rs;
+use crate::rank::seg_rewind_rs;
+use crate::rank::term_locate_bound;
 use crate::rank_abi::{
     CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, rank_budget_check,
     rank_cur_is_at_gid, rank_cur_reset_ops, rank_cur_set_or_kids, rank_doc_pass_score,
@@ -25,10 +31,6 @@ use crate::rank_abi::{
     unit_block_mask, unit_mask_pages,
 };
 use crate::rank_bounds::rank_sort_units_rs;
-use crate::rank_core::{
-    block_live_rs, block_terms_rs, rank_seek_unit_pages_rs, score_block_rs, seg_rewind_rs,
-    term_locate_bound,
-};
 use crate::rank_stream::{rank_seed_units_rs, unit_stream_batch_rs, unit_stream_open_range_rs};
 use crate::seg_abi::{
     CSiftDocChunk, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT, seg_cur_seek,

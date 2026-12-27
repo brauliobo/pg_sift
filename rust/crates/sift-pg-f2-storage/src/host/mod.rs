@@ -190,34 +190,79 @@ pub use sift_pg_col::{
     },
 };
 #[cfg(feature = "host-pg")]
-pub use sift_pg_table::{
-    am::col_opts::sift_rs_col_sketch_validate,
-    am::vm_clear_orphan::{sift_tbl_vm_clear_ranges, sift_tbl_vm_note_orphans},
-    am::wal::{sift_tbl_check_publication, sift_tbl_decoded},
-    cd::api::sift_par_cdview_attach,
-    cd::api_ext::sift_col_delta_walk_reverse,
-    cd::api_io::{
-        sift_col_delta_fold_gens, sift_col_delta_gc, sift_col_delta_load_chain,
-        sift_col_delta_point, sift_col_delta_scan_attach, sift_col_delta_scan_begin,
-        sift_col_delta_scan_granule, sift_col_delta_stage_event,
-    },
-    cd::scan::{
-        sift_col_delta_scan_set_attnums, sift_col_delta_scan_set_tail, sift_col_delta_scan_set_view,
-    },
-    f2::api_cache::{
-        sift_f2_gcache_get, sift_tbl_f2_pending_index_head, sift_tbl_f2_predicate_scan,
-        sift_tbl_f2_vis_begin, sift_tbl_f2_vis_granule, sift_tbl_f2_vis_row,
-    },
-    f2::blob::sift_rs_tbl_blob_read,
-    f2::ddl::sift_rs_tbl_f2_schema_identities,
-    f2::gcache::{sift_rs_f2_gcache_get, sift_rs_f2_gcache_has},
-    pg_leaf::cd_disk::{sift_col_delta_load_chain_view, sift_col_delta_view_tail},
-    pg_leaf::cd_exec::{sift_col_delta_disk_reader, sift_col_delta_ops_make},
-    pg_leaf::cd_fold::sift_col_delta_patch_widened,
-    pg_leaf::vac::sift_vac_settle,
-    row::orch::row_pack_check_rs,
-    row::pack_read::{sift_row_pack_cell, sift_rs_row_pack_row},
-};
+pub use sift_pg_table::am::col_opts::sift_rs_col_sketch_validate;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::am::vm_clear_orphan::sift_tbl_vm_clear_ranges;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::am::vm_clear_orphan::sift_tbl_vm_note_orphans;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::am::wal::sift_tbl_check_publication;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::am::wal::sift_tbl_decoded;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api::sift_par_cdview_attach;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_ext::sift_col_delta_walk_reverse;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_fold_gens;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_gc;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_load_chain;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_point;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_scan_attach;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_scan_begin;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_scan_granule;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::api_io::sift_col_delta_stage_event;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::scan::sift_col_delta_scan_set_attnums;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::scan::sift_col_delta_scan_set_tail;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::scan::sift_col_delta_scan_set_view;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::api_cache::sift_f2_gcache_get;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::api_cache::sift_tbl_f2_pending_index_head;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::api_cache::sift_tbl_f2_predicate_scan;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::api_cache::sift_tbl_f2_vis_begin;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::api_cache::sift_tbl_f2_vis_granule;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::api_cache::sift_tbl_f2_vis_row;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::blob::sift_rs_tbl_blob_read;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::ddl::sift_rs_tbl_f2_schema_identities;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::gcache::sift_rs_f2_gcache_get;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::f2::gcache::sift_rs_f2_gcache_has;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::cd_disk::sift_col_delta_load_chain_view;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::cd_disk::sift_col_delta_view_tail;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::cd_exec::sift_col_delta_disk_reader;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::cd_exec::sift_col_delta_ops_make;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::cd_fold::sift_col_delta_patch_widened;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::vac::sift_vac_settle;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::row::orch::row_pack_check_rs;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::row::pack_read::sift_row_pack_cell;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::row::pack_read::sift_rs_row_pack_row;
 #[allow(missing_debug_implementations)]
 #[cfg(feature = "host-pg")]
 pub struct F2StorageHost {

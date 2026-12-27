@@ -1,14 +1,11 @@
 //! Live Rust `JoinHost` implementation and C-ABI entrypoints for `sift_col_api::agg_join`
 //! (replaces `agg_plan_join_{common,a,b,c,dim_guard,raise_order}.c`).
 
-pub use sift_pg_agg_abi::sys_shm_agg_join::{PgCb, PgExtCb};
+pub use sift_pg_agg_abi::sys::shm_agg_join::PgCb;
+pub use sift_pg_agg_abi::sys::shm_agg_join::PgExtCb;
 pub mod exports;
-pub(crate) mod ext_a;
-pub mod ext_b;
-pub mod ext_c;
-pub mod ext_dg;
-pub mod ext_ro;
-pub(crate) mod pg_ops;
+pub mod ext;
+pub(crate) mod pg;
 
 use core::ffi::{c_int, c_void};
 
@@ -78,7 +75,7 @@ impl JoinHost for PgJoinHost {
     type Error = SiftError;
 
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-        pg_ops::handle_pg(op, a, b, c)
+        crate::shm::agg_join::pg::handle_pg(op, a, b, c)
     }
 
     fn ext(
@@ -92,16 +89,26 @@ impl JoinHost for PgJoinHost {
         io_u8: &mut [u8],
     ) -> Result<[u64; 4], Self::Error> {
         match op {
-            121..=125 => ext_a::handle_rels_ext(op, a, b, c),
-            160..=169 => ext_a::handle_period_ext(self.ctx, op, a, b, c, in_u64),
-            180..=191 => ext_b::handle_pairs_ext(op, a, b, c, in_u64),
-            200..=212 => ext_c::handle_seed_ext(op, a, b, c, in_u64),
-            220..=226 => ext_a::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8),
-            240..=255 => ext_ro::handle_ro_ext(op, a, b, c, in_u64),
-            260..=269 => ext_b::handle_jp_ext(op, a, b, c, in_u64, in_i32),
-            280..=288 => ext_dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
-            300..=307 => ext_c::handle_er_ext(op, a, b, c, in_u64, in_i32),
-            _ => pg_ops::handle_shared_ext(self.ctx, op, a, b, c, in_u64, in_i32),
+            121..=125 => crate::shm::agg_join::ext::rels::handle_rels_ext(op, a, b, c),
+            160..=169 => {
+                crate::shm::agg_join::ext::rels::handle_period_ext(self.ctx, op, a, b, c, in_u64)
+            }
+            180..=191 => crate::shm::agg_join::ext::pairs::handle_pairs_ext(op, a, b, c, in_u64),
+            200..=212 => crate::shm::agg_join::ext::seed::handle_seed_ext(op, a, b, c, in_u64),
+            220..=226 => {
+                crate::shm::agg_join::ext::rels::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8)
+            }
+            240..=255 => crate::shm::agg_join::ext::ro::handle_ro_ext(op, a, b, c, in_u64),
+            260..=269 => {
+                crate::shm::agg_join::ext::pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32)
+            }
+            280..=288 => {
+                crate::shm::agg_join::ext::dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8)
+            }
+            300..=307 => {
+                crate::shm::agg_join::ext::seed::handle_er_ext(op, a, b, c, in_u64, in_i32)
+            }
+            _ => crate::shm::agg_join::pg::handle_shared_ext(self.ctx, op, a, b, c, in_u64, in_i32),
         }
     }
 }

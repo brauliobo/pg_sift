@@ -1,6 +1,12 @@
 //! `sift-pg-agg-abi`: `#[repr(C)]` data shared by the `sift-pg-agg-*` crates and `sift-ffi`.
 
-pub use sift_pg_base::{abi, c_host, ffi_catch_or, ffi_guard, guard, pg, try_status};
+pub use sift_pg_base::abi;
+pub use sift_pg_base::c;
+pub use sift_pg_base::ffi_catch_or;
+pub use sift_pg_base::ffi_guard;
+pub use sift_pg_base::guard;
+pub use sift_pg_base::pg;
+pub use sift_pg_base::try_status;
 
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::agg as acc;
@@ -57,27 +63,27 @@ pub use sift_pg_agg_exec::shared::f1_abi_src;
 #[cfg(feature = "host-pg")]
 pub mod f1_abi_ws;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::f2_preagg_core as f2_agg_preagg_core;
+pub use sift_pg_agg_exec::shared::f2::preagg as f2_agg_preagg_core;
 pub use sift_pg_col::host::types as f1_core_wide;
+pub mod f2;
 #[cfg(feature = "host-pg")]
-pub mod f2_agg_scan_batch_bridge;
+pub mod host_rt;
+pub mod sys;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::group::abi as f2_scope_exec_run;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::group::abi as group;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::f2_two_core as f2_agg_two_core;
+pub use sift_pg_agg_exec::shared::f2::two as f2_agg_two_core;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types as f2_agg_source_pred;
 #[cfg(feature = "host-pg")]
 pub mod input;
+pub use sift_pg_agg_exec::shared::plan::consts;
 #[cfg(feature = "host-pg")]
-pub mod pg_host;
-pub use sift_pg_agg_exec::shared::plan_consts;
+pub use sift_pg_agg_exec::shared::plan::expr_coalesce;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::plan_expr_coalesce;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::plan_fuse_scope;
+pub use sift_pg_agg_exec::shared::plan::fuse_scope;
 #[cfg(feature = "host-pg")]
 pub mod plan_hybrid_sel;
 #[cfg(feature = "host-pg")]
@@ -86,38 +92,20 @@ pub use sift_pg_agg_exec::abi::par as pwt_abi_par;
 pub use sift_pg_agg_exec::abi::pg_leaves as pwt_pg_leaves;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::state as stream_state;
+pub use sift_pg_agg_exec::abi::vec as vector;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::win_topn as pwt_abi_wt;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::pipe::stream_exec;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::plan_abi_star as plan_star;
+pub use sift_pg_agg_exec::shared::plan::abi_star as plan_star;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::sys::crt_expr_eval;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types as sys_crt_cachebudget;
+pub use sift_pg_col::host::types as table_col_api;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_core::sys::common as sys_common;
-#[cfg(feature = "host-pg")]
-pub mod sys_crt_dispatch;
-#[cfg(feature = "host-pg")]
-pub mod sys_crt_entry_pg_ops;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::sys_crt_expr_eval;
-#[cfg(feature = "host-pg")]
-pub mod sys_crt_host_hybrid_driver;
-#[cfg(feature = "host-pg")]
-pub mod sys_root_cache_lru;
-#[cfg(feature = "host-pg")]
-pub mod sys_root_cache_slot;
-#[cfg(feature = "host-pg")]
-pub mod sys_root_nan_fold;
-#[cfg(feature = "host-pg")]
-pub mod sys_shm_agg_join;
-#[cfg(feature = "host-pg")]
-pub mod sys_shm_maint;
-#[cfg(feature = "host-pg")]
-pub mod sys_shm_quar_qset;
-pub use sift_pg_agg_exec::abi::vec as vector;
-pub use sift_pg_col::host::types as table_col_api;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types as sys_shm_shm_dhash;
 

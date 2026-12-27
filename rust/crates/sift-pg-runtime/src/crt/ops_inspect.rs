@@ -8,7 +8,7 @@ pub(crate) use crate::crt::host::worker_par::{
 use crate::root::format_ux::sift_fmt_bytes;
 use crate::root::format_ux::sift_fmt_count;
 use crate::root::format_ux::sift_fmt_duration;
-use crate::shm::shm_manifest_epoch::sift_shm_manifest_invalidate;
+use crate::shm::manifest_epoch::sift_shm_manifest_invalidate;
 use core::cell::RefCell;
 use core::ffi::c_char;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};

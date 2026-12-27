@@ -14,7 +14,7 @@ use sift_f2_wire::page::{PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType
 use sift_f2_wire::tags::{SIFT_PACKED_MAX_SLOTS, SiftPackedPageData};
 use sift_host::{BlockNo, Host, SiftError};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 
 use super::{page_mut, require_rel};
 

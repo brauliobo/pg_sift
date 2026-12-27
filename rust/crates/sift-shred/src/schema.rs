@@ -1,5 +1,5 @@
 //! Shredder schema descriptors, node tree, and column/group metadata matching
-//! `src/col/shred/shred.h`, `src/col/shred/ffi.h`, and `src/col/api/leaf.h`.
+//! `sift-abi`, `src/col/shred/ffi.h`, and `src/col/api/leaf.h`.
 
 use crate::jsonb::cmp_jsonb_key;
 
@@ -16,7 +16,7 @@ pub(crate) const DEFAULT_TEXT_LEN: u32 = 255;
 /// Maximum allowed `text(N)` length (`SIFT_SHRED_MAX_TEXT`).
 pub(crate) const MAX_TEXT_LEN: u32 = 1024 * 1024;
 
-/// Declared scalar leaf type (`SiftShredType` in `src/col/shred/shred.h`).
+/// Declared scalar leaf type (`SiftShredType` in `sift-abi`).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum ShredType {
@@ -87,7 +87,7 @@ impl ShredType {
     }
 }
 
-/// Overflow reason bitflags (`SIFT_SHRED_OVF_*` in `src/col/shred/shred.h`).
+/// Overflow reason bitflags (`SIFT_SHRED_OVF_*` in `sift-abi`).
 pub mod ovf_flags {
     pub const SHAPE: u32 = 0x01;
     pub const TYPE: u32 = 0x02;
@@ -97,7 +97,7 @@ pub mod ovf_flags {
     pub const KEYS: u32 = 0x20;
 }
 
-/// Kind of a repetition group (`SiftShredGroupKind` in `src/col/shred/shred.h`).
+/// Kind of a repetition group (`SiftShredGroupKind` in `sift-abi`).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum GroupKind {
@@ -108,7 +108,7 @@ pub enum GroupKind {
     Map = 2,
 }
 
-/// Leaf column descriptor (`SiftShredColDef` in `src/col/shred/shred.h`).
+/// Leaf column descriptor (`SiftShredColDef` in `sift-abi`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ColDef {
     /// Canonical flat path (e.g. `items[].category`).
@@ -119,7 +119,7 @@ pub struct ColDef {
     pub explicit_len: bool,
 }
 
-/// Group descriptor (`SiftShredGroupDef` in `src/col/shred/shred.h`).
+/// Group descriptor (`SiftShredGroupDef` in `sift-abi`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GroupDef {
     /// `""` for root, else canonical group path (e.g. `items[]`, `metrics.*`).
@@ -212,7 +212,7 @@ impl ShredNode {
     }
 }
 
-/// Compiled shredder specification (`SiftShredSpec` in `src/col/shred/shred.h`).
+/// Compiled shredder specification (`SiftShredSpec` in `sift-abi`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShredSpec {
     pub cols: Vec<ColDef>,

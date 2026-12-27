@@ -1,4 +1,4 @@
-use crate::plan::pb::exports::part3::sift_agg_marker_explain;
+use crate::plan::pb::exports::join::sift_agg_marker_explain;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -730,7 +730,7 @@ impl Request for Parallel {
             } else {
                 let c_ptr = a
                     .arg1
-                    .cast::<sift_pg_agg_abi::plan_fuse_scope::CSiftAggFuseCohort>();
+                    .cast::<sift_pg_agg_abi::fuse_scope::CSiftAggFuseCohort>();
                 match a.index0 {
                     0 => {
                         let c = &mut *c_ptr;

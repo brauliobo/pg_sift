@@ -1,4 +1,4 @@
-//! `SEC_ROW_PACK` (`RPK2` v1 & v2) wire headers and constants (`src/table/f2/row/pack.h`).
+//! `SEC_ROW_PACK` (`RPK2` v1 & v2) wire headers and constants (`sift-table-f2`).
 
 use core::mem::{offset_of, size_of};
 

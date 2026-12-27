@@ -15,7 +15,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
-use crate::f2::storage::compact::exec_core::CCompactDead;
+use crate::f2::storage::compact::runner::CCompactDead;
 use crate::f2::storage::l0::delvec::{
     CDvGran, CDvWalk, sift_dv_gran_free, sift_dv_walk_end, sift_r3_dv_gran_bits,
     sift_r3_dv_release, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
@@ -42,10 +42,10 @@ struct CMemTrackerPrefix {
 #[inline]
 unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::abi::base::CRelFileLocator) {
     // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc) };
+    unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
 }
 
-use crate::f2::storage::root::stor_pg::sift_f2d_phase_compact_marks_overlap;
+use crate::f2::storage::root::stor::sift_f2d_phase_compact_marks_overlap;
 #[inline]
 unsafe fn sift_r3_host_alloc_exact_cx(
     parent: *mut sift_abi::HostMemCtx,
@@ -403,9 +403,8 @@ pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const c_void) -> c_int {
         crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1)
     };
     let by_batch = (budget / 64).max(1024).min(c_int::MAX as usize) as c_int;
-    let row_cap = unsafe {
-        crate::c_host::sift_host_limit_get(c"rowbuf_rows".as_ptr(), ROWBUF_MAX_ROWS) as c_int
-    };
+    let row_cap =
+        unsafe { crate::c::sift_host_limit_get(c"rowbuf_rows".as_ptr(), ROWBUF_MAX_ROWS) as c_int };
     row_cap.min(by_batch)
 }
 

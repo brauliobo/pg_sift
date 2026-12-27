@@ -13,21 +13,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_bsort_end;
 
-use super::super::derived_abi::{
-    DerivedBranchEntry, DirShape, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-};
-use super::super::derived_epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
-use super::super::derived_io::{
-    SiftRecGetTryFn, SiftRecNextTryFn, sift_rs_derived_dir_touched_pages,
-    sift_rs_derived_read_epoch_tree_io, sift_rs_derived_read_epochs_io,
-    sift_rs_derived_v2_v3_dir_write,
-};
-use super::super::derived_io_read::{
-    SiftRetirePutFn, sift_rs_derived_ledgers_equal_io, sift_rs_derived_retirement_diff_io,
-};
-use super::super::derived_ops::SiftExtentC;
-use super::super::derived_v4::sift_derived_dir_wants_v4;
-use super::super::derived_v4_api::sift_derived_v4_dir_write;
 use super::dir::{
     CDerivedMetaInfo, CERT_BRANCH_CAP, CERT_ROOT_LEAF_CAP, DERIVED_DIR_V3_MAGIC,
     DERIVED_ROOT_V3_SIZE, MemoryContextDelete, MemoryContextReset, MemoryContextSwitchTo,
@@ -48,11 +33,30 @@ use super::dir::{
     sift_host_derived_test_track_retired, sift_link_reused, sift_test_epoch_pages_read,
 };
 use super::{CDerivedOutput, CU64SetPrefix, derived_retire_push};
+use crate::preagg::derived::abi::DerivedBranchEntry;
+use crate::preagg::derived::abi::DirShape;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedLinkHeader;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
+use crate::preagg::derived::epochs::SiftDerivedWatermark;
+use crate::preagg::derived::io::SiftRecGetTryFn;
+use crate::preagg::derived::io::SiftRecNextTryFn;
+use crate::preagg::derived::io::sift_rs_derived_dir_touched_pages;
+use crate::preagg::derived::io::sift_rs_derived_read_epoch_tree_io;
+use crate::preagg::derived::io::sift_rs_derived_read_epochs_io;
+use crate::preagg::derived::io::sift_rs_derived_v2_v3_dir_write;
+use crate::preagg::derived::io_read::SiftRetirePutFn;
+use crate::preagg::derived::io_read::sift_rs_derived_ledgers_equal_io;
+use crate::preagg::derived::io_read::sift_rs_derived_retirement_diff_io;
+use crate::preagg::derived::ops::SiftExtentC;
+use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
+use crate::preagg::derived::v4_api::sift_derived_v4_dir_write;
 
 unsafe fn read_epochs(
     index: *mut sift_abi::HostRel,
     read: impl FnOnce(
-        &super::super::derived_io::SiftDerivedIoHostC,
+        &crate::preagg::derived::io::SiftDerivedIoHostC,
         &mut bool,
         &mut u64,
     ) -> Result<(), sift_host::SiftError>,

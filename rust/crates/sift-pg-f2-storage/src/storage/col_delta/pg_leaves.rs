@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{HostRel, HostSnap, HostTransactionStage, SiftErrBuf, SiftStatus};
 
-use crate::f2::manifest::col_delta_core::CSiftColDeltaChain;
+use crate::f2::manifest::col_delta::CSiftColDeltaChain;
 use crate::f2::manifest::col_delta_diff::CSiftF2DiffResult;
 use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaGranMap};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
@@ -16,7 +16,7 @@ use crate::f2::storage::abi::structs::{
     CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::types::CSiftLazyGranule;
-use crate::f2::storage::compact::exec_core::pg_try::pg_try_into_err;
+use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
 use crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB;
 use crate::f2::storage::store::types::CSiftGranuleView;
 use crate::host::CSiftColDeltaDiskReader;
@@ -108,7 +108,7 @@ struct CL0BatchHeaderPrefix {
 }
 
 use crate::f2::storage::abi::sift_granule_open_part as abi_granule_open_part;
-use crate::f2::storage::root::stor_pg::gbuf_pg::{sift_f2_pin_hold, sift_f2_pin_unhold};
+use crate::f2::storage::root::stor::gbuf::{sift_f2_pin_hold, sift_f2_pin_unhold};
 
 #[inline]
 unsafe fn sift_col_delta_disk_reader(d: *mut CSiftColDeltaDiskReader) -> CSiftColDeltaPageReader {
@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            crate::f2::manifest::mf_rt_tail::sift_part_tail_read_captured(rel, e.cast(), ver, tv);
+            crate::f2::manifest::mf::rt_tail::sift_part_tail_read_captured(rel, e.cast(), ver, tv);
         })
     }
 }
@@ -293,10 +293,10 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
         ptr::write_bytes(chain, 0, 1);
 
         if with_struct_read {
-            let mut read: crate::f2::manifest::mf_io::CSiftStructRead = zeroed();
+            let mut read: crate::f2::manifest::mf::io::CSiftStructRead = zeroed();
             let rp = &raw mut read;
             let st_beg = pg_try_into_err(err, move || {
-                crate::f2::manifest::mf_rt_read::sift_struct_read_begin(rel, rp);
+                crate::f2::manifest::mf::rt_read::sift_struct_read_begin(rel, rp);
             });
             sift_pg_base::try_status!(st_beg);
             let mut moved = false;
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                 };
                 let reader = sift_col_delta_disk_reader(&mut disk);
                 let mut local_tv: CSiftPartTailView = zeroed();
-                if !crate::f2::manifest::mf_rt_tail::sift_part_tail_read_chain(
+                if !crate::f2::manifest::mf::rt_tail::sift_part_tail_read_chain(
                     rel,
                     e.cast(),
                     ver,
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                 );
             });
 
-            crate::f2::manifest::mf_rt_read::sift_struct_read_end(&mut read);
+            crate::f2::manifest::mf::rt_read::sift_struct_read_end(&mut read);
 
             sift_pg_base::try_status!(st);
             if moved {
@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
             *store_out = crate::f2::storage::store::sift_f2_store_open(index.cast());
             if !queued {
                 let mut staged = false;
-                crate::f2::storage::l0::ops::stage_api::sift_stage_rows_among(
+                crate::f2::storage::l0::ops::stage::api::sift_stage_rows_among(
                     index.cast(),
                     &ntid,
                     1,

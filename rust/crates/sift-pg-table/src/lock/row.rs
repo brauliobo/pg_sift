@@ -77,14 +77,26 @@ impl CItemPointer {
     }
 }
 
-use crate::pg_leaf::lock::{
-    esc_rel_ids as sift_r3_esc_rel_ids, lrow_2pc_probe_try, lrow_ctid_moved_parts,
-    lrow_cur_xid_try, lrow_drop_overflow_try, lrow_fetch_and_ack_try, lrow_isolation_xact_snap,
-    lrow_latest_snap_try, lrow_locked_result_try, lrow_part_count_try, lrow_stage_flush_try,
-    lrow_state_and_res_try, lrow_tmfd_ctid, lrow_tmfd_set_ctid, lrow_tmfd_set_mod,
-    lrow_tmfd_set_traversed, lrow_tmfd_set_upd_del, lrow_tmfd_xmax, lrow_tmfd_zero,
-    lrow_xact_wait_try,
-};
+use crate::leaf::lock::esc_rel_ids as sift_r3_esc_rel_ids;
+use crate::leaf::lock::lrow_2pc_probe_try;
+use crate::leaf::lock::lrow_ctid_moved_parts;
+use crate::leaf::lock::lrow_cur_xid_try;
+use crate::leaf::lock::lrow_drop_overflow_try;
+use crate::leaf::lock::lrow_fetch_and_ack_try;
+use crate::leaf::lock::lrow_isolation_xact_snap;
+use crate::leaf::lock::lrow_latest_snap_try;
+use crate::leaf::lock::lrow_locked_result_try;
+use crate::leaf::lock::lrow_part_count_try;
+use crate::leaf::lock::lrow_stage_flush_try;
+use crate::leaf::lock::lrow_state_and_res_try;
+use crate::leaf::lock::lrow_tmfd_ctid;
+use crate::leaf::lock::lrow_tmfd_set_ctid;
+use crate::leaf::lock::lrow_tmfd_set_mod;
+use crate::leaf::lock::lrow_tmfd_set_traversed;
+use crate::leaf::lock::lrow_tmfd_set_upd_del;
+use crate::leaf::lock::lrow_tmfd_xmax;
+use crate::leaf::lock::lrow_tmfd_zero;
+use crate::leaf::lock::lrow_xact_wait_try;
 
 // Keep unused imports / constants referenced cleanly
 const _: () = {

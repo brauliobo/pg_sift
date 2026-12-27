@@ -73,7 +73,7 @@ fn read_range(blk: &[u8], i: u32) -> MirrorRangeC {
 pub unsafe extern "C" fn seg_mirror_sum(data: *const c_void, len: usize) -> u64 {
     // SAFETY: caller guarantees `data` holds `len` readable bytes.
     let bytes = unsafe { opt_slice(data.cast::<u8>(), len) };
-    sift_f1_store::seg_aux::seg_mirror_sum(bytes)
+    sift_f1_store::seg_blocks::seg_mirror_sum(bytes)
 }
 
 /// Validates a mirror block attached to a segment header page.

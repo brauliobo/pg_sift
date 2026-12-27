@@ -10,7 +10,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, SiftError};
 
-use crate::col_delta::chain_ops::SIFT_CDLA_INDEXED_DIR;
+use crate::col_delta::chain::SIFT_CDLA_INDEXED_DIR;
 use crate::col_delta::dir_cov::{DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF};
 use crate::col_delta::{
     WatchEntryAction, WatchHeadSeenRaw, walk_reverse_check_data_blk, watch_decide_entry,

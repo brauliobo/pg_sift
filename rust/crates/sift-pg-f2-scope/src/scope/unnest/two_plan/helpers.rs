@@ -8,11 +8,11 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::two_outer::{
+use crate::f2::scope::unnest::two::outer::{
     COuterPlanMeta, CStreamParValue, CTwoCovBatchView, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
     StreamOuterDistinct, StreamOuterGroup,
 };
-use crate::f2::scope::unnest::two_par_fold::{CStreamParPlanInfo, vec_valid_at};
+use crate::f2::scope::unnest::two::par_fold::{CStreamParPlanInfo, vec_valid_at};
 use crate::f2::scope::unnest::two_plan::spine::{
     fsum_add_acc, fsum_count_acc, fsum_value_unchecked_acc, outer_datum_word, spine_probe,
     two_cov_find, two_stream_word,
@@ -549,7 +549,7 @@ pub(crate) unsafe fn two_par_plan_info(
     out.work_mem_bytes = wm_kb * 1024;
     out.hash_mem_bytes = hm_b;
     out.max_rows =
-        unsafe { crate::c_host::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) };
+        unsafe { crate::c::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) };
     out.outer_aggs_ok = true;
     for j in 0..(outer.naggs.max(0) as usize) {
         let k = unsafe { (*outer.agg.add(j)).kind };

@@ -10,12 +10,12 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntr
 use sift_host::SiftError;
 
 use crate::f2::manifest::common::CSiftPartTailView;
-use crate::f2::manifest::mf_io::{CSiftSourceCursor, CSiftSourcePage, CSiftStructRead, free_opt};
-use crate::f2::manifest::mf_rt_aux::{sift_source_begin, sift_source_close, source_next_inner};
-use crate::f2::manifest::mf_rt_read::{
+use crate::f2::manifest::mf::io::{CSiftSourceCursor, CSiftSourcePage, CSiftStructRead, free_opt};
+use crate::f2::manifest::mf::rt_parts::{sift_source_begin, sift_source_close, source_next_inner};
+use crate::f2::manifest::mf::rt_read::{
     open_walk_from_read, struct_read_end_inner, struct_read_push_inner, walk_entries_inner,
 };
-use crate::f2::manifest::mf_rt_tail::part_tail_read_captured_inner;
+use crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_wants;
@@ -798,4 +798,4 @@ pub(super) unsafe fn par_plan_stream_rs(
     }
 }
 
-use super::parallel_ffi::*;
+use crate::storage::root::scan::parallel::*;

@@ -7,7 +7,7 @@ use crate::plan::host::invoke;
 
 use crate::plan::host::inspect;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -28,22 +28,22 @@ use crate::ile::util::sift_agg_force_price;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::node::explain::sift_agg_deparse_planning;
-use crate::plan::pb::exports::part2::sift_agg_card_group_estimate;
-use crate::plan::pb::exports::part2::sift_agg_dim_cost;
-use crate::plan::pb::exports::part2::sift_agg_quals_sel;
-use crate::plan::pb::exports::part2::sift_agg_scope_index_advice;
-use crate::plan::pb::exports::part2::sift_agg_scope_join_cost;
-use crate::plan::pb::exports::part3::sift_agg_scope_candidate;
-use crate::plan::pb::exports::part3::sift_agg_scope_close;
-use crate::plan::pb::exports::part3::sift_agg_scope_compile_member_rollup;
-use crate::plan::pb::exports::part3::sift_agg_scope_count;
-use crate::plan::pb::exports::part3::sift_agg_scope_index_usable;
-use crate::plan::pb::exports::part3::sift_agg_scope_open;
-use crate::plan::pb::exports::part3::sift_agg_scope_out_float_sum_has_nan;
-use crate::plan::pb::exports::part3::sift_agg_scope_spec_pack;
-use crate::plan::pb::exports::part3::sift_agg_scope_spec_unpack;
-use crate::plan::pb::exports::part3::sift_agg_scope_union_key_col;
-use crate::plan::pb::exports::part3::sift_scope_read_indexes;
+use crate::plan::pb::exports::card::sift_agg_card_group_estimate;
+use crate::plan::pb::exports::card::sift_agg_dim_cost;
+use crate::plan::pb::exports::card::sift_agg_quals_sel;
+use crate::plan::pb::exports::card::sift_agg_scope_index_advice;
+use crate::plan::pb::exports::card::sift_agg_scope_join_cost;
+use crate::plan::pb::exports::join::sift_agg_scope_candidate;
+use crate::plan::pb::exports::join::sift_agg_scope_close;
+use crate::plan::pb::exports::join::sift_agg_scope_compile_member_rollup;
+use crate::plan::pb::exports::join::sift_agg_scope_count;
+use crate::plan::pb::exports::join::sift_agg_scope_index_usable;
+use crate::plan::pb::exports::join::sift_agg_scope_open;
+use crate::plan::pb::exports::join::sift_agg_scope_out_float_sum_has_nan;
+use crate::plan::pb::exports::join::sift_agg_scope_spec_pack;
+use crate::plan::pb::exports::join::sift_agg_scope_spec_unpack;
+use crate::plan::pb::exports::join::sift_agg_scope_union_key_col;
+use crate::plan::pb::exports::join::sift_scope_read_indexes;
 use crate::plan::pb::exports::sift_agg_arm_priced;
 use crate::plan::pb::exports::sift_agg_const_array_len;
 use crate::plan::pb::exports::sift_agg_group_exprs_of;
@@ -116,10 +116,10 @@ pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         let mut ex = a.p[1];
         if in_u(0) == 2 {
-            ex = pg_leaf::ast_copy(ex)?;
+            ex = pg::ast_copy(ex)?;
             fd_set(ex, FD_COERCEVIAIO_RESULTTYPE, in_u(1));
         } else if in_u(0) == 3 {
-            ex = pg_leaf::ast_copy(ex)?;
+            ex = pg::ast_copy(ex)?;
             fd_set_batch(
                 ex,
                 [
@@ -215,12 +215,12 @@ pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 if p0 != 0 {
                     let [ext, rt] = fd_batch(u2p(p0), [FD_SIFTAGGSPEC_EXT, FD_SIFTAGGSPEC_ROUTE]);
                     if ext != 0 {
-                        let _ = pg_leaf::free(u2p(ext))?;
+                        let _ = pg::free(u2p(ext))?;
                     }
                     if rt != 0 {
                         invoke::call!(sift_agg_scope_route_free, void_ptr, rt)?;
                     }
-                    let _ = pg_leaf::free(u2p(p0))?;
+                    let _ = pg::free(u2p(p0))?;
                 }
                 0
             }
@@ -353,9 +353,9 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             false,
             0,
         );
-        let s = pg_leaf::operator_strategy(a.u[1], opf)?;
+        let s = pg::operator_strategy(a.u[1], opf)?;
         let relation_attr = inspect::relation_attr(a.p[0], a.i[0] + 1);
-        let bt = pg_leaf::type_base(relation_attr.ty as u32)?;
+        let bt = pg::type_base(relation_attr.ty as u32)?;
         a.u[0] = (s & 0xFFFF) | ((bt & 0xFFFF_FFFF) << 32);
         return Ok(true);
     }
@@ -411,7 +411,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 let [bci, bc] = fd_batch(rd, [FD_CTEREAD_BODY_COPY_INDEX, FD_CTEREAD_BODY_COPIES]);
                 if bci != 0 {
-                    pg_leaf::free_list(u2p(bc))?;
+                    pg::free_list(u2p(bc))?;
                     invoke::call!(hash_destroy, void_ptr, bci)?;
                 }
             }
@@ -438,9 +438,9 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::void_ptr_ptr(add_var, p2u(p), p2u(a.p[2]))?;
             }
         } else {
-            let bc = pg_leaf::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?;
+            let bc = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?;
             let sc = if !a.p[2].is_null() {
-                pg_leaf::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?
+                pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?
             } else {
                 ptr::null_mut()
             };

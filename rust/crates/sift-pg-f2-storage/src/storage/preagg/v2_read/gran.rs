@@ -5,7 +5,7 @@ use super::{
     PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, ensure_granule_dir_impl,
     sift_f2c_current_mem_ctx, sift_r3_chunk_ctx,
 };
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::consts::{F2C_PV_FILL, F2C_PV_READ_FILLED};
 use crate::f2::storage::abi::base::{
     PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section,

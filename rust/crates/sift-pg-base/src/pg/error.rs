@@ -3,7 +3,8 @@
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_interrupt_pending};
+use crate::c::sift_host_check_interrupts;
+use crate::c::sift_host_interrupt_pending;
 
 /// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`].
 #[inline]

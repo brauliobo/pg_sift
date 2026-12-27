@@ -1,19 +1,19 @@
 //! Pure-Rust star-join run budget, pass odometer, build ordering, guard evaluation,
 //! and fact-skip / filter eligibility state machine (`src/agg/star/run.c`).
 
-use crate::join_empty_reads::SAGG_EMPTY_ALL;
-use crate::join_empty_reads::SAGG_EMPTY_NONE;
-use crate::join_empty_reads::SAGG_EMPTY_NULLS;
-use crate::join_shape_plan::SAGG_J_ANTI_EQUI;
-use crate::join_shape_plan::SAGG_J_FULL_EQUI;
-use crate::join_shape_plan::SAGG_J_INNER_EQUI;
-use crate::join_shape_plan::SAGG_J_RANGE_ANTI;
-use crate::join_shape_plan::SAGG_J_RANGE_RIGHT;
-use crate::join_shape_plan::SAGG_J_RANGE_SEMI;
-use crate::join_shape_plan::SAGG_J_RANGE_SMALL;
-use crate::join_shape_plan::SAGG_J_RIGHT_ANTI;
-use crate::join_shape_plan::SAGG_J_RIGHT_EQUI;
-use crate::join_shape_plan::SAGG_J_SEMI_EQUI;
+use crate::join::empty_reads::SAGG_EMPTY_ALL;
+use crate::join::empty_reads::SAGG_EMPTY_NONE;
+use crate::join::empty_reads::SAGG_EMPTY_NULLS;
+use crate::join::shape_plan::SAGG_J_ANTI_EQUI;
+use crate::join::shape_plan::SAGG_J_FULL_EQUI;
+use crate::join::shape_plan::SAGG_J_INNER_EQUI;
+use crate::join::shape_plan::SAGG_J_RANGE_ANTI;
+use crate::join::shape_plan::SAGG_J_RANGE_RIGHT;
+use crate::join::shape_plan::SAGG_J_RANGE_SEMI;
+use crate::join::shape_plan::SAGG_J_RANGE_SMALL;
+use crate::join::shape_plan::SAGG_J_RIGHT_ANTI;
+use crate::join::shape_plan::SAGG_J_RIGHT_EQUI;
+use crate::join::shape_plan::SAGG_J_SEMI_EQUI;
 const SAGG_J_RANGE_LEFT: u32 = 12;
 
 #[inline]

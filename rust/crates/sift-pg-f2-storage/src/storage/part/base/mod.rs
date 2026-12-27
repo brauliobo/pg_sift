@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
     }
 }
 
-pub use crate::f2::storage::root::stor_pg::{
+pub use crate::f2::storage::root::stor::{
     sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
     sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
     sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,

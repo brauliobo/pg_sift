@@ -20,7 +20,7 @@ use crate::livestream::{
 use crate::seg_abi::{CSiftDocChunk, CSiftLive2HeaderData, CSiftSegSink, CSiftSegment};
 use crate::seg_api::sift_seg_docs_next;
 use crate::{SiftCur, SiftTermInfo, swar_pc64};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 

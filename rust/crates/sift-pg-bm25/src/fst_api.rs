@@ -43,8 +43,8 @@ pub struct CSiftFstBuilder {
     pub sw: *mut sift_pg_base::abi::engine::CStreamWriter,
 }
 
-use crate::host_ops::io_ops::pos_sr_read_try;
-use crate::host_ops::sift_bm25_host_fst_block_cb_try;
+use crate::dispatch::io::pos_sr_read_try;
+use crate::dispatch::sift_bm25_host_fst_block_cb_try;
 
 pub(crate) unsafe fn fst_flush_chunk_status(
     b: *mut CSiftFstBuilder,
@@ -58,7 +58,7 @@ pub(crate) unsafe fn fst_flush_chunk_status(
         sift_rs_fst_builder_take_chunk((*b).rs, &mut ptr_u8, &mut len, &mut cap);
         let st = if len > 0 && !ptr_u8.is_null() {
             if !(*b).sw.is_null() {
-                crate::host_ops::io_ops::seg_sw_write((*b).sw, ptr_u8.cast(), len, eb)
+                crate::dispatch::io::seg_sw_write((*b).sw, ptr_u8.cast(), len, eb)
             } else {
                 pg_spool_write((*b).spool, ptr_u8.cast(), len, eb)
             }

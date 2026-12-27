@@ -2,23 +2,32 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use sift_plan_ir::cte_body_driver::{
-    CAL_END_DAY, CAL_MIN_DAY, CAL_USECS_PER_DAY, CalEndpointStep, CteBodyHost, EvalColStep,
-    run_calendar_endpoint, run_from_covers_uncond, run_lhs_rels, run_setop_props,
-};
-use sift_plan_ir::cte_join_pin_driver::{
-    ORIGIN_PREFIX, format_scan_origin_tag, parse_scan_origin_id,
-};
-use sift_plan_ir::cte_props_driver::{
-    int_series_eval, interval_max_days, is_trunc_unit_year_or_finer, run_rel_unnullable_in_from,
-};
-use sift_plan_ir::cte_props_series::{
-    CtePropsSeriesHost, DateTruncArg, SeriesConstInfo, SeriesFnArgs, eval_series_fn_driver,
-};
-use sift_plan_ir::cte_scan_driver::{
-    LateralWorkEvent, TuplestoreSubplanCostInput, compute_tuplestore_cost,
-    eval_repeated_lateral_work,
-};
+use sift_plan_ir::cte::body_driver::CAL_END_DAY;
+use sift_plan_ir::cte::body_driver::CAL_MIN_DAY;
+use sift_plan_ir::cte::body_driver::CAL_USECS_PER_DAY;
+use sift_plan_ir::cte::body_driver::CalEndpointStep;
+use sift_plan_ir::cte::body_driver::CteBodyHost;
+use sift_plan_ir::cte::body_driver::EvalColStep;
+use sift_plan_ir::cte::body_driver::run_calendar_endpoint;
+use sift_plan_ir::cte::body_driver::run_from_covers_uncond;
+use sift_plan_ir::cte::body_driver::run_lhs_rels;
+use sift_plan_ir::cte::body_driver::run_setop_props;
+use sift_plan_ir::cte::join_pin_driver::ORIGIN_PREFIX;
+use sift_plan_ir::cte::join_pin_driver::format_scan_origin_tag;
+use sift_plan_ir::cte::join_pin_driver::parse_scan_origin_id;
+use sift_plan_ir::cte::props_driver::int_series_eval;
+use sift_plan_ir::cte::props_driver::interval_max_days;
+use sift_plan_ir::cte::props_driver::is_trunc_unit_year_or_finer;
+use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
+use sift_plan_ir::cte::props_series::CtePropsSeriesHost;
+use sift_plan_ir::cte::props_series::DateTruncArg;
+use sift_plan_ir::cte::props_series::SeriesConstInfo;
+use sift_plan_ir::cte::props_series::SeriesFnArgs;
+use sift_plan_ir::cte::props_series::eval_series_fn_driver;
+use sift_plan_ir::cte::scan_driver::LateralWorkEvent;
+use sift_plan_ir::cte::scan_driver::TuplestoreSubplanCostInput;
+use sift_plan_ir::cte::scan_driver::compute_tuplestore_cost;
+use sift_plan_ir::cte::scan_driver::eval_repeated_lateral_work;
 use sift_plan_ir::pg_ast::{
     PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI,
     PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PgAstRead,

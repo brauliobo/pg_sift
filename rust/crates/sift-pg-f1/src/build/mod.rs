@@ -1,20 +1,14 @@
 //! Format 1 index build (`src/col/f1/build/*.c` cutover).
 
 pub mod btree_reuse;
-pub mod build_driver;
 pub mod choices;
 pub mod choices_driver;
 pub mod choices_orch;
 pub mod choose;
+pub mod driver;
 pub mod open_orch;
 pub mod orch;
-pub mod pg_btree_ops;
-pub mod pg_build_entry;
-pub mod pg_build_ops;
-pub mod pg_build_run;
-pub mod pg_build_spill;
-pub mod pg_choices_par;
-pub mod pg_par_build;
+pub mod pg;
 pub mod ranges;
 pub mod run;
 pub mod spill_orch;
@@ -195,4 +189,5 @@ pub struct ColRangesC {
     pub single: *mut bool,
 }
 
-pub(crate) use pg_build_ops::{sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
+pub(crate) use crate::build::pg::ops::sift_r3_bld_init_meta;
+pub(crate) use crate::build::pg::ops::sift_r3_bld_publish_dir;

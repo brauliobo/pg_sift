@@ -23,7 +23,8 @@ use crate::root::pg_callbacks::{
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
 use crate::track::{SIFT_TOMB_LOCK, SiftTombC};
-use sift_maint::tomb_ops::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
+use sift_maint::tomb::SIFT_TOMB_DVEC;
+use sift_maint::tomb::SIFT_TOMB_DVEC_BODY;
 
 use crate::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 pub(crate) use crate::track::SiftTombChanC;

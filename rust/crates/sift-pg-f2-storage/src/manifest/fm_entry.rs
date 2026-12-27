@@ -10,17 +10,15 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 
 use crate::f2::manifest::CSiftExtent;
-use crate::f2::manifest::col_delta_core::chain::{
+use crate::f2::manifest::col_delta::chain::{
     sift_rs_col_delta_batch_add, sift_rs_col_delta_batch_split, sift_rs_col_delta_chain_append,
     sift_rs_col_delta_chain_read_pruned, sift_rs_col_delta_judge,
 };
-use crate::f2::manifest::col_delta_core::stage::{
+use crate::f2::manifest::col_delta::stage::{
     sift_rs_col_delta_stage_add, sift_rs_col_delta_stage_book, sift_rs_col_delta_stage_compact,
     sift_rs_col_delta_stage_drop_sub, sift_rs_col_delta_stage_release,
 };
-use crate::f2::manifest::col_delta_core::{
-    CSiftColDeltaChain, CSiftColDeltaLast, CSiftColDeltaVerdict,
-};
+use crate::f2::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaLast, CSiftColDeltaVerdict};
 use crate::f2::manifest::col_delta_idx::patch::exports::{
     sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
 };

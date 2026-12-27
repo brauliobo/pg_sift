@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ast_host::PgPtr;
+use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
 

@@ -1,7 +1,8 @@
 //! Ergonomic Rust wrappers around the 6 `SIFT_HOST_TRY`-guarded C leaf
 //! functions in `src/host_pg/agg_plan_pg_unnest.c`.
 
-use crate::plan::host::{client, pg_leaf};
+use crate::plan::host::client;
+use crate::plan::host::pg;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostPlannerInfo, SiftErrBuf, SiftStatus};
@@ -260,23 +261,23 @@ pub fn list_set_nth(l: *mut c_void, i: i32, val: *mut c_void) -> Result<(), Sift
 }
 
 pub fn lappend(l: *mut c_void, x: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::append(l, x)
+    pg::append(l, x)
 }
 
 pub fn lappend_int(l: *mut c_void, x: i32) -> Result<*mut c_void, SiftError> {
-    pg_leaf::append_int(l, x.into())
+    pg::append_int(l, x.into())
 }
 
 pub fn lappend_oid(l: *mut c_void, x: u32) -> Result<*mut c_void, SiftError> {
-    pg_leaf::append_oid(l, x.into())
+    pg::append_oid(l, x.into())
 }
 
 pub fn list_make1(a: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::list1(a)
+    pg::list1(a)
 }
 
 pub fn list_make2(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::list2(a, b)
+    pg::list2(a, b)
 }
 
 pub fn list_make3(
@@ -284,32 +285,32 @@ pub fn list_make3(
     b: *mut c_void,
     c: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    pg_leaf::list3(a, b, c)
+    pg::list3(a, b, c)
 }
 
 pub fn list_copy(l: *const c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::copy_list(l.cast_mut())
+    pg::copy_list(l.cast_mut())
 }
 
 pub fn list_concat(a: *mut c_void, b: *const c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::concat(a, b.cast_mut())
+    pg::concat(a, b.cast_mut())
 }
 
 pub fn list_concat_copy(a: *const c_void, b: *const c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::concat_copy(a.cast_mut(), b.cast_mut())
+    pg::concat_copy(a.cast_mut(), b.cast_mut())
 }
 
 pub fn list_insert_nth(l: *mut c_void, pos: i32, x: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::insert(l, pos.into(), x)
+    pg::insert(l, pos.into(), x)
 }
 
 pub fn list_free(l: *mut c_void) -> Result<(), SiftError> {
-    pg_leaf::free_list(l)?;
+    pg::free_list(l)?;
     Ok(())
 }
 
 pub fn list_member(l: *const c_void, x: *const c_void) -> Result<bool, SiftError> {
-    Ok(pg_leaf::list_member(l.cast_mut(), x.cast_mut())? != 0)
+    Ok(pg::list_member(l.cast_mut(), x.cast_mut())? != 0)
 }
 
 pub fn list_member_ptr(l: *const c_void, x: *const c_void) -> Result<bool, SiftError> {
@@ -353,16 +354,16 @@ pub fn bms_singleton_member(a: *const c_void) -> Result<i32, SiftError> {
 }
 
 pub fn bms_make_singleton(x: i32) -> Result<*mut c_void, SiftError> {
-    pg_leaf::bms_singleton(x.into())
+    pg::bms_singleton(x.into())
 }
 
 pub fn bms_add_member(a: *mut c_void, x: i32) -> Result<*mut c_void, SiftError> {
-    pg_leaf::bms_add_member(a, x.into())
+    pg::bms_add_member(a, x.into())
 }
 
 pub fn bms_free(a: *mut c_void) -> Result<(), SiftError> {
     if !a.is_null() {
-        pg_leaf::bms_free(a)?;
+        pg::bms_free(a)?;
     }
     Ok(())
 }
@@ -796,7 +797,7 @@ pub fn mcxt_pfree(ptr: *mut c_void) -> Result<(), SiftError> {
         return Ok(());
     }
     // SAFETY: `sift_host_free` is a non-throwing wrapper around `pfree`.
-    unsafe { crate::c_host::sift_host_free(ptr) };
+    unsafe { crate::c::sift_host_free(ptr) };
     Ok(())
 }
 

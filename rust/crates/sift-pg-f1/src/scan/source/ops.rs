@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                 check_status(load_stored_pg_try(cu, best, u, next_k, err))?;
                 let mut dirty = false;
                 check_status(crate::guard::run_ffi(err, || {
-                    crate::seg::seg_core_exports::sift_rs_unit_dirty((*best).seg, u, &mut dirty)
+                    crate::seg::core_exports::sift_rs_unit_dirty((*best).seg, u, &mut dirty)
                 }))?;
                 if dirty {
                     (*src).cnt.dirty_rows += (*(*(*best).seg).sbdir.add(u as usize)).nrows as u64;

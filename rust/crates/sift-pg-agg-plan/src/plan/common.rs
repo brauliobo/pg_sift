@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::frame::pg_rs_call;

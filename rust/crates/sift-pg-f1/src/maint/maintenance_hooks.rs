@@ -306,7 +306,7 @@ pub(crate) unsafe fn maint_use_partitions_rs(
     let cap = qc.1;
     let lim = qc.4 as c_int;
     unsafe {
-        crate::maint::merge_orch::sift_rs_maint_use_partitions(segs, nsegs, cap, lim, budget);
+        crate::maint::merge::orch::sift_rs_maint_use_partitions(segs, nsegs, cap, lim, budget);
     }
     let _ = eb;
     SiftStatus::Ok

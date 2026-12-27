@@ -52,7 +52,8 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_codec::kernels::bits_of;
 
-use sift_pg_core::bm25_simd::{SiftGrp, SiftKernels};
+use sift_pg_core::bm25::simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftKernels;
 
 /// `SIFT_LIST_BLOCK` (256) matching `src/bm25/query/query.h`.
 #[allow(unused_imports)]
@@ -63,7 +64,7 @@ pub const SIFT_LIST_SLICE: u32 = 16;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_GROUP_SHIFT;
 /// `SIFT_GROUP_PAGES` (256) matching `src/bm25/query/query.h`.
-pub use sift_pg_core::bm25_simd::SIFT_GROUP_PAGES;
+pub use sift_pg_core::bm25::simd::SIFT_GROUP_PAGES;
 /// `SIFT_LIST_OB_MAX` (9) matching `src/bm25/query/query.h`.
 pub const SIFT_LIST_OB_MAX: u32 = 9;
 /// `SIFT_MAX_W` (64) matching `src/bm25/query/query.h`.
@@ -214,7 +215,7 @@ impl core::fmt::Debug for SiftCur {
 /// Active BM25 bitmap SIMD kernel dispatch table (exported directly from Rust).
 #[unsafe(no_mangle)]
 pub static sift_k: core::sync::atomic::AtomicPtr<SiftKernels> = core::sync::atomic::AtomicPtr::new(
-    (&raw const sift_pg_core::bm25_simd::sift_kern_scalar).cast_mut(),
+    (&raw const sift_pg_core::bm25::simd::sift_kern_scalar).cast_mut(),
 );
 
 /// Returns the active `SiftKernels` table pointer (never null).

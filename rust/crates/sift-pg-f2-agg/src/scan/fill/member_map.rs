@@ -15,13 +15,15 @@ use super::member::{
     Cell, CellKind, cut_cell, finish_member_cell, leaf_cell, member_cell, put_cell, row_cell,
     sift_f2_agg_dict_resolve_cached, tests_key,
 };
-use super::pg_scan_host::{
-    sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset, sift_pg_mem_jb_op, sift_pg_sf_batch_op,
-    sift_pg_sf_json_op, sift_pg_sf_stat_op,
-};
 use super::{CAggCol, CAggScan, F2ScanBatch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise_bit};
 use crate::common::{err_failed, host_alloc_in};
 use crate::scan::batch::member_match_rust;
+use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
+use crate::scan::fill::pg_scan::sift_pg_mem_jb_op;
+use crate::scan::fill::pg_scan::sift_pg_sf_batch_op;
+use crate::scan::fill::pg_scan::sift_pg_sf_json_op;
+use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
 use crate::source::pred::CColView;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;

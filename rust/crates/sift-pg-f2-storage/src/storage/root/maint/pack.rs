@@ -14,7 +14,7 @@ use sift_f2_agg::f2_root::pack_plan::{
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::manifest::journal_pack::sift_rs_pack_assign_bins;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{

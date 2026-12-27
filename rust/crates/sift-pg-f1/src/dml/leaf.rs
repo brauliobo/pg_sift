@@ -111,7 +111,7 @@ impl Default for CSiftTblSeg {
     }
 }
 
-pub use crate::dml::scan_reader::CSiftTblScanSeg;
+pub use crate::dml::scan::reader::CSiftTblScanSeg;
 
 /// C-ABI `SiftTblKeyState` (`src/table/f1/ffi.h`).
 #[repr(C)]

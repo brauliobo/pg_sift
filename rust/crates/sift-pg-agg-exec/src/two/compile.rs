@@ -4,7 +4,7 @@
 use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg_host::TwoHostOp;
+use crate::shared::pg::TwoHostOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -13,9 +13,9 @@ use sift_abi::agg::{SAGG_GEN_PG, SAGG_MAX, SAGG_MIN};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggCall;
-use crate::c_host::{sift_host_alloc, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_realloc};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::{
     CTwoArm, CTwoPlan, SIFT_AGG_MAX_KEYS, pg_bms_add_member, pg_bms_free, pg_bms_is_member,
     pg_equal, pg_expr_type_info, pg_lappend, pg_lappend_int, pg_list_member, pg_node_op,

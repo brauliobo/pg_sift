@@ -1,7 +1,7 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/*.c` non-PG modules.
 
 pub mod abi;
-pub mod am_bridge;
+pub mod am;
 pub mod build_cd;
 pub mod build_cube;
 pub mod build_idx;
@@ -104,7 +104,7 @@ pub struct CPreaggSoaSample {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CContribTreeOut {
-    pub nodes: *mut super::derived_abi::SiftDerivedRecord,
+    pub nodes: *mut crate::preagg::derived::abi::SiftDerivedRecord,
     pub carried: *mut bool,
     pub nnodes: c_int,
     pub cap: c_int,

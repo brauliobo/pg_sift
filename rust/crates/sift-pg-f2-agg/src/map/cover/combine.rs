@@ -38,7 +38,7 @@ use crate::preagg::elem_month::{
     sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_find_date_span,
 };
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };

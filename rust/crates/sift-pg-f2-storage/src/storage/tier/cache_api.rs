@@ -91,7 +91,7 @@ unsafe fn sift_tier_cache_free_host(c: *mut CSiftTierCache) {
             (*(*c).cleanup.cast::<TierCacheCleanup>()).cache = ptr::null_mut();
         }
         crate::f2::storage::tier::cache::tier_cache_destroy_rs(c);
-        crate::c_host::sift_host_free(c);
+        crate::c::sift_host_free(c);
     }
 }
 

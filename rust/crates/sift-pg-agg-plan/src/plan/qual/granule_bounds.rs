@@ -7,7 +7,9 @@ use core::ptr;
 use sift_agg_vexpr::agg_root::{
     BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects,
 };
-use sift_agg_vexpr::datum_ops::{bound_interval_for_cmp, bound_types_compatible, is_bound_type};
+use sift_agg_vexpr::datum::bound_interval_for_cmp;
+use sift_agg_vexpr::datum::bound_types_compatible;
+use sift_agg_vexpr::datum::is_bound_type;
 use sift_host::SiftError;
 
 use crate::hooks::pg_op;

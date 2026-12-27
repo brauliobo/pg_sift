@@ -5,17 +5,45 @@ use sift_maint::orch::{
     count_sealed_kinds, eval_launcher_round, eval_make_room_step, eval_vacuum_merge_step,
     f1_step_should_defer, room_segments_threshold, self_promote_threshold, should_self_promote,
 };
+use sift_maint::tomb::PjdirError;
+use sift_maint::tomb::SIFT_PJ_SUM_UNTAGGED;
+use sift_maint::tomb::SIFT_PJ_SUM_WIDE_XID;
+use sift_maint::tomb::SIFT_PJDIR_MAGIC;
+use sift_maint::tomb::SIFT_PJDIR_V2_INIT;
+use sift_maint::tomb::SIFT_PJDIR_V2_MAGIC;
+use sift_maint::tomb::SIFT_PJDIR_V2_VERSION;
+use sift_maint::tomb::SIFT_PJDIR_VERSION;
+use sift_maint::tomb::SIFT_TOMB_DVEC;
+use sift_maint::tomb::SIFT_TOMB_HOT;
+use sift_maint::tomb::SIFT_TOMB_KEYADD;
+use sift_maint::tomb::SIFT_TOMB_KEYCHG;
+use sift_maint::tomb::SIFT_TOMB_LOCK;
+use sift_maint::tomb::SIFT_TOMB_UPDATE;
+use sift_maint::tomb::SIFT_WBUFPAGE_PJDIR;
+use sift_maint::tomb::TombExtra;
+use sift_maint::tomb::VERDICT_DELETES;
+use sift_maint::tomb::VERDICT_KEEPS;
+use sift_maint::tomb::VERDICT_UNKNOWN;
+use sift_maint::tomb::build_journal_summary;
+use sift_maint::tomb::chain_step_is_cycle;
+use sift_maint::tomb::classify_mvcc_verdict;
+use sift_maint::tomb::compute_sync_budget;
+use sift_maint::tomb::grow_cap;
+use sift_maint::tomb::has_deleted_in;
+use sift_maint::tomb::mark_deleted_blocks;
+use sift_maint::tomb::mark_deleted_offsets;
+use sift_maint::tomb::mark_hot_offsets;
+use sift_maint::tomb::plan_tomb_merge;
+use sift_maint::tomb::run_heap_build;
+use sift_maint::tomb::run_heap_sift_down;
+use sift_maint::tomb::scan_tomb_batch;
+use sift_maint::tomb::seghdr_read_info;
+use sift_maint::tomb::seghdr_rewrite_extents;
+use sift_maint::tomb::should_skip_journal_page;
+use sift_maint::tomb::tomb_chan_same;
+use sift_maint::tomb::tomb_followed_dup;
+use sift_maint::tomb::validate_pjdir_header;
 use sift_maint::tomb_alg::TombRec;
-use sift_maint::tomb_ops::{
-    PjdirError, SIFT_PJ_SUM_UNTAGGED, SIFT_PJ_SUM_WIDE_XID, SIFT_PJDIR_MAGIC, SIFT_PJDIR_V2_INIT,
-    SIFT_PJDIR_V2_MAGIC, SIFT_PJDIR_V2_VERSION, SIFT_PJDIR_VERSION, SIFT_TOMB_DVEC, SIFT_TOMB_HOT,
-    SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE, SIFT_WBUFPAGE_PJDIR,
-    TombExtra, VERDICT_DELETES, VERDICT_KEEPS, VERDICT_UNKNOWN, build_journal_summary,
-    chain_step_is_cycle, classify_mvcc_verdict, compute_sync_budget, grow_cap, has_deleted_in,
-    mark_deleted_blocks, mark_deleted_offsets, mark_hot_offsets, plan_tomb_merge, run_heap_build,
-    run_heap_sift_down, scan_tomb_batch, seghdr_read_info, seghdr_rewrite_extents,
-    should_skip_journal_page, tomb_chan_same, tomb_followed_dup, validate_pjdir_header,
-};
 use sift_maint::types::MaintMode;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

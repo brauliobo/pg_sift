@@ -9,7 +9,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::dict_hash_lookup;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_hash_bytes;
+use crate::c::sift_host_hash_bytes;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::{CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::{

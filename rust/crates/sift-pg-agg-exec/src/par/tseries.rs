@@ -24,7 +24,7 @@ use crate::win::tseries::CSiftDateBin;
 use crate::group::cmp::CSiftArena;
 
 use crate::consts::SIFT_ARENA_ALIGN;
-use crate::shared::plan_consts::SDB_OK;
+use crate::shared::plan::consts::SDB_OK;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_ERR_ARENA_FULL;
 #[allow(unused_imports)]

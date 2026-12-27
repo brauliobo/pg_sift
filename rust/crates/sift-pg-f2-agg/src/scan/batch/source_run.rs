@@ -16,9 +16,10 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 use super::bridge::{agg_in_vec, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan_host::{
-    pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
-};
+use crate::scan::fill::pg_scan::pg_list_len;
+use crate::scan::fill::pg_scan::pg_list_nth;
+use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
+use crate::scan::fill::pg_scan::sift_pg_src_store_op;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
 use crate::source::pred::CColView;

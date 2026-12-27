@@ -5,23 +5,27 @@
 use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::ile::leaf;
-use crate::ile::pg_leaf::{raise_cte_level, remap_var, set_join_quals};
+use crate::ile::pg::raise_cte_level;
+use crate::ile::pg::remap_var;
+use crate::ile::pg::set_join_quals;
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::{
     FD_FUNCEXPR_LOCATION, FD_QUERY_JOINTREE, FD_QUERY_LIMITOFFSET, FD_QUERY_RTABLE,
     FD_QUERY_RTEPERMINFOS, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_TARGETENTRY_EXPR,
 };
-use crate::plan::host::pg_leaf::bms_free;
+use crate::plan::host::pg::bms_free;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_agg_vexpr::lateral_memo_ops::SIFT_DEFERRED_LOC_BASE;
+use sift_agg_vexpr::lateral_memo::SIFT_DEFERRED_LOC_BASE;
 use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::INT8OID;
-use sift_agg_vexpr::ast_host::PgPtr;
-use sift_agg_vexpr::lateral_memo_ops::{
-    LatKeyedPlanSnap, LateralMemoHost, memo_find_dim, memo_plan_keyed, memo_put_dim,
-};
+use sift_agg_vexpr::ast::PgPtr;
+use sift_agg_vexpr::lateral_memo::LatKeyedPlanSnap;
+use sift_agg_vexpr::lateral_memo::LateralMemoHost;
+use sift_agg_vexpr::lateral_memo::memo_find_dim;
+use sift_agg_vexpr::lateral_memo::memo_plan_keyed;
+use sift_agg_vexpr::lateral_memo::memo_put_dim;
 use sift_host::SiftError;
 
 use crate::hooks::{pg_children_iter, pg_op};
@@ -32,13 +36,25 @@ use crate::plan::dim::lateral_memo::{
 };
 
 use super::lat_keys::subquery_rte_impl;
-use super::pg_leaf::{
-    MutAction, TAG_FUNCEXPR, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, list_append, list_len,
-    list_nth, mcxt_switch, node_tag, ptr_u64, tree_mutate, u64_ptr,
-};
-use super::pg_leaf::{
-    TAG_AGGREF, TAG_CUSTOM_PATH, TAG_NEST_PATH, TAG_PROJECTION_PATH, TAG_SUBLINK, TAG_WINFUNC,
-};
+use crate::ile::pg::MutAction;
+use crate::ile::pg::TAG_AGGREF;
+use crate::ile::pg::TAG_CUSTOM_PATH;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_NEST_PATH;
+use crate::ile::pg::TAG_PLACEHOLDER_VAR;
+use crate::ile::pg::TAG_PROJECTION_PATH;
+use crate::ile::pg::TAG_SUBLINK;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::TAG_WINFUNC;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::mcxt_switch;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::tree_mutate;
+use crate::ile::pg::u64_ptr;
 
 const LAT_MEMO_TAG_HASH_PATH: i32 = 74;
 const LAT_MEMO_TAG_MERGE_PATH: i32 = 75;
@@ -442,7 +458,7 @@ impl LateralMemoHost for IleMemoBridge {
         for i in 0..list_len(u64_ptr(functions))? {
             let fe = fields::range_function(ptr_u64(list_nth(u64_ptr(functions), i)?))[0]
                 as *mut core::ffi::c_void;
-            if node_tag(fe)? == super::pg_leaf::TAG_FUNCEXPR
+            if node_tag(fe)? == crate::ile::pg::TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
                 return Ok(true);
@@ -579,10 +595,10 @@ pub fn lateral_memo_put_dim_impl(
     let mut h = IleMemoBridge(PgAstBridge);
     // SAFETY: `plan` is valid when non-null.
     let snap = if plan.is_null() {
-        sift_agg_vexpr::lateral_memo_ops::LatDimPlanSnap::default()
+        sift_agg_vexpr::lateral_memo::LatDimPlanSnap::default()
     } else {
         let p = unsafe { &*plan };
-        sift_agg_vexpr::lateral_memo_ops::LatDimPlanSnap {
+        sift_agg_vexpr::lateral_memo::LatDimPlanSnap {
             sub: ptr_u64(p.sub),
             subpath: ptr_u64(p.subpath),
         }

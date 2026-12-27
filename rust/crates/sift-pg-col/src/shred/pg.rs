@@ -32,7 +32,7 @@ use crate::{
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_core::{c_host::sift_host_check_interrupts, c_host::sift_host_free};
+use sift_pg_core::{c::sift_host_check_interrupts, c::sift_host_free};
 use sift_shred::dec::f8_exact_int;
 
 const LOOKUP_RATIO: u32 = 3;

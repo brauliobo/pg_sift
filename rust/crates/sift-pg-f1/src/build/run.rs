@@ -11,7 +11,7 @@ use crate::build::{
     PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE,
 };
 
-use crate::build::pg_build_ops::sift_r3_bld_segs_bound;
+use crate::build::pg::ops::sift_r3_bld_segs_bound;
 
 pub fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
     match phase {
@@ -30,7 +30,7 @@ pub unsafe fn sift_rs_col_ambuild(
     info: *mut sift_abi::PgIndexInfo,
     out_res: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let res = crate::build::build_driver::ambuild_impl(heap, index, info)?;
+    let res = crate::build::driver::ambuild_impl(heap, index, info)?;
     *out_res = res;
     Ok(())
 }
@@ -47,11 +47,7 @@ pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
     }
     // SAFETY: calls canonical maintenance memory budget helper.
     unsafe {
-        crate::c_host::sift_host_mem_budget_bytes(
-            sift_alloc::BudgetClass::MaintMem as u8,
-            nslots,
-            2,
-        )
+        crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, nslots, 2)
     }
 }
 

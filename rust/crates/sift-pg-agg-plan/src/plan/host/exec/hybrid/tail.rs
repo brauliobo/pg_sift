@@ -2,7 +2,7 @@
 use super::*;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] != 4 {
@@ -47,7 +47,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         700 => u64::from((unsafe { *cv.f.add(r) } as f32).to_bits()),
                         701 => unsafe { *cv.f.add(r) }.to_bits(),
                         2950 => {
-                            let b = pg_leaf::alloc(16)?;
+                            let b = pg::alloc(16)?;
                             unsafe {
                                 ptr::copy_nonoverlapping(
                                     (*cv.s.add(r)).cast::<u8>(),
@@ -59,7 +59,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         }
                         1009 | 1007 | 1016 => {
                             let ln = unsafe { *cv.slen.add(r) } as usize;
-                            let b = pg_leaf::alloc(ln as u64)?;
+                            let b = pg::alloc(ln as u64)?;
                             unsafe {
                                 ptr::copy_nonoverlapping(
                                     (*cv.s.add(r)).cast::<u8>(),
@@ -83,7 +83,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let hs = unsafe { *hp.heapslot.cast::<*mut c_void>() };
                 let idx_txt = s1_cb(26);
                 if a.u[2] == 1 {
-                    let old = pg_leaf::switch(a.p[2]);
+                    let old = pg::switch(a.p[2]);
                     let mut d = ptr::null_mut();
                     let ok = crate::plan::host::inlines::sift_rank_verify_doc(
                         hp.vis,
@@ -94,7 +94,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         u2p(idx_txt),
                         a.p[0],
                     )? && invoke::call!(sift_plan_recheck, bool_ptr_ptr, p3, p2u(d))? != 0;
-                    let _ = pg_leaf::switch(old);
+                    let _ = pg::switch(old);
                     invoke::call!(MemoryContextReset, void_ptr, p2)?;
                     a.u[0] = u64::from(ok);
                 } else {

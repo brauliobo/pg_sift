@@ -211,7 +211,7 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
             }
         }
         let max_rows = sift_r3_gpw_f2_granule_rows();
-        let max_bytes = crate::c_host::sift_host_limit_get(
+        let max_bytes = crate::c::sift_host_limit_get(
             c"granule_bytes_max".as_ptr(),
             (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
         ) as u64;

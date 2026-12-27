@@ -18,16 +18,18 @@ use sift_f2_scope_store::hooks_exec::{
 use sift_host::SiftError;
 
 use super::ctree_flip::CF2bFlipSpan;
-use super::dims_p1::{
-    CSiftDimCand, CSiftDimStrItem, CSiftScopeDimDesc, dim_cand_arr_flags, dim_cand_dict,
-};
-use super::dims_slot_ent::DimColMetaFfi;
 use super::host_palloc;
 use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLogHdr};
 use super::state::alloc_copy_host;
 use crate::f2::cube::abi::SiftScopeL1NodeC;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::dims::p1::CSiftDimCand;
+use crate::scope::store::dims::p1::CSiftDimStrItem;
+use crate::scope::store::dims::p1::CSiftScopeDimDesc;
+use crate::scope::store::dims::p1::dim_cand_arr_flags;
+use crate::scope::store::dims::p1::dim_cand_dict;
+use crate::scope::store::dims::slot_ent::DimColMetaFfi;
 
 use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 

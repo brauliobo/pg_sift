@@ -34,8 +34,8 @@ use crate::host::{sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::pg::externs::sift_rs_owned_drop;
 use crate::pg::externs::{MemoryContextMemAllocated, get_hash_memory_limit, pfree};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::f2_scan_unit_zones::CSiftUnitZone;
-use crate::shared::plan_group_order::SWEEP_GROUP_BYTES;
+use crate::shared::f2::scan_unit_zones::CSiftUnitZone;
+use crate::shared::plan::group_order::SWEEP_GROUP_BYTES;
 use crate::spill::group::{group_slot_keys, group_slot_of};
 use crate::spill::group_ops::spill_next;
 use crate::sweep::state::{

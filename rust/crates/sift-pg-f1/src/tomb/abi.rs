@@ -17,7 +17,8 @@ use crate::tomb::tomb::CSiftTomb;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 
-use sift_maint::tomb_ops::{SIFT_TOMB_CAP, SIFT_TOMB_MEMO};
+use sift_maint::tomb::SIFT_TOMB_CAP;
+use sift_maint::tomb::SIFT_TOMB_MEMO;
 
 use crate::tomb::write::CSiftTombChan;
 

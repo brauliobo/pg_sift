@@ -22,7 +22,7 @@ use crate::root::col::dictcache::{
 #[cfg(feature = "testing")]
 use crate::root::col::dictcache::{sift_cdict_cache_stats, sift_stream_dict_stats};
 
-use crate::col::types_host::sift_flip7_dc_retire_ring_slot;
+use crate::col::types::sift_flip7_dc_retire_ring_slot;
 
 const CDICT_SLOT_BYTES: usize = 20;
 const CDICT_DEFAULT_BUDGET_BYTES: usize = 32 * 1024 * 1024;

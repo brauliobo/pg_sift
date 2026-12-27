@@ -1,5 +1,5 @@
 //! Direct Rust implementations of PG-AST/executor helpers moved out of
-//! `src/host_pg/agg_exec_pg_group_spill.c`:
+//! `host_pg/agg_exec_pg_group_spill.c`:
 //! - `sift_two_fold_direct_inputs`
 //! - `sift_two_fold_arm_projection_raises`
 //! - `sift_agg_pct_cont_of`, `sift_agg_pct_disc_of`
@@ -28,10 +28,16 @@ use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
 use crate::shared::externs::{sift_ile_coercion, sift_ile_cost_params, sift_ile_state};
-use crate::shared::plan_consts::TAG_VAR;
-use crate::shared::plan_consts::{TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR};
-use crate::shared::plan_pb_gsets::F_FLOAT8EQ;
-use crate::shared::plan_qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
+use crate::shared::plan::consts::TAG_BOOLEXPR;
+use crate::shared::plan::consts::TAG_CONST;
+use crate::shared::plan::consts::TAG_FUNCEXPR;
+use crate::shared::plan::consts::TAG_NULLTEST;
+use crate::shared::plan::consts::TAG_OPEXPR;
+use crate::shared::plan::consts::TAG_VAR;
+use crate::shared::plan::pb_gsets::F_FLOAT8EQ;
+use crate::shared::plan::qual_jsonb::TAG_CASEEXPR;
+use crate::shared::plan::qual_jsonb::TAG_COALESCE;
+use crate::shared::plan::qual_jsonb::TAG_COERCEVIAIO;
 use crate::topn::rows::SIFT_AGG_ROWS_ALL;
 use crate::two::fold::{SiftVec, TwoDirectInput, TwoDirectTest, TwoFold, TwoIn};
 use crate::two::hash::CTwoHash;

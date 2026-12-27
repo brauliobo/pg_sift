@@ -72,27 +72,28 @@ thread_local! {
     static DSM_LOCAL: RefCell<DsmLocalState> = const { RefCell::new(DsmLocalState::new()) };
 }
 
-use crate::crt::vis_dsm_ops::{
-    dsm_host_addin_lock as sift_dsm_host_addin_lock,
-    dsm_host_addin_unlock as sift_dsm_host_addin_unlock, dsm_host_code_id as sift_dsm_host_code_id,
-    dsm_host_col_writing as sift_dsm_host_col_writing,
-    dsm_host_create_entry as sift_dsm_host_create_entry,
-    dsm_host_deferred_note as sift_dsm_host_deferred_note, dsm_host_detach as sift_dsm_host_detach,
-    dsm_host_dir_segment as sift_dsm_host_dir_segment,
-    dsm_host_dyn_table as sift_dsm_host_dyn_table,
-    dsm_host_find_mapping as sift_dsm_host_find_mapping,
-    dsm_host_in_tx_non_parallel as sift_dsm_host_in_tx_non_parallel,
-    dsm_host_is_bgworker as sift_dsm_host_is_bgworker,
-    dsm_host_log_shortage as sift_dsm_host_log_shortage,
-    dsm_host_map_entry as sift_dsm_host_map_entry,
-    dsm_host_raise_invariant as sift_dsm_host_raise_invariant,
-    dsm_host_reap_warm as sift_dsm_host_reap_warm,
-    dsm_host_run_attach_subxact as sift_dsm_host_run_attach_subxact,
-    dsm_host_seg_addr as sift_dsm_host_seg_addr, dsm_host_seg_handle as sift_dsm_host_seg_handle,
-    dsm_host_shared_tables_limit as sift_dsm_host_shared_tables_limit,
-    dsm_host_test_fail_spec as sift_dsm_host_test_fail_spec,
-    dsm_host_unpin_segment as sift_dsm_host_unpin_segment,
-};
+use crate::crt::vis_dsm::dsm_host_addin_lock as sift_dsm_host_addin_lock;
+use crate::crt::vis_dsm::dsm_host_addin_unlock as sift_dsm_host_addin_unlock;
+use crate::crt::vis_dsm::dsm_host_code_id as sift_dsm_host_code_id;
+use crate::crt::vis_dsm::dsm_host_col_writing as sift_dsm_host_col_writing;
+use crate::crt::vis_dsm::dsm_host_create_entry as sift_dsm_host_create_entry;
+use crate::crt::vis_dsm::dsm_host_deferred_note as sift_dsm_host_deferred_note;
+use crate::crt::vis_dsm::dsm_host_detach as sift_dsm_host_detach;
+use crate::crt::vis_dsm::dsm_host_dir_segment as sift_dsm_host_dir_segment;
+use crate::crt::vis_dsm::dsm_host_dyn_table as sift_dsm_host_dyn_table;
+use crate::crt::vis_dsm::dsm_host_find_mapping as sift_dsm_host_find_mapping;
+use crate::crt::vis_dsm::dsm_host_in_tx_non_parallel as sift_dsm_host_in_tx_non_parallel;
+use crate::crt::vis_dsm::dsm_host_is_bgworker as sift_dsm_host_is_bgworker;
+use crate::crt::vis_dsm::dsm_host_log_shortage as sift_dsm_host_log_shortage;
+use crate::crt::vis_dsm::dsm_host_map_entry as sift_dsm_host_map_entry;
+use crate::crt::vis_dsm::dsm_host_raise_invariant as sift_dsm_host_raise_invariant;
+use crate::crt::vis_dsm::dsm_host_reap_warm as sift_dsm_host_reap_warm;
+use crate::crt::vis_dsm::dsm_host_run_attach_subxact as sift_dsm_host_run_attach_subxact;
+use crate::crt::vis_dsm::dsm_host_seg_addr as sift_dsm_host_seg_addr;
+use crate::crt::vis_dsm::dsm_host_seg_handle as sift_dsm_host_seg_handle;
+use crate::crt::vis_dsm::dsm_host_shared_tables_limit as sift_dsm_host_shared_tables_limit;
+use crate::crt::vis_dsm::dsm_host_test_fail_spec as sift_dsm_host_test_fail_spec;
+use crate::crt::vis_dsm::dsm_host_unpin_segment as sift_dsm_host_unpin_segment;
 
 #[inline]
 unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {

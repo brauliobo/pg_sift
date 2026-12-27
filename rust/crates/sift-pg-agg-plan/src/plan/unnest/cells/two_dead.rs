@@ -7,9 +7,10 @@ use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::TEXTOID;
-use sift_agg_exec::unnest_dead::{
-    TwoFilterDimMeta, classify_two_filter_dims, find_dead_left_dim, find_unused_left_dim,
-};
+use sift_agg_exec::unnest::dead::TwoFilterDimMeta;
+use sift_agg_exec::unnest::dead::classify_two_filter_dims;
+use sift_agg_exec::unnest::dead::find_dead_left_dim;
+use sift_agg_exec::unnest::dead::find_unused_left_dim;
 use sift_host::SiftError;
 
 use crate::hooks::agg_class_of_oid;

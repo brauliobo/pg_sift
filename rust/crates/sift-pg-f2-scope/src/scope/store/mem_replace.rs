@@ -9,8 +9,8 @@ use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::map_cells::CSiftStrCell;
-use super::over_core::CSiftF2ScopeCell;
 use super::{host_out, host_palloc};
+use crate::scope::store::over::core::CSiftF2ScopeCell;
 
 const MEM_STR_CACHE_SIZE: usize = 256;
 const MEM_STR_CACHE_MASK: usize = MEM_STR_CACHE_SIZE - 1;

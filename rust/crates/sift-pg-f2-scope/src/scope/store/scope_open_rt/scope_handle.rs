@@ -3,11 +3,13 @@
 
 #![allow(private_interfaces)]
 
-use super::super::pg_host::{
-    sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put,
-    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open,
-    sift_pg_w4_xs_fallback,
-};
+use crate::scope::store::pg::sift_pg_w4_close_reader;
+use crate::scope::store::pg::sift_pg_w4_index_close_nolock;
+use crate::scope::store::pg::sift_pg_w4_plan_map_put;
+use crate::scope::store::pg::sift_pg_w4_rel_close_nolock;
+use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
+use crate::scope::store::pg::sift_pg_w4_try_index_open;
+use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -21,23 +23,27 @@ use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::caches::CSiftScopeSpan;
-use super::super::cfg_maps::{
-    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_plain_leaf,
-    sift_f2s_ring_kind, sift_f2s_supported,
-};
-use super::super::cfg_structs::{
-    CScopeCfgFull, CScopeMapMeasures, sift_pg_scope_spec_at, sift_pg_store_is_table,
-};
-use super::super::cow_api::sift_f2_scope_open_ref;
 use super::super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
 use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
-use super::super::lineage_api::sift_f2s_dims_layout;
 use super::super::ops_api::sift_f2s_list_cube_layout;
-use super::super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::storage_api::sift_scope_storage_ref;
 use super::super::structs::CScopeHandle;
+use crate::scope::store::cfg::maps::sift_f2s_bind_maps;
+use crate::scope::store::cfg::maps::sift_f2s_kept;
+use crate::scope::store::cfg::maps::sift_f2s_maps_possible;
+use crate::scope::store::cfg::maps::sift_f2s_plain_leaf;
+use crate::scope::store::cfg::maps::sift_f2s_ring_kind;
+use crate::scope::store::cfg::maps::sift_f2s_supported;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::CScopeMapMeasures;
+use crate::scope::store::cfg::structs::sift_pg_scope_spec_at;
+use crate::scope::store::cfg::structs::sift_pg_store_is_table;
+use crate::scope::store::cow::api::sift_f2_scope_open_ref;
+use crate::scope::store::lineage::api::sift_f2s_dims_layout;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
 
 use super::*;
 

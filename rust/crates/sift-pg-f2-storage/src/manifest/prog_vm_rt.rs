@@ -2,10 +2,15 @@
 //! SQL helpers migrated out of `core_f2_prog_vm_pg.c`, `core_f2_mf_xlog_pg.c`,
 //! `core_f2_io_leaf_pg.c`, and `core_f2_prim_sweep_pg.c`.
 
-use crate::manifest::core_f2_leaf::{
-    Cf2Allocset, Cf2MetaRead, Cf2OpenDesc, Cf2Options, Cf2QualifiedName, Cf2ReadGranule,
-    Cf2ScopeCount, PeekReport, PeekSwitchContext,
-};
+use crate::manifest::core_f2::Cf2Allocset;
+use crate::manifest::core_f2::Cf2MetaRead;
+use crate::manifest::core_f2::Cf2OpenDesc;
+use crate::manifest::core_f2::Cf2Options;
+use crate::manifest::core_f2::Cf2QualifiedName;
+use crate::manifest::core_f2::Cf2ReadGranule;
+use crate::manifest::core_f2::Cf2ScopeCount;
+use crate::manifest::core_f2::PeekReport;
+use crate::manifest::core_f2::PeekSwitchContext;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -15,12 +20,6 @@ use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 
-use super::core_f2_leaf::{
-    GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, cf2_rel_flags, is_parallel_worker,
-    pgstat_progress_end_command, pgstat_progress_parallel_incr_param,
-    pgstat_progress_start_command, pgstat_progress_update_multi_param,
-    pgstat_progress_update_param, sift_build_heap_total,
-};
 use super::core_walk_meta::sift_rs_f2_codec_class;
 use super::pg_io::{pg_call_res, rel_nblocks};
 use crate::f2::storage::meta::ux::{
@@ -33,6 +32,17 @@ use crate::host::{
     sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end,
     sift_progress_phase, sift_progress_phase_total, sift_progress_step,
 };
+use crate::manifest::core_f2::GetCurrentTimestamp;
+use crate::manifest::core_f2::MemoryContextDelete;
+use crate::manifest::core_f2::cf2_env_flags;
+use crate::manifest::core_f2::cf2_rel_flags;
+use crate::manifest::core_f2::is_parallel_worker;
+use crate::manifest::core_f2::pgstat_progress_end_command;
+use crate::manifest::core_f2::pgstat_progress_parallel_incr_param;
+use crate::manifest::core_f2::pgstat_progress_start_command;
+use crate::manifest::core_f2::pgstat_progress_update_multi_param;
+use crate::manifest::core_f2::pgstat_progress_update_param;
+use crate::manifest::core_f2::sift_build_heap_total;
 use sift_pg_core::sys::root::format_ux::{
     sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build,
     sift_ux_should_emit_timing, sift_ux_vacuum_line,
@@ -230,11 +240,11 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
     let old = ma.p1;
     let cx = ma.p2;
     let res = (|| -> Result<(), SiftError> {
-        let read_guard = super::mf_rt_read::StructReadGuard::begin(rel)?;
+        let read_guard = crate::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
         let (mr, _meta) =
-            super::mf_rt_read::read_range_inner(read_guard.as_ref(), None, None, false)?;
+            crate::manifest::mf::rt_read::read_range_inner(read_guard.as_ref(), None, None, false)?;
         for ent in unsafe { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) } {
-            let parts = super::mf_rt_aux::read_parts_vec(
+            let parts = crate::manifest::mf::rt_parts::read_parts_vec(
                 rel,
                 unsafe { &*(ent as *const _ as *const sift_f2_manifest::SiftPartitionEntry) },
                 None,

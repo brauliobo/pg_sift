@@ -35,7 +35,7 @@ use crate::f2::storage::abi::consts::{
 
 use crate::f2::consts::SIFT_PART_DESC_DV_META;
 
-use crate::f2::storage::l0::delvec::pg_leaf::sift_r3_dv_settle_aux_try;
+use crate::f2::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
 
 /// Clears all deletion-vector metadata fields on `SiftPartDesc` (`dv_drop`).
 pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {

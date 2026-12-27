@@ -26,11 +26,11 @@ use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
 use crate::f2::manifest::CSiftFsmStats;
-use crate::f2::manifest::fsm_check::{
+use crate::f2::manifest::fsm::check::{
     sift_rs_fsm_effective_high_water, sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab,
 };
-use crate::f2::manifest::fsm_core::{sift_fsm_quarantine_note, sift_fsm_queue_summarize};
-use crate::f2::manifest::fsm_tree::{
+use crate::f2::manifest::fsm::core::{sift_fsm_quarantine_note, sift_fsm_queue_summarize};
+use crate::f2::manifest::fsm::tree::{
     peek_root, peek_struct_head, read_list_page_copy, read_meta_hw, write_tree,
 };
 use crate::f2::manifest::pg_io::{
@@ -112,7 +112,7 @@ pub struct CSiftFsmQuarantinePeek {
     pub struct_replay_blocked: bool,
 }
 
-use crate::f2::manifest::core_f2_wrap_pg::sift_f2_pg_feedback_horizon;
+use crate::f2::manifest::core_f2_wrap::sift_f2_pg_feedback_horizon;
 
 const PV_NOTE_PAGE: c_int = 12;
 const PV_READ_TREE: c_int = 13;

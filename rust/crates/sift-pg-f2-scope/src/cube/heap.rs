@@ -11,7 +11,7 @@ use sift_f2_cube::heap_alg::{
     topk_excl_mask, topk_insert_sift_up, topk_offer_full, topk_truncated, topk_wants,
 };
 
-use crate::c_host::sift_host_stringinfo_append;
+use crate::c::sift_host_stringinfo_append;
 use crate::f2::cube::abi::{SiftMaxHeapC, SiftScopeNewestC, SiftTopKHeapC, SiftTopKOrderC};
 use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc, set_err};
 

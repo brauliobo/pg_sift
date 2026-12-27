@@ -1,0 +1,470 @@
+//! Rust runtime orchestration for Format 2 FSM list operations (`core/f2/fsm/lists.c`).
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmExtent};
+use sift_f2_manifest::meta::meta_seal_buf;
+use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use sift_host::SiftError;
+
+use crate::f2::manifest::fsm::alloc::sift_rs_fsm_slab_pick;
+use crate::f2::manifest::fsm::core::sift_fsm_class_floor;
+use crate::f2::manifest::fsm::ops::{sift_rs_fsm_list_insert_sorted, sift_rs_fsm_table_find};
+use crate::f2::manifest::fsm::page::{sift_fsm_root_seal, sift_rs_fsm_init_list_page};
+use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
+use crate::f2::manifest::fsm::repack::sift_rs_fsm_walk_list;
+use crate::f2::manifest::fsm::rt_chain::{
+    chain_read_buf_inner, chain_slabs_hdr, dir_read_inner, fsm_meta_mut, root_chain_stamp,
+    root_slabs_hdr, sift_fsm_dir_free, table_slabs_ptr, xlog_registered,
+};
+use crate::f2::manifest::fsm::rt_slab::slab_take_window_inner;
+use crate::f2::manifest::fsm::slab_sweep::{
+    CRsRelLocator, sift_rs_fsm_chain_memo_find, sift_rs_fsm_chain_memo_put,
+    sift_rs_fsm_chain_memo_set_free, sift_rs_fsm_chain_memo_with_free,
+    sift_rs_fsm_slab_set_in_page,
+};
+use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, SIFT_FSM_BLKNO, sift_f2_pg_rel_locator};
+use crate::f2::manifest::slab_reclaim_api::sift_fsm_recycle_slabs_batch;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_fsm::wire::SiftFsmSlab;
+
+use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
+use crate::f2::manifest::fsm::rt::{read_list_page_inner, read_root_inner};
+use crate::f2::manifest::pg_io::{
+    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf,
+    PgXlog, XLOG_PAGE_LIMIT, pg_call_res, rel_nblocks, sift_f2_pg_buf_unlock_release,
+    sift_f2_pg_now_us, sift_f2_pg_run_cb_try, sift_f2_pg_xlog_register_try,
+};
+
+/* ---- List operations (formerly core/f2/fsm/lists.c) ---- */
+
+pub(crate) unsafe fn push_class_in_inner(
+    c: &CFsmCtx,
+    x: *mut CSiftXlog,
+    root: *mut u8,
+    cls: c_int,
+    ext: *const SiftFsmExtent,
+    n: c_int,
+) -> Result<c_int, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rel = c.rel;
+        let m = fsm_meta_mut(root);
+        let head = m.class_head[cls as usize];
+        let mut page = ptr::null_mut();
+        if head != INVALID_BLOCK_NUMBER {
+            page = xlog_registered(x, head);
+            if page.is_null() {
+                let hbuf = read_list_page_inner(rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
+                let nentries = (*hbuf
+                    .page
+                    .add(SIFT_PAGE_DATA_OFFSET)
+                    .cast::<CSiftFsmPageHdr>())
+                .nentries;
+                if (nentries as usize) < SIFT_FSM_PAGE_CAP {
+                    let raw_hbuf = hbuf.buf;
+                    let res = sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page);
+                    if res.is_ok() {
+                        let _ = hbuf.into_raw();
+                    }
+                    res?;
+                }
+            }
+            if !page.is_null() {
+                let nentries =
+                    (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftFsmPageHdr>()).nentries;
+                if (nentries as usize) >= SIFT_FSM_PAGE_CAP {
+                    page = ptr::null_mut();
+                }
+            }
+        }
+        if page.is_null() {
+            if (*x).n == XLOG_PAGE_LIMIT - 1 && (*root_slabs_hdr(root)).chain != 0 {
+                return Ok(0);
+            }
+            let blk = slab_take_inner(rel, x, root)?;
+            if blk == INVALID_BLOCK_NUMBER {
+                return Ok(0);
+            }
+            let buf = PgBuf::new_blk(rel, blk)?;
+            let raw_buf = buf.buf;
+            let r = sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page);
+            if r.is_ok() {
+                let _ = buf.into_raw();
+            }
+            r?;
+
+            sift_rs_fsm_init_list_page(page, cls as u16, 0, head);
+            m.class_head[cls as usize] = blk;
+        }
+        let mut take: i32 = 0;
+        sift_rs_fsm_list_insert_sorted(page, ext, n, &mut take)?;
+        m.class_free_extents[cls as usize] =
+            m.class_free_extents[cls as usize].wrapping_add(take as u32);
+        Ok(take)
+    }
+}
+
+pub(crate) fn push_free_run_step_inner(
+    c: &CFsmCtx,
+    mut start: u32,
+    mut n: u32,
+) -> Result<u32, SiftError> {
+    let before = n;
+    let mut x = PgXlog::start(c.rel, c.buf0)?;
+    let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
+    let root = x.register_owned(root_buf, 0)?;
+    while n > 0 && x.raw.n < XLOG_PAGE_LIMIT {
+        let cls = sift_fsm_class_floor(u64::from(n));
+        let extent = SiftFsmExtent {
+            start,
+            nblocks: 1u32 << cls,
+            fence: 0,
+        };
+        if unsafe { push_class_in_inner(c, &mut x.raw, root, cls, &extent, 1)? } == 0 {
+            break;
+        }
+        start += extent.nblocks;
+        n -= extent.nblocks;
+    }
+    if n == before {
+        x.abort();
+    } else {
+        unsafe { sift_fsm_root_seal(root) };
+        x.finish()?;
+    }
+    Ok(before - n)
+}
+
+/// Direct C-ABI export replacing `sift_fsm_ctx_try`.
+///
+/// # Safety
+/// `c` and `fn_ptr` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_fsm_ctx_try(
+    c: *mut CFsmCtx,
+    fn_ptr: unsafe extern "C" fn(*mut CFsmCtx, *mut c_void),
+    arg: *mut c_void,
+    _holdoff: u32,
+) {
+    let rel = unsafe { (*c).rel };
+    pg_call_res(rel, || {
+        let res = unsafe { sift_f2_pg_run_cb_try(fn_ptr, c, arg) };
+        if res.is_err() {
+            unsafe { sift_f2_pg_buf_unlock_release((*c).buf0) };
+        }
+        res
+    });
+}
+
+pub(crate) fn note_shrink_inner(
+    rel: *mut HostRel,
+    buf_guard: PgBuf,
+    blocked: u16,
+    cut: bool,
+) -> Result<(), SiftError> {
+    let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
+    let p0 = x.register_owned(buf_guard, 0)?;
+    unsafe {
+        let m = &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
+        m.shrink_blocked = blocked;
+        if cut {
+            m.last_shrink_at = sift_f2_pg_now_us();
+        }
+        let sz = m.common.struct_size as usize;
+        meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
+    }
+    x.finish()
+}
+
+pub(crate) fn walk_list_inner(
+    rel: *mut HostRel,
+    head: u32,
+    size_class: u16,
+    out: *mut CFsmExtVec,
+    pages: *mut CFsmExtVec,
+) -> Result<u32, SiftError> {
+    let nblocks = rel_nblocks(rel)?;
+    let mut tail = INVALID_BLOCK_NUMBER;
+    unsafe {
+        sift_rs_fsm_walk_list(
+            rel,
+            head,
+            size_class,
+            nblocks,
+            out.cast::<c_void>(),
+            pages.cast::<c_void>(),
+            &mut tail,
+        )
+    }?;
+    Ok(tail)
+}
+
+unsafe fn slab_owner_inner(
+    rel: *mut HostRel,
+    root: *mut u8,
+    x: *mut CSiftXlog,
+    blk: u32,
+) -> Result<u32, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sift_rs_fsm_table_find(root_slabs_hdr(root), blk) >= 0 {
+            return Ok(SIFT_FSM_BLKNO);
+        }
+        let head = (*root_slabs_hdr(root)).chain;
+        if head == 0 {
+            return Ok(INVALID_BLOCK_NUMBER);
+        }
+        let stamp = root_chain_stamp(root);
+        let loc = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
+        let mut owner = INVALID_BLOCK_NUMBER;
+        if !sift_rs_fsm_chain_memo_find(loc, head, stamp, blk, &mut owner) {
+            let mut d = dir_read_inner(rel, root, x)?;
+            let mut starts = Vec::new();
+            let mut ends = Vec::new();
+            let mut owners = Vec::new();
+            for i in 0..d.n as usize {
+                let on_p = *d.on.add(i);
+                if on_p > 0 {
+                    let s = &**d.slab.add(i);
+                    starts.push(s.start);
+                    ends.push(s.start + s.nblocks);
+                    owners.push(*d.blk.add(on_p as usize));
+                }
+            }
+
+            sift_fsm_dir_free(&mut d);
+            sift_rs_fsm_chain_memo_put(
+                loc,
+                head,
+                stamp,
+                starts.as_ptr(),
+                ends.as_ptr(),
+                owners.as_ptr(),
+                starts.len() as u32,
+            );
+            let _ = sift_rs_fsm_chain_memo_find(loc, head, stamp, blk, &mut owner);
+        }
+        Ok(owner)
+    }
+}
+
+pub(crate) unsafe fn slab_contains_in_inner(
+    rel: *mut HostRel,
+    root: *mut u8,
+    x: *mut CSiftXlog,
+    blk: u32,
+) -> Result<bool, SiftError> {
+    Ok(unsafe { slab_owner_inner(rel, root, x, blk)? } != INVALID_BLOCK_NUMBER)
+}
+
+#[repr(C)]
+struct SlabPickCtx {
+    rel: *mut HostRel,
+    x: *mut CSiftXlog,
+}
+
+unsafe extern "C" fn pick_read_chain_cb(
+    ctx: *mut c_void,
+    blk: u32,
+    out_page: *mut u8,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let pc = &*ctx.cast::<SlabPickCtx>();
+            let p = xlog_registered(pc.x, blk);
+            if !p.is_null() {
+                ptr::copy_nonoverlapping(p, out_page, BLCKSZ);
+            } else {
+                let buf = chain_read_buf_inner(pc.rel, blk, BUFFER_LOCK_SHARE)?;
+                ptr::copy_nonoverlapping(buf.page, out_page, BLCKSZ);
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+
+pub(crate) unsafe fn slab_pick_inner(
+    rel: *mut HostRel,
+    x: *mut CSiftXlog,
+    root: *mut u8,
+    page: &mut *mut u8,
+) -> Result<*mut SiftFsmSlab, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let head = (*root_slabs_hdr(root)).chain;
+        let stamp = if head != 0 { root_chain_stamp(root) } else { 0 };
+        let loc = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
+        let skip = if head != 0 {
+            sift_rs_fsm_chain_memo_with_free(loc, head, stamp)
+        } else {
+            0
+        };
+        let mut pc = SlabPickCtx { rel, x };
+        let mut found = false;
+        let mut owner = 0u32;
+        let mut idx: i32 = -1;
+        let mut new_hint = 0u32;
+        *page = root;
+        let prefer_partial = !sift_fsm_meta_move_active(rel);
+
+        sift_rs_fsm_slab_pick(
+            root.cast_const(),
+            prefer_partial,
+            skip,
+            Some(pick_read_chain_cb),
+            (&raw mut pc).cast::<c_void>(),
+            &mut found,
+            &mut owner,
+            &mut idx,
+            &mut new_hint,
+        )?;
+        if !found {
+            return Ok(ptr::null_mut());
+        }
+        if owner == SIFT_FSM_BLKNO {
+            return Ok(table_slabs_ptr(root_slabs_hdr(root)).add(idx as usize));
+        }
+        if new_hint != 0 && head != 0 {
+            sift_rs_fsm_chain_memo_set_free(loc, head, stamp, new_hint);
+        }
+        let p = lock_and_register_chain_page(rel, x, owner)?;
+
+        *page = p;
+        Ok(table_slabs_ptr(chain_slabs_hdr(p)).add(idx as usize))
+    }
+}
+
+unsafe fn lock_and_register_chain_page(
+    rel: *mut HostRel,
+    x: *mut CSiftXlog,
+    owner: u32,
+) -> Result<*mut u8, SiftError> {
+    let reg = unsafe { xlog_registered(x, owner) };
+    if !reg.is_null() {
+        return Ok(reg);
+    }
+    let buf = chain_read_buf_inner(rel, owner, BUFFER_LOCK_EXCLUSIVE)?;
+    let mut out_p = ptr::null_mut();
+    let raw_buf = buf.buf;
+    let r = unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, 0, &mut out_p) };
+    if r.is_ok() {
+        let _ = buf.into_raw();
+    }
+    r?;
+    Ok(out_p)
+}
+
+pub(crate) unsafe fn slab_take_inner(
+    rel: *mut HostRel,
+    x: *mut CSiftXlog,
+    root: *mut u8,
+) -> Result<u32, SiftError> {
+    let mut blk = INVALID_BLOCK_NUMBER;
+    let mut mask = 0u32;
+    unsafe { slab_take_window_inner(rel, x, root, 1, &mut blk, &mut mask)? };
+    Ok(blk)
+}
+
+unsafe fn slab_set_inner(
+    rel: *mut HostRel,
+    x: *mut CSiftXlog,
+    root: *mut u8,
+    owner: u32,
+    blk: u32,
+    free: bool,
+) -> Result<(), SiftError> {
+    if owner == INVALID_BLOCK_NUMBER {
+        return Err(SiftError::CorruptIndex {
+            msg: format!("Block {blk} is outside the metadata slabs."),
+            detail: String::new(),
+        });
+    }
+    let chain_page = if owner == SIFT_FSM_BLKNO {
+        ptr::null_mut()
+    } else {
+        unsafe { lock_and_register_chain_page(rel, x, owner)? }
+    };
+    unsafe { sift_rs_fsm_slab_set_in_page(root, chain_page, owner, blk, free) }
+}
+
+pub(crate) unsafe fn slab_can_put_inner(
+    rel: *mut HostRel,
+    root: *mut u8,
+    x: *mut CSiftXlog,
+    blk: u32,
+) -> Result<bool, SiftError> {
+    let owner = unsafe { slab_owner_inner(rel, root, x, blk)? };
+    Ok(owner == SIFT_FSM_BLKNO
+        || !unsafe { xlog_registered(x, owner) }.is_null()
+        || unsafe { (*x).n } < XLOG_PAGE_LIMIT)
+}
+
+pub(crate) unsafe fn slab_put_inner(
+    rel: *mut HostRel,
+    x: *mut CSiftXlog,
+    root: *mut u8,
+    blk: u32,
+) -> Result<(), SiftError> {
+    let owner = unsafe { slab_owner_inner(rel, root, x, blk)? };
+    unsafe { slab_set_inner(rel, x, root, owner, blk, true) }
+}
+
+pub(crate) unsafe fn slab_mark_inner(
+    rel: *mut HostRel,
+    blk: *const u32,
+    n: c_int,
+    free: bool,
+) -> Result<(), SiftError> {
+    if n <= 0 || blk.is_null() {
+        return Ok(());
+    }
+    let mut idx = 0usize;
+    let total = n as usize;
+    while idx < total {
+        let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
+        let root_buf = PgBuf::read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_EXCLUSIVE)?;
+        let root = x.register_owned(root_buf, 0)?;
+        while idx < total {
+            let b = unsafe { *blk.add(idx) };
+            let owner = unsafe { slab_owner_inner(rel, root, &mut x.raw, b)? };
+            if owner != SIFT_FSM_BLKNO
+                && x.raw.n == XLOG_PAGE_LIMIT
+                && unsafe { xlog_registered(&x.raw, owner) }.is_null()
+            {
+                break;
+            }
+            unsafe { slab_set_inner(rel, &mut x.raw, root, owner, b, free)? };
+            idx += 1;
+        }
+        unsafe { sift_fsm_root_seal(root) };
+        x.finish()?;
+    }
+    Ok(())
+}
+
+/// Direct C-ABI export replacing `sift_fsm_recycle_empty_slabs`.
+///
+/// # Safety
+/// `c` must be a valid `FsmCtx`.
+pub(crate) unsafe extern "C" fn sift_fsm_recycle_empty_slabs(c: *mut CFsmCtx, limit: u32) -> u32 {
+    // SAFETY: delegates to Rust slab reclaim batch.
+    unsafe { sift_fsm_recycle_slabs_batch(c.cast::<c_void>(), limit, false) }
+}
+
+/// Direct C-ABI export replacing `sift_fsm_recycle_tail_slabs`.
+///
+/// # Safety
+/// `c` must be a valid `FsmCtx`.
+pub(crate) unsafe fn sift_fsm_recycle_tail_slabs(c: *mut CFsmCtx) {
+    // SAFETY: delegates to Rust slab reclaim batch in truncating mode.
+    unsafe {
+        let _ = sift_fsm_recycle_slabs_batch(c.cast::<c_void>(), u32::MAX, true);
+    }
+}

@@ -24,11 +24,11 @@ use crate::abi::consts::SPK_INT;
 use crate::abi::consts::SPK_STR;
 
 // PostgreSQL btree strategy numbers (`access/stratnum.h`).
-use sift_scope_plan::window_core::BT_EQUAL;
-use sift_scope_plan::window_core::BT_GREATER;
-use sift_scope_plan::window_core::BT_GREATER_EQUAL;
-use sift_scope_plan::window_core::BT_LESS;
-use sift_scope_plan::window_core::BT_LESS_EQUAL;
+use sift_scope_plan::window::BT_EQUAL;
+use sift_scope_plan::window::BT_GREATER;
+use sift_scope_plan::window::BT_GREATER_EQUAL;
+use sift_scope_plan::window::BT_LESS;
+use sift_scope_plan::window::BT_LESS_EQUAL;
 
 // `NumPlace` discriminants.
 const NUM_AT: u32 = 0;

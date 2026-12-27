@@ -147,7 +147,7 @@ pub(crate) unsafe fn row_key_unique_impl(
 }
 
 fn repack_namespace(oid: u32) -> Result<bool, SiftError> {
-    let name = crate::conn::pg_conn_ops::namespace_name(oid)?;
+    let name = crate::conn::pg::io::namespace_name(oid)?;
     let repack = cstr_bytes(name.cast()) == b"repack";
     unsafe { crate::root::pg_callbacks::pfree(name) };
     Ok(repack)

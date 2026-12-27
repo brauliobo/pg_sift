@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_bm25::posting::tf_ops::CGroupBounds;
+use sift_bm25::posting::tf::CGroupBounds;
 
 use crate::bitmap_api::cur_next as sift_next;
 use crate::chunk::sift_grp_tids;
@@ -88,12 +88,15 @@ pub type SiftWalkVisitFn = Option<
     ),
 >;
 
-use crate::host_ops::io_ops::{
-    pg_analyzer_cfg_from_index, pg_walk_visit_try, seg_corrupt_msg, seg_maint_budget,
-};
-pub(super) use crate::host_ops::io_ops::{
-    pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty, seg_live2_header,
-};
+use crate::dispatch::io::pg_analyzer_cfg_from_index;
+pub(super) use crate::dispatch::io::pg_live2_bounds_header;
+pub(super) use crate::dispatch::io::pg_live2_dead_all;
+use crate::dispatch::io::pg_walk_visit_try;
+use crate::dispatch::io::seg_corrupt_msg;
+pub(super) use crate::dispatch::io::seg_live_copy;
+pub(super) use crate::dispatch::io::seg_live2_dirty;
+pub(super) use crate::dispatch::io::seg_live2_header;
+use crate::dispatch::io::seg_maint_budget;
 
 #[inline]
 pub(super) const fn typealign8(v: u64) -> u64 {

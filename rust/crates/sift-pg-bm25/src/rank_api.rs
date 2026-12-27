@@ -10,12 +10,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::eval_abi::CSiftPlan;
 use crate::host::pg_alloc;
 use crate::query_api::check_r3;
+use crate::rank::sift_rs_r3_rank_drop;
+use crate::rank::sift_rs_r3_rank_end;
+use crate::rank::sift_rs_r3_rank_group_floor;
+use crate::rank::sift_rs_r3_rank_tied;
+use crate::rank::sift_rs_r3_rank_ties;
 use crate::rank_abi::Ranker;
 use crate::rank_bounds::{sift_rs_r3_rank_begin, sift_rs_r3_rank_parallel};
-use crate::rank_core::{
-    sift_rs_r3_rank_drop, sift_rs_r3_rank_end, sift_rs_r3_rank_group_floor, sift_rs_r3_rank_tied,
-    sift_rs_r3_rank_ties,
-};
 use crate::rank_search::{
     sift_rs_r3_rank_dead_tid, sift_rs_r3_rank_feedback, sift_rs_r3_rank_max_score,
     sift_rs_r3_rank_next, sift_rs_r3_rank_reopen,
@@ -30,7 +31,8 @@ pub struct RankHandle {
     pub drop_handle: *mut c_void,
 }
 
-use crate::host_ops::{rs_disarm_drop_handle, rs_register_drop_handle};
+use crate::dispatch::rs_disarm_drop_handle;
+use crate::dispatch::rs_register_drop_handle;
 
 unsafe extern "C" fn rank_drop_void(p: *mut c_void) {
     // SAFETY: `p` was created by `sift_rs_r3_rank_begin`.

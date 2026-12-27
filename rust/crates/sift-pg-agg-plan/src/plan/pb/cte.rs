@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -452,8 +452,8 @@ fn collect_inner_join_quals(n: *const c_void, quals: &mut *mut c_void) -> Result
             collect_inner_join_quals(list_nth(mi.from, i), quals)?;
         }
         if !mi.quals.is_null() {
-            let ex = pg_leaf::ast_ands_implicit(mi.quals)?;
-            *quals = pg_leaf::concat(*quals, ex)?;
+            let ex = pg::ast_ands_implicit(mi.quals)?;
+            *quals = pg::concat(*quals, ex)?;
         }
     } else if tag == TAG_JOINEXPR {
         let mi = query::node_fields::join_expr(n.cast_mut());
@@ -461,8 +461,8 @@ fn collect_inner_join_quals(n: *const c_void, quals: &mut *mut c_void) -> Result
             collect_inner_join_quals(mi.left, quals)?;
             collect_inner_join_quals(mi.right, quals)?;
             if !mi.quals.is_null() {
-                let ex = pg_leaf::ast_ands_implicit(mi.quals)?;
-                *quals = pg_leaf::concat(*quals, ex)?;
+                let ex = pg::ast_ands_implicit(mi.quals)?;
+                *quals = pg::concat(*quals, ex)?;
             }
         } else if mi.kind == JOIN_LEFT {
             collect_inner_join_quals(mi.left, quals)?;
@@ -496,7 +496,7 @@ pub(super) fn resolve_values_rtes_rs(
             collect_inner_join_quals(ql.jointree, &mut jquals)?;
             if !jquals.is_null() {
                 copy = pg_copy_object(q)?;
-                let ex = pg_leaf::ast_ands_explicit(jquals)?;
+                let ex = pg::ast_ands_explicit(jquals)?;
                 let cql = query::query_lists(copy);
                 query::node_fields::set_quals(cql.jointree, ex);
             }

@@ -1,13 +1,13 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/refresh.c`.
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_interrupts;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_par::sift_derived_refresh_max_workers;
+pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
+pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
 use sift_pg_base::pg::frame::pg_result;
 
-pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
-    unsafe { (crate::f2::preagg::pdl_pg::derived_am::sift_derived_ops(index)).cast() }
+    unsafe { (crate::f2::preagg::pdl::derived_am::sift_derived_ops(index)).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_derived_schedule(
@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_derived_schedule(
     build: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_par::sift_derived_schedule(
+        crate::f2::preagg::pdl::derived_par::sift_derived_schedule(
             heap,
             index,
             base.cast(),
@@ -39,7 +39,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
     build: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::f2::preagg::pdl_pg::derived_par::sift_derived_parallel_build(
+        crate::f2::preagg::pdl::derived_par::sift_derived_parallel_build(
             heap,
             index,
             base.cast(),
@@ -64,9 +64,15 @@ pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
 pub(crate) fn sift_maint_set_phase(phase: c_int) {
     crate::host::sift_maint_set_phase(phase as _)
 }
+pub(super) use crate::f2::preagg::derived_host_plan::{
+    sift_host_derived_capture_epochs_pg, sift_host_derived_collect_sorted_sources,
+    sift_host_derived_l1_parts_current_pg, sift_host_derived_plan_has_col_delta,
+    sift_host_derived_progress_build_parts_begin, sift_host_derived_progress_phase_finish,
+    sift_host_derived_spec_prepare_lookup,
+};
 #[cfg(feature = "testing")]
-pub(super) use crate::f2::preagg::derived_host_ops::sift_host_derived_set_build_parts_test;
-pub(super) use crate::f2::preagg::derived_host_ops::{
+pub(super) use crate::f2::preagg::derived_run::sift_host_derived_set_build_parts_test;
+pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_base_rel, sift_host_derived_maint_skip_snapshot,
     sift_host_derived_ops_build_or_merge_one, sift_host_derived_ops_finish,
     sift_host_derived_ops_has_finish, sift_host_derived_ops_kind,
@@ -76,14 +82,8 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_trim_part_scratch, sift_host_derived_u64set_from_array,
     sift_host_derived_vac_pace_pay,
 };
-pub(super) use crate::f2::preagg::derived_host_plan::{
-    sift_host_derived_capture_epochs_pg, sift_host_derived_collect_sorted_sources,
-    sift_host_derived_l1_parts_current_pg, sift_host_derived_plan_has_col_delta,
-    sift_host_derived_progress_build_parts_begin, sift_host_derived_progress_phase_finish,
-    sift_host_derived_spec_prepare_lookup,
-};
-pub(super) use crate::f2::preagg::lookup_host_rs::sift_derived_list_view_end;
-pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::lookup::orch::sift_derived_list_view_end;
+pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -96,30 +96,37 @@ use crate::host::host_alloc_bytes;
 use crate::host::sift_rs_derived_apply_carried_disp;
 use crate::shared::CDerivedListBuildView;
 
-use super::super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-    SiftDerivedResumeCursor, SiftDerivedSourcePart,
-};
-use super::super::derived_budget::{sift_derived_budget_hit, sift_derived_progress_decoded};
-use super::super::derived_dirty::sift_derived_range_has_dirty;
-use super::super::derived_epochs::SiftDerivedEpoch;
 use super::super::derived_ledger_api::dir::derived_epochs_current;
 use super::super::derived_ledger_api::{
     CDerivedOutput, derived_copy_granule_prefix, derived_epoch_of, derived_finish_source,
     derived_note_prev_tail, derived_retain_superseded, sift_derived_get,
 };
-use super::super::derived_ops::sift_rs_derived_unchanged_sources;
-use super::super::derived_par::sift_derived_part_disp;
 use super::super::derived_plan_api::{
     CDerivedDirtyPlan, derived_epochs_sufficient, derived_parallel_refresh,
     derived_plan_from_sorted, derived_report_telemetry, sift_derived_dirty_plan_free,
 };
-use super::super::derived_refresh::{
-    sift_derived_can_skip_unchanged, sift_derived_epochs_at, sift_derived_epochs_checkable,
-    sift_derived_parallel_admission, sift_derived_refresh_trigger, sift_derived_run_carried,
-    sift_derived_run_resume, sift_derived_should_certify_lookup, sift_derived_should_run_finish,
-};
 use super::inspect::derived_ledger_gens;
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedLinkHeader;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedResumeCursor;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::budget::sift_derived_budget_hit;
+use crate::preagg::derived::budget::sift_derived_progress_decoded;
+use crate::preagg::derived::dirty::sift_derived_range_has_dirty;
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
+use crate::preagg::derived::ops::sift_rs_derived_unchanged_sources;
+use crate::preagg::derived::par::sift_derived_part_disp;
+use crate::preagg::derived::refresh::sift_derived_can_skip_unchanged;
+use crate::preagg::derived::refresh::sift_derived_epochs_at;
+use crate::preagg::derived::refresh::sift_derived_epochs_checkable;
+use crate::preagg::derived::refresh::sift_derived_parallel_admission;
+use crate::preagg::derived::refresh::sift_derived_refresh_trigger;
+use crate::preagg::derived::refresh::sift_derived_run_carried;
+use crate::preagg::derived::refresh::sift_derived_run_resume;
+use crate::preagg::derived::refresh::sift_derived_should_certify_lookup;
+use crate::preagg::derived::refresh::sift_derived_should_run_finish;
 
 pub(super) use crate::f2::preagg::common::{SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 

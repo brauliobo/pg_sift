@@ -22,12 +22,26 @@ use super::bounds::int_const_in_impl;
 use super::call_raises::{
     hashed_test_may_raise_impl, inner_quals_impl, sublink_accumulates_arrays_impl,
 };
-use super::pg_leaf::{
-    MutAction, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR,
-    children_of, copy_object, list_len, list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
-};
-use super::pg_leaf::{TAG_AGGREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_WINFUNC};
 use super::safety_host::IleSafetyHost;
+use crate::ile::pg::MutAction;
+use crate::ile::pg::TAG_AGGREF;
+use crate::ile::pg::TAG_FUNCEXPR;
+use crate::ile::pg::TAG_OPEXPR;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_PLACEHOLDER_VAR;
+use crate::ile::pg::TAG_RESTRICTINFO;
+use crate::ile::pg::TAG_SUBLINK;
+use crate::ile::pg::TAG_SUBPLAN;
+use crate::ile::pg::TAG_VAR;
+use crate::ile::pg::TAG_WINFUNC;
+use crate::ile::pg::children_of;
+use crate::ile::pg::copy_object;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::tree_mutate;
+use crate::ile::pg::u64_ptr;
 
 const BTEQUALIMAGE_PROC: u64 = 4;
 use crate::plan::consts::AGG_CMP_NE;
@@ -194,7 +208,7 @@ pub(crate) fn index_col_impl(ii: *const c_void, a: i16) -> i32 {
     let w = fields::index(ptr_u64(ii));
     let ncols = w[3] as usize;
     // SAFETY: `IndexOptInfo.indexkeys` holds `ncolumns` `int` entries.
-    let keys = unsafe { super::pg_leaf::index_opt_keys(w[4], ncols) };
+    let keys = unsafe { crate::ile::pg::index_opt_keys(w[4], ncols) };
     for (i, &k) in keys.iter().enumerate() {
         if k == i32::from(a) {
             return i as i32;

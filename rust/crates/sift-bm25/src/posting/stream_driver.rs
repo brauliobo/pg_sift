@@ -9,7 +9,10 @@ use sift_host::SiftError;
 use crate::SIFT_BLKS_PER_SB;
 use crate::bitmap::SIFT_LIST_OB_MAX;
 use crate::posting::postw_logic::{CGroupScore, CWinDirEnt};
-use crate::posting::tf_ops::{CGroupBounds, CTfPos, expand_bounds, stream_finish_layout};
+use crate::posting::tf::CGroupBounds;
+use crate::posting::tf::CTfPos;
+use crate::posting::tf::expand_bounds;
+use crate::posting::tf::stream_finish_layout;
 use crate::posting::{SIFT_GS_BLKBOUND, SIFT_POST_WINDOW, SiftBmw128, list_restart_count};
 use crate::varint::{get_u24, get_varint_n};
 

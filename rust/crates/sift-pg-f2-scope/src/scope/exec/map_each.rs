@@ -42,7 +42,7 @@ pub struct EntMonthInfo {
     pub has_live_changes: bool,
 }
 
-pub(crate) use crate::f2::scope::exec::run::execution_host::*;
+pub(crate) use crate::f2::scope::exec::run::execution::*;
 
 /// Direct live export of `sift_f2_scope_build_slot_groups`.
 ///

@@ -1,6 +1,9 @@
 //! BM25 segment and heap verification (`sift.verify`, `sift_bm25_check`, `sift_test_wbuf_legacy_summary`).
 
-use super::{host, maintenance_ops, sql_workers, write_buffer_ops};
+use super::host;
+use super::sql_workers;
+use crate::planner_maintenance::maintenance;
+use crate::planner_maintenance::write_buffer;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -18,14 +21,18 @@ use crate::analyze::{
 use crate::analyze_doc::{
     sift_analyzer_spare_terms, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
 };
+use crate::dispatch::io::pg_dir_segs;
+use crate::dispatch::io::seg_maint_budget;
+use crate::dispatch::live::pg_analyzer_cfg_from_index;
+use crate::dispatch::pg_mcxt_create;
+use crate::dispatch::pg_mcxt_current;
+use crate::dispatch::pg_mcxt_delete;
+use crate::dispatch::pg_mcxt_reset;
+use crate::dispatch::pg_mcxt_switch;
+use crate::dispatch::sift_bm25_host_is_utf8;
+use crate::dispatch::sift_bm25_host_ts_open;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::{pg_dir_segs, seg_maint_budget};
-use crate::host_ops::live_ops::pg_analyzer_cfg_from_index;
-use crate::host_ops::{
-    pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
-    sift_bm25_host_is_utf8, sift_bm25_host_ts_open,
-};
 use crate::liveness::sift_rs_r3_seg_page_live;
 use crate::livestream::sift_rs_r3_seg_stream;
 use crate::query_api::read_bm25_limits;
@@ -695,13 +702,13 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
                 host::write_summary(index, (&raw mut summary).cast(), buf, false)?;
                 rw += 1;
             }
-            let _ = write_buffer_ops::unlock(buf);
+            let _ = write_buffer::unlock(buf);
             break;
         }
         Ok(())
     })();
-    let _ = maintenance_ops::free_dir(snap);
-    let _ = write_buffer_ops::close_index(index, false);
+    let _ = maintenance::free_dir(snap);
+    let _ = write_buffer::close_index(index, false);
     res?;
     unsafe { *out = rw as u64 };
     Ok(())

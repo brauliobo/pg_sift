@@ -7,7 +7,7 @@ use crate::win::partsort::sift_win_ps_elem_size;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 
 use crate::consts::SWIN_ROW_NUMBER;
 

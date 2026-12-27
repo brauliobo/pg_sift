@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringinfo_reset};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringinfo_reset};
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{

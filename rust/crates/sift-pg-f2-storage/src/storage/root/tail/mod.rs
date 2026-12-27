@@ -4,7 +4,7 @@ pub mod move_ops;
 pub mod prims;
 mod prims_tail;
 pub mod rehome;
-pub mod stream_ops;
+pub mod stream;
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;

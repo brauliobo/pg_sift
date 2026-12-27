@@ -8,7 +8,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk_stream::PosStreamBits;
 
-use crate::c_host::{sift_host_buffile_read_exact, sift_host_buffile_seek};
+use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, pg_spool_write, set_err,
 };

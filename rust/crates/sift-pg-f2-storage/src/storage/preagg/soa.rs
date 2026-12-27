@@ -7,8 +7,10 @@
 use core::ffi::c_int;
 use core::slice;
 
-use sift_f2_preagg::soa_codec::{decode_u64, encode_u64, put_bitmap};
-use sift_f2_preagg::soa_prune::soa_try_skip;
+use sift_f2_preagg::soa::codec::decode_u64;
+use sift_f2_preagg::soa::codec::encode_u64;
+use sift_f2_preagg::soa::codec::put_bitmap;
+use sift_f2_preagg::soa::prune::soa_try_skip;
 use sift_f2_preagg::spec::cube_dims_subset;
 
 use crate::f2::storage::abi::SiftPartBuf;

@@ -13,12 +13,22 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_col_api::agg_join::host_ops::batch_active_word;
 use sift_host::SiftError;
 
-use crate::plan::bridge::pg_common::host_free_ptr;
+use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
-use crate::plan::join::pg_leaf::{
-    CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, mcxt_delete, mcxt_reset, p_u64, pc_u64,
-    pg_call, pg_cfi, pg_node_tag, pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::CSiftBatchFilter;
+use crate::plan::join::pg::ExprCbHeader;
+use crate::plan::join::pg::bms_add;
+use crate::plan::join::pg::bms_members;
+use crate::plan::join::pg::mcxt_delete;
+use crate::plan::join::pg::mcxt_reset;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_call;
+use crate::plan::join::pg::pg_cfi;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
 use sift_pg_agg_abi::f1_abi_ws::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};

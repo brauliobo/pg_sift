@@ -5,7 +5,7 @@ use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, f8_from_key};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::core::chunk::{
     corrupt_data, decode_chunk_i64_inner, decode_for_sel_i64, decode_strs_inner, unpack_lsb_at,
 };

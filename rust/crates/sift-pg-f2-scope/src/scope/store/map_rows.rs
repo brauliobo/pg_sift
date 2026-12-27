@@ -6,13 +6,16 @@ use core::{ptr, slice};
 use sift_pg_base::host_result;
 
 use super::caches::CSiftScopeSpan;
-use super::delta_api::{sift_f2s_map_part_code, sift_f2s_map_strings};
 use super::host_palloc;
 use super::map_cells::{
     CMapDispatch, CSiftGranuleDict, CSiftMapProjection, CSiftScopeMapMeasure,
     sift_f2s_map_local_codes,
 };
-use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP, span_has};
+use crate::scope::store::delta::api::sift_f2s_map_part_code;
+use crate::scope::store::delta::api::sift_f2s_map_strings;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
+use crate::scope::store::over::core::span_has;
 
 use sift_abi::col::SIFT_COLTAG_JNULL;
 

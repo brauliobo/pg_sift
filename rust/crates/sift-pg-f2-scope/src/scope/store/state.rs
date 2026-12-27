@@ -15,8 +15,9 @@ use sift_f2_scope_store::slot_dims::{
 use sift_host::SiftError;
 
 use super::host_palloc;
-use super::lineage_remap::{CScopeGenerationRunV3, CSiftScopeGenSwap};
 pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
+use crate::scope::store::lineage::remap::CScopeGenerationRunV3;
+use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 
 pub use crate::f2::scope::store::common::CScopePartitionV3;
 

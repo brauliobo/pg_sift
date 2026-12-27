@@ -488,7 +488,7 @@ pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnColumn;
 
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnLayout;
 
-pub use sift_pg_agg_exec::shared::plan_abi_unnest::CSiftAggInCol;
+pub use sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol;
 const _: () = {
     assert!(size_of::<CSiftAggInCol>() == 40);
 };

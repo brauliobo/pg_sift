@@ -34,7 +34,7 @@ use crate::f2::scope::unnest::run::rows::{
     decide_tests, drop_failed, restrict_pre_vet, restrict_quals, restrict_where, scope_filter,
     star_filter, star_parent_left, vet_rows, xtest_open_inner,
 };
-use crate::f2::scope::unnest::two_outer::sift_f2_unnest_apply_two_cov_mask;
+use crate::f2::scope::unnest::two::outer::sift_f2_unnest_apply_two_cov_mask;
 use crate::host::sift_agg_pipe_semi_reset;
 use crate::host::sift_granule_dict_materialize_range;
 use crate::host::sift_r3_granule_dict_views;

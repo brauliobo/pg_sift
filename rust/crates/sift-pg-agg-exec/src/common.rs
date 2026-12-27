@@ -1,7 +1,7 @@
 //! Helpers shared by every aggregate execution domain.
 
 use crate::pg::externs::sift_rs_owned_drop;
-use crate::shared::plan_bridge_ast::AstBridgeOp;
+use crate::shared::plan::bridge_ast::AstBridgeOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -11,8 +11,8 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{JSONBOID, NUMERICOID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ast_host::PgAstHost;
-use sift_agg_vexpr::lateral_keys_ops::LateralKeysHost;
+use sift_agg_vexpr::ast::PgAstHost;
+use sift_agg_vexpr::lateral_keys::LateralKeysHost;
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;
@@ -20,11 +20,11 @@ use crate::abi::agg::CAggAcc;
 use crate::abi::spec::CSiftAggCall;
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{SVEC_BOOL, SVEC_I32};
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 use crate::consts::*;
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::plan_bridge_ast::PgAstBridge;
+use crate::shared::plan::bridge_ast::PgAstBridge;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_core::sys::simd::agg_kern::SiftAggKernels;
 
@@ -164,7 +164,7 @@ pub fn du_stats_ptr() -> *mut c_void {
 #[inline]
 pub fn host_limit(name: &core::ffi::CStr, def: i64) -> i64 {
     // SAFETY: `name` is a valid NUL-terminated static C string.
-    unsafe { crate::c_host::sift_host_limit_get(name.as_ptr(), def) }
+    unsafe { crate::c::sift_host_limit_get(name.as_ptr(), def) }
 }
 
 // ---- Shared PgAstBridge convenience wrappers ----

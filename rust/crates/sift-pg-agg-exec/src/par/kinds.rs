@@ -10,7 +10,7 @@ use sift_abi::agg::SAGG_COUNT_DISTINCT;
 use crate::abi::agg::{CSiftParArenas, SIFT_PAR_MAX_THREADS};
 use crate::abi::bridges::sift_rs_par_distinct_direct_slots;
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::common::agg_class_of_oid;
 use crate::common::opt_slice;
 use crate::consts::{SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
@@ -34,7 +34,7 @@ use crate::par::threads::{sift_rs_par_decode_dkeys, sift_rs_par_unpack_dist_accs
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::plan_par_compute::CParSizes;
+use crate::shared::plan::par_compute::CParSizes;
 
 use crate::consts::SIFT_PAR_ROWS_K_MAX;
 

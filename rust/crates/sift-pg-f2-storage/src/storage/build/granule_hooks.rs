@@ -116,7 +116,7 @@ struct CColValueFull {
 }
 const _: () = assert!(core::mem::size_of::<CColValueFull>() == 48);
 
-use crate::f2::storage::root::stor_pg::{
+use crate::f2::storage::root::stor::{
     sift_f2d_make_strinfo_bytes_try, sift_f2d_uniq_filter_pg_hash_try,
     sift_f2d_uniq_filter_pg_init_try,
 };

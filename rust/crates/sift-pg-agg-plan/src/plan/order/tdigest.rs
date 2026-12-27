@@ -15,7 +15,7 @@ use sift_cost::tdigest_codec::{
     eval_disc, eval_quantile,
 };
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::plan::common::host_regrow_in;
 use crate::plan::common::{c_slice, c_slice_mut};
 

@@ -8,7 +8,7 @@
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_agg_exec::par::exec_helpers::UnitZoneEntry;
+use sift_agg_exec::par::exec::UnitZoneEntry;
 
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -29,7 +29,7 @@ const SWEEP_ACTIVE: usize = 64;
 const SWEEP_FAR: f64 = 1e30;
 const SIFT_PACK_MAX_BYTES: u32 = 12;
 use crate::consts::SIFT_PACK_MAX_KEYS;
-pub use crate::shared::plan_consts::SDB_OK;
+pub use crate::shared::plan::consts::SDB_OK;
 
 /// C-ABI mirror of `SiftAggSweepLead` (`src/agg/ffi.h`, size 40).
 #[repr(C)]

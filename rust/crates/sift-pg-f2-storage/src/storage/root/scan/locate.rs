@@ -15,7 +15,7 @@ use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
-use crate::f2::storage::root::stor_pg::stor_mcxt_alloc_zero;
+use crate::f2::storage::root::stor::stor_mcxt_alloc_zero;
 use crate::host::{
     sift_cache_create_context, sift_host_mcxt_register_cb, sift_r3_gp_chunk_context,
 };
@@ -98,16 +98,29 @@ pub(super) struct CGranIntervalIdx {
     pub(super) max: *mut u64,
 }
 
-pub(super) use super::scan_prims::{
-    sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gbuf_load_fn, sift_f2s3_loc_gcache_has_try,
-    sift_f2s3_loc_hash_find_try, sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try,
-    sift_f2s3_loc_pin_gidx, sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try,
-    sift_f2s3_loc_pin_release, sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try,
-    sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try,
-    sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at,
-    sift_f2s3_loc_tid_dir_grans_try, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try,
-    sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
-};
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_filter_key_marks_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_gbuf_load_fn;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_gcache_has_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_hash_find_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_ordinal_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_packed_call_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_pin_gidx;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_pin_meta;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_pin_open_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_pin_release;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_pin_uncache_if_over;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_point_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_register_cache;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_rel_meta;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_slab_env_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_stage_flush_if_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_stress;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_tail_at;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_tid_dir_grans_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_tid_limit;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_tidx_try;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_visit_build;
+pub(super) use crate::storage::root::scan::prims::sift_f2s3_loc_visit_gran_try;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {

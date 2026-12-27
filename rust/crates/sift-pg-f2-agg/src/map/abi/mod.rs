@@ -15,7 +15,7 @@ use crate::preagg::live::CLiveGran;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::CSiftAggBudget;
 
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 
 pub use crate::consts::{SIFT_AGG_XELEM_COLS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_VQUAL_MAX_SPANS};

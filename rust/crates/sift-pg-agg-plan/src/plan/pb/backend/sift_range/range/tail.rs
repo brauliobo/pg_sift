@@ -2,7 +2,7 @@
 use super::*;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 #[derive(Default)]
 pub(crate) struct RangeClause {
@@ -61,7 +61,7 @@ impl RangeClause {
         {
             return Ok(());
         }
-        let rta = pg_leaf::planner_rte(rt, rn_no)?;
+        let rta = pg::planner_rte(rt, rn_no)?;
         let mut rgs: *mut c_void = ptr::null_mut();
         if invoke::call!(
             sift_agg_range_join_list_vals,
@@ -77,8 +77,7 @@ impl RangeClause {
             return Ok(());
         }
         let sel = |l: *mut c_void| -> Result<f64, SiftError> {
-            let sa =
-                pg_leaf::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())?;
+            let sa = pg::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())?;
             Ok(sa)
         };
         let bs = if rs != 0 { sel(u2p(rs))? } else { 1.0 };
@@ -86,18 +85,18 @@ impl RangeClause {
             return Ok(());
         }
         let (mut uc, mut cls) = (ptr::null_mut(), ptr::null_mut());
-        let ti = pg_leaf::type_layout(cl_ty as u32)?;
+        let ti = pg::type_layout(cl_ty as u32)?;
         let nrgs = list_length(rgs.cast());
         for i in 0..nrgs as i64 {
             let r = u2p(list_ptr(rgs.cast(), i));
             if read::const_type(r as u64) != rn_ty {
                 return Ok(());
             }
-            let tc = pg_leaf::type_cache(rn_ty, 0x800)?;
+            let tc = pg::type_cache(rn_ty, 0x800)?;
             if tc.element_type != cl_ty {
                 return Ok(());
             }
-            let rd = pg_leaf::range_bounds(rn_ty, read::const_value(r as u64))?;
+            let rd = pg::range_bounds(rn_ty, read::const_value(r as u64))?;
             if (rd.flags & 1) != 0 {
                 continue;
             }
@@ -119,24 +118,24 @@ impl RangeClause {
                 if eo == 0 {
                     return Ok(());
                 }
-                let vcp = pg_leaf::ast_copy(na)?;
+                let vcp = pg::ast_copy(na)?;
                 let bv = if sd == 0 { rd.lo } else { rd.hi };
                 let clause = range_clause(vcp, eo, cl_ty, cl_co, cl_tm as i64, bv, &ti)?;
-                cd = pg_leaf::append(cd, clause)?;
+                cd = pg::append(cd, clause)?;
             }
-            cls = pg_leaf::append(cls, cd)?;
+            cls = pg::append(cls, cd)?;
             let arm = if !cd.is_null() {
-                pg_leaf::ast_make_and(cd)?
+                pg::ast_make_and(cd)?
             } else {
-                pg_leaf::bool_const(1, 0)?
+                pg::bool_const(1, 0)?
             };
-            uc = pg_leaf::append(uc, arm)?;
+            uc = pg::append(uc, arm)?;
         }
         let mut tg = -1.0f64;
         if rs != 0 && !uc.is_null() {
-            let orc = pg_leaf::ast_make_or(uc)?;
-            let l1 = pg_leaf::list1(orc)?;
-            if pg_leaf::ast_implied(l1, u2p(rs), 0)? != 0 {
+            let orc = pg::ast_make_or(uc)?;
+            let l1 = pg::list1(orc)?;
+            if pg::ast_implied(l1, u2p(rs), 0)? != 0 {
                 let r0 = if list_length(u2p(rs).cast()) == 1 {
                     u2p(list_ptr(u2p(rs).cast(), 0))
                 } else {
@@ -149,12 +148,12 @@ impl RangeClause {
                 };
                 let mut sm = !r0_or.is_null();
                 if sm {
-                    let _ = pg_leaf::ast_fix_ops(orc)?;
-                    sm = pg_leaf::ast_equal(u2p(fd_get(r0, FD_RESTRICTINFO_CLAUSE)), orc)? != 0;
+                    let _ = pg::ast_fix_ops(orc)?;
+                    sm = pg::ast_equal(u2p(fd_get(r0, FD_RESTRICTINFO_CLAUSE)), orc)? != 0;
                     if sm {
                         let arms = u2p(fd_get(r0_or, FD_BOOLEXPR_ARGS));
                         for j in 0..list_length(arms.cast()) as i64 {
-                            if pg_leaf::ast_is_and(u2p(list_ptr(arms.cast(), j))) == 0 {
+                            if pg::ast_is_and(u2p(list_ptr(arms.cast(), j))) == 0 {
                                 sm = false;
                             }
                         }
@@ -182,8 +181,8 @@ impl RangeClause {
             tg = 0.0;
             for j in 0..list_length(cls.cast()) as i64 {
                 let cd = u2p(list_ptr(cls.cast(), j));
-                let cp = pg_leaf::copy_list(u2p(rs))?;
-                let cat = pg_leaf::concat(cp, cd)?;
+                let cp = pg::copy_list(u2p(rs))?;
+                let cat = pg::concat(cp, cd)?;
                 tg += (sel(cat)? / bs).min(1.0);
             }
         }
@@ -242,7 +241,7 @@ impl RangeBound {
             rnl = FD_CONST_CONSTISNULL,
             rv = FD_CONST_CONSTVALUE
         );
-        let tc = pg_leaf::type_cache(rty, 0x800)?;
+        let tc = pg::type_cache(rty, 0x800)?;
         if tc.element_type != ft {
             a.valid = 0;
             return Ok(());
@@ -255,7 +254,7 @@ impl RangeBound {
             };
             return Ok(());
         }
-        let rd = pg_leaf::range_bounds(rty, rv)?;
+        let rd = pg::range_bounds(rty, rv)?;
         if (rd.flags & 1) != 0 {
             *a = Self {
                 valid: 1,
@@ -321,7 +320,7 @@ impl MergeClause {
             a.root = ptr::null_mut();
             return Ok(());
         }
-        let ti = pg_leaf::type_layout(vt as u32)?;
+        let ti = pg::type_layout(vt as u32)?;
         let mut uc = ptr::null_mut();
         for i in 0..a.count as usize {
             // SAFETY: `mg` is `const SiftStarRange[a.count]` (`{ i64 lo, hi }`).
@@ -343,30 +342,30 @@ impl MergeClause {
                 } else {
                     val as u64
                 };
-                let vcp = pg_leaf::ast_copy(cl)?;
+                let vcp = pg::ast_copy(cl)?;
                 let clause = range_clause(vcp, opno, vt, vc, vm as i64, d, &ti)?;
-                cd = pg_leaf::append(cd, clause)?;
+                cd = pg::append(cd, clause)?;
             }
             let arm = if cd.is_null() {
-                pg_leaf::bool_const(1, 0)?
+                pg::bool_const(1, 0)?
             } else if list_length(cd.cast()) == 1 {
                 u2p(list_ptr(cd.cast(), 0))
             } else {
-                pg_leaf::ast_make_and(cd)?
+                pg::ast_make_and(cd)?
             };
-            uc = pg_leaf::append(uc, arm)?;
+            uc = pg::append(uc, arm)?;
         }
         let mut rf = ptr::null_mut();
         if !uc.is_null() {
             let top = if list_length(uc.cast()) == 1 {
                 u2p(list_ptr(uc.cast(), 0))
             } else {
-                pg_leaf::ast_make_or(uc)?
+                pg::ast_make_or(uc)?
             };
-            let im = pg_leaf::ast_ands_implicit(top)?;
+            let im = pg::ast_ands_implicit(top)?;
             for j in 0..list_length(im.cast()) as i64 {
-                let sr = pg_leaf::restrict_info(rt, u2p(list_ptr(im.cast(), j)))?;
-                rf = pg_leaf::append(rf, sr)?;
+                let sr = pg::restrict_info(rt, u2p(list_ptr(im.cast(), j)))?;
+                rf = pg::append(rf, sr)?;
             }
         }
         a.root = rf;
@@ -516,7 +515,7 @@ impl RangeIndex {
                                         qs = if node_tags(bq_q, false).1 == 20 {
                                             bq_q
                                         } else {
-                                            pg_leaf::list1(bq_q)?
+                                            pg::list1(bq_q)?
                                         };
                                     }
                                 }
@@ -536,7 +535,7 @@ impl RangeIndex {
                         {
                             u2p(fd_get(cl, FD_BOOLEXPR_ARGS))
                         } else {
-                            pg_leaf::list1(cl)?
+                            pg::list1(cl)?
                         };
                         for ai in 0..list_length(arms.cast()) as i64 {
                             let am = u2p(list_ptr(arms.cast(), ai));
@@ -562,7 +561,7 @@ impl RangeIndex {
                                 vt = vt2;
                                 v = v2;
                                 kn = a0;
-                                let oa = pg_leaf::operator_info(on)?;
+                                let oa = pg::operator_info(on)?;
                                 on = oa.commutator;
                             }
                             let (_, kt, _, _, kc) = node_tags(kn, true);
@@ -681,8 +680,8 @@ fn range_clause(
     coll: u64,
     typmod: i64,
     value: u64,
-    info: &pg_leaf::ApTypeLayout,
+    info: &pg::ApTypeLayout,
 ) -> Result<*mut c_void, SiftError> {
-    let bound = pg_leaf::make_const(ty, typmod, coll, info.len, value, 0, info.byval)?;
-    pg_leaf::make_op(op, 16, 0, var, bound, 0, coll, 0)
+    let bound = pg::make_const(ty, typmod, coll, info.len, value, 0, info.byval)?;
+    pg::make_op(op, 16, 0, var, bound, 0, coll, 0)
 }

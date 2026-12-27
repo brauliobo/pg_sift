@@ -51,11 +51,13 @@ struct DirtyBlocks {
     i: c_int,
 }
 
-use super::fm_leaf::{
-    sift_r3_extlist_chain_read_try, sift_r3_extlist_chain_write_try, sift_r3_vis_dv_stream_len_try,
-    sift_r3_vis_f2_desc_try, sift_r3_vis_f2_manifest_now_try, sift_r3_vis_f2_part_try,
-    sift_r3_vis_part_unchanged_try,
-};
+use crate::manifest::fm::sift_r3_extlist_chain_read_try;
+use crate::manifest::fm::sift_r3_extlist_chain_write_try;
+use crate::manifest::fm::sift_r3_vis_dv_stream_len_try;
+use crate::manifest::fm::sift_r3_vis_f2_desc_try;
+use crate::manifest::fm::sift_r3_vis_f2_manifest_now_try;
+use crate::manifest::fm::sift_r3_vis_f2_part_try;
+use crate::manifest::fm::sift_r3_vis_part_unchanged_try;
 
 /* ---- extent.c ---- */
 

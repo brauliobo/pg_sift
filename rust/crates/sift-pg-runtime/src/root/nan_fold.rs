@@ -2,13 +2,13 @@
 
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;
-use sift_pg_agg_abi::sys_root_nan_fold::SIFT_NAN_NOPS;
-pub use sift_pg_agg_abi::sys_root_nan_fold::sift_nan_next;
+use sift_pg_agg_abi::sys::root_nan_fold::SIFT_NAN_NOPS;
+pub use sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next;
 
 const SIFT_NAN_ACC8: usize = 2;
 const SIFT_NAN_ACC4: usize = 3;
 
-use crate::crt::entry_pg_ops::nan_probe_add;
+use crate::crt::entry::nan_probe_add;
 
 /// Probes PostgreSQL's `float8pl`, `float4pl`, `float8_accum`, and `float4_accum`
 /// NaN propagation rules and populates `sift_nan_next`.

@@ -3,18 +3,18 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_host::SiftError;
-use sift_plan_ir::cte_fold_driver::run_fold_consts;
-use sift_plan_ir::cte_read_eval_driver::run_float_agg_ok;
+use sift_plan_ir::cte::fold_driver::run_fold_consts;
+use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::PgCteHost;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::consts::{
     F_INTERVAL_PL_TIMESTAMPTZ, F_TIMESTAMPTZ_MI_INTERVAL, F_TIMESTAMPTZ_PL_INTERVAL,
 };
@@ -105,9 +105,9 @@ pub(crate) fn tree_children(
         let ptr = buf.as_mut_ptr().cast();
         let cap = buf.len();
         if query {
-            pg_leaf::mutate_query_buffer(n, ptr, cap, false, flags as i32)
+            pg::mutate_query_buffer(n, ptr, cap, false, flags as i32)
         } else {
-            pg_leaf::mutate_expr_buffer(n, ptr, cap, false)
+            pg::mutate_expr_buffer(n, ptr, cap, false)
         }
         .map(|n| n as usize)
     };
@@ -145,8 +145,8 @@ where
     if node == 0 {
         return Ok(false);
     }
-    if !crate::plan::host::pg_leaf::stack_ok() {
-        pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg::stack_ok() {
+        pg::ast_check_stack()?;
     }
     if pred(44, node, 0, 0)? != 0 {
         return Ok(false);
@@ -179,9 +179,9 @@ pub fn mut_apply(
     }
     let buffer = repls.as_ptr().cast_mut().cast();
     if is_query {
-        pg_leaf::mutate_query_buffer(node as *mut _, buffer, repls.len(), true, qtw_flags as i32)
+        pg::mutate_query_buffer(node as *mut _, buffer, repls.len(), true, qtw_flags as i32)
     } else {
-        pg_leaf::mutate_expr_buffer(node as *mut _, buffer, repls.len(), true)
+        pg::mutate_expr_buffer(node as *mut _, buffer, repls.len(), true)
     }
 }
 
@@ -234,7 +234,7 @@ where
     let callback = visit::<F> as *mut c_void;
     let context = (&raw mut cx).cast();
     let hit = if let Some(flags) = flags {
-        pg_leaf::deep_query(
+        pg::deep_query(
             node as *mut _,
             callback,
             context,
@@ -243,7 +243,7 @@ where
             flags,
         )?
     } else {
-        pg_leaf::deep_expr(node as *mut _, callback, context, skip_const_list, target)?
+        pg::deep_expr(node as *mut _, callback, context, skip_const_list, target)?
     };
     match cx.failed {
         Some(Ok(e)) => Err(e),
@@ -289,8 +289,8 @@ where
     if node == 0 {
         return Ok(0);
     }
-    if !crate::plan::host::pg_leaf::stack_ok() {
-        pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg::stack_ok() {
+        pg::ast_check_stack()?;
     }
     if let Some(repl) = f(node)? {
         return Ok(repl);
@@ -309,8 +309,8 @@ where
     if q == 0 {
         return Ok(0);
     }
-    if !crate::plan::host::pg_leaf::stack_ok() {
-        pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg::stack_ok() {
+        pg::ast_check_stack()?;
     }
     let mut kids = tree_children(q, true, true, qtw_flags)?;
     for c in kids.remaining() {
@@ -334,8 +334,8 @@ where
     if p == 0 {
         return Ok(false);
     }
-    if !crate::plan::host::pg_leaf::stack_ok() {
-        pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg::stack_ok() {
+        pg::ast_check_stack()?;
     }
     match visit(p, in_nl_inner)? {
         PlanWalkAct::Stop => return Ok(true),
@@ -407,7 +407,7 @@ pub fn no_sql_func(n: u64) -> Result<bool, SiftError> {
         }
         if k == NK_FUNC {
             let fid = read::func_id(x);
-            let fl = cte_leaf::procedure_flags(fid)?;
+            let fl = cte::procedure_flags(fid)?;
             if (fl & 4) != 0 {
                 return Ok(WalkCtrl::Stop);
             }
@@ -430,8 +430,8 @@ fn strip_sublinks_rec(node: u64, strip_sl: bool, depth: i32) -> Result<(), SiftE
     if node == 0 {
         return Ok(());
     }
-    if !crate::plan::host::pg_leaf::stack_ok() {
-        pg_leaf::ast_check_stack()?;
+    if !crate::plan::host::pg::stack_ok() {
+        pg::ast_check_stack()?;
     }
     let (_, k, _) = node_tags(node);
     if strip_sl && depth == 0 && k == NK_SUBLINK {
@@ -640,7 +640,7 @@ pub fn child_cols_read(
             col_refs_walk(c, &mut st)?;
         }
     }
-    pg_leaf::free(rest as *mut _)?;
+    pg::free(rest as *mut _)?;
     Ok((st.cols, st.all))
 }
 
@@ -785,7 +785,7 @@ pub fn body_may_raise(chk: u64) -> Result<bool, SiftError> {
         fd_set(rest, f, 0)?;
     }
     let rr = pred(15, rest, 0, 0)? != 0;
-    pg_leaf::free(rest as *mut _)?;
+    pg::free(rest as *mut _)?;
     if rr {
         return Ok(true);
     }
@@ -894,7 +894,7 @@ pub fn fold_values_expr(n: u64) -> Result<Option<u64>, SiftError> {
                 if fid == 0 {
                     return Ok(WalkCtrl::Stop);
                 }
-                let fl = cte_leaf::procedure_flags(u64::from(fid))?;
+                let fl = cte::procedure_flags(u64::from(fid))?;
                 if (fl & 2) == 0 && !is_tz_calendar_fn(fid) {
                     return Ok(WalkCtrl::Stop);
                 }
@@ -902,7 +902,7 @@ pub fn fold_values_expr(n: u64) -> Result<Option<u64>, SiftError> {
             Ok(WalkCtrl::Recurse)
         })?;
         if !bad {
-            let ev = pg_leaf::evaluate_node(1, folded.0 as *mut _)?;
+            let ev = pg::evaluate_node(1, folded.0 as *mut _)?;
             if ev.ok == 0 {
                 return Ok(None);
             }
@@ -935,7 +935,7 @@ pub fn make_var(
 ) -> Result<u64, SiftError> {
     Ok(pred_full(
         126,
-        &crate::plan::bridge::pg_ops::var_args(varno, attno, typid, typmod, collid, levelsup),
+        &crate::plan::bridge::pg::var_args(varno, attno, typid, typmod, collid, levelsup),
     )?[0])
 }
 

@@ -11,7 +11,7 @@ use sift_f2_cube::SIFT_SCOPE_MEAS_CAP;
 use sift_f2_scope_store::chunk_planes::{ScopePlaneSpan as RsPlaneSpan, spans_valid};
 use sift_simd::bits::{bits_and, bits_count, bits_to_idx};
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 
 // ============================================================================
 // 1. scope/chunk_planes.c (`sift_scope_spans_valid`, `sift_scope_planes_move`)

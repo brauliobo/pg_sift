@@ -4,10 +4,13 @@
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 
-use sift_scope_plan::scan_core::{
-    build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable,
-    scan_weight_mode, sorted_member_contains,
-};
+use sift_scope_plan::scan::build_extra_sel;
+use sift_scope_plan::scan::decrement_weights;
+use sift_scope_plan::scan::fmix64;
+use sift_scope_plan::scan::fold_agg_plan;
+use sift_scope_plan::scan::scan_spec_scalable;
+use sift_scope_plan::scan::scan_weight_mode;
+use sift_scope_plan::scan::sorted_member_contains;
 
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CSiftScopeWeights;

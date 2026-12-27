@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
-use sift_table_f2::col_delta::chain_ops;
+use sift_table_f2::col_delta::chain;
 
 use crate::cd::compact::CSiftColDeltaChain;
 use crate::cd::dir_cov_pg::{
@@ -74,7 +74,7 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
                 }
                 v
             };
-            let uniq = chain_ops::sort_dedup_u32(&mut blks);
+            let uniq = chain::sort_dedup_u32(&mut blks);
             {
                 let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false)
                     .cast::<u32>();
@@ -157,7 +157,7 @@ pub unsafe fn sift_rs_cdf_run_gens_in(
         }
         (opt_slice(live_gens, nlive.max(0) as usize), rg)
     };
-    chain_ops::partition_gens_cover_all(live, &rec_gens)
+    chain::partition_gens_cover_all(live, &rec_gens)
 }
 
 /// Coalesces live records in `ord[lo..hi]` through `SiftColDeltaRun` into `batch`.
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_cdf_split_fallback(
     unsafe {
         let sp = {
             let stage = &*cd;
-            chain_ops::fallback_split_point(lo.max(0) as usize, hi.max(lo) as usize, rem, |k| {
+            chain::fallback_split_point(lo.max(0) as usize, hi.max(lo) as usize, rem, |k| {
                 let idx = *ord.add(k) as usize;
                 !(*stage.items.add(idx)).rec.is_null()
             }) as c_int

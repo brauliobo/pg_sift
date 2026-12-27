@@ -8,21 +8,21 @@ use core::ptr;
 
 use sift_abi::agg::{SAGG_C_DATUM, SVEC_DATUM};
 use sift_abi::pg::NUMERICOID;
-use sift_agg_vexpr::ast_host::PgAstHost;
-use sift_agg_vexpr::col_scan_ops::{
-    col_scan_fetch_cost, col_scan_path_costs, col_scan_rel_eligible,
-};
-use sift_agg_vexpr::stream_ops::fill_stream_batch_sel;
+use sift_agg_vexpr::ast::PgAstHost;
+use sift_agg_vexpr::col_scan::col_scan_fetch_cost;
+use sift_agg_vexpr::col_scan::col_scan_path_costs;
+use sift_agg_vexpr::col_scan::col_scan_rel_eligible;
+use sift_agg_vexpr::stream::fill_stream_batch_sel;
 use sift_host::SiftError;
 
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::sift_rs_col_scan_opfamily_clause;
 use crate::scan::open::CSiftAggInCol;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::plan_bridge_ast::PgAstBridge;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::bridge_ast::PgAstBridge;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::partsort::CSiftAggBatch;
 
 use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
@@ -207,7 +207,7 @@ fn col_scan_add_attr_rs(
             {
                 return Ok(-1);
             }
-            in_data.col[ncols] = crate::shared::plan_abi_unnest::CSiftAggInCol {
+            in_data.col[ncols] = crate::shared::plan::abi_unnest::CSiftAggInCol {
                 attno: target_att,
                 typid,
                 r#type: SVEC_DATUM,

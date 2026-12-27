@@ -15,7 +15,7 @@ use sift_ht::hash::{hash_lenpfx, hash1};
 use sift_simd::agg::f8_cmp;
 use sift_vec::float_ord::{NanFoldTable, NanOp};
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use sift_pg_core::sys::runtime::shm_par::CRadixOut;
 
 use crate::group::cmp::{CSiftCompact, cmp_intern_h, cmp_layout, cmp_reserve};

@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                 let b = block_sb(key_block(key));
                 if b != sb {
                     sb = b;
-                    let u = crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb);
+                    let u = crate::seg::core::sift_cseg_unit_of_sb(seg, sb);
                     if u == SIFT_CUNIT_UNKNOWN {
                         (*sp).pstream = pstream;
                         return Err(invariant_err(
@@ -245,11 +245,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     } else {
                         let mut dirty = false;
                         let st = crate::guard::run_ffi(&mut eb, || {
-                            crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                                seg.cast(),
-                                u,
-                                &mut dirty,
-                            )
+                            crate::seg::core_exports::sift_rs_unit_dirty(seg.cast(), u, &mut dirty)
                         });
                         if !st.is_ok() {
                             (*sp).pstream = pstream;

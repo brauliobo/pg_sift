@@ -12,8 +12,8 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
-use crate::f2::storage::compact::xform_ops::sift_f2_pg_xform_root_free;
-use crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView;
+use crate::f2::storage::compact::xform::ops::sift_f2_pg_xform_root_free;
+use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
 

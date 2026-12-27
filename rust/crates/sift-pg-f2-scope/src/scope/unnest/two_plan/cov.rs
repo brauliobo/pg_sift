@@ -6,7 +6,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::two_outer::SIFT_AGG_MAX_KEYS;
+use crate::f2::scope::unnest::two::outer::SIFT_AGG_MAX_KEYS;
 use crate::f2::scope::unnest::two_plan::bind::two_stream_bind_inner;
 use crate::f2::scope::unnest::two_plan::{
     STREAM_MAX_AGGS, StreamArm, StreamPlan, sift_agg_fuse_detach, sift_agg_group_free,

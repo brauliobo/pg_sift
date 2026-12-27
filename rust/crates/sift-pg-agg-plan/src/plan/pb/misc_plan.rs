@@ -3,14 +3,14 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::plan::bridge::pt_bridge::PtRestHost;
+use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::window::sift_rs_cte_window_subquery_props;
 
 use sift_cost::plan_tail::date_shift;
@@ -245,7 +245,7 @@ fn collect_derived_node(
 }
 
 pub fn stmt_collect_derived_rs(ps: *const c_void) -> Result<(Vec<u32>, Vec<u32>), SiftError> {
-    let scratch = pg_leaf::create_context(
+    let scratch = pg::create_context(
         core::ptr::null_mut(),
         c"sift explain derived".as_ptr().cast_mut().cast(),
     )?;
@@ -282,7 +282,7 @@ pub(super) fn make_date_pli_rs(
     base: *mut c_void,
     shift: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let shifted = backend::core_ops::path_properties::shift_date(base, shift)?;
+    let shifted = backend::run::path_properties::shift_date(base, shift)?;
     Ok(shifted)
 }
 
@@ -330,21 +330,16 @@ pub(super) fn place_date_shift_key_rs(
     let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| {
         let context = context.as_ptr().cast_mut().cast();
         match op {
-            1 => backend::core_ops::path_properties::shift_plan(context),
+            1 => backend::run::path_properties::shift_plan(context),
             2 => Ok([
-                backend::core_ops::path_properties::in_date_range(a, ints, b, c)?,
+                backend::run::path_properties::in_date_range(a, ints, b, c)?,
                 0,
                 0,
                 0,
             ]),
-            3 => Ok([
-                backend::core_ops::path_properties::append_quals(a, b)?,
-                0,
-                0,
-                0,
-            ]),
+            3 => Ok([backend::run::path_properties::append_quals(a, b)?, 0, 0, 0]),
             4 => Ok([
-                u64::from(backend::core_ops::path_properties::place_keys(
+                u64::from(backend::run::path_properties::place_keys(
                     context,
                     a as *mut c_void,
                     b as *mut c_void,

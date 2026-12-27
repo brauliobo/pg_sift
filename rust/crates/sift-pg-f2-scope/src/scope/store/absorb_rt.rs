@@ -1,15 +1,23 @@
 //! Pure-Rust absorbed-row / absorbed-delta / view-source / verification runtime
 //! orchestration (replaces 100% of `src/host_pg/f2_scope_pg_absorb.c`).
 
-pub(crate) use super::pg_host::{
-    sift_pg_cd_gran_cells, sift_pg_cd_part_map_free, sift_pg_cd_settled_part_map,
-    sift_pg_decode_rows_abs, sift_pg_deltas_unread_part, sift_pg_dv_read_for_part,
-    sift_pg_f2_store_open, sift_pg_f24_ext_write_allowed, sift_pg_gran_counted_check,
-    sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_manifest_read_parts,
-    sift_pg_slot_dv_gran, sift_pg_snap_unregister, sift_pg_storage_cfg_build,
-    sift_pg_xid_horizon_settled_batch,
-};
 use crate::scope::store::Phase;
+pub(crate) use crate::scope::store::pg::sift_pg_cd_gran_cells;
+pub(crate) use crate::scope::store::pg::sift_pg_cd_part_map_free;
+pub(crate) use crate::scope::store::pg::sift_pg_cd_settled_part_map;
+pub(crate) use crate::scope::store::pg::sift_pg_decode_rows_abs;
+pub(crate) use crate::scope::store::pg::sift_pg_deltas_unread_part;
+pub(crate) use crate::scope::store::pg::sift_pg_dv_read_for_part;
+pub(crate) use crate::scope::store::pg::sift_pg_f2_store_open;
+pub(crate) use crate::scope::store::pg::sift_pg_f24_ext_write_allowed;
+pub(crate) use crate::scope::store::pg::sift_pg_gran_counted_check;
+pub(crate) use crate::scope::store::pg::sift_pg_horizon_u64;
+pub(crate) use crate::scope::store::pg::sift_pg_manifest_find_part_descs;
+pub(crate) use crate::scope::store::pg::sift_pg_manifest_read_parts;
+pub(crate) use crate::scope::store::pg::sift_pg_slot_dv_gran;
+pub(crate) use crate::scope::store::pg::sift_pg_snap_unregister;
+pub(crate) use crate::scope::store::pg::sift_pg_storage_cfg_build;
+pub(crate) use crate::scope::store::pg::sift_pg_xid_horizon_settled_batch;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -17,7 +25,7 @@ use core::{ptr, slice};
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::f2::cube::abi::{
     SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC, SiftScopeAbsorbedEntC,
     SiftScopeMetaC, SiftScopeRowsFullC,
@@ -34,14 +42,15 @@ use super::absorb::{
     CSiftScopeRowHit, CSiftScopeRowHits, sift_rs_f2b_absorb_deltas, sift_rs_f2b_patch_counted,
     sift_rs_f2b_view_source, sift_rs_f2b_without_absorbed,
 };
-use super::delta_rt::sift_pg_mcxt_of;
 use super::ent_batch::sift_rs_f2b_member_mask;
 use super::hooks_exec2::sift_rs_f2b_absorb_fresh_rows;
-use super::over_core::CSiftMeasMask;
 use super::pg_leaf::sift_pg_mcxt_switch;
-use super::refresh_budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
-use super::store_structs::sift_pg_scan_source;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
+use crate::scope::store::delta::rt::sift_pg_mcxt_of;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::budget::sift_rs_f2b_diff_parts_with_mode;
+use crate::scope::store::types::sift_pg_scan_source;
 
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::{SIFT_F2S_VIEW_NEW, SIFT_F2S_VIEW_TAKEN};
@@ -105,8 +114,8 @@ pub(crate) unsafe fn sift_f2s_without_absorbed(
 pub(crate) unsafe extern "C" fn sift_f2s_view_source(
     p: *mut crate::scope::store::structs::CScopeParts,
     v: i32,
-) -> super::store_structs::CScopeGranSource {
-    let mut o = super::store_structs::CScopeGranSource { raw: [0; 8] };
+) -> crate::scope::store::types::CScopeGranSource {
+    let mut o = crate::scope::store::types::CScopeGranSource { raw: [0; 8] };
     unsafe { sift_rs_f2b_view_source(p, v, (&raw mut o).cast()) };
     o
 }

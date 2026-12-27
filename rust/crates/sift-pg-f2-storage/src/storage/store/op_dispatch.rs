@@ -10,7 +10,7 @@ use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc};
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
-use crate::f2::storage::compact::exec_core::pg_try::pg_try;
+use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 
 use super::types::{CSiftGranuleView, PG_FLOAT4OID, PG_FLOAT8OID, PG_NUMERICOID};
@@ -173,7 +173,7 @@ unsafe fn sift_exc_reader_open(v: *const CSiftGranuleView, col: c_int, er: *mut 
 pub(super) unsafe fn sift_col_plan_memo(plan: *mut u64) -> *mut c_void {
     unsafe { crate::host::sift_col_plan_memo(plan) }
 }
-use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_mem_cx_allocated;
+use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
 
 #[inline]
 pub(crate) unsafe fn cmap_direct_col(map: *const CSiftF2ColMap, leaf: c_int) -> c_int {
@@ -435,7 +435,7 @@ pub(super) fn stage_pending(rel: *mut sift_abi::HostRel) -> Result<bool, SiftErr
 pub(super) fn flush_stage(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::l0::ops::stage_api::sift_stage_flush(rel);
+            crate::f2::storage::l0::ops::stage::api::sift_stage_flush(rel);
         })
     }
 }
@@ -468,7 +468,7 @@ pub(super) fn hydrate_plan(
     unsafe {
         pg_try(move || {
             let mut view: *const c_void = plan;
-            crate::f2::manifest::mf_rt_tail::sift_plan_ensure_hydrated(
+            crate::f2::manifest::mf::rt_tail::sift_plan_ensure_hydrated(
                 rel,
                 &mut view,
                 context_or_current(cx),

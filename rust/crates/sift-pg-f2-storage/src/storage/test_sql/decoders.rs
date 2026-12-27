@@ -22,7 +22,7 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::abi::structs::{
     CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftPreaggSecHdr,
 };
-use crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc;
+use crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc;
 use crate::f2::storage::granule::dec::exports::{
     sift_chunk_close, sift_r3_chunk_open, sift_r3_chunk_strs_own,
 };

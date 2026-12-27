@@ -18,7 +18,7 @@ use crate::plan::abi::star::{
     CSiftStarRow, SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL,
     SAGG_J_SEMI_EQUI, star_filters, star_keeps_fact, star_period,
 };
-use crate::plan::bridge::pg_common::sift_star_chunks;
+use crate::plan::bridge::support::sift_star_chunks;
 use crate::plan::consts::{
     SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
 };
@@ -39,9 +39,9 @@ use crate::plan::consts::SSO_EMPTY;
 use crate::plan::consts::SSO_SCAN_WORD as SSO_SCAN;
 const SAGG_EMPTY_ANY: u32 = 3;
 
-pub use crate::plan::join::pg_leaf::CSiftAggFoundFact;
+pub use crate::plan::join::pg::CSiftAggFoundFact;
 
-pub use crate::plan::join::pg_leaf::CSiftAggFoundStats;
+pub use crate::plan::join::pg::CSiftAggFoundStats;
 
 /// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
 #[allow(unused_imports)]

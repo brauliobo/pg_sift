@@ -13,7 +13,7 @@ use crate::f2::storage::build::stage_slice::exports::{
     sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build,
 };
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageDelHash};
-use crate::f2::storage::build::stream_aux::point::{
+use crate::f2::storage::build::stream::point::{
     sift_r3_stream_skip_add, sift_r3_stream_skip_finish,
 };
 use crate::f2::storage::codec::p1::merge::sift_r3_p1_build_shared_codecs;

@@ -11,9 +11,8 @@ use std::cell::RefCell;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use super::hot_cache::CSiftScopeNeedMask;
-use super::misc_utils::{sift_scope_xs, xs_on};
 use super::{CRelFileLocator, host_palloc, status_to_err};
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::host::sift_pin_cache_bytes;
 use crate::host::sift_pin_cache_drop;
 use crate::host::sift_pin_cache_drop_all;
@@ -23,6 +22,8 @@ use crate::host::sift_pin_cache_oldest;
 use crate::host::sift_pin_cache_pin;
 use crate::host::sift_pin_cache_replace;
 use crate::host::sift_pin_cache_unpin;
+use crate::scope::store::unnamed::sift_scope_xs;
+use crate::scope::store::unnamed::xs_on;
 use crate::shared::SiftCacheSlot;
 use crate::shared::SiftPinCache;
 
@@ -150,14 +151,15 @@ pub use crate::host::sift_cache_cx_bytes;
 
 pub use crate::host::sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes;
 
-pub(crate) use super::delta_rt::{
-    sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_bytes, sift_f2b_hook_scube_copy_in_cx,
-    sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
-    sift_pg_probe_env as sift_f2b_hook_probe_env,
-    sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
-};
-use super::delta_rt::{sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info};
 pub(crate) use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
+pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_gone_parts_key;
+pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_scube_bytes;
+pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_scube_copy_in_cx;
+use crate::scope::store::delta::rt::sift_f2b_hook_tid_resolve;
+use crate::scope::store::delta::rt::sift_f2b_hook_tid_slot_info;
+pub(crate) use crate::scope::store::delta::rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
+pub(crate) use crate::scope::store::delta::rt::sift_pg_probe_env as sift_f2b_hook_probe_env;
+pub(crate) use crate::scope::store::delta::rt::sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache;
 
 /* ---- 1. tid_memo.c ---- */
 

@@ -3,8 +3,8 @@
 
 #![allow(private_interfaces)]
 
-use super::pg_host::sift_pg_w4_granule_open_part;
 use crate::scope::store::Phase;
+use crate::scope::store::pg::sift_pg_w4_granule_open_part;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -16,14 +16,7 @@ use crate::f2::cube::abi::SiftScopeOwnersC;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::cfg_api::sift_f2s_predicate_want;
-use super::cfg_structs::{CChunkRef, CGranuleView, CScopeCfgFull};
-use super::delta_api::sift_f2s_slot_dirty;
-use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
-use super::dims_ent_slot::sift_rs_f2b_slot_bisect;
 use super::hot_cache_mvcc::{sift_scope_exact_cache_get, sift_scope_exact_cache_put};
-use super::lineage_api::sift_f2s_lazy_slot_load;
-use super::list_meas_rt::CVariantExcSummary;
 use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::slot_abi::{
@@ -41,8 +34,19 @@ use super::state::{
     sift_rs_f2b_exact_mask, sift_rs_f2b_gen_map_cap, sift_rs_f2b_gen_map_find,
     sift_rs_f2b_gen_map_put,
 };
-use super::store_structs::{CGenMap, sift_pg_rel_locator_copy};
 use super::structs::{CScopeParts, CScopeSlot};
+use crate::scope::store::cfg::api::sift_f2s_predicate_want;
+use crate::scope::store::cfg::structs::CChunkRef;
+use crate::scope::store::cfg::structs::CGranuleView;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::delta::api::sift_f2s_slot_dirty;
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::delta::rt::sift_pg_mcxt_of;
+use crate::scope::store::dims::ent_slot::sift_rs_f2b_slot_bisect;
+use crate::scope::store::lineage::api::sift_f2s_lazy_slot_load;
+use crate::scope::store::list::meas_rt::CVariantExcSummary;
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::sift_pg_rel_locator_copy;
 use sift_f2_scope_store::dims_slot_ent_exec::plan_header_batch;
 use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
 

@@ -31,9 +31,10 @@ use crate::two::core::pg::{
     sift_f2pg_two_validation_visit,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
-use sift_pg_f2_scope::preagg::lookup_deps::{SiftDerivedListHdr, SiftDerivedListPart};
-use sift_pg_f2_scope::preagg::lookup_deps_sec::sift_lookup_deps_has_slot_refs;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
+use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
+use sift_pg_f2_scope::preagg::lookup::deps_sec::sift_lookup_deps_has_slot_refs;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 

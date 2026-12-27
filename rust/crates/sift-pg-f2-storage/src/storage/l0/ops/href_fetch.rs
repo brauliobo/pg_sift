@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     let mut buf = sift_abi::HostBuf::INVALID;
     // SAFETY: reads `tail` under `SIFT_HOST_TRY` and releases before returning.
     sift_pg_base::try_status!(unsafe {
-        crate::c_host::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf, err)
+        crate::c::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf, err)
     });
     // SAFETY: validates page header and extracts `chain_rows` from pinned 8 KiB page.
     let st_exp = unsafe {
@@ -83,11 +83,11 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
         }
     }
     // SAFETY: releases pinned buffer acquired by `sift_host_buf_read`.
-    unsafe { crate::c_host::sift_host_buf_release(&mut buf) };
+    unsafe { crate::c::sift_host_buf_release(&mut buf) };
     st_exp
 }
 
-pub use crate::f2::storage::l0::ops::pg_slab::{
+pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init,
     sift_r3_l0h_href_rows_try, sift_r3_l0h_href_stage_values_try, sift_r3_l0h_rel_has_index,
     sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,

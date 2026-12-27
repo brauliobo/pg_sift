@@ -31,8 +31,8 @@ pub struct CSiftColDeltaDiskReader {
     pub head_mask: *mut u32,
 }
 
-use crate::pg_leaf::cd_exec::cd_entry_zero;
-use crate::pg_leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
+use crate::leaf::cd_exec::cd_entry_zero;
+use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
 
 /* =========================================================================
  * 2. Point, Scan, IO, MapCache, Maint direct C-ABI exports

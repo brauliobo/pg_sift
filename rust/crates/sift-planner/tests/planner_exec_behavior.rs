@@ -9,16 +9,33 @@ use sift_planner::distinct_u64::{DistinctU64Core, SiftDuStats, du64_pair_hash};
 use sift_planner::fallible_sort::{
     fallible_introsort_stoppable, fallible_sort, merge_sorted_slices,
 };
-use sift_planner::join_exec::{
-    AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftSeriesCursor, SIFT_ASOF_ACT_DONE,
-    SIFT_ASOF_ACT_ERR_DIM_ORDER, SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_BACKWARD,
-    asof_match_arrays, asof_probe_begin, asof_probe_step, jpar_buf_append, jpar_buf_cap,
-    jpar_next_rec, jpar_worker_budget, series_expand,
-};
-use sift_planner::join_order_plan::{
-    JOIN_KIND_HASH, JOIN_KIND_MERGE, JOIN_KIND_NEST, PG_JOIN_ANTI, PG_JOIN_LEFT, PG_JOIN_RIGHT,
-    TdEmptyKind, join_side_whole, td_classify_above_join, td_schedule_dims, topo_sort_main_dims,
-};
+use sift_planner::join::exec::AsofCursor;
+use sift_planner::join::exec::CSiftAsofHit;
+use sift_planner::join::exec::CSiftAsofSpec;
+use sift_planner::join::exec::CSiftSeriesCursor;
+use sift_planner::join::exec::SIFT_ASOF_ACT_DONE;
+use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_DIM_ORDER;
+use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_FACT_ORDER;
+use sift_planner::join::exec::SIFT_ASOF_BACKWARD;
+use sift_planner::join::exec::asof_match_arrays;
+use sift_planner::join::exec::asof_probe_begin;
+use sift_planner::join::exec::asof_probe_step;
+use sift_planner::join::exec::jpar_buf_append;
+use sift_planner::join::exec::jpar_buf_cap;
+use sift_planner::join::exec::jpar_next_rec;
+use sift_planner::join::exec::jpar_worker_budget;
+use sift_planner::join::exec::series_expand;
+use sift_planner::join::order_plan::JOIN_KIND_HASH;
+use sift_planner::join::order_plan::JOIN_KIND_MERGE;
+use sift_planner::join::order_plan::JOIN_KIND_NEST;
+use sift_planner::join::order_plan::PG_JOIN_ANTI;
+use sift_planner::join::order_plan::PG_JOIN_LEFT;
+use sift_planner::join::order_plan::PG_JOIN_RIGHT;
+use sift_planner::join::order_plan::TdEmptyKind;
+use sift_planner::join::order_plan::join_side_whole;
+use sift_planner::join::order_plan::td_classify_above_join;
+use sift_planner::join::order_plan::td_schedule_dims;
+use sift_planner::join::order_plan::topo_sort_main_dims;
 use sift_planner::star_run_plan::{
     StarDimRunInfo, StarPassDim, star_budget, star_dim_budget, star_filters_fact, star_guards_ok,
     star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims, star_pass_mode,

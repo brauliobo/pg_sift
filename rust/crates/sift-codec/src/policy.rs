@@ -45,7 +45,7 @@ pub enum CcMode {
     Layer = 2,
 }
 
-/// Cost-rule constants matching `src/col/codec/codec.h`.
+/// Cost-rule constants matching `col/codec/codec.h`.
 pub(crate) const CC_NS_LZ4: f64 = 0.25;
 pub(crate) const CC_NS_ZSTD: f64 = 0.70;
 pub(crate) const CC_RHO_HOT: f64 = 1.0;

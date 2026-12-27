@@ -17,12 +17,26 @@ use crate::vexpr::compile::sift_vexpr_compile;
 use crate::vexpr::eval::{CSiftVexprIn, CSiftVexprMaskIn, CSiftVexprOut};
 use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS};
 
-use crate::test::pg_host::{
-    SiftTestPgArgs, TestResult, fc_arg, fc_string, init_srf, pg_datum_fmt, pg_jsonb_exists,
-    pg_numeric_is_nan, pg_op, pg_palloc_aligned, pg_raise, pg_read_jsonb_arr, pg_read_numeric_arr,
-    read_bool_arr, read_f64_arr, read_i32_arr, read_i64_arr, read_raw_arr, srf_put,
-    str_to_text_datum,
-};
+use crate::test::pg::SiftTestPgArgs;
+use crate::test::pg::TestResult;
+use crate::test::pg::fc_arg;
+use crate::test::pg::fc_string;
+use crate::test::pg::init_srf;
+use crate::test::pg::pg_datum_fmt;
+use crate::test::pg::pg_jsonb_exists;
+use crate::test::pg::pg_numeric_is_nan;
+use crate::test::pg::pg_op;
+use crate::test::pg::pg_palloc_aligned;
+use crate::test::pg::pg_raise;
+use crate::test::pg::pg_read_jsonb_arr;
+use crate::test::pg::pg_read_numeric_arr;
+use crate::test::pg::read_bool_arr;
+use crate::test::pg::read_f64_arr;
+use crate::test::pg::read_i32_arr;
+use crate::test::pg::read_i64_arr;
+use crate::test::pg::read_raw_arr;
+use crate::test::pg::srf_put;
+use crate::test::pg::str_to_text_datum;
 use crate::test::win::fmt_scaled_i128;
 
 const ERRCODE_SYNTAX_ERROR: i32 = 0x0100_0212;

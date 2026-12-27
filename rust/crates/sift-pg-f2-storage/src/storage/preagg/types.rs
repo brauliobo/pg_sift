@@ -3,7 +3,9 @@
 
 use core::slice;
 
-use sift_f2_preagg::soa_prune::{DimBound, PreaggReadSpec, SoaBlockMeta};
+use sift_f2_preagg::soa::prune::DimBound;
+use sift_f2_preagg::soa::prune::PreaggReadSpec;
+use sift_f2_preagg::soa::prune::SoaBlockMeta;
 use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
     SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,

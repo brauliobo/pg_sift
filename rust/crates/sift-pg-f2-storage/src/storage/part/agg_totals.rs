@@ -18,7 +18,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::common::err_from_buf;
 
 #[cfg(feature = "testing")]
-use crate::f2::storage::root::stor_pg::sift_f2d_phase_visit;
+use crate::f2::storage::root::stor::sift_f2d_phase_visit;
 
 #[cfg(feature = "testing")]
 #[inline]

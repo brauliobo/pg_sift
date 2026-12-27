@@ -23,7 +23,7 @@ use crate::f2::consts::{
 };
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
-use crate::f2::storage::compact::exec_core::sift_rs_compact_ranges_overlap;
+use crate::f2::storage::compact::runner::sift_rs_compact_ranges_overlap;
 use crate::guard::opt_slice;
 use crate::host::f2c_phase_visit;
 
@@ -84,9 +84,9 @@ const _: () = assert!(size_of::<CCompactChain>() == 64);
 unsafe extern "C" {
     static sift_dead_rewrite_pct: c_int;
 }
-use crate::f2::storage::compact::exec_core::f2cv_op::sift_r3_temp_file_limit;
+use crate::f2::storage::compact::runner::f2cv_op::sift_r3_temp_file_limit;
 
-use crate::f2::storage::compact::exec_core::pg_leaves::sift_r3_compact_group_joinable_try;
+use crate::f2::storage::compact::runner::pg_leaves::sift_r3_compact_group_joinable_try;
 
 #[inline]
 pub(crate) fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {

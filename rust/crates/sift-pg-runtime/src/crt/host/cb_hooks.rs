@@ -9,6 +9,7 @@ use core::sync::atomic::Ordering;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use super::io_meta;
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions,
     CommandCounterIncrement, DEPENDENCY_NORMAL, INDEX_RELATION_ID, IndexGetRelation,
@@ -23,11 +24,13 @@ use super::pg_syms::{
     sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
     sift_maint_table, smgrGetPendingDeletes, table_close,
 };
-use super::{io_meta, misc_host, worker_par};
+use super::worker_par;
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
-use crate::f1::store::store_entry::sift_store_meta_peek;
-use crate::shm::maint_claim::sift_maint_rel_purge;
-use crate::shm::shm_manifest_epoch::{sift_shm_manifest_drop_rel, sift_shm_manifest_invalidate};
+use crate::crt::host::misc;
+use crate::f1::store::entry::sift_store_meta_peek;
+use crate::shm::maint::claim::sift_maint_rel_purge;
+use crate::shm::manifest_epoch::sift_shm_manifest_drop_rel;
+use crate::shm::manifest_epoch::sift_shm_manifest_invalidate;
 use crate::table::am::router::sift_tbl_dropping;
 
 use super::cb_sql::PREV_OA_HOOK;
@@ -69,7 +72,9 @@ fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
 }
 
 fn has_index_am(heapoid: u32, am: u32) -> bool {
-    scan_index_oids(heapoid, |id| super::leaf_queries::relid_relam(id) == am)
+    scan_index_oids(heapoid, |id| {
+        crate::crt::host::leaf::queries::relid_relam(id) == am
+    })
 }
 
 fn has_col_deps(target: u32) -> bool {
@@ -83,19 +88,12 @@ fn has_col_deps(target: u32) -> bool {
     let mut found = false;
     // SAFETY: scans `pg_depend` for normal whole-relation dependents that are `sift_col` indexes.
     unsafe {
-        misc_host::sift_depend_scan_begin(
-            sc.as_mut_ptr().cast(),
-            RELATION_RELATION_ID,
-            target,
-            true,
-        );
-        while !found
-            && misc_host::sift_depend_scan_next(sc.as_mut_ptr().cast(), (&raw mut e).cast())
-        {
+        misc::sift_depend_scan_begin(sc.as_mut_ptr().cast(), RELATION_RELATION_ID, target, true);
+        while !found && misc::sift_depend_scan_next(sc.as_mut_ptr().cast(), (&raw mut e).cast()) {
             found =
                 e.deptype == DEPENDENCY_NORMAL && e.rel_subid == 0 && sift_col_is_index_oid(e.rel);
         }
-        misc_host::sift_depend_scan_end(sc.as_mut_ptr().cast());
+        misc::sift_depend_scan_end(sc.as_mut_ptr().cast());
     }
     found
 }
@@ -104,7 +102,7 @@ fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
     has_col_deps(heapoid)
         || has_col_deps(ixoid)
         || scan_index_oids(heapoid, |id| {
-            super::leaf_queries::relid_relam(id) == BTREE_AM_OID && has_col_deps(id)
+            crate::crt::host::leaf::queries::relid_relam(id) == BTREE_AM_OID && has_col_deps(id)
         })
 }
 
@@ -164,12 +162,12 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
                 let ix_oid = (buf[k * 2] & 0xFFFF_FFFF) as u32;
                 let indislive = (buf[k * 2] >> 32) != 0;
                 let xmin = buf[k * 2 + 1] as u32;
-                let am = super::leaf_queries::relid_relam(ix_oid);
+                let am = crate::crt::host::leaf::queries::relid_relam(ix_oid);
                 if !indislive
                     && xmin == xid
                     && (am == cat.col_am
                         || am == cat.am
-                        || super::leaf_queries::relid_relam(h) == cat.tbl_am
+                        || crate::crt::host::leaf::queries::relid_relam(h) == cat.tbl_am
                         || (am == BTREE_AM_OID && btree_col_deps(h, ix_oid))
                         || has_index_am(h, cat.col_am)
                         || has_index_am(h, cat.am))

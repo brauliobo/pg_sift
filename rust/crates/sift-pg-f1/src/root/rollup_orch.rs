@@ -4,8 +4,8 @@
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;

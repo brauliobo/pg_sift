@@ -9,9 +9,7 @@ use sift_abi::hash::fmix64;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::{sift_host_alloc_huge, write_err_buf};
-use crate::c_host::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write,
-};
+use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
 use crate::spill::group_ops::{group_states_spill, sift_rs_group_spill_all};
 use crate::spill::rows_abi::*;
 

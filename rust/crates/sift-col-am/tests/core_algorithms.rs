@@ -19,11 +19,18 @@ use sift_col_am::shape::{
     bitmap_or_into, build_inet_plan, build_range_plan, build_unary_plan, encode_range_span,
     filter_parity_bits, inet_v4_host_bits, net_node,
 };
-use sift_col_am::tidbridge_ops::{
-    TIDB_OFFMASK_WORDS, TIDP_ARRAY, TIDP_BITMAP, TidBridgePageView, TidBridgeSbMut,
-    TidBridgeSbView, TidProbeState, extract_block_mask, granule_may_match, index_superblocks,
-    locate_tid, probe_vec_slices,
-};
+use sift_col_am::tidbridge::TIDB_OFFMASK_WORDS;
+use sift_col_am::tidbridge::TIDP_ARRAY;
+use sift_col_am::tidbridge::TIDP_BITMAP;
+use sift_col_am::tidbridge::TidBridgePageView;
+use sift_col_am::tidbridge::TidBridgeSbMut;
+use sift_col_am::tidbridge::TidBridgeSbView;
+use sift_col_am::tidbridge::TidProbeState;
+use sift_col_am::tidbridge::extract_block_mask;
+use sift_col_am::tidbridge::granule_may_match;
+use sift_col_am::tidbridge::index_superblocks;
+use sift_col_am::tidbridge::locate_tid;
+use sift_col_am::tidbridge::probe_vec_slices;
 use sift_col_am::zoneoff::{cover_window, floor_secs, zone_local_offset_in, zone_piece};
 
 #[derive(Clone, Copy)]

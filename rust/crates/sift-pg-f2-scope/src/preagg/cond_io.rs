@@ -1,7 +1,7 @@
 //! Live C-ABI FFI exports replacing pure builder/serializer/lookup logic in
 //! `src/col/f2/preagg/cond_stream_io.c`, backed by `sift-f2-preagg`.
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -11,7 +11,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_preagg::spec::{date_month, trunc_stride, trunc_value};
 use sift_f2_preagg::wire::{DimKind, PreaggMeasure, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS};
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::host::host_alloc_bytes;
 use crate::host::host_free_ptr;
 use crate::shared::SiftPreaggCubeDesc;

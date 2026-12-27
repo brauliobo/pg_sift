@@ -1,6 +1,7 @@
 //! Wide block LRU cache & DSM stats runtime migrated out of `core_f2_io_leaf_pg.c`.
 
-use crate::manifest::core_f2_leaf::{Cf2Alloc, Cf2LoadBlock};
+use crate::manifest::core_f2::Cf2Alloc;
+use crate::manifest::core_f2::Cf2LoadBlock;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -10,8 +11,10 @@ use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
 
-use super::core_f2_leaf::{CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op};
 use super::pg_io::pg_call_res;
+use crate::manifest::core_f2::CurrentMemoryContext;
+use crate::manifest::core_f2::pfree;
+use crate::manifest::core_f2::sift_cf2_rt_wide_lru_op;
 use sift_abi::ffi::CRelFileLocator;
 
 use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;

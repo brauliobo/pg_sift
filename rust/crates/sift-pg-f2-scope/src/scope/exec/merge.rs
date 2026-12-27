@@ -61,7 +61,7 @@ pub struct ScopeMergeState {
     spilled: bool,
 }
 
-pub(crate) use crate::f2::scope::exec::run::execution_host::*;
+pub(crate) use crate::f2::scope::exec::run::execution::*;
 
 fn encode_payload(
     nmeas: usize,
@@ -475,7 +475,7 @@ fn emit_spilled(
             );
             if st != SiftStatus::Ok {
                 if have {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                 }
                 return st;
             }
@@ -495,7 +495,7 @@ fn emit_spilled(
             let st = pg_merge_scube_init(&mut row_cube, m.shape, err);
             if st != SiftStatus::Ok {
                 if have {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                 }
                 return st;
             }
@@ -515,9 +515,9 @@ fn emit_spilled(
                     let st =
                         pg_merge_scube_dset_append(&mut row_cube, d as u32, ptr::null(), 1, err);
                     if st != SiftStatus::Ok {
-                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
+                        crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         if have {
-                            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                            crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         }
 
                         return st;
@@ -539,9 +539,9 @@ fn emit_spilled(
                         err,
                     );
                     if st != SiftStatus::Ok {
-                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
+                        crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         if have {
-                            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                            crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         }
 
                         return st;
@@ -557,8 +557,8 @@ fn emit_spilled(
                     let mut cmp = 0i32;
                     let st = pg_merge_cmp_key(m.pg_ctx, cur_key, k, &mut cmp, err);
                     if st != SiftStatus::Ok {
-                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
-                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                        crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
+                        crate::f2::scope::exec::run::pg::scube_free(&mut cube);
 
                         return st;
                     }
@@ -571,9 +571,9 @@ fn emit_spilled(
             if same {
                 cur_nkeys += hdr.nkeys;
                 let st = pg_merge_scube_merge(&mut cube, &row_cube, err);
-                crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
+                crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                 if st != SiftStatus::Ok {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                     return st;
                 }
                 continue;
@@ -586,7 +586,7 @@ fn emit_spilled(
                 pg_merge_reset_grp(m.pg_ctx);
 
                 if st != SiftStatus::Ok {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                     return st;
                 }
             }
@@ -595,7 +595,7 @@ fn emit_spilled(
                 let st =
                     pg_merge_copy_key(m.pg_ctx, true, k, m.key_len, &mut cur_key, &mut dummy, err);
                 if st != SiftStatus::Ok {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                     return st;
                 }
             } else {
@@ -641,7 +641,7 @@ fn build_row_cube(
             [&row.dset_ids[0], &row.dset_ids[1]],
             err,
         ) {
-            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+            crate::f2::scope::exec::run::pg::scube_free(&mut cube);
             return Err(st);
         }
         Ok(cube)
@@ -710,7 +710,7 @@ fn emit_in_memory(
                     let mut c = 0i32;
                     let st = pg_merge_cmp_key(pg_ctx, first.key, row.key, &mut c, err);
                     if st != SiftStatus::Ok {
-                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                        crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         return st;
                     }
                     c == 0
@@ -723,14 +723,14 @@ fn emit_in_memory(
                 let mut next = match build_row_cube(m.shape, nmeas, row, err) {
                     Ok(c) => c,
                     Err(st) => {
-                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                        crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         return st;
                     }
                 };
                 let st = pg_merge_scube_merge(&mut cube, &next, err);
-                crate::f2::scope::exec::run::pg_leaf::scube_free(&mut next);
+                crate::f2::scope::exec::run::pg::scube_free(&mut next);
                 if st != SiftStatus::Ok {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                     return st;
                 }
             }

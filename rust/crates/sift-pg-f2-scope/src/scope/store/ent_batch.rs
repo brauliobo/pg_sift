@@ -7,7 +7,7 @@ use sift_pg_base::host_result;
 
 use super::caches::CSiftScopeSpan;
 use super::host_palloc;
-use super::over_core::span_has;
+use crate::scope::store::over::core::span_has;
 
 use super::maps_rt::{sift_f2b_hook_span_rows_decode_rest, sift_f2b_hook_span_rows_decode_time};
 

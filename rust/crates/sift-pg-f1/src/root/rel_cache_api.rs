@@ -15,8 +15,9 @@ use crate::common::check_host_st;
 use crate::root::pg_callbacks::{dir_read_snap, mcxt_delete};
 use crate::root::relation_access::{SiftColPreStatsC, rc_index_meta_read_rs};
 use crate::seg::SiftColLeafStatsC;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use crate::seg::prune::sift_rs_cseg_gorder_chunks;
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 
 use crate::abi::ws::SiftColLeafMemoC;
 

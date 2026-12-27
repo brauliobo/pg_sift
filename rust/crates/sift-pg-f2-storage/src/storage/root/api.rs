@@ -8,12 +8,12 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CDictEnc;
 use crate::f2::storage::abi::granule_gp::sift_cc_rs_handle;
 use crate::f2::storage::abi::sift_pg_raise_status;
-use crate::f2::storage::codec::cfilt_cc::sift_rs_cf_cc_filter_live;
-use crate::f2::storage::codec::cfilt_types::SiftCfTest;
+use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
+use crate::f2::storage::codec::cfilt::types::SiftCfTest;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::granule_float::sift_rs_alp_put_bytes;
 use crate::f2::storage::codec::shred_dyn::{

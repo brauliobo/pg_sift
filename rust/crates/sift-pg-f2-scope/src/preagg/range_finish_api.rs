@@ -5,7 +5,7 @@
 //! - `src/col/f2/preagg/merge_index_finish.c` (`sift_preagg_index_finish`)
 
 use crate::f2::preagg::overlay::sift_preagg_global_keep_root;
-use crate::f2::preagg::part_helpers::sift_host_stat_add as sift_stat_add;
+use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 use crate::host::sift_f2_store_attr_leaves;
 pub(crate) use crate::host::sift_meta_resolve_minor;
 use core::ffi::{c_char, c_int, c_void};
@@ -33,9 +33,6 @@ use super::api::delta_merge::{
 };
 use super::api::engine_v2::sift_preagg_part_open;
 use super::api::merge_idx::sift_preagg_global_merge;
-use super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
-};
 use super::derived_ledger_api::{
     sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
     sift_derived_record,
@@ -47,6 +44,10 @@ use super::overlay::{
     sift_preagg_global_partial_carries, sift_preagg_global_step, sift_preagg_global_tally_add,
 };
 use super::plan::SiftPreaggPlan;
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
 
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;

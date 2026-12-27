@@ -13,17 +13,21 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 
-use super::chunk_pack::sift_scope_chunk_planes;
-use super::chunk_part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
-use super::chunk_planes_io::{sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk};
-use super::chunk_tree_types::{CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk};
 use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_par::{
     SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, par_raw_read, queue_next,
     sift_f2b_hook_pack_budget, sift_f2b_hook_pack_threads, sift_f2b_hook_par_pool_run,
 };
 use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
-use crate::c_host::{sift_host_colz_bound, sift_host_zstd_compress};
+use crate::c::{sift_host_colz_bound, sift_host_zstd_compress};
+use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
+use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
+use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
+use crate::scope::store::chunk::planes_io::sift_rs_f2b_align_chunk_out;
+use crate::scope::store::chunk::planes_io::sift_rs_f2b_copy_reused_chunk;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::chunk::tree_types::CScopeStreamChunkPlan;
+use crate::scope::store::chunk::tree_types::CScopeSubChunk;
 
 use crate::f2::consts::L1_NODE_SIZE;
 
@@ -284,7 +288,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 if plan[c].action == 1 {
                     #[cfg(feature = "testing")]
                     {
-                        let st = super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr();
+                        let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats
+                            .as_ptr();
                         (*st).last_total_chunks += 1;
                         (*st).last_reused_chunks += 1;
                     }
@@ -322,7 +327,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                     let blen = 4 + (size_of::<CScopeSubChunk>() as u32) + take;
                     #[cfg(feature = "testing")]
                     {
-                        let st = super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr();
+                        let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats
+                            .as_ptr();
                         (*st).last_total_chunks += 1;
                         (*st).scope_chunks_rewritten += 1;
                     }

@@ -17,26 +17,8 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::absorb_rt::sift_f2s_patch_counted;
 use super::caches::CSiftScopeSpan;
-use super::cfg_api::{sift_f2s_maps_want, sift_f2s_predicate_filter, sift_f2s_predicate_init};
-use super::cfg_structs::{
-    CChunkRef, CGranuleView, CScopeCfgFull, base_measures_of, sift_pg_granule_f8,
-    sift_pg_granule_ints, sift_pg_store_is_table,
-};
-use super::delta_rt::sift_pg_mcxt_of;
-use super::dims_decode_rt::{sift_f2s_dims_decode, sift_f2s_dims_want};
-use super::dims_ent_slot::{
-    CLeafShapeAcc, sift_rs_f2b_leaf_shape_step, sift_rs_f2b_rewrite_overflow_nulls,
-    sift_rs_f2b_scale_i64_inplace,
-};
-use super::dims_slot_ent::{
-    F2bDecodeSelInC, F2bDecodeSelPlanC, sift_rs_f2b_invert_nulls, sift_rs_f2b_plan_decode_sel,
-    sift_rs_f2b_project_want_base,
-};
 use super::ent_cb_rt::ent_owns_count;
-use super::list_decode_rt::sift_f2s_lists_decode;
-use super::list_meas_rt::{sift_f2s_lists_want, sift_pg_w4_granule_tags};
 use super::ops_api::{sift_f2s_exclude_absorbed, sift_f2s_maps_decode, sift_f2s_mem_ints};
-use super::over_core::CSiftMeasMask;
 #[cfg(feature = "testing")]
 use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
@@ -55,6 +37,32 @@ use super::slot_rt::{
 use super::storage_api::sift_f2s_object_pairs;
 use super::structs::{CScopeParts, CScopeSlot};
 use super::v3_rt::sift_pg_v3_load_pairs;
+use crate::scope::store::cfg::api::sift_f2s_maps_want;
+use crate::scope::store::cfg::api::sift_f2s_predicate_filter;
+use crate::scope::store::cfg::api::sift_f2s_predicate_init;
+use crate::scope::store::cfg::structs::CChunkRef;
+use crate::scope::store::cfg::structs::CGranuleView;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::base_measures_of;
+use crate::scope::store::cfg::structs::sift_pg_granule_f8;
+use crate::scope::store::cfg::structs::sift_pg_granule_ints;
+use crate::scope::store::cfg::structs::sift_pg_store_is_table;
+use crate::scope::store::delta::rt::sift_pg_mcxt_of;
+use crate::scope::store::dims::decode_rt::sift_f2s_dims_decode;
+use crate::scope::store::dims::decode_rt::sift_f2s_dims_want;
+use crate::scope::store::dims::ent_slot::CLeafShapeAcc;
+use crate::scope::store::dims::ent_slot::sift_rs_f2b_leaf_shape_step;
+use crate::scope::store::dims::ent_slot::sift_rs_f2b_rewrite_overflow_nulls;
+use crate::scope::store::dims::ent_slot::sift_rs_f2b_scale_i64_inplace;
+use crate::scope::store::dims::slot_ent::F2bDecodeSelInC;
+use crate::scope::store::dims::slot_ent::F2bDecodeSelPlanC;
+use crate::scope::store::dims::slot_ent::sift_rs_f2b_invert_nulls;
+use crate::scope::store::dims::slot_ent::sift_rs_f2b_plan_decode_sel;
+use crate::scope::store::dims::slot_ent::sift_rs_f2b_project_want_base;
+use crate::scope::store::list::decode_rt::sift_f2s_lists_decode;
+use crate::scope::store::list::meas_rt::sift_f2s_lists_want;
+use crate::scope::store::list::meas_rt::sift_pg_w4_granule_tags;
+use crate::scope::store::over::core::CSiftMeasMask;
 
 pub(crate) use crate::f2::consts::SIFT_F2S_NEED_TIME;
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
@@ -770,7 +778,7 @@ pub(crate) unsafe fn sift_f2s_parts_exact(p_ptr: *mut CScopeParts) -> bool {
     true
 }
 
-pub(crate) use super::dims_ent_slot::sift_rs_f2b_has_u16_row as sift_f2s_has_row;
+pub(crate) use crate::scope::store::dims::ent_slot::sift_rs_f2b_has_u16_row as sift_f2s_has_row;
 
 /// Replaces `sift_f2s_owns` (`src/col/f2/scope/ent.c`).
 pub(crate) unsafe fn sift_f2s_owns(p: *mut CScopeParts, member: i64, key: i64) -> bool {

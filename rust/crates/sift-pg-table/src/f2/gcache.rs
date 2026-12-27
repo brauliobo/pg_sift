@@ -112,18 +112,31 @@ thread_local! {
     pub(super) static GC: RefCell<HostGCache> = RefCell::new(HostGCache::new());
 }
 
-pub(super) use crate::pg_leaf::cache::{
-    gc_b_drop_unkept, gc_b_init as sift_r3_gc_b_init, gc_b_key as sift_r3_gc_b_key,
-    gc_b_read_cached_try as sift_r3_gc_b_read_cached_try,
-    gc_b_read_unkept_try as sift_r3_gc_b_read_unkept_try,
-    gc_f_copy_keep_try as sift_r3_gc_f_copy_keep_try, gc_f_drop_unkept, gc_f_free_bufs,
-    gc_f_inflate_try as sift_r3_gc_f_inflate_try, gc_f_init as sift_r3_gc_f_init,
-    gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try, gc_f_key as sift_r3_gc_f_key,
-    gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_init, gc_g_key,
-    gc_g_load_lazy_try, gc_g_oldest_tick, gc_g_refcnt as sift_r3_gc_g_refcnt, gc_g_release_hold,
-    gc_g_set_idle_cb, gc_g_track_uncached_try, gc_g_victim,
-    gc_locate_checked_try as sift_r3_gc_locate_checked_try,
-};
+pub(super) use crate::leaf::cache::gc_b_drop_unkept;
+pub(super) use crate::leaf::cache::gc_b_init as sift_r3_gc_b_init;
+pub(super) use crate::leaf::cache::gc_b_key as sift_r3_gc_b_key;
+pub(super) use crate::leaf::cache::gc_b_read_cached_try as sift_r3_gc_b_read_cached_try;
+pub(super) use crate::leaf::cache::gc_b_read_unkept_try as sift_r3_gc_b_read_unkept_try;
+pub(super) use crate::leaf::cache::gc_f_copy_keep_try as sift_r3_gc_f_copy_keep_try;
+pub(super) use crate::leaf::cache::gc_f_drop_unkept;
+pub(super) use crate::leaf::cache::gc_f_free_bufs;
+pub(super) use crate::leaf::cache::gc_f_inflate_try as sift_r3_gc_f_inflate_try;
+pub(super) use crate::leaf::cache::gc_f_init as sift_r3_gc_f_init;
+pub(super) use crate::leaf::cache::gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try;
+pub(super) use crate::leaf::cache::gc_f_key as sift_r3_gc_f_key;
+pub(super) use crate::leaf::cache::gc_g_adopt_and_attach_try;
+pub(super) use crate::leaf::cache::gc_g_bytes;
+pub(super) use crate::leaf::cache::gc_g_drop_entry;
+pub(super) use crate::leaf::cache::gc_g_init;
+pub(super) use crate::leaf::cache::gc_g_key;
+pub(super) use crate::leaf::cache::gc_g_load_lazy_try;
+pub(super) use crate::leaf::cache::gc_g_oldest_tick;
+pub(super) use crate::leaf::cache::gc_g_refcnt as sift_r3_gc_g_refcnt;
+pub(super) use crate::leaf::cache::gc_g_release_hold;
+pub(super) use crate::leaf::cache::gc_g_set_idle_cb;
+pub(super) use crate::leaf::cache::gc_g_track_uncached_try;
+pub(super) use crate::leaf::cache::gc_g_victim;
+pub(super) use crate::leaf::cache::gc_locate_checked_try as sift_r3_gc_locate_checked_try;
 
 #[inline]
 pub(super) fn drop_g_slot(slot: Option<HostGSlot>) {
@@ -182,7 +195,7 @@ fn g_evict_to(limit: usize, extra: usize, keep: Option<&GranuleCacheKey>) {
 /// # Safety
 /// `key_ptr` must point to a valid `GKey`.
 pub unsafe fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) {
-    unsafe { crate::pg_leaf::sift_f2_pg_phase_visit_tbl(1) };
+    unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(1) };
     let key = to_gkey(*key_ptr);
     let hit = GC.with(|c| c.borrow().g_get(&key).map(|s| (s.c_entry, s.gb)));
     let Some((c_entry, gb)) = hit else {

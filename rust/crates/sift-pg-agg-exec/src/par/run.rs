@@ -23,11 +23,11 @@ use sift_abi::agg::SAGG_STDDEV_POP;
 use sift_abi::agg::SAGG_SUM_DISTINCT;
 use sift_abi::agg::SAGG_VAR_SAMP;
 
-use sift_agg_exec::par::exec_helpers::extract_active_u16;
+use sift_agg_exec::par::exec::extract_active_u16;
 use sift_agg_exec::par::threads_pack::{grp_agg_words, is_par_plain_col, pack_nonnull_flags};
 
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::common::agg_class_of_oid;
 use crate::common::opt_slice;
 use crate::consts::{

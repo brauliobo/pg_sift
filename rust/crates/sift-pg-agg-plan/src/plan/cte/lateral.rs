@@ -3,17 +3,18 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
-use sift_vec::cte_plan_ops::lateral_engine::{
-    run_drop_level, run_inline_laterals, run_inline_mappings, run_lateral_raising_ok,
-    run_place_dimension_unnests,
-};
-use sift_vec::cte_plan_ops::pg_host::PgAstHost;
+use sift_vec::cte_plan::lateral_engine::run_drop_level;
+use sift_vec::cte_plan::lateral_engine::run_inline_laterals;
+use sift_vec::cte_plan::lateral_engine::run_inline_mappings;
+use sift_vec::cte_plan::lateral_engine::run_lateral_raising_ok;
+use sift_vec::cte_plan::lateral_engine::run_place_dimension_unnests;
+use sift_vec::cte_plan::pg::PgAstHost;
 
-use crate::plan::bridge::pg_ast_host::pg_equal;
+use crate::plan::bridge::pg_ast::pg_equal;
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 use crate::plan::cte::engines::pg_cb_rs;
 use crate::plan::cte::leaf::{
@@ -132,7 +133,7 @@ fn inline_mut_rec(
                     let sing = pred(99, u64::from(spec.rti), 0, 0)?;
                     pred(47, col, sing, vnull)?
                 };
-                pg_leaf::ast_increment_levels(r as *mut _, i64::from(depth), 0)?;
+                pg::ast_increment_levels(r as *mut _, i64::from(depth), 0)?;
                 return Ok(Some(r));
             }
         }
@@ -155,7 +156,7 @@ fn cols_walk_rec(
     if node == 0 {
         return Ok(());
     }
-    pg_leaf::ast_check_stack()?;
+    pg::ast_check_stack()?;
     if pred(44, node, 0, 0)? != 0 {
         return Ok(());
     }
@@ -240,7 +241,7 @@ fn agg_args_walk(node: u64, rti: u32, always: &mut u64) -> Result<(), SiftError>
 
 fn lifted_expr(e: u64) -> Result<u64, SiftError> {
     let cp = pred(63, e, 0, 0)?;
-    pg_leaf::ast_increment_levels(cp as *mut _, -1, 1)?;
+    pg::ast_increment_levels(cp as *mut _, -1, 1)?;
     Ok(cp)
 }
 
@@ -370,9 +371,9 @@ impl PgAstHost for LatHost {
                 _ => {}
             },
             401 => {
-                let ev = pg_leaf::evaluate_node(0, fd_get(a, FD_Q_LIMIT_CNT) as *mut _)?;
+                let ev = pg::evaluate_node(0, fd_get(a, FD_Q_LIMIT_CNT) as *mut _)?;
                 if ev.ok != 0 && !ev.node.is_null() && node_tags(ev.node as u64).1 == NK_CONST {
-                    let ci = pg_leaf::constant_value(ev.node, 0)?;
+                    let ci = pg::constant_value(ev.node, 0)?;
                     out[0] = u64::from(ci.is_null == 0 && ci.ty as u32 == INT8OID && ci.value == 1);
                 }
             }
@@ -518,8 +519,8 @@ impl PgAstHost for LatHost {
                 let outer = in_u64.first().copied().unwrap_or(0);
                 let s = pred(63, in_u64.get(1).copied().unwrap_or(0), 0, 0)?;
                 let nrt = p_list_len(read::query_rtable(a)) as i32;
-                pg_leaf::ast_offset_vars(s as *mut _, i64::from(nrt), 0)?;
-                pg_leaf::ast_increment_levels(s as *mut _, -1, 1)?;
+                pg::ast_offset_vars(s as *mut _, i64::from(nrt), 0)?;
+                pg::ast_increment_levels(s as *mut _, -1, 1)?;
                 let map = p_list_nth(fd_get(fd_get(s, FD_Q_JOINTREE), FD_FROM_LIST), 0);
                 let elem_rti = fd_get(fd_get(map, FD_JOIN_LARG), FD_RTR_RTI) as u32;
                 let dim_rti = fd_get(fd_get(map, FD_JOIN_RARG), FD_RTR_RTI) as u32;
@@ -536,7 +537,7 @@ impl PgAstHost for LatHost {
                 fd_set(outer, FD_JOIN_RARG, fd_get(map, FD_JOIN_LARG))?;
                 fd_set(map, FD_JOIN_LARG, outer)?;
                 arr_set(b, 8, 0, map)?;
-                pg_leaf::ast_combine_tables(a as *mut _, s as *mut _)?;
+                pg::ast_combine_tables(a as *mut _, s as *mut _)?;
                 let erte = p_list_nth(read::query_rtable(a), (elem_rti - 1) as usize);
                 fd_set(erte, FD_RTE_LATERAL, 1)?;
                 let spec = InlineSpec {

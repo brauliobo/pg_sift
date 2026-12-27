@@ -7,11 +7,16 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::am::util_leaf::{
-    alter_idx_leaf_step, alter_idx_lock_col_leaf, alter_idx_lock_part_leaf, alter_idx_scan_leaf,
-    alter_tree_finish_leaf, alter_tree_step_leaf, ddl_indexes_leaf, evtrig_info_leaf,
-    oid_action_leaf, prepare_drop_indexes_leaf,
-};
+use crate::am::util::alter_idx_leaf_step;
+use crate::am::util::alter_idx_lock_col_leaf;
+use crate::am::util::alter_idx_lock_part_leaf;
+use crate::am::util::alter_idx_scan_leaf;
+use crate::am::util::alter_tree_finish_leaf;
+use crate::am::util::alter_tree_step_leaf;
+use crate::am::util::ddl_indexes_leaf;
+use crate::am::util::evtrig_info_leaf;
+use crate::am::util::oid_action_leaf;
+use crate::am::util::prepare_drop_indexes_leaf;
 use crate::am::utility::wake_built_index;
 use crate::common::{INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
 use crate::f2::leaf::{Q_UTIL_ALTER_SET_CMDS, tbl_q};

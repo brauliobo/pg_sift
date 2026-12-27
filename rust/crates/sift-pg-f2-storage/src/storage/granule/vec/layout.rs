@@ -9,7 +9,7 @@ use sift_granule::granule_algo::{
 };
 
 use super::*;
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
 
 // Keep parent module's `chunk_row_valid` import used without touching `mod.rs`.
@@ -577,7 +577,7 @@ pub unsafe fn sift_r3_granule_dict_views(
                 let d = &*dict;
                 let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
                 let mut eb = SiftErrBuf::zeroed();
-                let sv = crate::c_host::sift_host_alloc(
+                let sv = crate::c::sift_host_alloc(
                     cx.cast(),
                     ptr::null_mut(),
                     bytes,

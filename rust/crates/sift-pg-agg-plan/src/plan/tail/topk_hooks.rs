@@ -27,14 +27,32 @@ use crate::plan::abi::rewrite::{
     TAG_SUBQ_PATH,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, make_query_impl};
-use crate::plan::bridge::pg_ops::{
-    bms_is_member, copy_object, expr_kids, expr_type_mod_coll, lappend, lcons, list_copy_head,
-    list_len, list_make1, list_make1_oid, list_make2, list_make3, list_nth, list_to_vec,
-    make_ands_explicit, make_int4_const, make_int8_const, make_null_test, make_opclause,
-    make_tlist_entry, pg_equal, run_pg, tag_of,
-};
-use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_is_member;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lcons;
+use crate::plan::bridge::pg::list_copy_head;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make1_oid;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_make3;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_ands_explicit;
+use crate::plan::bridge::pg::make_int4_const;
+use crate::plan::bridge::pg::make_int8_const;
+use crate::plan::bridge::pg::make_null_test;
+use crate::plan::bridge::pg::make_opclause;
+use crate::plan::bridge::pg::make_tlist_entry;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::F_COUNT_ANY;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -327,8 +345,8 @@ fn constant_for(rel: u64, pk: u64, rti: u32) -> Result<bool, SiftError> {
 }
 
 fn make_zero_or_one(is_zero: u64, loc: i32) -> Result<u64, SiftError> {
-    let w = crate::plan::host::pg_leaf::make_or_copy(12, core::ptr::null_mut())? as u64;
-    let ce = crate::plan::host::pg_leaf::make_or_copy(11, core::ptr::null_mut())? as u64;
+    let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())? as u64;
+    let ce = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())? as u64;
     node_set(22, w, 4, is_zero, make_int8_const(0)?);
     node_set(22, ce, 22, u64::from(INT8OID), (loc as u32 as u64) << 32);
     node_set(22, ce, 23, list_make1(w)?, 0);
@@ -407,11 +425,11 @@ fn pg_hooks_ext(
                 list_make1(make_tlist_entry(make_int4_const(1)?, 1, 0, false)?)?,
             )?;
             node_set(1, parents, 5, 4, can_set_tag);
-            let esl = crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
+            let esl = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
             node_set(16, esl, 0, 0, 0);
             node_set(16, esl, 1, parents, 0);
             node_set(16, esl, 2, (-1i64) as u64, 0);
-            let cd = crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
+            let cd = crate::plan::host::pg::make_or_copy(20, core::ptr::null_mut())? as u64;
             let arg = make_tlist_entry(copy_object(ckey)?, 1, 0, false)?;
             let args = list_make1(arg)?;
             let ctype = (node_get(11, ckey, 0)[2] >> 32) as u32;
@@ -450,8 +468,7 @@ fn pg_hooks_ext(
                         3,
                     ],
                 )?[0] as u32;
-                let xsl =
-                    crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
+                let xsl = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
                 node_set(16, xsl, 0, 3, 0);
                 node_set(16, xsl, 1, keys, 0);
                 node_set(16, xsl, 2, (-1i64) as u64, 0);
@@ -485,7 +502,7 @@ fn pg_hooks_ext(
                 let rn = node_get(28, te, 0)[1];
                 node_set(22, te, 1, rn, 0);
                 node_set(18, cnt, 2, (-1i64) as u64, (-1i64) as u64);
-                let iz = crate::plan::bridge::pg_ops::make_named_binop(
+                let iz = crate::plan::bridge::pg::make_named_binop(
                     false,
                     b"=\0",
                     INT8OID,
@@ -499,7 +516,7 @@ fn pg_hooks_ext(
         }
         12 => out[0] = u64::from(constant_for(a, b, c as u32)?),
         13 => {
-            let np = crate::plan::host::pg_leaf::make_or_copy(24, b as *mut _)? as u64;
+            let np = crate::plan::host::pg::make_or_copy(24, b as *mut _)? as u64;
             node_set(23, np, 5, list_copy_head(c, in_i32[0])?, 0);
             let _ = pg_try(103, &[a, np, 0, 0])?;
         }

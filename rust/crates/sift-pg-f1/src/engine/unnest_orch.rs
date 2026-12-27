@@ -15,7 +15,7 @@ use sift_pg_base::abi::consts_shared::SAGG_SRC_ELEM;
 const UN_ROWS_ONLY: c_int = -1;
 use crate::consts::SIFT_F1_MAX_ELEM_COLS;
 
-use crate::engine::pg_preagg_pred::sift_f1_sum_acc;
+use crate::engine::pg::preagg_pred::sift_f1_sum_acc;
 
 pub use crate::abi::ws::SiftF1ElemSpecC;
 

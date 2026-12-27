@@ -22,7 +22,8 @@ use crate::plan::abi::star::{
     star_anti, star_date_to_ts_key, star_dense_has, star_dense_row, star_hash_bytes64,
     star_keeps_fact, star_mix64, star_pay_bits, star_pay_null, star_period, star_row_null_key,
 };
-use crate::plan::bridge::pg_common::{bit_at, host_free_ptr};
+use crate::plan::bridge::support::bit_at;
+use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::star::exec::sift_star_row_hash;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 

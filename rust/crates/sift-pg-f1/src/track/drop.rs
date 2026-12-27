@@ -73,14 +73,14 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
             sift_r3_drop_list_orphans(funcoid, heapoid, &mut arr, output, err)
         })?;
         if n <= 0 || arr.is_null() {
-            crate::c_host::sift_host_free(arr);
+            crate::c::sift_host_free(arr);
             return Ok(true);
         }
         let oids: Vec<u32> = core::slice::from_raw_parts(arr, n as usize)
             .iter()
             .map(|t| t.oid)
             .collect();
-        crate::c_host::sift_host_free(arr);
+        crate::c::sift_host_free(arr);
 
         let clean = host_out(false, |output, err| {
             sift_r3_drop_clean_heap_orphans(
@@ -103,7 +103,7 @@ unsafe fn take_triggers(arr: *mut TrackTriggerC, n: c_int) -> Vec<TrackTriggerC>
     // SAFETY: `arr` holds `n` valid entries when non-null and `n > 0`.
     let out = unsafe { crate::guard::opt_slice(arr, n.max(0) as usize) }.to_vec();
     // SAFETY: frees host-allocated trigger list.
-    unsafe { crate::c_host::sift_host_free(arr) };
+    unsafe { crate::c::sift_host_free(arr) };
     out
 }
 
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
                 let n: c_int = host_out(0, |output, err| {
                     sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
                 })?;
-                crate::c_host::sift_host_free(arr);
+                crate::c::sift_host_free(arr);
                 if n == 0 {
                     return Ok(());
                 }

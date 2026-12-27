@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_vec::cte_plan_ops::pg_host::PgAstHost;
+use sift_vec::cte_plan::pg::PgAstHost;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 

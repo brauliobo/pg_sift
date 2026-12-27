@@ -2,17 +2,19 @@
 //! FileSet pair-map reader/builder (replaces 100% of
 //! `src/host_pg/f2_scope_pg_pairs.c`).
 
-use super::pg_host::{
-    sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits,
-    sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
-};
+use crate::scope::store::pg::sift_pg_ed_one_hop_scan;
+use crate::scope::store::pg::sift_pg_pck2_overlay_pm;
+use crate::scope::store::pg::sift_pg_rel_oid;
+use crate::scope::store::pg::sift_pg_v3_all_pair_edits;
+use crate::scope::store::pg::sift_pg_v3_probe_edited;
+use crate::scope::store::pg::sift_pg_v3_probe_pairs;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
 use crate::f2::cube::abi::{
     SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeOwnersC, SiftScopePairMapC,
 };
@@ -33,9 +35,6 @@ use crate::host::sift_pin_cache_victim;
 use crate::shared::SiftCacheSlot;
 use crate::shared::SiftPinCache;
 
-use super::cfg_hooks::{sift_rs_f2b_merge_unique_i64, sift_rs_f2b_pair_cache_bytes};
-use super::cfg_structs::CScopeCfgFull;
-use super::delta_rt::{sift_pg_cache_create_cx, sift_pg_cache_room, sift_pg_mcxt_of};
 use super::hooks_exec2::{sift_rs_f2b_obj_from_meta_flat, sift_rs_f2b_sort_dedup_mkeys};
 use super::hot_cache::{
     SiftCacheCounts, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit,
@@ -47,6 +46,12 @@ use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::structs::CScopeParts;
 use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
+use crate::scope::store::cfg::hooks::sift_rs_f2b_merge_unique_i64;
+use crate::scope::store::cfg::hooks::sift_rs_f2b_pair_cache_bytes;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::delta::rt::sift_pg_cache_create_cx;
+use crate::scope::store::delta::rt::sift_pg_cache_room;
+use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 
 const SIFT_PAIR_RUN_ROWS: u64 = 2048;
 
@@ -675,4 +680,4 @@ unsafe fn object_pairs_in_rdr(
     }
 }
 
-pub(crate) use super::pg_host::sift_pg_key_map_open_rel as sift_f2b_hook_key_map_run;
+pub(crate) use crate::scope::store::pg::sift_pg_key_map_open_rel as sift_f2b_hook_key_map_run;

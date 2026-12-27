@@ -1,11 +1,14 @@
 use sift_f2_part::f2_check::{
     HeapTidAction, HeapTidTracker, PartKeyChecker, PartKeyErr, encode_int_key_bound,
 };
-use sift_f2_part::lookup_dict::{
-    LookupDictBuilder, btree_last_distinct_key, collect_granule_prefetch_fks,
-    extract_bypass_column, lookup_hdr_attrs_mask, lookup_ref_outputs_match, raw_cube_within_limit,
-    score_lookup_btree,
-};
+use sift_f2_part::lookup::dict::LookupDictBuilder;
+use sift_f2_part::lookup::dict::btree_last_distinct_key;
+use sift_f2_part::lookup::dict::collect_granule_prefetch_fks;
+use sift_f2_part::lookup::dict::extract_bypass_column;
+use sift_f2_part::lookup::dict::lookup_hdr_attrs_mask;
+use sift_f2_part::lookup::dict::lookup_ref_outputs_match;
+use sift_f2_part::lookup::dict::raw_cube_within_limit;
+use sift_f2_part::lookup::dict::score_lookup_btree;
 use sift_f2_part::probe_write::{
     GranuleScanRunC, PendDelRecC, ProbeDeadHitC, ProbeEntryC, ProbeSlotRunC,
     cic_should_defer_slabs, plan_granule_scan_runs, probe_same_tid_end, probe_stream_next_span,

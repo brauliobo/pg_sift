@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_HEAPREF_HARD_PAGES, SIFT_L0_REC_PAGES, SIFT_L0_SLAB_NOCRC_OPEN, sift_l0_href_format,
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     }
 }
 
-pub use crate::f2::storage::l0::ops::pg_l0::{
+pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0s_call_anchor_try, sift_r3_l0s_visit_after_try, sift_r3_l0s_visit_batch_try,
     sift_r3_l0s_visit_dels_try, sift_r3_l0s_visit_page_try, sift_r3_l0s_visit_refs_try,
     sift_r3_l0s_visit_slab_try, sift_r3_l0s_visit_stop_try,

@@ -5,9 +5,10 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_agg_vexpr::agg_root::{mask_has_nan_overlap, numeric_words_to_pg_digits};
-use sift_agg_vexpr::datum_ops::{
-    agg_result_vec_type, agg_type_is_generic, agg_type_is_native, agg_vec_type_of,
-};
+use sift_agg_vexpr::datum::agg_result_vec_type;
+use sift_agg_vexpr::datum::agg_type_is_generic;
+use sift_agg_vexpr::datum::agg_type_is_native;
+use sift_agg_vexpr::datum::agg_vec_type_of;
 use sift_host::SiftError;
 
 use super::{

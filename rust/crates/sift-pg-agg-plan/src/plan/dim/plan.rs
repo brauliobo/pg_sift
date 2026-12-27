@@ -6,10 +6,14 @@ use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel};
-use sift_agg_vexpr::dim_cache_ops::{
-    BitmapNodeSnap, DimCacheRefuse, DimPlanHost, DimShapeId, PlanNodeSnap, collect_plan,
-    format_multi_identity_prefix, format_plain_identity,
-};
+use sift_agg_vexpr::dim_cache::BitmapNodeSnap;
+use sift_agg_vexpr::dim_cache::DimCacheRefuse;
+use sift_agg_vexpr::dim_cache::DimPlanHost;
+use sift_agg_vexpr::dim_cache::DimShapeId;
+use sift_agg_vexpr::dim_cache::PlanNodeSnap;
+use sift_agg_vexpr::dim_cache::collect_plan;
+use sift_agg_vexpr::dim_cache::format_multi_identity_prefix;
+use sift_agg_vexpr::dim_cache::format_plain_identity;
 use sift_host::SiftError;
 
 use crate::hooks::{

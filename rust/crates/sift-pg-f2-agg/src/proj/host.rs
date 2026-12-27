@@ -6,7 +6,7 @@ use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_SLAB};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_leaf::CF2Batch;
+use crate::leaf::pg::CF2Batch;
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, f2_cur_mcxt, f2_op_err, f2_palloc_in, rd_off, sift_f2as_entry_time,
     sift_f2as_interrupts, sift_f2as_invariant, sift_f2as_key_set, sift_f2as_part_overlap,

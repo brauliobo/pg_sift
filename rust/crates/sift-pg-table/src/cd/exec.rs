@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
-use sift_table_f2::col_delta::page_ops;
+use sift_table_f2::col_delta::page;
 
 use crate::host::sift_col_delta_collector_page;
 use crate::host::sift_col_delta_decode_col;
@@ -314,7 +314,7 @@ pub unsafe fn sift_rs_decode_head_mask_page(
     // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {
         let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if let Some(f) = page_ops::decode_head_mask_page(buf, is_dir) {
+        if let Some(f) = page::decode_head_mask_page(buf, is_dir) {
             *used_out = f.used;
             *magic_out = f.magic;
             *ver_out = f.version;
@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_decode_head_page_stamp(
     // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {
         let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if let Some(s) = page_ops::decode_head_page_stamp(buf) {
+        if let Some(s) = page::decode_head_page_stamp(buf) {
             *gen_out = s.gen_id;
             *lsn_out = s.lsn;
             *used_out = s.used;
@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_decode_cd_page_prev_xids(
     // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {
         let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if let Some(x) = page_ops::decode_cd_page_prev_xids(buf) {
+        if let Some(x) = page::decode_cd_page_prev_xids(buf) {
             *prev_out = x.prev_blk;
             *lo_out = x.min_xid;
             *hi_out = x.max_xid;
@@ -375,7 +375,7 @@ pub fn sift_rs_time_col_flags_for_att(
     time_col0_attno: c_int,
     time_col1_attno: c_int,
 ) -> u8 {
-    page_ops::time_col_flags_for_att(attno, time_col0_attno, time_col1_attno)
+    page::time_col_flags_for_att(attno, time_col0_attno, time_col1_attno)
 }
 
 /// Checks whether a cached `CPointTailHolder` matches the current read.
@@ -393,7 +393,7 @@ pub fn sift_rs_point_tail_cache_hit(
     appends: u64,
     tail_blk: u32,
 ) -> bool {
-    page_ops::point_tail_cache_hit(
+    page::point_tail_cache_hit(
         cacheable,
         cached_ver,
         cached_gen,
@@ -451,7 +451,7 @@ pub unsafe fn sift_rs_cdi_admit_plan(
         } else {
             sift_col_delta_stage_part_bytes(stg, part_id)
         };
-        let staged_pages = page_ops::staged_pages_from_bytes(staged_bytes, page_room);
+        let staged_pages = page::staged_pages_from_bytes(staged_bytes, page_room);
         let policy_in = CSiftColDeltaPolicyIn {
             live_attrs,
             row_in_part,

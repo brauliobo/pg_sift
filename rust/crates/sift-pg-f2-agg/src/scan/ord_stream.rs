@@ -8,11 +8,15 @@ use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{ord_fan_in_window, ord_heap_heapify, ord_heap_sift_down};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
-use crate::leaf::pg_leaf::{
-    CSiftPlanPartList, sift_f2as_pg_err_raise, sift_f2as_pg_ord_check_interrupts,
-    sift_f2as_pg_ord_native_order_matches, sift_f2as_pg_ord_sort_begin, sift_f2as_pg_phase,
-    sift_f2as_pg_scan_errctx, sift_f2as_pg_tuplesort_op, sift_f2as_pg_work_mem_kb,
-};
+use crate::leaf::pg::CSiftPlanPartList;
+use crate::leaf::pg::sift_f2as_pg_err_raise;
+use crate::leaf::pg::sift_f2as_pg_ord_check_interrupts;
+use crate::leaf::pg::sift_f2as_pg_ord_native_order_matches;
+use crate::leaf::pg::sift_f2as_pg_ord_sort_begin;
+use crate::leaf::pg::sift_f2as_pg_phase;
+use crate::leaf::pg::sift_f2as_pg_scan_errctx;
+use crate::leaf::pg::sift_f2as_pg_tuplesort_op;
+use crate::leaf::pg::sift_f2as_pg_work_mem_kb;
 use crate::scan::am_exec::scan_amgettuple_impl;
 use crate::scan::ord_cursor::{
     COrdPos, COrdRow, ord_cur_head_impl, ord_cur_restore_impl, ord_cur_sort_impl,
@@ -61,9 +65,9 @@ const _: () = {
     assert!(size_of::<COrdMark>() == 24);
 };
 
-use crate::leaf::pg_leaf::rd_off as rd;
+use crate::leaf::pg::rd_off as rd;
 
-use crate::leaf::pg_leaf::wr_off as wr;
+use crate::leaf::pg::wr_off as wr;
 
 #[inline]
 unsafe fn cursor_ptr(os: *mut c_void, idx: c_int) -> *mut c_void {
@@ -545,7 +549,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_scan_sort_put(
     err_status(err)
 }
 
-use crate::proj::ord_ops::sift_r3_pg_scan_col_keys;
+use crate::proj::ord::sift_r3_pg_scan_col_keys;
 
 pub unsafe extern "C" fn sift_r3_rs_f2_scan_col_keys(
     index: *mut HostRel,

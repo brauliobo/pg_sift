@@ -12,7 +12,7 @@ use sift_f2_wire::page::Crc32cHasher;
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
 
 use crate::abi::consts::SIFT_BATCH_DIRECT;
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CDv, CDvGran, CPartHeaderData, INVALID_BLOCK_NUMBER, pg_alloc, pg_free,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
@@ -73,7 +73,7 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_part_pd_head_try,
 };
 
-use crate::f2::storage::root::stor_pg::sift_f2d_mf_write_image_try;
+use crate::f2::storage::root::stor::sift_f2d_mf_write_image_try;
 
 /* ---- 1. dv_join.c ---- */
 

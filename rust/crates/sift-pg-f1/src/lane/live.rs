@@ -14,7 +14,7 @@ pub(crate) mod prelude {
     pub(crate) use sift_f1_store::live::SIFT_LIVE2_BOUNDS_MAGIC;
 
     pub(crate) use crate::bm25::bmw128::sift_live2_bounds_checksum;
-    pub(crate) use crate::c_host::{sift_host_alloc, sift_host_free};
+    pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
@@ -23,7 +23,9 @@ pub(crate) mod prelude {
         raise_ereport, raise_seg_corrupt, read_buf_op, sift_spool_close, sift_spool_len,
         xlog_abort, xlog_finish, xlog_register, xlog_start,
     };
-    pub(crate) use crate::store::store_ops::{CSiftDirChange, CSiftDirSnapshot, dir_update_rs};
+    pub(crate) use crate::store::ops::CSiftDirChange;
+    pub(crate) use crate::store::ops::CSiftDirSnapshot;
+    pub(crate) use crate::store::ops::dir_update_rs;
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::table::col::live::{
         SiftLive2BoundsHdrC, SiftLive2HeaderDataC, SiftSegEntryC, dir_clear_order_rs,

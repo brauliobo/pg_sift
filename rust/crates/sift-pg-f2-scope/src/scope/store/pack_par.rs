@@ -12,12 +12,14 @@ use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLA
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
-use super::chunk_pack::sift_scope_chunk_planes;
-use super::chunk_part_pack::sift_f2b_hook_write_mark;
-use super::chunk_planes_io::sift_f2b_hook_write_meta;
-use super::chunk_tree_types::{CScopeChunkReader, CScopeSubChunk, CScopeSubIndexPatch};
 use super::{CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc};
-use crate::c_host::{sift_host_colz_bound, sift_host_interrupt_pending, sift_host_zstd_compress};
+use crate::c::{sift_host_colz_bound, sift_host_interrupt_pending, sift_host_zstd_compress};
+use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
+use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
+use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_meta;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::chunk::tree_types::CScopeSubChunk;
+use crate::scope::store::chunk::tree_types::CScopeSubIndexPatch;
 
 pub(crate) use sift_abi::format::SIFT_CC_ALG_ZSTD;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;

@@ -21,7 +21,7 @@ use sift_ht::sip::{
 use sift_sketches::sbbf::SBBF_BLOCK_BYTES;
 use sift_vec::VEC_LEN;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::abi::vec::{CSiftStrView, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW, host_alloc_in};

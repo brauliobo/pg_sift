@@ -3,17 +3,20 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
+use crate::plan::host::cte;
 use std::collections::BTreeSet;
 
 use sift_host::SiftError;
-use sift_plan_ir::cte_hoist_driver::run_has_agg_or_window;
-use sift_plan_ir::cte_projection_driver::{
-    CteProjectionHost, ProjExprWalkItems, ProjJoinEqInfo, ProjTleInfo, QueryFilterItems,
-};
+use sift_plan_ir::cte::hoist_driver::run_has_agg_or_window;
+use sift_plan_ir::cte::projection_driver::CteProjectionHost;
+use sift_plan_ir::cte::projection_driver::ProjExprWalkItems;
+use sift_plan_ir::cte::projection_driver::ProjJoinEqInfo;
+use sift_plan_ir::cte::projection_driver::ProjTleInfo;
+use sift_plan_ir::cte::projection_driver::QueryFilterItems;
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_contain_volatile;
 use crate::plan::cte::leaf::{
     FD_COALESCE_ARGS, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_FUNCS,
     FD_RTE_GROUPEXPRS, FD_RTE_TABLEFUNC, FD_RTE_VALUES, FD_SET_COMBINE_OP, FD_SL_SUBSELECT,
@@ -121,7 +124,7 @@ impl CteProjectionHost for PgCteHost {
         let mut hbv = false;
         if opno < PL_FIRST_NORMAL_OID && node_tags(a0).1 == NK_VAR && node_tags(a1).1 == NK_VAR {
             let t0 = pred(71, a0, 0, 0)?;
-            hbv = (cte_leaf::operator_flags(u64::from(opno), t0)? & 2) != 0;
+            hbv = (cte::operator_flags(u64::from(opno), t0)? & 2) != 0;
         }
         Ok(ProjJoinEqInfo {
             is_eq_op: true,

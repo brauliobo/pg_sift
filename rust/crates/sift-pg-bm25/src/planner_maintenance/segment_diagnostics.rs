@@ -1,6 +1,9 @@
 //! BM25 SIFT_TESTING posblk fuzzer, read stats, bridge search, and build mem_watch hooks.
 
-use super::{hook_dispatch, host, maintenance_ops, write_buffer_ops};
+use super::hook_dispatch;
+use super::host;
+use crate::planner_maintenance::maintenance;
+use crate::planner_maintenance::write_buffer;
 #[cfg(feature = "testing")]
 use core::cell::RefCell;
 #[cfg(feature = "testing")]
@@ -17,19 +20,22 @@ use super::maint::open_buffer_due;
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
 use super::{COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, pg_emit_row, pg_result_row};
+use crate::dispatch::io::pg_dir_segs;
+use crate::dispatch::pg_check_interrupts;
+use crate::dispatch::pg_mcxt_create;
+use crate::dispatch::pg_mcxt_current;
+use crate::dispatch::pg_mcxt_delete;
+use crate::dispatch::pg_mcxt_switch;
+use crate::dispatch::pg_pfree;
 use crate::eval::{
     sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
     sift_rs_r3_state_query, sift_state_close,
 };
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::pg_dir_segs;
-use crate::host_ops::{
-    pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_pfree,
-};
 use crate::posblk::{sift_posblk_get, sift_posblk_open};
 use crate::posblk_api::{sift_posblk_leb, sift_posblk_put};
+use crate::rank::sift_rs_r3_rank_end;
 use crate::rank_bounds::sift_rs_r3_rank_begin;
-use crate::rank_core::sift_rs_r3_rank_end;
 use crate::rank_search::sift_rs_r3_rank_next;
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBytes};
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_tid, sift_tidbridge_create};
@@ -224,7 +230,7 @@ pub(crate) fn sql_test_bm25_wbuf_seal(
     let r = host::test_index(fcinfo, true)?;
     let index = r;
     let sealed = wbuf_seal(index, true);
-    let _ = write_buffer_ops::close_index(index, true);
+    let _ = write_buffer::close_index(index, true);
     unsafe { *out = u64::from(sealed? != 0) };
     Ok(())
 }
@@ -235,7 +241,7 @@ pub(crate) fn sql_test_wbuf_reads(
 ) -> Result<(), SiftError> {
     let r = host::test_index(fcinfo, false)?;
     let index = r;
-    let snap = maintenance_ops::read_dir(index)?.snap;
+    let snap = maintenance::read_dir(index)?.snap;
     let mut nsegs: c_int = 0;
     let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let res = (|| -> Result<u64, SiftError> {
@@ -259,7 +265,7 @@ pub(crate) fn sql_test_wbuf_reads(
             &[false; 4],
         )
     })();
-    let _ = write_buffer_ops::close_index(index, false);
+    let _ = write_buffer::close_index(index, false);
     unsafe { *out = res? };
     Ok(())
 }
@@ -268,7 +274,7 @@ pub(crate) fn sql_test_read_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result
     #[cfg(feature = "testing")]
     {
         let reset = host::bool_arg(fcinfo);
-        let st = crate::host_ops::stats::snapshot_read_stats(reset);
+        let st = crate::dispatch::stats::snapshot_read_stats(reset);
         let rs_vals: [(&CStr, u64); 38] = [
             (c"dict_block_probes", st.dict_probes),
             (c"dict_scan_blocks", st.dict_scan_blocks),
@@ -521,7 +527,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
         pg_mcxt_switch(old);
         pg_mcxt_delete(cx);
     }
-    let _ = write_buffer_ops::close_index(index, false);
+    let _ = write_buffer::close_index(index, false);
     res
 }
 

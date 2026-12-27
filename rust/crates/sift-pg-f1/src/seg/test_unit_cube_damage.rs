@@ -2,8 +2,8 @@
 
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
+use crate::seg::core::cseg_unit_impl;
 use crate::seg::pagg::cseg_cube_impl;
-use crate::seg::seg_core::cseg_unit_impl;
 use core::ffi::{CStr, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;

@@ -62,9 +62,9 @@ pub struct UnCountBindInC {
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
 
-use crate::engine::pg_unnest::{
-    sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_emit, sift_cpg_un_cube_has_rollup,
-};
+use crate::engine::pg::unnest::sift_cpg_f1rd_seg_elem_count;
+use crate::engine::pg::unnest::sift_cpg_un_cube_emit;
+use crate::engine::pg::unnest::sift_cpg_un_cube_has_rollup;
 
 #[repr(C)]
 struct UnCubeState {
@@ -111,7 +111,7 @@ unsafe extern "C" fn un_cube_strview_cb(
     let c = unsafe { &mut *ctx.c };
     let sv = &mut c.ev_data[e as usize][row as usize] as *mut SiftStrViewC;
     if let Err(err) = unsafe {
-        crate::store_ops::elem::f1_strview_impl(
+        crate::store_run::elem::f1_strview_impl(
             c.cx,
             &mut *sv,
             &*dict.cast::<crate::abi::ws::SiftSrcDictC>(),

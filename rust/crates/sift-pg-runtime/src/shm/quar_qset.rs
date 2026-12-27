@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::Ordering;
-pub use sift_pg_agg_abi::sys_shm_quar_qset::CQSetView;
+pub use sift_pg_agg_abi::sys::shm_quar_qset::CQSetView;
 
 use sift_shm::RelFileLocator;
 

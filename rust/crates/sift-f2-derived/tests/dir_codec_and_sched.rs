@@ -291,7 +291,7 @@ fn ledger_ops_compat_flags_and_epoch_leaf_codec() {
         compute_ledger_publish_meta, count_reusable_epoch_pages, decode_epoch_leaf_payload,
         encode_epoch_leaf_payload, merge_settled_epochs, plan_epoch_tree_layout,
     };
-    use sift_f2_derived::v4_leaf::Lz4Codec;
+    use sift_f2_derived::v4::Lz4Codec;
     use sift_host::SiftError;
 
     struct CopyCodec;

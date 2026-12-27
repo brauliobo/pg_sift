@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
 
 /* ---- 4. Spec PG ExprState lifecycle (agg/ffi.h) ---- */
 
-pub use sift_pg_agg_exec::shared::plan_node_misc::CSiftAggExec;
+pub use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 
 pub fn exec_begin_res(spec_ptr: *mut CSiftAggSpec, ps: *mut c_void) -> Result<(), SiftError> {
     let qa = ca::Quals {

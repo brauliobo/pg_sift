@@ -3,16 +3,18 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use sift_host::SiftError;
-use sift_plan_ir::cte_hoist_driver::run_find_ancestors;
-use sift_plan_ir::cte_read_eval_driver::{run_cte_inlined, run_cte_union_all};
-use sift_plan_ir::cte_scope_driver::{
-    CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo,
-};
+use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
+use sift_plan_ir::cte::scope_driver::CteScopeHost;
+use sift_plan_ir::cte::scope_driver::DimInputLeaves;
+use sift_plan_ir::cte::scope_driver::DimQueryCheckItems;
+use sift_plan_ir::cte::scope_driver::ScopeSublinkInfo;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::PgCteHost;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS,
     FD_RTE_TABLESAMPLE, FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL,
@@ -49,7 +51,7 @@ impl CteScopeHost for PgCteHost {
             return Ok(false);
         }
         let relid = read::rte_relid(r);
-        let has_sub = pg_leaf::has_subclass(relid)? != 0;
+        let has_sub = pg::has_subclass(relid)? != 0;
         let has_rls = crate::ile::safety::relid_has_rls_impl(relid as u32)?;
         Ok(!(fd_get(r, FD_RTE_INH) != 0 && has_sub) && !has_rls)
     }

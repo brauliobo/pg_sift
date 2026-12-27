@@ -8,7 +8,7 @@
 pub mod fsm;
 pub mod inspection;
 pub mod orch;
-pub mod shm_ops;
+pub mod shm;
 pub mod types;
 
 pub use fsm::{QuarGuardDecision, QuarPersistAction, evaluate_guard, evaluate_persistence};

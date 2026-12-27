@@ -3,7 +3,7 @@
 
 pub(crate) use crate::leaf::ops::sift_f2e_pg_unit_zones_run;
 use core::ffi::c_void;
-pub use sift_pg_agg_exec::shared::f2_scan_unit_zones::CSiftUnitZone;
+pub use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
 
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;

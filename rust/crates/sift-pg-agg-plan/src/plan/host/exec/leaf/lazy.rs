@@ -4,7 +4,7 @@ use crate::plan::host::inlines::read_fields;
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub(crate) fn sort_support(
     lz: *mut c_void,
@@ -75,8 +75,8 @@ pub(crate) fn initialize(
         fd_set(u2p(ec), FD_EXPRCONTEXT_ECXT_PARAM_LIST_INFO, pli);
         fd_set(lz, FD_SIFTSTARLAZY_ECONTEXT, ec);
     }
-    let memo = pg_leaf::alloc_zero(64 * struct_size(SZ_LAZYMEMOENTRY))?;
-    let arena = pg_leaf::alloc(1024)?;
+    let memo = pg::alloc_zero(64 * struct_size(SZ_LAZYMEMOENTRY))?;
+    let arena = pg::alloc(1024)?;
     fd_set(lz, FD_SIFTSTARLAZY_MEMO, p2u(memo));
     fd_set(lz, FD_SIFTSTARLAZY_MEMO_ARENA, p2u(arena));
     if detach != 0 {
@@ -138,7 +138,7 @@ pub(crate) fn rescan(
     } else {
         FD_SIFTSTARLAZY_ISCAN
     };
-    let old = pg_leaf::switch(u2p(cx));
+    let old = pg::switch(u2p(cx));
     let mut sc = fd_get(lz, fd_sp);
     if sc == 0 {
         sc = p2u(crate::plan::host::inlines::sift_index_beginscan(
@@ -159,7 +159,7 @@ pub(crate) fn rescan(
         0,
         0
     )?;
-    let _ = pg_leaf::switch(old);
+    let _ = pg::switch(old);
     for ps in [iss, lim] {
         if ps != 0 {
             let ins = fd_get(u2p(ps), FD_PLANSTATE_INSTRUMENT);
@@ -170,7 +170,7 @@ pub(crate) fn rescan(
         }
     }
     if bsl != 0 {
-        pg_leaf::clear_tuple(u2p(bsl))?;
+        pg::clear_tuple(u2p(bsl))?;
     }
     Ok(())
 }
@@ -182,7 +182,7 @@ pub(crate) fn next_slot(lz: *mut c_void, range: u64, direction: u64) -> Result<u
         risc = FD_SIFTSTARLAZY_RANGE_ISCAN,
         sl = FD_SIFTSTARLAZY_SLOT
     );
-    let old = pg_leaf::switch(u2p(cx));
+    let old = pg::switch(u2p(cx));
     let ok = invoke::call!(
         index_getnext_slot,
         bool_ptr_int_ptr,
@@ -190,7 +190,7 @@ pub(crate) fn next_slot(lz: *mut c_void, range: u64, direction: u64) -> Result<u
         direction,
         sl
     )?;
-    let _ = pg_leaf::switch(old);
+    let _ = pg::switch(old);
     Ok(ok)
 }
 pub(crate) fn scan_key(
@@ -236,7 +236,7 @@ pub(crate) fn write_payload(
     attribute: u64,
     index: u64,
 ) -> Result<(), SiftError> {
-    let sa = pg_leaf::slot_attr(slot, attribute as i64)?;
+    let sa = pg::slot_attr(slot, attribute as i64)?;
     let k = index as usize;
     let c = p2u(fd_addr(lz, FD_SIFTSTARLAZY_RD_PAY)) + (k as u64) * struct_size(SZ_STARCELL);
     let sr = row;
@@ -284,10 +284,7 @@ pub(crate) fn cell_flags(lz: *mut c_void, index: u64) -> Result<u64, SiftError> 
     Ok((kcls & 0xFFFF_FFFF) | (knat << 8) | ((pcls & 0xFFFF_FFFF) << 16))
 }
 pub(crate) fn allocate(context: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_leaf::context_zero(
-        context,
-        struct_size(SZ_SIFTSTARLAZY),
-    )?)
+    Ok(pg::context_zero(context, struct_size(SZ_SIFTSTARLAZY))?)
 }
 pub(crate) fn first_row(
     first: *mut c_void,
@@ -301,7 +298,7 @@ pub(crate) fn first_row(
     );
     let es = fd_get(u2p(ps), FD_PLANSTATE_STATE);
     let [qcx, snap] = fd_batch(u2p(es), [FD_ESTATE_ES_QUERY_CXT, FD_ESTATE_ES_SNAPSHOT]);
-    let old = pg_leaf::switch(u2p(qcx));
+    let old = pg::switch(u2p(qcx));
     if ql == 0 {
         let nq = invoke::call!(ExecInitQual, ptr_ptr_ptr, p2u(quals), ps)?;
         fd_set(first, FD_SIFTAGGFIRSTROW_QUAL, nq);
@@ -309,14 +306,14 @@ pub(crate) fn first_row(
     let ec = u2p(invoke::call!(CreateExprContext, ptr_ptr, es)?);
     let s1 = u2p(invoke::call!(table_slot_create, ptr_ptr_ptr, hp, 0)?);
 
-    let s2a = pg_leaf::single_slot(inspect::relation_desc(u2p(hp)), 0)?;
+    let s2a = pg::single_slot(inspect::relation_desc(u2p(hp)), 0)?;
     let sc = crate::plan::host::inlines::sift_table_beginscan(
         u2p(hp),
         u2p(snap).cast(),
         0,
         ptr::null_mut(),
     )?;
-    let _ = pg_leaf::switch(old);
+    let _ = pg::switch(old);
     Ok([ec, s1, s2a, sc])
 }
 pub(crate) fn bind_pipe(
@@ -353,6 +350,6 @@ pub(crate) fn strategy(relation: *mut c_void, operator: u64, index: u64) -> Resu
         false,
         0,
     );
-    let oa = pg_leaf::operator_strategy(operator, opf)?;
+    let oa = pg::operator_strategy(operator, opf)?;
     Ok(oa)
 }

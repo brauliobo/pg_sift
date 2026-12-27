@@ -2,7 +2,7 @@
 //! and sorted runs (`seg/sets.c` cutover).
 
 use crate::common::host_out;
-use crate::seg::seg_core::seg_read_impl;
+use crate::seg::core::seg_read_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

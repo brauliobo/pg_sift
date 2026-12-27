@@ -15,7 +15,7 @@ use sift_f2_preagg::wire::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::preagg::types::{

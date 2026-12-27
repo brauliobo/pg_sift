@@ -26,7 +26,7 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::proj::host_store::sift_r3_rs_agg_host_base;
 use sift_pg_agg_plan::plan::quarantine::orch::sift_quarantine_planned;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::v2_join::sift_preagg_same_cube;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_part_meets_pend;

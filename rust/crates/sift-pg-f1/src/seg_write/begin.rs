@@ -13,7 +13,7 @@ use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mcxt_create,
     sift_r3_mcxt_switch, sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_own, sift_r3_sw_begin,
 };
-use crate::c_host::sift_host_pin_heap;
+use crate::c::sift_host_pin_heap;
 use crate::common::{err_from_buf, invalid_err, zero_si};
 use crate::core::batch_dead::sift_cfound_create;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};

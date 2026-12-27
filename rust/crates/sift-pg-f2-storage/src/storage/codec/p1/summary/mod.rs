@@ -16,7 +16,7 @@ use sift_f2_l0::p1_observe::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_hash_bytes, sift_host_realloc};
+use crate::c::{sift_host_hash_bytes, sift_host_realloc};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, sift_r3_mcxt_current,

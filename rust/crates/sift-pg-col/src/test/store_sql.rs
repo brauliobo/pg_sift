@@ -3,7 +3,7 @@
 
 use crate::leaves::pg_leaf;
 use crate::leaves::testing;
-use crate::test::store_ops;
+use crate::test::store;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -11,7 +11,7 @@ use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::call_host;
-use crate::test::misc_pg::dispatch_extra_test;
+use crate::test::misc::dispatch_extra_test;
 use crate::test::scope_sql::dispatch_scope;
 use crate::{
     host::f1::sift_rs_test_col_damage_step, host::f1::sift_rs_test_unit_cube_damage,
@@ -57,7 +57,7 @@ unsafe extern "C" {
 }
 
 pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_void, SiftError> {
-    super::scope_ops::open_col(oid, lock as c_int, am_check)
+    crate::test::scope::open_col(oid, lock as c_int, am_check)
 }
 
 pub(super) fn f1t_dir_read(
@@ -72,10 +72,11 @@ pub(super) fn f1t_dir_read(
     Ok((snap, segs.cast(), count, version as u32))
 }
 
-pub(super) use super::misc_pg::{cstr_arg as f1t_cstr, res_row as f1t_result_row};
-use super::store_ops::next_stored_unit;
+pub(super) use crate::test::misc::cstr_arg as f1t_cstr;
+pub(super) use crate::test::misc::res_row as f1t_result_row;
+use crate::test::store::next_stored_unit;
 pub(super) fn f1t_text_datum(s: &str) -> Result<usize, SiftError> {
-    super::misc_pg::text_datum_bytes(s.as_bytes())
+    crate::test::misc::text_datum_bytes(s.as_bytes())
 }
 
 pub(super) fn run_seg_srf(
@@ -141,7 +142,7 @@ where
     F: FnOnce(&Scan) -> Result<(), SiftError>,
 {
     let (mut scan, schema, pagg, unit, callbacks, ncols) =
-        crate::test::misc_pg::open_test_scan(oid, preds, flags as c_int, want_cx)?;
+        crate::test::misc::open_test_scan(oid, preds, flags as c_int, want_cx)?;
     let sc = Scan {
         ts: (&raw mut *scan).cast(),
         schema,
@@ -151,7 +152,7 @@ where
         callbacks,
         ncols,
     };
-    f(&sc).and(crate::test::misc_pg::close_test_scan(scan))
+    f(&sc).and(crate::test::misc::close_test_scan(scan))
 }
 
 fn run_blob_damage(fcinfo: *mut HostCallInfo, is_run: bool) -> Result<usize, SiftError> {
@@ -310,7 +311,7 @@ fn dispatch_store(
     unsafe {
         if (0..=18).contains(&id) {
             let reset = id <= 11 && sift_cpg_arg_bool(fcinfo, 0);
-            return Ok(super::misc_pg::read_counter(id, reset) as usize);
+            return Ok(crate::test::misc::read_counter(id, reset) as usize);
         }
         match id {
             20..=30 => {
@@ -472,7 +473,7 @@ fn dispatch_store(
                     );
                     match id {
                         41 => {
-                            let scan = &*ts.cast::<super::misc_pg::TestScanRs>();
+                            let scan = &*ts.cast::<crate::test::misc::TestScanRs>();
 
                             sift_rs_test_col_tids(
                                 rsi,
@@ -527,7 +528,7 @@ fn dispatch_store(
                                 &mut tot,
                                 qtcbs.cast(),
                             )?;
-                            out_d = store_ops::fold_result(fcinfo, tot, u, a, ng, r)?;
+                            out_d = store::fold_result(fcinfo, tot, u, a, ng, r)?;
                             Ok(())
                         }
                         _ => {
@@ -549,8 +550,8 @@ fn dispatch_store(
                 })?;
                 Ok(out_d)
             }
-            46 | 47 => crate::test::misc_pg::run_col_read_or_counters(fcinfo, id == 47),
-            48..=50 => crate::test::store_ops::leaf_stats(fcinfo, i64::from(id - 48)),
+            46 | 47 => crate::test::misc::run_col_read_or_counters(fcinfo, id == 47),
+            48..=50 => crate::test::store::leaf_stats(fcinfo, i64::from(id - 48)),
             51 => {
                 let (ac_p1, ac_p2, ac_p3, ac_p4, ac_p5, ac_i1) = pg_leaf!(
                     [ac_p1, ac_p2, ac_p3, ac_p4, ac_p5, ac_i1],
@@ -563,7 +564,7 @@ fn dispatch_store(
                 let mut ps_len = 0u32;
                 pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut pk, &mut pk_len)?;
                 pg_leaf!(sift_cpg_arg_text, fcinfo, 7, &mut ps, &mut ps_len)?;
-                store_ops::json_roundtrip(
+                store::json_roundtrip(
                     fcinfo.cast(),
                     ac_p4,
                     ac_p5,
@@ -580,7 +581,7 @@ fn dispatch_store(
             }
             52..=57 => {
                 if id == 53 {
-                    return store_ops::shred_count(fcinfo);
+                    return store::shred_count(fcinfo);
                 }
                 if id == 57 {
                     let name = f1t_cstr(fcinfo, 0)?;
@@ -638,7 +639,7 @@ fn dispatch_store(
                 Ok(fail as usize)
             }
             60..=70 => {
-                crate::test::store_ops::run_store_alloc_cache(i64::from(id - 60), fcinfo, isnull)
+                crate::test::store::run_store_alloc_cache(i64::from(id - 60), fcinfo, isnull)
             }
             71 => {
                 let oid = sift_cpg_arg_oid(fcinfo, 0);
@@ -666,8 +667,8 @@ fn dispatch_store(
                 work?;
                 Ok(0)
             }
-            72..=78 => crate::test::store_ops::run_part_op(i64::from(id - 72), fcinfo),
-            79 => crate::test::store_ops::visibility_counts(fcinfo),
+            72..=78 => crate::test::store::run_part_op(i64::from(id - 72), fcinfo),
+            79 => crate::test::store::visibility_counts(fcinfo),
             _ => Ok(0),
         }
     }

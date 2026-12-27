@@ -1,9 +1,9 @@
 //! Direct Rust orchestration replacing `src/host_pg/f2_preagg_pg_exec2.c` (`build_cube` loop).
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_begin;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_check_interrupts;
+use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
@@ -11,19 +11,15 @@ unsafe fn sift_derived_list_stamps_current(
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
     unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_derived_list_stamps_current(
-            verdict.cast(),
-            dlp,
-            snap,
-        )
+        crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current(verdict.cast(), dlp, snap)
     }
 }
 use crate::host::sift_maint_step_lock_waiter;
 
-use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+use crate::f2::preagg::api::am::sift_part_open_desc;
 use crate::f2::preagg::api::build_cd::sift_dv_read;
-use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::part_helpers::{
+use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
+use crate::f2::preagg::part::{
     derived_list_link_flags as sift_derived_list_link_flags,
     pg_memctx_switch as MemoryContextSwitchTo,
 };
@@ -61,18 +57,10 @@ use crate::shared::CSecInput;
 use crate::shared::SiftPartDesc;
 
 use super::super::contrib_cd::SiftPreaggCdDigestC;
-use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
-use super::super::derived_budget::{
-    sift_derived_budget_hit, sift_derived_budget_yield, sift_derived_progress_copied,
-    sift_derived_progress_rows,
-};
 use super::super::derived_ledger_api::{
     record_granule_span, sift_derived_granule_record, sift_derived_record,
 };
 use super::super::distinct::SiftDictEnc;
-use super::super::lookup_deps::SiftDerivedListPart;
-use super::super::lookup_rdep::sift_derived_list_stale_slots;
-use super::super::lookup_read_api::sift_derived_list_open;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::abi::{
@@ -81,7 +69,6 @@ use super::abi::{
     record_payload_base_granule, record_payload_range, record_payload_slot, record_range_contains,
     record_range_end, record_range_slot, record_same_payload, repack_contains,
 };
-use super::am_bridge::sift_preagg_packed_dv;
 use super::build_idx::{emit_carried_slice, range_clean_in_plan, write_cube};
 use super::build_read::{
     sift_preagg_add_granule, sift_preagg_dv_diff_excluded, sift_preagg_index_dictionary,
@@ -103,6 +90,17 @@ use super::stream_img::{
     sift_preagg_stream_member_rows, sift_preagg_v2_begin,
 };
 use super::{CPreaggPriorImageRemap, CPreaggSectionOpener};
+use crate::preagg::api::am::sift_preagg_packed_dv;
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::budget::sift_derived_budget_hit;
+use crate::preagg::derived::budget::sift_derived_budget_yield;
+use crate::preagg::derived::budget::sift_derived_progress_copied;
+use crate::preagg::derived::budget::sift_derived_progress_rows;
+use crate::preagg::lookup::deps::SiftDerivedListPart;
+use crate::preagg::lookup::rdep::sift_derived_list_stale_slots;
+use crate::preagg::lookup::read_api::sift_derived_list_open;
 
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_PAG_BUDGET_SLACK,
@@ -247,12 +245,12 @@ unsafe fn open_packed_source(
                 return PackedPreaggSource::zeroed();
             }
             let hdr_mut = (&raw mut (*dlp).hdr).cast::<crate::shared::CDerivedListHdr>();
-            let mut s0 = super::super::derived_abi::SiftConnStamp {
+            let mut s0 = crate::preagg::derived::abi::SiftConnStamp {
                 lineage: (*hdr_mut).entity_stamp_lineage,
                 xmin: (*hdr_mut).entity_stamp_xmin,
                 reserved: 0,
             };
-            let mut s1 = super::super::derived_abi::SiftConnStamp {
+            let mut s1 = crate::preagg::derived::abi::SiftConnStamp {
                 lineage: (*hdr_mut).lookup_stamp_lineage,
                 xmin: (*hdr_mut).lookup_stamp_xmin,
                 reserved: 0,

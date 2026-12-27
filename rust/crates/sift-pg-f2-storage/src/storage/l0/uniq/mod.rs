@@ -5,25 +5,40 @@ pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod api;
 pub mod parts;
 pub mod persist;
-pub mod pg_leaf;
+pub mod pg;
 pub mod pg_ops;
 pub mod shm;
 pub mod slab;
 pub mod slab_io;
 pub mod unique;
 
-pub use pg_leaf::{
-    sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try,
-    sift_r3_uniq_check_live_self_try, sift_r3_uniq_find_conflict_try, sift_r3_uniq_fold_tids_try,
-    sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct,
-    sift_r3_uniq_insert_prep_try, sift_r3_uniq_insert_state_try, sift_r3_uniq_key_violation_try,
-    sift_r3_uniq_lookup_try, sift_r3_uniq_lru_enter_try, sift_r3_uniq_lru_find,
-    sift_r3_uniq_lru_forget, sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try,
-    sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_plan_hydrated_get_try,
-    sift_r3_uniq_read_part_sec_try, sift_r3_uniq_read_part_tags_try,
-    sift_r3_uniq_register_shm_cbs_try, sift_r3_uniq_rel_spec_snap_try, sift_r3_uniq_reset_probe_cx,
-    sift_r3_uniq_stage_row_try, sift_r3_uniq_wait_conflict_try, sift_r3_uniq_warm_probe_try,
-};
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_build_add_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_build_begin_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_build_end_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_check_live_self_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_find_conflict_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_fold_tids_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_index_nkeyatts;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_index_nulls_not_distinct;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_insert_prep_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_insert_state_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_key_violation_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_lookup_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_lru_enter_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_lru_find;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_lru_forget;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_order_matches_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_order_violation_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_parts_lru_set_filter;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_plan_hydrated_get_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_read_part_sec_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_read_part_tags_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_register_shm_cbs_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_rel_spec_snap_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_reset_probe_cx;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_stage_row_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_wait_conflict_try;
+pub use crate::storage::l0::uniq::pg::sift_r3_uniq_warm_probe_try;
 
 pub(crate) use self::slab_io::{
     sift_r3_uniq_chain_stamp_try, sift_r3_uniq_read_href_page_try, sift_r3_uniq_refresh_batches_try,
@@ -607,7 +622,7 @@ unsafe fn sift_f2_last_overlapping(plan: *const c_void, first: c_int, hi: *const
 }
 
 use crate::f2::storage::l0::gbuf::sift_r3_host_cache_create_child;
-pub use crate::f2::storage::root::stor_pg::{
+pub use crate::f2::storage::root::stor::{
     sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_cur_xid_try,
     sift_r3_uniq_dsm_try, sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact,
     sift_r3_uniq_lock_page_try, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,

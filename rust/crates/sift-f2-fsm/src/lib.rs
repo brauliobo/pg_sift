@@ -6,14 +6,14 @@
 //! (`SIFT_F24_FSM_STRUCT_HEAD`), standby-aware tail shrink (`rc18`), and orphan
 //! sweep.
 
-pub mod alloc_ops;
+pub mod alloc;
 pub mod coalesce;
 pub mod engine;
 pub mod engine_check;
 pub mod engine_maint;
 pub mod engine_shrink;
 pub mod lifecycle;
-pub mod ops_helpers;
+pub mod ops;
 pub mod pages;
 pub mod quarantine;
 pub mod repack;

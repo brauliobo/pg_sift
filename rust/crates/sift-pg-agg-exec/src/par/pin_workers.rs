@@ -22,13 +22,13 @@ use sift_pg_base::abi::consts::SAGG_SRC_DIM;
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 
-use sift_agg_exec::par::exec_helpers::extract_active_u16;
+use sift_agg_exec::par::exec::extract_active_u16;
 use sift_agg_exec::par::threads_pack::prep_ts_bin_slice;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::spec::{CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::common::agg_class_of_oid;
 use crate::common::opt_slice;
 use crate::consts::{
@@ -44,7 +44,7 @@ use crate::par::tseries::{
 use crate::par::wordsink::{CSiftParWordShape, sift_par_word_shape};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::plan_unnest_cursor::CSiftUnnestIn;
+use crate::shared::plan::unnest_cursor::CSiftUnnestIn;
 use crate::win::datebin::sift_datebin_batch;
 use crate::win::tseries::CSiftDateBin;
 use sift_abi::ffi::CSiftArrayLayout;

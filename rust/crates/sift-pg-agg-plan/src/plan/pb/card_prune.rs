@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 use core::slice;
@@ -18,7 +18,6 @@ use super::card::{
     CardQueryBuf, build_card_query, card_expr_pred, const_array_len_rs, fill_c_card_query,
     int_order_kept, leaf_of, may_leak,
 };
-use super::core_bridge::{card_estimate_rs, card_sample_kept_rs};
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{
@@ -26,6 +25,8 @@ use super::{
     pg_list_free,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
+use crate::plan::pb::core::card_estimate_rs;
+use crate::plan::pb::core::card_sample_kept_rs;
 
 use crate::plan::consts::{
     AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE,
@@ -62,7 +63,7 @@ fn pg_counted(
         if !est.shared[i] || cq.eq[i].is_null() {
             continue;
         }
-        if pg_leaf::mcv_hit(root.cast(), cq.eq[i].cast_mut(), relid as i64)? != 0 {
+        if pg::mcv_hit(root.cast(), cq.eq[i].cast_mut(), relid as i64)? != 0 {
             return Ok(true);
         }
     }
@@ -89,8 +90,7 @@ fn card_rel_apply(
         return Ok(false);
     }
     let rest_sel = if !cq.rest.is_null() {
-        let sa =
-            pg_leaf::clauselist_selectivity(root.cast(), cq.rest, 0, 0, core::ptr::null_mut())?;
+        let sa = pg::clauselist_selectivity(root.cast(), cq.rest, 0, 0, core::ptr::null_mut())?;
         sa
     } else {
         1.0
@@ -310,7 +310,7 @@ pub fn card_shape_prune_rs(
                     };
                     let leaf = leaf_of(ix, relid, vnode)?;
                     if leaf >= 0
-                        && pg_leaf::ast_has_vars(list_nth(oi.args, 1 - side))? == 0
+                        && pg::ast_has_vars(list_nth(oi.args, 1 - side))? == 0
                         && let Some(cs) = super::cost::leaf_stats(sv, leaf)?
                         && (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0
                     {
@@ -320,7 +320,7 @@ pub fn card_shape_prune_rs(
             }
         }
         if let Some(ov) = matched_ov {
-            let sa = pg_leaf::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
+            let sa = pg::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
             // SAFETY: `view` was verified non-null when `matched_ov` was set.
             let tg = unsafe { (*view).total_granules } as f64;
             share *= card_shape_prune_factor(sa, ov, tg);
@@ -366,7 +366,7 @@ pub fn card_undecided_rs(
             keep[c] = keep[c].max(1.0 - est.decided[i]);
         }
     }
-    let ex = backend::core_ops::clause_vars(cq.rest.cast())?;
+    let ex = backend::run::clause_vars(cq.rest.cast())?;
     let vars = ex.0;
     let actual = ex.1;
     for i in 0..list_len(vars) {

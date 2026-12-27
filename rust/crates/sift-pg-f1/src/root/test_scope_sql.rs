@@ -1,8 +1,8 @@
 //! `SIFT_TESTING` scope SQL helpers (replaces orchestration & SRF loops in `col_f1_test_d.c`).
 
 use crate::common::host_out;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_open_impl;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;

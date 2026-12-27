@@ -22,7 +22,7 @@ use crate::seg_write::{
     segw_set_rows, tid_code,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use crate::table::col::gorder_meta::sift_cgord_leaf_text;
+use crate::table::col::gorder::meta::sift_cgord_leaf_text;
 use crate::table::col::ktab::sift_ktab_add;
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_build};
 use crate::table::col::setsum::{

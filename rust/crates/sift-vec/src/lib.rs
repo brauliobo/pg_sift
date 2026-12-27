@@ -8,12 +8,12 @@
 pub mod acc_wide;
 pub mod adapt;
 pub mod argext;
-pub mod cte_plan_ops;
+pub mod cte_plan;
 pub mod float_ord;
 pub mod fsum;
 pub mod par_compute;
 pub mod pivot;
-pub mod scope_plan_ops;
+pub mod scope_plan;
 pub mod str_view;
 pub mod types;
 pub mod vec;

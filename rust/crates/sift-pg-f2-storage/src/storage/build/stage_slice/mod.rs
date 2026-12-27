@@ -21,7 +21,7 @@ pub use sift_f2_l0::stage_slice::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_colz_available, sift_host_colz_bound};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound};
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
@@ -86,7 +86,7 @@ pub fn sift_r3_stage_progress_spill(active: bool) {
     crate::host::sift_progress_spill(active);
 }
 
-pub use crate::f2::storage::build::core::pg_build::{
+pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_stage_buffile_tell, sift_r3_stage_count_chunk,
 };
 

@@ -12,11 +12,16 @@ use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::common::{err_failed, err_status, finish_out};
-use crate::leaf::pg_leaf::{
-    rd_off, sift_f2as_pg_agg_scan_plan_op, sift_f2as_pg_inj_elem_eval_batch,
-    sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive, sift_f2as_pg_mcxt_delete,
-    sift_f2as_pg_phase, sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch, wr_off,
-};
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_agg_scan_plan_op;
+use crate::leaf::pg::sift_f2as_pg_inj_elem_eval_batch;
+use crate::leaf::pg::sift_f2as_pg_inj_pgexpr_inputs;
+use crate::leaf::pg::sift_f2as_pg_inj_run_derive;
+use crate::leaf::pg::sift_f2as_pg_mcxt_delete;
+use crate::leaf::pg::sift_f2as_pg_phase;
+use crate::leaf::pg::sift_r3_pg_mcxt_create;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
+use crate::leaf::pg::wr_off;
 use sift_pg_agg_exec::{
     CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32,
     SVEC_STRVIEW,
@@ -112,7 +117,7 @@ fn distinct_f64_bits(v: f64) -> u64 {
 
 unsafe fn prepare_index_plan(s: *mut CAggScan, router: *const c_void) {
     unsafe {
-        crate::scan::fill::scan_run::set_router_visibility(s, router);
+        crate::scan::fill::scan::run::set_router_visibility(s, router);
         sift_f2_scan_set_scope_router((*s).scan, router);
     }
 }

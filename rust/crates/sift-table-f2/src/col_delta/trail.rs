@@ -7,9 +7,10 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::SiftError;
 
-use crate::col_delta::chain_ops::{
-    TrailPageMeta, decode_cd_page_summary, trail_prefix_blocks_match, trail_prefix_head_matches,
-};
+use crate::col_delta::chain::TrailPageMeta;
+use crate::col_delta::chain::decode_cd_page_summary;
+use crate::col_delta::chain::trail_prefix_blocks_match;
+use crate::col_delta::chain::trail_prefix_head_matches;
 use crate::col_delta::watch_exec::WalkAnchor;
 
 /// Safe Rust backing state for a maintenance `Trail` (`maint_pg.c`).

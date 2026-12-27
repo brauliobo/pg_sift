@@ -20,7 +20,7 @@ use sift_host::SiftError;
 use crate::f2::gpu_chunk::SIFT_CELL_F8;
 use crate::host::types::CGranuleView;
 use crate::host::types::CPartDesc;
-use sift_pg_core::{c_host::sift_host_alloc, c_host::sift_host_free};
+use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
 use sift_pg_core::{
     kll::SiftKll, kll::SiftKllSecIn, kll::SiftKllSpecCol, kll::sift_kll_add, kll::sift_kll_free,
     kll::sift_kll_init_seeded, kll::sift_kll_merge_wire,

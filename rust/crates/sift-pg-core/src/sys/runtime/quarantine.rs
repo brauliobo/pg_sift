@@ -11,11 +11,22 @@ use std::collections::HashSet;
 use sift_quarantine::fsm::{
     QuarGuardDecision, QuarPersistAction, evaluate_guard, evaluate_persistence,
 };
-use sift_quarantine::shm_ops::{
-    QuarBackendState, QuarSlot, local_find_reason, local_has_confirmed, local_is_persisted,
-    quarantine_cost_estimate, reap_local_slice, shm_alloc_slot, shm_find, shm_find_raw,
-    shm_unindex, slot_for_slice, spill_has, spill_try_add, spill_try_del, take_entry_slot,
-};
+use sift_quarantine::shm::QuarBackendState;
+use sift_quarantine::shm::QuarSlot;
+use sift_quarantine::shm::local_find_reason;
+use sift_quarantine::shm::local_has_confirmed;
+use sift_quarantine::shm::local_is_persisted;
+use sift_quarantine::shm::quarantine_cost_estimate;
+use sift_quarantine::shm::reap_local_slice;
+use sift_quarantine::shm::shm_alloc_slot;
+use sift_quarantine::shm::shm_find;
+use sift_quarantine::shm::shm_find_raw;
+use sift_quarantine::shm::shm_unindex;
+use sift_quarantine::shm::slot_for_slice;
+use sift_quarantine::shm::spill_has;
+use sift_quarantine::shm::spill_try_add;
+use sift_quarantine::shm::spill_try_del;
+use sift_quarantine::shm::take_entry_slot;
 use sift_quarantine::types::{
     QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL, QuarEntry as RsQuarEntry,
     QuarKey as RsQuarKey, QuarSkip,

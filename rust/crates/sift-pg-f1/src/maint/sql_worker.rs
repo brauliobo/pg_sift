@@ -27,7 +27,8 @@ use crate::maint::inspect_orch::{
     sift_rs_maint_leaves_emit, sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan,
     sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
 };
-use crate::maint::merge_orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
+use crate::maint::merge::orch::begin_colw_with_fill;
+use crate::maint::merge::orch::sift_rs_maint_set_unordered;
 use crate::maint::ops::{
     sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb,
     sift_cpg_mnt_repair_gate_cb,

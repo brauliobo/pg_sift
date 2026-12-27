@@ -291,7 +291,7 @@ pub unsafe fn sift_r3_f2_unique_insert(
         let mut published = false;
         let mut warm_buf = [0u64; 24];
 
-        use crate::f2::storage::root::stor_pg::sift_r3_retry_tries;
+        use crate::f2::storage::root::stor::sift_r3_retry_tries;
         let tries = (sift_r3_retry_tries()).max(0) as usize;
         for _ in 0..tries {
             let rc = sift_r3_uniq_warm_probe_try(

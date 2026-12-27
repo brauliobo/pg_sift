@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -20,7 +20,7 @@ use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 use crate::plan::consts::BT_EQUAL_STRAT;
 use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::plan::consts::INDEX_VAR;
-use sift_pg_agg_abi::plan_consts::SIFT_FUSE_MAX_SPANS;
+use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
 fn int_of_const(e: *const c_void) -> Option<i64> {
     if e.is_null() || node_tag(e) != TAG_CONST {
         return None;
@@ -75,7 +75,7 @@ fn bounded_keys_rs(
             if tp == 0 {
                 return Ok(None);
             }
-            let strat = pg_leaf::operator_strategy(oi.op_or_result_type, family as u64)? as i32;
+            let strat = pg::operator_strategy(oi.op_or_result_type, family as u64)? as i32;
             if !fuse_narrow_bound(strat, v, &mut lo, &mut hi) {
                 return Ok(None);
             }
@@ -83,8 +83,7 @@ fn bounded_keys_rs(
             let oi = query::tail::op_func_info(q);
             if oi.use_or == 0
                 || !lead_var(list_nth(oi.args, 0), att)
-                || pg_leaf::operator_strategy(oi.op_or_result_type, family as u64)?
-                    != BT_EQUAL_STRAT
+                || pg::operator_strategy(oi.op_or_result_type, family as u64)? != BT_EQUAL_STRAT
             {
                 return Ok(None);
             }
@@ -92,8 +91,7 @@ fn bounded_keys_rs(
             if node_tag(arr) != TAG_CONST {
                 return Ok(None);
             }
-            let Some(values) =
-                backend::core_ops::tail::constant_array(arr, Some(list_nth(oi.args, 0)))?
+            let Some(values) = backend::run::tail::constant_array(arr, Some(list_nth(oi.args, 0)))?
             else {
                 return Ok(None);
             };
@@ -193,7 +191,7 @@ pub fn fuse_describe_rs(
     let mut lead: *mut c_void = ptr::null_mut();
     for i in 0..list_len(indexqual) {
         let q = list_nth(indexqual, i);
-        let ex = pg_leaf::ast_varattnos(q, INDEX_VAR as u64)?;
+        let ex = pg::ast_varattnos(q, INDEX_VAR as u64)?;
         if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
             lead = pg_lappend(lead, q)?;
         }

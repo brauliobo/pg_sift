@@ -6,13 +6,21 @@ use core::ptr;
 use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ast_host::{
-    EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_ROWCMP,
-    EK_VAR, PgAstHost, PgPtr,
-};
-use sift_agg_vexpr::jsonb_order_ops::{
-    AggSpecReads, JsonOrderHost, JsonOrderPlanMeta, json_cast_order_ok,
-};
+use sift_agg_vexpr::ast::EK_BOOL_AND;
+use sift_agg_vexpr::ast::EK_BOOL_NOT;
+use sift_agg_vexpr::ast::EK_BOOL_OR;
+use sift_agg_vexpr::ast::EK_CASE;
+use sift_agg_vexpr::ast::EK_COALESCE;
+use sift_agg_vexpr::ast::EK_JSONEXPR;
+use sift_agg_vexpr::ast::EK_MINMAX;
+use sift_agg_vexpr::ast::EK_ROWCMP;
+use sift_agg_vexpr::ast::EK_VAR;
+use sift_agg_vexpr::ast::PgAstHost;
+use sift_agg_vexpr::ast::PgPtr;
+use sift_agg_vexpr::jsonb_order::AggSpecReads;
+use sift_agg_vexpr::jsonb_order::JsonOrderHost;
+use sift_agg_vexpr::jsonb_order::JsonOrderPlanMeta;
+use sift_agg_vexpr::jsonb_order::json_cast_order_ok;
 use sift_host::SiftError;
 
 use crate::hooks::{pg_bool, pg_children, pg_op};

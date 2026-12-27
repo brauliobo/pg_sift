@@ -9,27 +9,35 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 
-use super::cfg_rt::sift_f2b_hook_cfg_map_selected;
-use super::cfg_structs::{
-    CBuildSharedCodecs, CF2Store, CGranuleView, CScopeMapMeasures, sift_pg_granule_ints,
-    sift_pg_granule_read_open, sift_pg_granule_str_codes, sift_pg_granule_strs,
-    sift_pg_mm_sort_finish_all, sift_pg_part_dict_load, sift_pg_preagg_part_open,
-    sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
-};
-use super::delta_api::sift_f2s_map_accum_cells;
-use super::delta_rt::sift_pg_over_slot_part;
 use super::hooks_exec::{sift_rs_f2b_mm_key_append, sift_rs_f2b_mm_raw_add_granule};
 use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::{
     finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple, put_key_to_sink,
     scan_map_granules, sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
 };
-use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::scan_rt::sift_f2b_hook_cursor_part_run;
-use super::store_structs::CScopeCursor;
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_map_selected;
+use crate::scope::store::cfg::structs::CBuildSharedCodecs;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CGranuleView;
+use crate::scope::store::cfg::structs::CScopeMapMeasures;
+use crate::scope::store::cfg::structs::sift_pg_granule_ints;
+use crate::scope::store::cfg::structs::sift_pg_granule_read_open;
+use crate::scope::store::cfg::structs::sift_pg_granule_str_codes;
+use crate::scope::store::cfg::structs::sift_pg_granule_strs;
+use crate::scope::store::cfg::structs::sift_pg_mm_sort_finish_all;
+use crate::scope::store::cfg::structs::sift_pg_part_dict_load;
+use crate::scope::store::cfg::structs::sift_pg_preagg_part_open;
+use crate::scope::store::cfg::structs::sift_pg_slot_leaf_exact;
+use crate::scope::store::cfg::structs::sift_pg_utf8_valid;
+use crate::scope::store::delta::api::sift_f2s_map_accum_cells;
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
+use crate::scope::store::types::CScopeCursor;
 
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 
@@ -374,7 +382,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
             sift_f2b_hook_mm_count(
                 p_ptr,
                 s_ptr,
-                Some(super::cfg_api::sift_f2s_maps_sort_put),
+                Some(crate::scope::store::cfg::api::sift_f2s_maps_sort_put),
                 sort,
                 err,
             )

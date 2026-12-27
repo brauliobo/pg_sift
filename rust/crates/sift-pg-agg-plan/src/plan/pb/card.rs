@@ -4,8 +4,8 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::is_widening_int_cast;
+use crate::plan::host::pg;
+use crate::plan::pb::leaf::is_widening_int_cast;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
@@ -228,7 +228,7 @@ fn real_pred(
     let c = match ci.typid as u32 {
         FLOAT8OID | FLOAT4OID => ci.float,
         NUMERICOID => {
-            let (_, number) = backend::core_ops::tail::constant_double(k.cast_mut())?;
+            let (_, number) = backend::run::tail::constant_double(k.cast_mut())?;
             number
         }
         _ => return Ok(false),
@@ -249,12 +249,12 @@ fn op_pred(
     if list_len(oi.args) != 2 {
         return Ok(false);
     }
-    let opcode = pg_leaf::operator_info(oi.op_or_result_type)?.function;
-    let ns = pg_leaf::function_info(opcode)?.namespace as u32;
+    let opcode = pg::operator_info(oi.op_or_result_type)?.function;
+    let ns = pg::function_info(opcode)?.namespace as u32;
     if ns != PG_CATALOG_NAMESPACE {
         return Ok(false);
     }
-    let name_p = pg_leaf::operator_info(oi.op_or_result_type)?
+    let name_p = pg::operator_info(oi.op_or_result_type)?
         .name
         .cast::<core::ffi::c_char>(); // get_opname
     if name_p.is_null() {
@@ -339,7 +339,7 @@ fn in_pred(
     if leaf < 0 {
         return Ok(false);
     }
-    let name_p = pg_leaf::operator_info(oi.op_or_result_type)?
+    let name_p = pg::operator_info(oi.op_or_result_type)?
         .name
         .cast::<core::ffi::c_char>();
     if name_p.is_null() {
@@ -362,7 +362,7 @@ fn in_pred(
     if node_tag(arr) == TAG_CONST {
         let ci = query::const_info(arr);
         if ci.is_null == 0 {
-            if let Some(values) = backend::core_ops::tail::constant_array(arr, None)? {
+            if let Some(values) = backend::run::tail::constant_array(arr, None)? {
                 let Some(idx) = o.add_pred(SCP_IN, leaf) else {
                     return Ok(false);
                 };
@@ -429,7 +429,7 @@ pub fn const_array_len_rs(e: *const c_void) -> Result<u32, SiftError> {
     if ci.is_null != 0 {
         return Ok(0);
     }
-    let count = backend::core_ops::tail::array_count(e.cast_mut())?;
+    let count = backend::run::tail::array_count(e.cast_mut())?;
     Ok(count)
 }
 

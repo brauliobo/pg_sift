@@ -6,7 +6,7 @@ use crate::dim_guard::{
     MODE_INNER_EQUI, MODE_LEFT_EQUI, MODE_RIGHT_EQUI, MODE_SEMI_EQUI, mode_filters, mode_is_period,
     mode_keeps_fact, mode_preserves_dim,
 };
-use crate::star_cost::STAR_MAX_DIMS;
+use crate::star::cost::STAR_MAX_DIMS;
 use sift_abi::agg::SAGG_C_I32;
 use sift_abi::agg::SAGG_C_I64;
 use sift_abi::pg::FLOAT4OID;

@@ -5,7 +5,7 @@ use crate::pg::externs::get_hash_memory_limit;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-pub use sift_pg_agg_exec::shared::plan_par_compute::CParSizes;
+pub use sift_pg_agg_exec::shared::plan::par_compute::CParSizes;
 
 use sift_vec::par_compute::{
     ParArenaSizes, pack_valid_from_isnull, par_affine_holds, par_arenas_state_size,

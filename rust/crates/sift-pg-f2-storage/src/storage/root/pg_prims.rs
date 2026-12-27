@@ -1,4 +1,4 @@
-//! Canonical Rust interface & RAII `Drop` guards for `src/host_pg/f2_pg_prims.c`.
+//! Canonical Rust interface & RAII `Drop` guards for `host_pg/f2_pg_prims.c`.
 
 use core::ffi::c_int;
 use core::mem::zeroed;
@@ -15,8 +15,8 @@ use crate::host::sift_part_lock_release;
 
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 
-pub use crate::f2::storage::l0::del_ops::pg_hooks::sift_r3_del_manifest_find_entry_try;
-pub use crate::f2::storage::l0::ops::pg_l0::{
+pub use crate::f2::storage::l0::del::pg_hooks::sift_r3_del_manifest_find_entry_try;
+pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_pace_pay_try, sift_r3_l0_part_lock_acquire_try,
 };
 
@@ -63,7 +63,7 @@ pub use sift_pg_table::types::sift_f2_pg_vac_delay_point_try;
 #[inline]
 pub unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
     (unsafe {
-        crate::f2::storage::compact::exec_core::vac_pg_leaves::sift_f2_pg_check_interrupts_try(err)
+        crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try(err)
     }) as SiftStatus
 }
 

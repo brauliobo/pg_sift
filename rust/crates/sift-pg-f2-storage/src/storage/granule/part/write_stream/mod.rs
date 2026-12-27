@@ -341,7 +341,7 @@ pub(crate) fn part_rows_writer_append_impl(
             while from < n {
                 let cnt = rows_granule_len_impl(rows, from)?;
                 let g = w.ng;
-                let rc = crate::c_host::sift_host_check_interrupts(&mut eb);
+                let rc = crate::c::sift_host_check_interrupts(&mut eb);
                 if rc != SiftStatus::Ok {
                     return Err(err_from_buf(rc, &eb));
                 }

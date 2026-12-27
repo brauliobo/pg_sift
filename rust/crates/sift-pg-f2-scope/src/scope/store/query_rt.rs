@@ -1,17 +1,33 @@
 //! Pure-Rust overlay, DV-delta, gone-rowset, map-dispatch, and granule-cell
 //! helpers (replaces 100% of `src/host_pg/f2_scope_pg_query.c`).
 
-pub(crate) use super::pg_host::{
-    sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind,
-    sift_pg_over_cx_ensure, sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink,
-    sift_pg_over_dv_meta_excludes, sift_pg_over_gcx_reset, sift_pg_over_granule_gone,
-    sift_pg_over_key_runs, sift_pg_over_owns_any_fkeys, sift_pg_over_pairs_array,
-    sift_pg_over_prime_slots, sift_pg_over_read_mask, sift_pg_over_rowset_append_rows,
-    sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv,
-    sift_pg_over_slot_excl, sift_pg_over_slot_gdir, sift_pg_over_slot_of, sift_pg_part_dict_code,
-    sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule, sift_pg_preagg_gran_step,
-    sift_pg_preagg_ngranules, sift_pg_xs_add_gone,
-};
+pub(crate) use crate::scope::store::pg::sift_pg_granule_decode_col;
+pub(crate) use crate::scope::store::pg::sift_pg_granule_open_cols;
+pub(crate) use crate::scope::store::pg::sift_pg_leaf_store_kind;
+pub(crate) use crate::scope::store::pg::sift_pg_over_cx_ensure;
+pub(crate) use crate::scope::store::pg::sift_pg_over_decode_rows;
+pub(crate) use crate::scope::store::pg::sift_pg_over_dv_delta_sink;
+pub(crate) use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
+pub(crate) use crate::scope::store::pg::sift_pg_over_gcx_reset;
+pub(crate) use crate::scope::store::pg::sift_pg_over_granule_gone;
+pub(crate) use crate::scope::store::pg::sift_pg_over_key_runs;
+pub(crate) use crate::scope::store::pg::sift_pg_over_owns_any_fkeys;
+pub(crate) use crate::scope::store::pg::sift_pg_over_pairs_array;
+pub(crate) use crate::scope::store::pg::sift_pg_over_prime_slots;
+pub(crate) use crate::scope::store::pg::sift_pg_over_read_mask;
+pub(crate) use crate::scope::store::pg::sift_pg_over_rowset_append_rows;
+pub(crate) use crate::scope::store::pg::sift_pg_over_rowset_finish;
+pub(crate) use crate::scope::store::pg::sift_pg_over_rowset_new_room;
+pub(crate) use crate::scope::store::pg::sift_pg_over_slot_dv;
+pub(crate) use crate::scope::store::pg::sift_pg_over_slot_excl;
+pub(crate) use crate::scope::store::pg::sift_pg_over_slot_gdir;
+pub(crate) use crate::scope::store::pg::sift_pg_over_slot_of;
+pub(crate) use crate::scope::store::pg::sift_pg_part_dict_code;
+pub(crate) use crate::scope::store::pg::sift_pg_part_swap_read_page;
+pub(crate) use crate::scope::store::pg::sift_pg_pdel_may_hit_granule;
+pub(crate) use crate::scope::store::pg::sift_pg_preagg_gran_step;
+pub(crate) use crate::scope::store::pg::sift_pg_preagg_ngranules;
+pub(crate) use crate::scope::store::pg::sift_pg_xs_add_gone;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -20,7 +36,7 @@ use std::ffi::CString;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeQueryNeedsC, SiftScopeReadMaskC,
 };
@@ -35,21 +51,24 @@ use crate::f2::cube::pairmap::{
 
 use super::INVALID_BLOCK_NUMBER;
 use super::caches::{CSiftScopeSpan, sift_rs_f2b_tid_granules};
-use super::delta_rt::{
-    sift_host_pg_mcxt_reset, sift_pg_call_added_cube, sift_pg_mcxt_of, sift_pg_over_pairs_get,
-    sift_pg_over_slot_part,
-};
-use super::delta_serve::CSiftScopeQueryNeeds;
 use super::map_cells::{
     CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_granule_cells,
-};
-use super::over_core::{
-    CSiftF2ScopeCell, CSiftPendDelIndex, CSiftScopeNewest, CSiftScopeOwners, CSiftScopeShape,
 };
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
 use super::structs::{CScopeDv, CScopeHandle, CScopeParts, CScopeRowSet, CScopeSlot};
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::delta::rt::sift_pg_call_added_cube;
+use crate::scope::store::delta::rt::sift_pg_mcxt_of;
+use crate::scope::store::delta::rt::sift_pg_over_pairs_get;
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
+use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::scope::store::over::core::CSiftF2ScopeCell;
+use crate::scope::store::over::core::CSiftPendDelIndex;
+use crate::scope::store::over::core::CSiftScopeNewest;
+use crate::scope::store::over::core::CSiftScopeOwners;
+use crate::scope::store::over::core::CSiftScopeShape;
 
 pub(crate) use crate::f2::scope::common::{
     SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP,
@@ -84,14 +103,14 @@ pub(crate) unsafe fn sift_pg_vis_part_inserts_settled(d: *const c_void, xmin: u6
 pub(crate) unsafe fn sift_pg_over_snap_cacheable(
     p: *const crate::scope::store::structs::CScopeParts,
 ) -> bool {
-    unsafe { super::over_delta_rt::sift_f2s_snap_cacheable(p) }
+    unsafe { crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable(p) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_pg_over_overlay_cap(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) -> u64 {
-    unsafe { super::over_rt::sift_f2s_overlay_cap(p) }
+    unsafe { crate::scope::store::over::rt::sift_f2s_overlay_cap(p) }
 }
 
 #[inline]

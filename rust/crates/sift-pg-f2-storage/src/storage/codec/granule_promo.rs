@@ -7,7 +7,7 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcAlg, CcKind, CcMode, CcPolicy, encode_chunk, encode_strs};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::f2::storage::common::corrupt_data;
 const PREFIX_MAX: usize = 31;
 const PREFIX_DIGITS: usize = 18;

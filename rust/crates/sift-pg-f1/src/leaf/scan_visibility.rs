@@ -28,12 +28,12 @@ use crate::leaf::rollup_callbacks::{sift_col_hf_asked, sift_col_hf_taken};
 use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC};
 use crate::scan::{SiftColRangeC, SiftColVisibilityC};
 use crate::seg::SiftColSegmentC;
-use crate::seg::gorder_scan::{
-    sift_rs_cseg_gorder_count, sift_rs_cseg_gorder_each, sift_rs_cseg_gorder_strkeys,
-    sift_rs_cseg_gorder_tids,
-};
-use crate::seg::seg_core_exports::sift_rs_col_dir_read;
-use crate::store::store_ops::CSiftDirSnapshot;
+use crate::seg::core_exports::sift_rs_col_dir_read;
+use crate::seg::gorder::scan::sift_rs_cseg_gorder_count;
+use crate::seg::gorder::scan::sift_rs_cseg_gorder_each;
+use crate::seg::gorder::scan::sift_rs_cseg_gorder_strkeys;
+use crate::seg::gorder::scan::sift_rs_cseg_gorder_tids;
+use crate::store::ops::CSiftDirSnapshot;
 use crate::table::col::dict::SiftCDictC;
 use crate::tomb::verdict::{
     sift_rs_f1_tomb_deleted_blocks, sift_rs_f1_tomb_deleted_in, sift_rs_f1_tomb_deleted_offsets,
@@ -85,7 +85,7 @@ pub(crate) struct ExactCtxC {
 
 pub(crate) use crate::dml::tomb_dv::sift_dv_or_bits;
 pub(crate) use crate::host::sift_col_marks_note;
-pub(crate) use crate::seg::seg_core::sift_cseg_unit_of_sb;
+pub(crate) use crate::seg::core::sift_cseg_unit_of_sb;
 pub(crate) use crate::tomb::iter::sift_tomb_key_end;
 
 unsafe extern "C" {
@@ -317,7 +317,7 @@ pub(crate) unsafe fn dir_read_segs_try(
     let st = {
         {
             let mut snap = ptr::null_mut();
-            let st = crate::store::store_abi::dir_read_segs_rs(index, &mut snap, err);
+            let st = crate::store::abi::dir_read_segs_rs(index, &mut snap, err);
             if st == SiftStatus::Ok {
                 *out = snap.cast();
             }

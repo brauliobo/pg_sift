@@ -9,7 +9,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_colz_available, sift_host_lz4_decompress};
+use crate::c::{sift_host_colz_available, sift_host_lz4_decompress};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS,
     SEC_SCOPE_DICT, SEC_SCOPE_DIMS_META, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENT_ROUTE,

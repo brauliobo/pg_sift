@@ -2,7 +2,7 @@
 
 use super::*;
 
-use crate::f2::storage::codec::cfilt_types::{SiftCfTest, test_to_rust};
+use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
 use crate::f2::storage::codec::core::RsCcHandle;
 use sift_granule::cfilt::{CfResult, CfStats, filter_cc_live};
 

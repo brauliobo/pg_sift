@@ -8,18 +8,33 @@ use crate::plan::host::join as join_host;
 use core::ffi::{c_int, c_void};
 
 use sift_host::SiftError;
-use sift_planner::join_asof_exec::{
-    asof_classify_strategies, asof_plan_costs, asof_plan_gate_ok, asof_type_ok,
-};
+use sift_planner::join::asof_exec::asof_classify_strategies;
+use sift_planner::join::asof_exec::asof_plan_costs;
+use sift_planner::join::asof_exec::asof_plan_gate_ok;
+use sift_planner::join::asof_exec::asof_type_ok;
 
 use crate::hooks::{child_resno, target_has};
 use crate::plan::consts::OID_INT8;
 use crate::plan::ir::shape_refuse::{SiftAsofShape, SiftAsofSpec, sift_shape_asof};
-use crate::plan::join::pg_leaf::{
-    bms_is_member, bms_overlap, list_append, list_append_int, list_append_unique_ptr, list_concat,
-    list_copy, list_len, list_make_ints, list_make_ptrs, list_nth, list_nth_int, pg_call,
-    pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::bms_is_member;
+use crate::plan::join::pg::bms_overlap;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_append_int;
+use crate::plan::join::pg::list_append_unique_ptr;
+use crate::plan::join::pg::list_concat;
+use crate::plan::join::pg::list_copy;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_make_ints;
+use crate::plan::join::pg::list_make_ptrs;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::list_nth_int;
+use crate::plan::join::pg::pg_call;
+use crate::plan::join::pg::pg_cost_gucs;
+use crate::plan::join::pg::pg_expr_type;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use sift_pg_agg_abi::input::CSiftAggInput;
 
 const SSJ_INNER: c_int = 0;

@@ -9,10 +9,12 @@ use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_maint::tomb::SIFT_TOMB_CAP;
+use sift_maint::tomb::SIFT_TOMB_DVEC;
+use sift_maint::tomb::SIFT_TOMB_DVEC_BODY;
+use sift_maint::tomb::run_heap_build;
+use sift_maint::tomb::run_heap_sift_down;
 use sift_maint::tomb_alg::find_tomb_run;
-use sift_maint::tomb_ops::{
-    SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY, run_heap_build, run_heap_sift_down,
-};
 
 use crate::common::invariant_err;
 use crate::common::pg_alloc_u8 as pg_alloc;

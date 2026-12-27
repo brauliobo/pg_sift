@@ -8,7 +8,7 @@ use sift_abi::HostRel;
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_hash_bytes_ext;
+use crate::c::sift_host_hash_bytes_ext;
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes,

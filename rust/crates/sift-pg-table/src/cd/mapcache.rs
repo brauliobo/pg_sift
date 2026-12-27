@@ -308,12 +308,14 @@ pub struct CMapGenResult {
 
 pub(super) use crate::cd::delta_events::sift_col_delta_watch_matches;
 
-pub(super) use crate::pg_leaf::cd_maint::{
-    mc_cache_commit as sift_r3_mc_cache_commit, mc_map_ref as sift_r3_mc_map_ref,
-    mc_map_ref_checked as sift_r3_mc_map_ref_checked,
-    mc_register_hooks as sift_r3_mc_register_hooks, mc_req_info_try as sift_r3_mc_req_info_try,
-    mc_tail_info_try as sift_r3_mc_tail_info_try, mc_xid_in_snap, mc_xid_settled_status,
-};
+pub(super) use crate::leaf::cd_maint::mc_cache_commit as sift_r3_mc_cache_commit;
+pub(super) use crate::leaf::cd_maint::mc_map_ref as sift_r3_mc_map_ref;
+pub(super) use crate::leaf::cd_maint::mc_map_ref_checked as sift_r3_mc_map_ref_checked;
+pub(super) use crate::leaf::cd_maint::mc_register_hooks as sift_r3_mc_register_hooks;
+pub(super) use crate::leaf::cd_maint::mc_req_info_try as sift_r3_mc_req_info_try;
+pub(super) use crate::leaf::cd_maint::mc_tail_info_try as sift_r3_mc_tail_info_try;
+pub(super) use crate::leaf::cd_maint::mc_xid_in_snap;
+pub(super) use crate::leaf::cd_maint::mc_xid_settled_status;
 
 #[inline]
 pub(super) fn xid_precedes(a: u32, b: u32) -> bool {

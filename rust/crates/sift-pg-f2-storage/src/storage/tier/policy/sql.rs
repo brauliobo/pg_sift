@@ -859,7 +859,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
             ));
         }
         if !plan.is_null() {
-            unsafe { crate::c_host::sift_host_free(plan) };
+            unsafe { crate::c::sift_host_free(plan) };
         }
         let dst = pg_alloc_cur(out.len() + 1, true)?;
         unsafe { sift_pg_base::guard::write_slice(dst, out.as_ref()) };

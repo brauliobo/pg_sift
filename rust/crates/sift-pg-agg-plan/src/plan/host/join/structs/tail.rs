@@ -4,7 +4,7 @@ use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::{host_op, read_fields};
 use crate::plan::host::inspect;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn index(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
@@ -57,7 +57,7 @@ pub fn special_join(a: u64) -> Result<[u64; 4], SiftError> {
         ml = FD_SPECIALJOININFO_MIN_LEFTHAND,
         mr = FD_SPECIALJOININFO_MIN_RIGHTHAND
     );
-    let ap = pg_leaf::join_type(jt)?;
+    let ap = pg::join_type(jt)?;
     Ok([ap, oj, ml, mr])
 }
 pub fn join_sides(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
@@ -74,7 +74,7 @@ pub fn path_costs(a: u64) -> Result<[u64; 4], SiftError> {
         tc = FD_PATH_TOTAL_COST,
         pw = FD_PATH_PARALLEL_WORKERS
     );
-    let ap = pg_leaf::disabled_nodes(p)?;
+    let ap = pg::disabled_nodes(p)?;
     Ok([rw, sc, tc, (pw & 0xFFFF_FFFF) | ((ap & 0xFFFF_FFFF) << 32)])
 }
 pub fn path_keys(a: u64) -> Result<[u64; 4], SiftError> {
@@ -97,7 +97,7 @@ pub fn join_path(a: u64) -> Result<[u64; 4], SiftError> {
         ojp = FD_JOINPATH_OUTERJOINPATH,
         ijp = FD_JOINPATH_INNERJOINPATH
     );
-    let ap = pg_leaf::join_type(jt)?;
+    let ap = pg::join_type(jt)?;
     Ok([
         (ap & 0xFFFF_FFFF) | (u64::from(iu != 0) << 32),
         jri,
@@ -108,7 +108,7 @@ pub fn join_path(a: u64) -> Result<[u64; 4], SiftError> {
 pub fn hash_path(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     let hc = fd_get(p, FD_HASHPATH_PATH_HASHCLAUSES);
-    let ap = pg_leaf::outer_first(p)?;
+    let ap = pg::outer_first(p)?;
     Ok([hc, ap, 0, 0])
 }
 pub fn merge_path(a: u64) -> Result<[u64; 4], SiftError> {
@@ -117,7 +117,7 @@ pub fn merge_path(a: u64) -> Result<[u64; 4], SiftError> {
         p,
         [FD_MERGEPATH_PATH_MERGECLAUSES, FD_MERGEPATH_INNERSORTKEYS],
     );
-    let ap = pg_leaf::sorts_outer(p)?;
+    let ap = pg::sorts_outer(p)?;
     Ok([mc, ap, u64::from(isk != 0), 0])
 }
 pub fn memo_path(a: u64) -> Result<[u64; 4], SiftError> {
@@ -167,7 +167,7 @@ pub fn settings() -> Result<[u64; 4], SiftError> {
 }
 pub fn disabled(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
-    let ap = pg_leaf::compare_disabled(p, u2p(b))?;
+    let ap = pg::compare_disabled(p, u2p(b))?;
     Ok([ap.more, ap.less, 0, 0])
 }
 pub fn join_extra(a: u64) -> Result<[u64; 4], SiftError> {
@@ -179,7 +179,7 @@ pub fn join_extra(a: u64) -> Result<[u64; 4], SiftError> {
             FD_JOINPATHEXTRADATA_INNER_UNIQUE,
         ],
     );
-    let ap = pg_leaf::allow_materialize(p)?;
+    let ap = pg::allow_materialize(p)?;
     Ok([rl, iu, ap, 0])
 }
 pub fn plan(a: u64) -> Result<[u64; 4], SiftError> {
@@ -327,7 +327,7 @@ pub fn aggregate_state(a: u64) -> Result<[u64; 4], SiftError> {
         sl = FD_SIFTAGGSTATE_CSS_SS_SS_SCANTUPLESLOT
     );
     let td = if sl != 0 {
-        let ap = pg_leaf::slot_info(u2p(sl), 0)?;
+        let ap = pg::slot_info(u2p(sl), 0)?;
         p2u(ap.desc)
     } else {
         0
@@ -392,13 +392,13 @@ pub fn update_state(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     if c == 1 {
         fd_set(p, FD_CUSTOMSCANSTATE_CUSTOM_PS, b);
     } else if c == 2 {
-        let ap = pg_leaf::scope_shell(p, u2p(b), 1)?;
+        let ap = pg::scope_shell(p, u2p(b), 1)?;
     }
     let [sl, cps] = fd_batch(
         p,
         [FD_SCANSTATE_SS_SCANTUPLESLOT, FD_CUSTOMSCANSTATE_CUSTOM_PS],
     );
-    let ap = pg_leaf::scope_shell(p, core::ptr::null_mut(), 0)?;
+    let ap = pg::scope_shell(p, core::ptr::null_mut(), 0)?;
     Ok([sl, cps, p2u(ap), 0])
 }
 pub fn index_scan(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
@@ -431,7 +431,7 @@ pub fn index_scan(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
             } else {
                 0
             };
-            let jt = pg_leaf::join_type(jt)?;
+            let jt = pg::join_type(jt)?;
             out = [jt | (u64::from(iu != 0) << 32), jq, o2, o3];
         }
         3 => {

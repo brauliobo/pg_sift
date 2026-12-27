@@ -2,7 +2,11 @@
 //!
 //! Calls into the rest of the extension go through [`host`], a table `sift-ffi` registers at load.
 
-pub use sift_pg_base::{c_host, ffi_catch_or, ffi_guard, guard, try_status};
+pub use sift_pg_base::c;
+pub use sift_pg_base::ffi_catch_or;
+pub use sift_pg_base::ffi_guard;
+pub use sift_pg_base::guard;
+pub use sift_pg_base::try_status;
 
 pub mod abi;
 #[cfg(feature = "host-pg")]

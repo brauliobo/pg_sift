@@ -12,7 +12,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
-use crate::c_host::sift_host_mem_budget_bytes;
+use crate::c::sift_host_mem_budget_bytes;
 use crate::common::err_from_buf;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_free;

@@ -3,15 +3,22 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_f2_compact::vac_orch::{
-    CleanStampCheck, VacCompactPartCtx, VacCompactPartHost, VacGroupSummary, VacPartInfo,
-    clean_stamp_matches, run_vac_compact_partition,
-};
-use sift_f2_compact::vac_run_exec::{
-    VacRunMainHost, run_fold_high_cd, run_hand_off, run_vacuum_step_body, scan_clean_maint_entries,
-};
-use sift_f2_compact::vac_sweep::{SweepInputs, VacSweepHost};
-use sift_f2_compact::vac_tail::{RelocInputs, VacTailHost};
+use sift_f2_compact::vac::orch::CleanStampCheck;
+use sift_f2_compact::vac::orch::VacCompactPartCtx;
+use sift_f2_compact::vac::orch::VacCompactPartHost;
+use sift_f2_compact::vac::orch::VacGroupSummary;
+use sift_f2_compact::vac::orch::VacPartInfo;
+use sift_f2_compact::vac::orch::clean_stamp_matches;
+use sift_f2_compact::vac::orch::run_vac_compact_partition;
+use sift_f2_compact::vac::run_exec::VacRunMainHost;
+use sift_f2_compact::vac::run_exec::run_fold_high_cd;
+use sift_f2_compact::vac::run_exec::run_hand_off;
+use sift_f2_compact::vac::run_exec::run_vacuum_step_body;
+use sift_f2_compact::vac::run_exec::scan_clean_maint_entries;
+use sift_f2_compact::vac::sweep::SweepInputs;
+use sift_f2_compact::vac::sweep::VacSweepHost;
+use sift_f2_compact::vac::tail::RelocInputs;
+use sift_f2_compact::vac::tail::VacTailHost;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::INVALID_BLOCK_NUMBER;
@@ -111,7 +118,7 @@ const _: () = assert!(core::mem::size_of::<CSiftMaintCleanStamp>() == 80);
 const _: () = assert!(core::mem::size_of::<CSiftVacSweepInputs>() == 28);
 const _: () = assert!(core::mem::size_of::<CSiftVacRelocInputs>() == 40);
 
-use crate::f2::storage::compact::exec_core::vac_run_api::vac_run_op_try;
+use crate::f2::storage::compact::runner::vac::run_api::vac_run_op_try;
 
 fn call_run_idx(ctx: *mut c_void, op: c_int, idx: usize) -> Result<CW14VacOp, SiftError> {
     call_run(

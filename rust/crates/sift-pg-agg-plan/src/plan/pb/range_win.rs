@@ -5,10 +5,11 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{
-    pb_list_append_int, pb_list_append_oid, pb_list_append_unique_oid, pb_list_member_oid,
-};
+use crate::plan::host::pg;
+use crate::plan::pb::leaf::pb_list_append_int;
+use crate::plan::pb::leaf::pb_list_append_oid;
+use crate::plan::pb::leaf::pb_list_append_unique_oid;
+use crate::plan::pb::leaf::pb_list_member_oid;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
@@ -352,7 +353,7 @@ pub(super) fn win_compat_order_rs(
             if ord.is_null() {
                 return Ok(false);
             }
-            let ex = backend::core_ops::window_vars(target_exprs.cast_mut().cast())?;
+            let ex = backend::run::window_vars(target_exprs.cast_mut().cast())?;
             let wfs = ex;
             for j in 0..list_len(wfs) {
                 let e = list_nth(wfs, j);
@@ -363,9 +364,9 @@ pub(super) fn win_compat_order_rs(
                 if wfi.reference as u32 != winref {
                     continue;
                 }
-                let ns = pg_leaf::function_info(wfi.function)?.namespace as u32;
+                let ns = pg::function_info(wfi.function)?.namespace as u32;
                 let name = if ns == PG_CATALOG_NAMESPACE {
-                    pg_leaf::function_info(wfi.function)?
+                    pg::function_info(wfi.function)?
                         .name
                         .cast::<core::ffi::c_char>()
                 } else {
@@ -390,7 +391,7 @@ pub(super) fn win_compat_order_rs(
 fn scope_i32_to_list(v: &[i32]) -> Result<*mut c_void, SiftError> {
     let mut l: *mut c_void = ptr::null_mut();
     for &x in v {
-        l = pg_leaf::append_int(l, x as i64)?;
+        l = pg::append_int(l, x as i64)?;
     }
     Ok(l)
 }
@@ -611,7 +612,7 @@ fn scope_rw_table(
         let fa = backend::sift_range::inheritors(rti.relid)?;
         for i in 0..list_len(fa) {
             let leaf = list_nth_oid(fa.cast(), i);
-            if pg_leaf::relation_kind(leaf as u64)? == RELKIND_RELATION {
+            if pg::relation_kind(leaf as u64)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, key_rel, key_att, rels)?;
             }
         }

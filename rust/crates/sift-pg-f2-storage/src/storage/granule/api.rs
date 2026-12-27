@@ -31,7 +31,7 @@ unsafe fn sift_manifest_read_range(
     hi: *const c_void,
 ) -> CSiftManifestRead {
     unsafe {
-        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_range(
+        crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range(
             rel,
             lo.cast(),
             hi.cast(),
@@ -46,14 +46,12 @@ unsafe fn sift_manifest_read_parts(
     nparts: *mut c_int,
 ) -> *mut SiftPartDesc {
     (unsafe {
-        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts(
-            rel, entry, nparts,
-        )
+        crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts(rel, entry, nparts)
     })
     .cast()
 }
 
-use crate::f2::storage::compact::exec_core::adopt_api::sift_part_granule_dir;
+use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
 
 /// Emits granule rows for one Format 2 part into `rsi` (`sift_f2_granules_emit_part`).
 ///
@@ -89,7 +87,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
                 let dg = sift_dv_granule(dv.cast(), g);
                 if dg.is_null() { 0 } else { (*dg).ndead }
             };
-            use crate::f2::storage::root::maint::maint_sql::{F2eField, emit_fields};
+            use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
             let fs = [
                 F2eField::i64(part_id as i64),
                 F2eField::i64(desc.part_gen as i64),

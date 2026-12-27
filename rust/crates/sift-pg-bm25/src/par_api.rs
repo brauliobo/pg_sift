@@ -49,16 +49,39 @@ pub type SiftParNextCb =
 /// C-ABI callback matching `SiftParEmitFn` in `src/bm25/parallel.h`.
 pub type SiftParEmitCb = Option<unsafe extern "C" fn(*mut c_void, *const CSiftParHit) -> bool>;
 
-use crate::host_ops::par_ops::{
-    par_atomic_ptr, par_attach_raw, par_call_emit_try, par_call_next_try, par_claim_wbuf_raw,
-    par_dsa_alloc_try, par_filter_publish_raw, par_filter_wait_raw, par_finish_raw,
-    par_get_bind_raw, par_init_raw, par_nattached, par_nplanned, par_nslots, par_range_ptrs,
-    par_reinit_free, par_set_bind_try, par_slot_info, par_slot_layout, par_slot_publish_try,
-    par_stream_alloc_slot_try, par_stream_consume_chunk, par_stream_is_done, par_stream_mark_eof,
-    par_stream_publish_chunk, par_stream_set_done, par_stream_wait_consumed, par_stream_wait_ready,
-    par_theta_load, par_theta_raise, par_units_attach_raw, par_units_grow_try,
-    par_units_publish_raw,
-};
+use crate::dispatch::par::par_atomic_ptr;
+use crate::dispatch::par::par_attach_raw;
+use crate::dispatch::par::par_call_emit_try;
+use crate::dispatch::par::par_call_next_try;
+use crate::dispatch::par::par_claim_wbuf_raw;
+use crate::dispatch::par::par_dsa_alloc_try;
+use crate::dispatch::par::par_filter_publish_raw;
+use crate::dispatch::par::par_filter_wait_raw;
+use crate::dispatch::par::par_finish_raw;
+use crate::dispatch::par::par_get_bind_raw;
+use crate::dispatch::par::par_init_raw;
+use crate::dispatch::par::par_nattached;
+use crate::dispatch::par::par_nplanned;
+use crate::dispatch::par::par_nslots;
+use crate::dispatch::par::par_range_ptrs;
+use crate::dispatch::par::par_reinit_free;
+use crate::dispatch::par::par_set_bind_try;
+use crate::dispatch::par::par_slot_info;
+use crate::dispatch::par::par_slot_layout;
+use crate::dispatch::par::par_slot_publish_try;
+use crate::dispatch::par::par_stream_alloc_slot_try;
+use crate::dispatch::par::par_stream_consume_chunk;
+use crate::dispatch::par::par_stream_is_done;
+use crate::dispatch::par::par_stream_mark_eof;
+use crate::dispatch::par::par_stream_publish_chunk;
+use crate::dispatch::par::par_stream_set_done;
+use crate::dispatch::par::par_stream_wait_consumed;
+use crate::dispatch::par::par_stream_wait_ready;
+use crate::dispatch::par::par_theta_load;
+use crate::dispatch::par::par_theta_raise;
+use crate::dispatch::par::par_units_attach_raw;
+use crate::dispatch::par::par_units_grow_try;
+use crate::dispatch::par::par_units_publish_raw;
 
 #[inline]
 fn par_hit_before(a: &CSiftParHit, b: &CSiftParHit) -> bool {

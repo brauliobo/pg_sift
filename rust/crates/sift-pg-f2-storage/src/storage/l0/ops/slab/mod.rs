@@ -18,7 +18,7 @@ use sift_f2_l0::l0_wire::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::{
+use crate::c::{
     sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
 };
 use crate::f2::storage::abi::base::CPartDesc;
@@ -77,7 +77,7 @@ pub use hooks::{
     sift_r3_l0c_maint_available, sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
 };
 
-pub use crate::f2::storage::l0::ops::pg_slab::{
+pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0c_slab_append_del_try, sift_r3_l0c_slab_commit_batches_try,
     sift_r3_l0c_slab_dropped_refs_conflict_try,
 };

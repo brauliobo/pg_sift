@@ -54,7 +54,7 @@ const _: () = assert!(offset_of!(SiftColWindowC, hi) == 42);
 const _: () = assert!(offset_of!(SiftColWindowC, bounded) == 88);
 const _: () = assert!(size_of::<RowRefC>() == 16);
 
-pub(crate) use crate::build::pg_choices_par::sift_colb_peak_note;
+pub(crate) use crate::build::pg::choices_par::sift_colb_peak_note;
 
 pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_ord_add_scoped_rows, sift_r3_ord_colw_add,

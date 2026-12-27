@@ -1,5 +1,5 @@
 //! Rust implementations of all 22 `SIFT_TESTING` Format 2 SQL test harnesses
-//! (`src/host_pg/f2_test_pg.c` trampolines).
+//! (`host_pg/f2_test_pg.c` trampolines).
 
 pub mod alloc;
 pub mod check;
@@ -11,7 +11,7 @@ pub mod core;
 pub mod core_leaves;
 pub mod decoders;
 pub mod enc;
-pub mod enc_extra;
+pub mod enc_fsst;
 pub mod format_vis_zone;
 pub mod host;
 pub mod l0_pack;
@@ -178,7 +178,7 @@ fn dispatch_sql(id: i32, fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     }
 }
 
-/// Main FFI entrypoint invoked by all 146 SQL trampolines in `src/host_pg/f2_test_pg.c`.
+/// Main FFI entrypoint invoked by all 146 SQL trampolines in `host_pg/f2_test_pg.c`.
 ///
 /// # Safety
 /// `fcinfo`, `out`, `isnull`, and `err` must be valid PostgreSQL / FFI pointers.

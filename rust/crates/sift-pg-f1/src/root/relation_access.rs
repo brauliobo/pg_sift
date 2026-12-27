@@ -33,13 +33,13 @@ use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of,
     dir_read_snap, list_len, list_nth_ptr, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op,
 };
-use crate::root::rel_ops::F1RelOptViewC;
+use crate::root::rel::F1RelOptViewC;
 use crate::root::supersede::{is_speculative_impl, supersede_impl};
 use crate::seg::SiftColLeafStatsC;
-use crate::seg::seg_core_exports::sift_cseg_dir_units;
+use crate::seg::core_exports::sift_cseg_dir_units;
 use crate::seg::zone_prune::sift_col_leaf_stats_init;
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
-use crate::table::col::gorder_meta::{
+use crate::table::col::gorder::meta::{
     sift_cgord_layout_parse, sift_cgord_leaf_array_ok, sift_cgord_leaf_ok, sift_cgord_leaf_text,
 };
 use crate::table::col::point::sift_cpoint_spec_parse;
@@ -50,7 +50,7 @@ use crate::wbuf::core_wbuf::{sift_cwbuf_jnull, sift_cwbuf_overflow};
 
 use crate::abi::bm::SIFT_COL_FORMAT_KINDS;
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::maint::merge_exec::SIFT_SEG_ROOTS;
+use crate::maint::merge::exec::SIFT_SEG_ROOTS;
 use crate::seg::SIFT_COL_ZONE_SAMPLE;
 const F1_SEG_TOMB: u8 = 4;
 

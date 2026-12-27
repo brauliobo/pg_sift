@@ -8,7 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TOURN_NO_TIE};
 use sift_host::{SiftError, check_interrupts};
 
-use crate::c_host::{CAbiHost, sift_host_buffile_read_exact, sift_host_buffile_seek};
+use crate::c::{CAbiHost, sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::plan::order::tournament::{
     MAX_ALLOC_SIZE, SEEK_SET, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION,
     SiftRsTournament, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec,

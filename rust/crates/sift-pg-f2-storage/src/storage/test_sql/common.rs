@@ -11,7 +11,7 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 
 use crate::f2::manifest::common::CSiftFsmStats;
-use crate::f2::manifest::fsm_check::sift_rs_fsm_check;
+use crate::f2::manifest::fsm::check::sift_rs_fsm_check;
 use crate::f2::storage::abi::base::{
     CColDef, CExtent, CGranuleDesc, CPartDesc, CPendDelRec, CSecDirEntry, SIFT_CELL_INT,
     SIFT_CELL_STR, pg_free, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try,

@@ -7,7 +7,7 @@ pub mod exec;
 
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -61,8 +61,8 @@ use crate::plan::group::node::sift_agg_group_free;
 use crate::plan::group::node::sift_agg_group_new;
 use crate::plan::group::node::sift_agg_group_next;
 use crate::plan::par::coord::sift_agg_par_count_distinct;
-use crate::plan::pb::exports::part2::sift_agg_index_prune;
-use crate::plan::pb::exports::part2::sift_agg_table_prune;
+use crate::plan::pb::exports::card::sift_agg_index_prune;
+use crate::plan::pb::exports::card::sift_agg_table_prune;
 use crate::plan::pb::exports::sift_agg_plan_shape;
 use crate::plan::pb::exports::sift_agg_refuse;
 use crate::plan::pb::exports::sift_hybrid_par_add_partial;
@@ -166,8 +166,8 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 [FD_RESTRICTINFO_CLAUSE, FD_RESTRICTINFO_PSEUDOCONSTANT],
             );
-            let vol = pg_leaf::ast_volatile(u2p(cl))?;
-            let is_or = pg_leaf::ast_is_or(u2p(cl));
+            let vol = pg::ast_volatile(u2p(cl))?;
+            let is_or = pg::ast_is_or(u2p(cl));
             ap.p[0] = u2p(cl);
             ap.u[1] = a1;
             ap.i[0] = 0;
@@ -207,7 +207,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             };
             io.out[3] = if a1 != 0 {
                 if sub != 0 {
-                    let ra = pg_leaf::planner_rte(u2p(a0), read::relopt_relid(a1))?;
+                    let ra = pg::planner_rte(u2p(a0), read::relopt_relid(a1))?;
                     p2u(ra)
                 } else {
                     fd_get(u2p(a1), FD_RELOPTINFO_BASERESTRICTINFO)
@@ -258,7 +258,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             2 => invoke::call!(sift_store_bool_qual, ptr_ptr, a2),
             3 => {
                 let opf = crate::plan::host::client::arr_rw(u2p(a0), 4, a3, false, 0);
-                let ap = pg_leaf::operator_strategy(a2, opf)?;
+                let ap = pg::operator_strategy(a2, opf)?;
                 Ok(ap)
             }
             4 => {
@@ -273,7 +273,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             7 => {
                 let [ct, cv] = fd_batch(u2p(a2), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
                 let f = if ct == 700 {
-                    pg_leaf::widen(cv)?
+                    pg::widen(cv)?
                 } else {
                     f64::from_bits(cv)
                 };
@@ -287,13 +287,13 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     return Ok(0);
                 }
                 Ok(u64::from(
-                    pg_leaf::ast_has_vars(u2p(a2))? == 0
-                        && pg_leaf::ast_volatile(u2p(a2))? == 0
-                        && pg_leaf::ast_subplans(u2p(a2))? == 0,
+                    pg::ast_has_vars(u2p(a2))? == 0
+                        && pg::ast_volatile(u2p(a2))? == 0
+                        && pg::ast_subplans(u2p(a2))? == 0,
                 ))
             }
             _ => {
-                if pg_leaf::ast_mutable(u2p(a2))? != 0 {
+                if pg::ast_mutable(u2p(a2))? != 0 {
                     return Ok(1);
                 }
                 pack!(ap, p = [u2p(a2)], u[1] = [a3], i = [0]);
@@ -351,9 +351,9 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         8 => match sub {
             0 | 1 => {
                 let select = if sub == 0 {
-                    pg_leaf::clause_selectivity
+                    pg::clause_selectivity
                 } else {
-                    pg_leaf::clauselist_selectivity
+                    pg::clauselist_selectivity
                 };
                 io.f[0] = select(u2p(a0), u2p(a1), a2 as i64, 0, core::ptr::null_mut())?;
                 Ok(0)
@@ -413,7 +413,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
             let pk = if (sub & 1) != 0 {
                 let p = unsafe { *pk_ptr.cast::<*mut c_void>() };
-                pg_leaf::list1(p)?
+                pg::list1(p)?
             } else {
                 ptr::null_mut()
             };
@@ -444,7 +444,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     rw
                 )?;
             }
-            pg_leaf::add_path(u2p(a1), cp)?;
+            pg::add_path(u2p(a1), cp)?;
             Ok(0)
         }
         11 => {
@@ -462,7 +462,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 io.f[0] = 1.0;
             } else {
                 let [_, _, _, _, ge_ptr] = hyb_scratch_ptrs(a2)?;
-                let eg = pg_leaf::estimate_groups(
+                let eg = pg::estimate_groups(
                     u2p(a0),
                     unsafe { *ge_ptr.cast::<*mut c_void>() },
                     io.f[1],

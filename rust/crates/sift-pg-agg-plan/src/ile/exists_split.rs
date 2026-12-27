@@ -15,12 +15,25 @@ use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 
-use super::pg_leaf::{
-    MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_PARAM, list_append, list_len, list_nth, node_tag,
-    nodes_equal, pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
-};
-use super::pg_leaf::{TAG_AGGREF, TAG_BOOL_TEST, TAG_CASE_EXPR, TAG_COALESCE, TAG_SUBPLAN};
 use super::safety::{agg_node_quiet, node_may_raise_impl};
+use crate::ile::pg::MutAction;
+use crate::ile::pg::TAG_AGGREF;
+use crate::ile::pg::TAG_BOOL_TEST;
+use crate::ile::pg::TAG_BOOLEXPR;
+use crate::ile::pg::TAG_CASE_EXPR;
+use crate::ile::pg::TAG_COALESCE;
+use crate::ile::pg::TAG_CONST;
+use crate::ile::pg::TAG_PARAM;
+use crate::ile::pg::TAG_SUBPLAN;
+use crate::ile::pg::list_append;
+use crate::ile::pg::list_len;
+use crate::ile::pg::list_nth;
+use crate::ile::pg::node_tag;
+use crate::ile::pg::nodes_equal;
+use crate::ile::pg::pg_alloc_in;
+use crate::ile::pg::ptr_u64;
+use crate::ile::pg::tree_mutate;
+use crate::ile::pg::u64_ptr;
 
 use crate::plan::consts::IS_TRUE_WORD as IS_TRUE;
 use crate::plan::consts::NOT_EXPR_WORD as NOT_EXPR;
@@ -585,7 +598,7 @@ pub unsafe extern "C" fn sift_agg_exists_join(
     ile_pg_entry!(false, {
         // SAFETY: `sh` is valid.
         let mut trial = unsafe { *sh };
-        trial.resid = super::pg_leaf::list_copy(trial.resid)?;
+        trial.resid = crate::ile::pg::list_copy(trial.resid)?;
         let gq = native::checked_ptr(
             1,
             ptr_u64(root),

@@ -21,7 +21,7 @@ use crate::analyze::RsAnalyzer;
 use crate::query::{bytes_to_pg_wchars, u32_to_qkind};
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 
-use crate::host_ops::sift_bm25_host_regex_exec;
+use crate::dispatch::sift_bm25_host_regex_exec;
 
 fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.

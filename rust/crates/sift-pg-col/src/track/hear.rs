@@ -13,7 +13,7 @@ use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_core::c_host::sift_host_free;
+use sift_pg_core::c::sift_host_free;
 
 pub const HEAR_EVENT_0: c_int = 1;
 pub const HEAR_EVENT_1: c_int = 2;

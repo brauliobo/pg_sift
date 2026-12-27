@@ -18,10 +18,12 @@ use sift_f2_derived::record::{
     SIFT_LOOKUP_ROUTE_SRC_GEN, is_lookup_route_gen, is_synthetic_gen,
 };
 use sift_f2_part::lookup::compute_route_view_hash;
-use sift_f2_part::lookup_route_engine::{
-    RouteHdrIdentity, RouteLeafData, RouteViewEngine, build_route_leaf_section,
-    collect_unique_live_payloads, plan_route_finish,
-};
+use sift_f2_part::lookup::route_engine::RouteHdrIdentity;
+use sift_f2_part::lookup::route_engine::RouteLeafData;
+use sift_f2_part::lookup::route_engine::RouteViewEngine;
+use sift_f2_part::lookup::route_engine::build_route_leaf_section;
+use sift_f2_part::lookup::route_engine::collect_unique_live_payloads;
+use sift_f2_part::lookup::route_engine::plan_route_finish;
 
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::granule::maxalign64 as align8;
@@ -114,7 +116,7 @@ unsafe extern "C" {}
 
 #[inline]
 unsafe fn sift_manifest_new_gen(rel: *mut sift_abi::HostRel, level: u32) -> u64 {
-    unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, level) }
+    unsafe { crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen(rel, level) }
 }
 
 use sift_pg_core::sys::runtime::spool::{

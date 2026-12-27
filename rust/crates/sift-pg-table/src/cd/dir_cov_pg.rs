@@ -96,15 +96,14 @@ pub struct CSiftColDeltaPageReader {
 
 pub use sift_abi::ffi::CSiftExtent;
 
-pub use crate::pg_leaf::cd_disk::{
-    cdd_extract_blk_try as sift_r3_cdd_extract_blk_try,
-    cdd_inc_v2_neg_hits as sift_r3_cdd_inc_v2_neg_hits,
-    cdd_page_data_mut as sift_r3_cdd_page_data_mut, cdd_page_init as sift_r3_cdd_page_init,
-    cdd_page_layout_info as sift_r3_cdd_page_layout_info,
-    cdd_page_payload_cap as sift_r3_cdd_page_payload_cap,
-    cdd_page_set_used_and_seal as sift_r3_cdd_page_set_used_and_seal,
-    cdd_read_page_try as sift_r3_cdd_read_page_try,
-};
+pub use crate::leaf::cd_disk::cdd_extract_blk_try as sift_r3_cdd_extract_blk_try;
+pub use crate::leaf::cd_disk::cdd_inc_v2_neg_hits as sift_r3_cdd_inc_v2_neg_hits;
+pub use crate::leaf::cd_disk::cdd_page_data_mut as sift_r3_cdd_page_data_mut;
+pub use crate::leaf::cd_disk::cdd_page_init as sift_r3_cdd_page_init;
+pub use crate::leaf::cd_disk::cdd_page_layout_info as sift_r3_cdd_page_layout_info;
+pub use crate::leaf::cd_disk::cdd_page_payload_cap as sift_r3_cdd_page_payload_cap;
+pub use crate::leaf::cd_disk::cdd_page_set_used_and_seal as sift_r3_cdd_page_set_used_and_seal;
+pub use crate::leaf::cd_disk::cdd_read_page_try as sift_r3_cdd_read_page_try;
 
 unsafe extern "C" {
     fn sift_col_delta_page_summary(page: *const c_char, seen: *mut CSiftColDeltaBatch);
@@ -312,7 +311,7 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(
 ) {
     // SAFETY: `page` holds a valid CDDIR page with `nentries >= 1` and `b_ptr` is valid.
     unsafe {
-        crate::pg_leaf::cd_fold::cd_phase_visit(29);
+        crate::leaf::cd_fold::cd_phase_visit(29);
         let b = &*b_ptr;
         upgrade_dir_mask(page);
         let data = sift_r3_cdd_page_data_mut(page);

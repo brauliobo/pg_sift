@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_r3_pf_blk_copy_try(
     unsafe { sift_host_pg_blk_read_copy(rel, blk, core::ptr::null_mut(), dst.cast(), err) }
 }
 
-pub use crate::f2::storage::root::stor_pg::{
+pub use crate::f2::storage::root::stor::{
     sift_r3_dyn_builder_create_try, sift_r3_dyn_builder_finish_serialize_try,
     sift_r3_dyn_builder_free, sift_r3_dyn_probe_rel_try, sift_r3_dyn_process_granule_try,
     sift_r3_pf_abandon_quiet, sift_r3_pf_admission_accept_try, sift_r3_pf_buffile_write_try,

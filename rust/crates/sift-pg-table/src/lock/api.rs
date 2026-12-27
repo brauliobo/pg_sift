@@ -24,13 +24,17 @@ use crate::lock::spill::{
 };
 use crate::lock::touched::sift_rs_touched_add_by;
 
-use crate::pg_leaf::lock::{
-    fi_xid_in_progress as sift_fi_host_xid_in_progress, lock_2pc_acquire_try,
-    lock_dirty_snap_apply, lock_stage_rows_among_try, mx_free as sift_mx_free,
-    mx_read_try as sift_r3_t1_mx_read_try, spill_host_ops, t1_rel_loc as sift_r3_t1_rel_loc,
-    t1_spec_range_key as sift_r3_t1_spec_range_key, t1_stripe_empty as sift_r3_t1_stripe_empty,
-    t1_stripe_of as sift_r3_t1_stripe_of,
-};
+use crate::leaf::lock::fi_xid_in_progress as sift_fi_host_xid_in_progress;
+use crate::leaf::lock::lock_2pc_acquire_try;
+use crate::leaf::lock::lock_dirty_snap_apply;
+use crate::leaf::lock::lock_stage_rows_among_try;
+use crate::leaf::lock::mx_free as sift_mx_free;
+use crate::leaf::lock::mx_read_try as sift_r3_t1_mx_read_try;
+use crate::leaf::lock::spill_host_ops;
+use crate::leaf::lock::t1_rel_loc as sift_r3_t1_rel_loc;
+use crate::leaf::lock::t1_spec_range_key as sift_r3_t1_spec_range_key;
+use crate::leaf::lock::t1_stripe_empty as sift_r3_t1_stripe_empty;
+use crate::leaf::lock::t1_stripe_of as sift_r3_t1_stripe_of;
 
 use crate::lock::tier1_settle::{GetCurrentTransactionId, sift_pg_mxid_precedes};
 

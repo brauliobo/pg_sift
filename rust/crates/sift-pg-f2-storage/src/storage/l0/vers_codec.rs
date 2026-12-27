@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 use std::collections::HashMap;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::common::host_alloc_raw;
 
 pub const SIFT_VERS_V2_MAGIC: u32 = 0x4356_5232; // "CVR2"

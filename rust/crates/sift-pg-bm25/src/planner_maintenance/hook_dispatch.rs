@@ -14,19 +14,24 @@ use sift_host::SiftError;
 
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_config_from_options;
-use crate::bm25_host::sift_agg_path_has_sift_op;
-use crate::bm25_host::sift_damage_caught;
-use crate::bm25_host::sift_db_has_extension;
-use crate::bm25_host::sift_store_meta_has_flag;
-use crate::bm25_host::sift_store_ops_any;
-use crate::bm25_host::sift_subxact_must_rethrow;
-use crate::bm25_host::sift_try_open_index;
-use crate::bm25_host::{sift_agg_materialize_inner, sift_agg_rels_have_index};
-use crate::bm25_host::{sift_par_enter, sift_par_launch, sift_par_setup};
-use crate::bm25_host::{sift_recycle, sift_store_new_gen};
-use crate::bm25_host::{sift_wt_abort, sift_wt_begin};
+use crate::bm25::sift_agg_materialize_inner;
+use crate::bm25::sift_agg_path_has_sift_op;
+use crate::bm25::sift_agg_rels_have_index;
+use crate::bm25::sift_damage_caught;
+use crate::bm25::sift_db_has_extension;
+use crate::bm25::sift_par_enter;
+use crate::bm25::sift_par_launch;
+use crate::bm25::sift_par_setup;
+use crate::bm25::sift_recycle;
+use crate::bm25::sift_store_meta_has_flag;
+use crate::bm25::sift_store_new_gen;
+use crate::bm25::sift_store_ops_any;
+use crate::bm25::sift_subxact_must_rethrow;
+use crate::bm25::sift_try_open_index;
+use crate::bm25::sift_wt_abort;
+use crate::bm25::sift_wt_begin;
 use crate::host::{pg_mcxt_switch, rs_register_drop};
-use crate::index_access::host_ranges::bm25a_extract_tsort_bytea_put_try;
+use crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try;
 use crate::planner_maintenance::exports_plan::sift_bm25_scans_only;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, BufferGetBlockNumber, CommitTransactionCommand, GetCurrentTransactionId,
@@ -42,7 +47,8 @@ use crate::planner_maintenance::pg_syms::{
     InitMaterializedSRF, MemoryContextMemAllocated, TIDOID, cstring_to_text, index_open, palloc,
     sift_rel_must_exist,
 };
-use crate::planner_maintenance::plan_ast::{list_len, list_nth};
+use crate::planner_maintenance::plan::ast::list_len;
+use crate::planner_maintenance::plan::ast::list_nth;
 
 use sift_pg_base::abi::consts::SIFT_WRITE_SHARED;
 
@@ -159,7 +165,7 @@ pub(super) fn report_exhaustion(
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let mut nsegs: c_int = 0;
-        let _ = crate::host_ops::live_ops::pg_dir_segs(snapshot, &mut nsegs);
+        let _ = crate::dispatch::live::pg_dir_segs(snapshot, &mut nsegs);
         let lim = host::queue_limits(index, queue);
         if i64::from(nsegs) > lim.entries {
             let irred = if !queue.is_null() {
@@ -592,12 +598,12 @@ pub(super) fn stats(
         let (fcinfo, o, reset) = (fcinfo, data.cast::<u64>(), reset);
         InitMaterializedSRF(fcinfo, 0);
         let (mut us, mut uh) = (0u64, 0u64);
-        crate::bm25_host::sift_uniq_persist_stats(&mut us, &mut uh);
+        crate::bm25::sift_uniq_persist_stats(&mut us, &mut uh);
         host::read_stats(o.cast(), reset);
         *o.add(25) = us;
         *o.add(26) = uh;
-        *o.add(31) = crate::pg_cache_api::sift_segcache_bytes() as u64;
-        *o.add(32) = crate::bm25_host::sift_cache_total_bytes() as u64;
+        *o.add(31) = crate::entry::cache_api::sift_segcache_bytes() as u64;
+        *o.add(32) = crate::bm25::sift_cache_total_bytes() as u64;
     })
 }
 
@@ -615,7 +621,7 @@ pub(super) fn sample(
             MemoryContextMemAllocated(context.cast(), true)
         };
         if !tracker.is_null() {
-            crate::bm25_host::sift_memtrack_note(tracker, local);
+            crate::bm25::sift_memtrack_note(tracker, local);
         }
         host::build_peak(
             shared,

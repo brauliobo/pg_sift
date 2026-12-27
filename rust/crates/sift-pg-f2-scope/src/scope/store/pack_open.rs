@@ -7,13 +7,14 @@ use core::{ptr, slice};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_buffile_seek;
+use crate::c::sift_host_buffile_seek;
 use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 
 pub use sift_abi::ffi::CSiftManifestScopeRef;
 
-use super::cow_rt::{sift_f2b_hook_ctree_open_run, sift_f2b_hook_scope_open_part_run};
 use super::pg_leaf::sift_pg_plan_scopes as sift_f2b_hook_plan_scopes;
+use crate::scope::store::cow::rt::sift_f2b_hook_ctree_open_run;
+use crate::scope::store::cow::rt::sift_f2b_hook_scope_open_part_run;
 
 /// Replaces `sift_f2_scope_ref` (`src/col/f2/scope/pack.c`).
 ///
@@ -70,7 +71,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::host_result!(sift_rs_f2b_scope_file_seek(file, off)) }?;
     if len > 0 {
-        unsafe { sift_pg_base::c_host::buffile_read_exact(file, out, len as usize) }?;
+        unsafe { sift_pg_base::c::buffile_read_exact(file, out, len as usize) }?;
     }
     Ok(())
 }
@@ -94,7 +95,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     Ok(())
 }
 
-pub(crate) use super::cow_rt::sift_f2b_hook_scope_open_ref_run as sift_rs_f2b_scope_open_ref;
+pub(crate) use crate::scope::store::cow::rt::sift_f2b_hook_scope_open_ref_run as sift_rs_f2b_scope_open_ref;
 
 /// Replaces `sift_scope_ctree_open` (`src/col/f2/scope/chunk_tree_open.c`).
 ///

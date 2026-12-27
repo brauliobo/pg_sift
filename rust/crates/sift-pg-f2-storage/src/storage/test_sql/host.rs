@@ -1,4 +1,4 @@
-//! Safe Rust host adapters and RAII guards over `src/host_pg/f2_test_pg.c`.
+//! Safe Rust host adapters and RAII guards over `host_pg/f2_test_pg.c`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
@@ -34,7 +34,7 @@ pub const RELKIND_INDEX_BYTE: i64 = b'i' as i64;
 pub const F2T_FORMAT2_MAJOR: i64 = 2;
 pub const F2T_FROZEN_XID: u32 = 2;
 
-/// POD call frame matching `struct F2tCall` in `src/host_pg/f2_test_pg.c`.
+/// POD call frame matching `struct F2tCall` in `host_pg/f2_test_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F2tCall {

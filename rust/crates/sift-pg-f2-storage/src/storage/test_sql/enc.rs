@@ -580,4 +580,4 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
     }
 }
 
-pub use super::enc_extra::*;
+pub use crate::storage::test_sql::enc_fsst::*;

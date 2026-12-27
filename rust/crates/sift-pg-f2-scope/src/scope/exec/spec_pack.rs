@@ -4,11 +4,21 @@
 use core::ffi::{c_char, c_int};
 use core::ptr;
 
-use sift_vec::scope_plan_ops::spec_codec::{
-    ScopeSpecExtra, ScopeSpecHeader, SpecAggWire, SpecCodecError, SpecIntervalWire,
-    SpecKeyGroupWire, SpecLcFilterWire, SpecLookupGroupWire, SpecLookupJoinWire, SpecLookupKeyWire,
-    SpecTopkDimWire, pack_spec_extra, pack_spec_ints, unpack_spec_extra, unpack_spec_ints,
-};
+use sift_vec::scope_plan::spec_codec::ScopeSpecExtra;
+use sift_vec::scope_plan::spec_codec::ScopeSpecHeader;
+use sift_vec::scope_plan::spec_codec::SpecAggWire;
+use sift_vec::scope_plan::spec_codec::SpecCodecError;
+use sift_vec::scope_plan::spec_codec::SpecIntervalWire;
+use sift_vec::scope_plan::spec_codec::SpecKeyGroupWire;
+use sift_vec::scope_plan::spec_codec::SpecLcFilterWire;
+use sift_vec::scope_plan::spec_codec::SpecLookupGroupWire;
+use sift_vec::scope_plan::spec_codec::SpecLookupJoinWire;
+use sift_vec::scope_plan::spec_codec::SpecLookupKeyWire;
+use sift_vec::scope_plan::spec_codec::SpecTopkDimWire;
+use sift_vec::scope_plan::spec_codec::pack_spec_extra;
+use sift_vec::scope_plan::spec_codec::pack_spec_ints;
+use sift_vec::scope_plan::spec_codec::unpack_spec_extra;
+use sift_vec::scope_plan::spec_codec::unpack_spec_ints;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::CSiftAggCall;

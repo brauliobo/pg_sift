@@ -6,7 +6,7 @@
 //! recursive partition spill, and sort-merge fallback. Zero PG callbacks or `siglongjmp`
 //! unwinds ever cross a Rust frame.
 
-use crate::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
+use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::{
     sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_mem_bytes,
     sift_rs_spill_nparts_of, sift_rs_spill_part_bytes, sift_rs_spill_part_records,
@@ -22,7 +22,7 @@ use sift_pg_base::host_result;
 use sift_abi::HostMemCtx;
 
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::c_host::sift_host_hash_bytes_ext;
+use crate::c::sift_host_hash_bytes_ext;
 use crate::host::{sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_put_raw};
 
 use crate::abi::agg::CSiftDistinctStats;

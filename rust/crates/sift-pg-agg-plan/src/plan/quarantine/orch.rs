@@ -27,6 +27,12 @@ use sift_quarantine::orch::{
     skip_wants_sync_persist,
 };
 
+pub use crate::plan::quarantine::pg::quar_host_flag_index_try as sift_quar_host_flag_index_try;
+pub use crate::plan::quarantine::pg::quar_host_hook_xact as sift_quar_host_hook_xact;
+pub use crate::plan::quarantine::pg::quar_host_meta_flagged_try as sift_quar_host_meta_flagged_try;
+pub use crate::plan::quarantine::pg::quar_host_meta_info_try as sift_quar_host_meta_info_try;
+pub use crate::plan::quarantine::pg::quar_host_pstrdup_try as sift_quar_host_pstrdup_try;
+pub use crate::plan::quarantine::pg::quar_host_warn_skip_try as sift_quar_host_warn_skip_try;
 pub use crate::plan::quarantine::pg_entry::{
     quar_host_db_exists_try as sift_quar_host_db_exists_try, quar_host_env as sift_quar_host_env,
     quar_host_file_current_try as sift_quar_host_file_current_try,
@@ -37,14 +43,6 @@ pub use crate::plan::quarantine::pg_entry::{
     quar_host_unlock as sift_quar_host_unlock, quar_host_view as sift_quar_host_view,
     quar_host_worker_subject as sift_quar_host_worker_subject, sift_quar_is_sift_index,
     sift_quar_local, sift_quar_table,
-};
-pub use crate::plan::quarantine::pg_ops::{
-    quar_host_flag_index_try as sift_quar_host_flag_index_try,
-    quar_host_hook_xact as sift_quar_host_hook_xact,
-    quar_host_meta_flagged_try as sift_quar_host_meta_flagged_try,
-    quar_host_meta_info_try as sift_quar_host_meta_info_try,
-    quar_host_pstrdup_try as sift_quar_host_pstrdup_try,
-    quar_host_warn_skip_try as sift_quar_host_warn_skip_try,
 };
 
 unsafe fn rel_info(index: *mut HostRel) -> (CQuarKey, u32, bool, bool, bool) {

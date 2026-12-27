@@ -14,7 +14,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
+use crate::c::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};

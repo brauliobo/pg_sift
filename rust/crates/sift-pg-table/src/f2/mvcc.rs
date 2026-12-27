@@ -22,11 +22,18 @@ pub struct SiftTblPagePdelRs {
     cache: PagePdelLru<*mut c_void>,
 }
 
-use crate::pg_leaf::mvcc::{
-    delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_try, pdel_build_in_try,
-    predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_failed_inserts,
-    vis_inserts_try, vis_row_try,
-};
+use crate::leaf::mvcc::delta_visible;
+use crate::leaf::mvcc::filter_page_visit_try;
+use crate::leaf::mvcc::gbuf_tid_at;
+use crate::leaf::mvcc::locate_visible_try;
+use crate::leaf::mvcc::pdel_build_in_try;
+use crate::leaf::mvcc::predicate_scan_try;
+use crate::leaf::mvcc::vis_begin_init;
+use crate::leaf::mvcc::vis_deletes_try;
+use crate::leaf::mvcc::vis_dirty_point_try;
+use crate::leaf::mvcc::vis_failed_inserts;
+use crate::leaf::mvcc::vis_inserts_try;
+use crate::leaf::mvcc::vis_row_try;
 
 /// Entrypoint for `sift_tbl_f2_vis_begin`.
 ///

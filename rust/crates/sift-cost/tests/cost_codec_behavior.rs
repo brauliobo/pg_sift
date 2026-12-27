@@ -1,8 +1,15 @@
-use sift_cost::star_dim_cost::{
-    STAR_SSC_INT, STAR_SSC_STR, star_arena_grown_calc, star_dense_bytes_calc, star_dense_cap_slots,
-    star_dense_est_calc, star_dense_next_slot, star_dense_plan_reserve, star_hash_bytes_calc,
-    star_min_hash_bytes_calc, star_payload_width, star_table_est_calc,
-};
+use sift_cost::star::dim_cost::STAR_SSC_INT;
+use sift_cost::star::dim_cost::STAR_SSC_STR;
+use sift_cost::star::dim_cost::star_arena_grown_calc;
+use sift_cost::star::dim_cost::star_dense_bytes_calc;
+use sift_cost::star::dim_cost::star_dense_cap_slots;
+use sift_cost::star::dim_cost::star_dense_est_calc;
+use sift_cost::star::dim_cost::star_dense_next_slot;
+use sift_cost::star::dim_cost::star_dense_plan_reserve;
+use sift_cost::star::dim_cost::star_hash_bytes_calc;
+use sift_cost::star::dim_cost::star_min_hash_bytes_calc;
+use sift_cost::star::dim_cost::star_payload_width;
+use sift_cost::star::dim_cost::star_table_est_calc;
 use sift_cost::tdigest_codec::{
     SiftTDigestCentroid, TD_WIRE_HDR_BYTES, TDigestMeta, decode_wire_centroids, decode_wire_header,
     encode_wire, eval_disc, eval_quantile,

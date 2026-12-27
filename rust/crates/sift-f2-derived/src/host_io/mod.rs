@@ -8,7 +8,7 @@
 //! page read/alloc/write and record-stream callbacks.
 
 pub mod cursor_read;
-pub mod dir_ops;
+pub mod dir;
 pub mod dir_read;
 pub mod epochs;
 pub mod ledger_queries;

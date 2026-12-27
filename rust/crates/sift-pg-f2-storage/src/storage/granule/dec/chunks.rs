@@ -325,7 +325,7 @@ pub(crate) fn cc_blob_open_stack<'a>(
     let len = blob_len(p, avail, "a coded chunk")? as usize;
     // SAFETY: `blob_len` verified `8 + len <= avail`.
     let raw = unsafe { slice::from_raw_parts(p.cast::<u8>().add(8), len) };
-    let chunk = sift_codec::CcChunk::open(raw, false, &crate::c_host::CAbiHost)?;
+    let chunk = sift_codec::CcChunk::open(raw, false, &crate::c::CAbiHost)?;
     if chunk.nrows() != nvals {
         return Err(corrupt_err(format!(
             "sift: chunk holds {} values, expected {}",

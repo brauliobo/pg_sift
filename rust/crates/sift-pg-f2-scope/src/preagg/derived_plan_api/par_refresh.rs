@@ -7,8 +7,7 @@ use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
-use super::super::derived_dirty::sift_derived_split_bisect;
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::host::host_alloc_bytes;
@@ -17,25 +16,16 @@ use crate::host::sift_progress_build_refresh;
 use crate::host::sift_rs_derived_apply_carried_disp;
 use crate::host::sift_rs_derived_split_add_part;
 use crate::host::sift_rs_derived_split_dirty_part;
+use crate::preagg::derived::dirty::sift_derived_split_bisect;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CPreaggSplitOut;
 
-use super::super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
-};
-use super::super::derived_budget::sift_derived_progress_carried;
 #[cfg(feature = "testing")]
 use super::super::derived_ledger_api::record_granule_span;
 use super::super::derived_ledger_api::{
     derived_finish_source, derived_retain_superseded, sift_derived_append_carried,
     sift_derived_record,
 };
-use super::super::derived_par::{
-    sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part,
-    sift_derived_par_splits_ranges,
-};
-use super::super::derived_sched_tail::sift_derived_clamp_telemetry;
 use super::{
     CDerivedDirtyPlan, CPlanSpecMeta, CRefreshTelemetry, MemoryContextDelete, SIFT_AM_PREAGG,
     SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS,
@@ -50,6 +40,17 @@ use super::{
     sift_host_derived_repalloc_sources, sift_maint_stage, sift_maint_step_lock_waiter,
     sift_spool_close,
 };
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedResumeCursor;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::derived::budget::sift_derived_progress_carried;
+use crate::preagg::derived::par::sift_derived_order_ledger;
+use crate::preagg::derived::par::sift_derived_par_outcome;
+use crate::preagg::derived::par::sift_derived_par_scan_part;
+use crate::preagg::derived::par::sift_derived_par_splits_ranges;
+use crate::preagg::derived::sched_tail::sift_derived_clamp_telemetry;
 use sift_f2_derived::parallel::SiftDerivedRefreshScan;
 
 /// Drains `SiftBlockSort` into `sift_derived_dirty_plan_build` (`sift_derived_plan_from_sorted`).

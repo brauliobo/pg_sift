@@ -8,7 +8,7 @@ use crate::am::relation_access::{
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::sift_scope_word_type;
 use crate::host::f1::{sift_col_row_key_on, sift_conn_integer_type};
-use crate::ks_host::ks_dep_scan;
+use crate::ks::ks_dep_scan;
 use crate::leaves::access;
 
 use crate::scope::declaration::{
@@ -104,7 +104,7 @@ pub(super) unsafe fn sync_edges(
             keep.push(v);
         }
     }
-    crate::try_status!(unsafe { crate::ks_host::sift_ks_advance_command(eb) });
+    crate::try_status!(unsafe { crate::ks::sift_ks_advance_command(eb) });
     let (edges, ne) = match unsafe { ks_dep_scan(idx_oid, false, b'n', true, true, eb) } {
         Ok(v) => v,
         Err(s) => return s,
@@ -115,8 +115,8 @@ pub(super) unsafe fn sync_edges(
     let mut present = std::vec::Vec::new();
     for i in 0..ne {
         let edge = unsafe { *edges.add(i) };
-        let mut qk = crate::ks_host::KsRelation::default();
-        crate::try_status!(unsafe { crate::ks_host::sift_ks_relation(edge, &mut qk, eb) });
+        let mut qk = crate::ks::KsRelation::default();
+        crate::try_status!(unsafe { crate::ks::sift_ks_relation(edge, &mut qk, eb) });
         if !qk.found || qk.kind != b'i' {
             continue;
         }
@@ -164,12 +164,12 @@ pub(super) unsafe fn sync_edges(
     }
     for (action, src, skip) in [
         (
-            crate::ks_host::sift_ks_undepend
+            crate::ks::sift_ks_undepend
                 as unsafe extern "C" fn(u32, u32, u8, *mut SiftErrBuf) -> SiftStatus,
             &present,
             &keep,
         ),
-        (crate::ks_host::sift_ks_depend, &keep, &present),
+        (crate::ks::sift_ks_depend, &keep, &present),
     ] {
         for &oid in src {
             if !skip.contains(&oid) {
@@ -177,7 +177,7 @@ pub(super) unsafe fn sync_edges(
             }
         }
     }
-    unsafe { crate::ks_host::sift_ks_advance_command(eb) }
+    unsafe { crate::ks::sift_ks_advance_command(eb) }
 }
 pub(super) unsafe fn record_limits(
     arg_index: *mut sift_abi::HostRel,

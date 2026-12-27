@@ -15,7 +15,7 @@ use sift_f2_part::probe_write::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
 use crate::f2::storage::common::{err_from_buf, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::{
@@ -199,11 +199,15 @@ pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool, deferred_out: *
     });
 }
 
-use super::dml_prims::{
-    sift_f2s3_wr_ambulkdelete_try, sift_f2s3_wr_aminsert_try, sift_f2s3_wr_amvacuumcleanup_try,
-    sift_f2s3_wr_apply_del_bulk_try, sift_f2s3_wr_overlay_rows, sift_f2s3_wr_part_heads_try,
-    sift_f2s3_wr_probe_index_parts_try, sift_f2s3_wr_settle_entry_try, sift_f2s3_wr_step_spent,
-};
+use crate::storage::root::dml::prims::sift_f2s3_wr_ambulkdelete_try;
+use crate::storage::root::dml::prims::sift_f2s3_wr_aminsert_try;
+use crate::storage::root::dml::prims::sift_f2s3_wr_amvacuumcleanup_try;
+use crate::storage::root::dml::prims::sift_f2s3_wr_apply_del_bulk_try;
+use crate::storage::root::dml::prims::sift_f2s3_wr_overlay_rows;
+use crate::storage::root::dml::prims::sift_f2s3_wr_part_heads_try;
+use crate::storage::root::dml::prims::sift_f2s3_wr_probe_index_parts_try;
+use crate::storage::root::dml::prims::sift_f2s3_wr_settle_entry_try;
+use crate::storage::root::dml::prims::sift_f2s3_wr_step_spent;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_aminsert(

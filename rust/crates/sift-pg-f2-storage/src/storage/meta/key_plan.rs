@@ -9,7 +9,7 @@ use sift_f2_wire::key_marks::enc::{
     SiftKeyKind, SiftKeySpec,
 };
 
-use crate::c_host::sift_host_mem_budget_bytes;
+use crate::c::sift_host_mem_budget_bytes;
 use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 use crate::f2::storage::common::{host_palloc, host_repalloc};
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val, sift_key_val_cmp};

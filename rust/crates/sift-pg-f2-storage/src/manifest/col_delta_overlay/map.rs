@@ -8,17 +8,19 @@ use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
 
-use super::super::col_delta_core::{
-    CSiftColDeltaChain, CSiftColDeltaPageData, cd_att_bit, cd_part_bit, sift_col_delta_chain_free,
-};
 pub(super) use super::super::col_delta_idx::patch_next;
 use super::super::{
     err_from_buf, page_get_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
 };
 use super::*;
+use crate::manifest::col_delta::CSiftColDeltaChain;
+use crate::manifest::col_delta::CSiftColDeltaPageData;
+use crate::manifest::col_delta::cd_att_bit;
+use crate::manifest::col_delta::cd_part_bit;
+use crate::manifest::col_delta::sift_col_delta_chain_free;
 
 fn latest_only(v: &mut [Collected]) -> usize {
     let n = v.len();

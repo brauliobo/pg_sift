@@ -13,9 +13,9 @@ use sift_host::SiftError;
 use sift_planner::analytical_plan::{
     single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
 };
-use sift_vec::cte_plan_ops::plan_core::{
-    join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total,
-};
+use sift_vec::cte_plan::plan::join_path_finalize_costs;
+use sift_vec::cte_plan::plan::join_path_group_counts;
+use sift_vec::cte_plan::plan::scale_preagg_extra_total;
 
 use crate::hooks::sift_agg_forced;
 use crate::hooks::sift_agg_two_dim_deferred;
@@ -34,11 +34,15 @@ use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL,
     RELOPT_OTHER_MEMBER_REL, SIFT_AGG_ARM_SEARCH, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_membership, bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3,
-    list_to_vec,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_membership;
+use crate::plan::bridge::pg::bms_singleton_member;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_concat_copy;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make3;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::fuse::api::sift_agg_fuse_plan_ok;
 use crate::plan::host::rewrite::node_get;
@@ -49,10 +53,12 @@ use crate::plan::ir::extract_grain::sift_agg_distinct_paths;
 use crate::plan::join::plan::lookup::sift_agg_lookup_paths;
 use crate::plan::join::push::sift_agg_join_push_paths;
 use crate::plan::node::misc::sift_agg_numeric_paths;
-use crate::plan::pb::exports::part2::{
-    sift_agg_aggs_row_cost, sift_agg_open_cost, sift_agg_quals_sel, sift_agg_reported_groups,
-    sift_agg_sets_groups, sift_agg_source_group_path,
-};
+use crate::plan::pb::exports::card::sift_agg_aggs_row_cost;
+use crate::plan::pb::exports::card::sift_agg_open_cost;
+use crate::plan::pb::exports::card::sift_agg_quals_sel;
+use crate::plan::pb::exports::card::sift_agg_reported_groups;
+use crate::plan::pb::exports::card::sift_agg_sets_groups;
+use crate::plan::pb::exports::card::sift_agg_source_group_path;
 use crate::plan::pb::exports::{
     sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows,
     sift_agg_group_exprs_of, sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_note_normal,
@@ -73,7 +79,7 @@ use crate::plan::unnest::plan_cost::{
     sift_agg_unnest_upper_paths,
 };
 
-use super::plan_core::outputs_as_written_impl;
+use crate::plan::rewrites::plan::outputs_as_written_impl;
 
 fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError> {
     let _ = invoke::call!(

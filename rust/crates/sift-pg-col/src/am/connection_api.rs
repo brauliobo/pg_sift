@@ -30,7 +30,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::codec_policy::{SiftCcPolicy, sift_cc_policy_for_columns};
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
-use sift_pg_core::sys::shm::col_am_rest::{CColTrackEntry, sift_rs_col_track_get};
+use sift_pg_core::sys::shm::col_track::CColTrackEntry;
+use sift_pg_core::sys::shm::col_track::sift_rs_col_track_get;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut HostRel, m: u16) {

@@ -534,7 +534,7 @@ pub(crate) fn chunk_open_impl(
                         "sift: a wrapped chunk claims {raw_len} bytes"
                     )));
                 }
-                if !crate::c_host::sift_host_colz_available(alg as u8) {
+                if !crate::c::sift_host_colz_available(alg as u8) {
                     return Err(unsupported_err(
                         format!("sift: chunk compression {alg} is not available in this build"),
                         "Install a pg_sift built with the library, or REINDEX with this version.",

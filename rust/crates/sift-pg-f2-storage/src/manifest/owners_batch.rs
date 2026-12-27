@@ -1,21 +1,24 @@
 //! Internal Rust helpers backed by `sift_f2_manifest::batch_ops` for
 //! `mf_rt_read::sift_source_next` and `mf_rt_write::sift_manifest_split_empty`.
 
-use sift_f2_manifest::batch_ops::{SIFT_SOURCE_PAGE_PARTS, SourceCursorState, split_empty_entries};
+use sift_f2_manifest::batch::SIFT_SOURCE_PAGE_PARTS;
+use sift_f2_manifest::batch::SourceCursorState;
+use sift_f2_manifest::batch::split_empty_entries;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::partlist_stream::SourceDeltaInfo;
 use sift_f2_manifest::wire::{SIFT_PARTLIST_DELTA_MAX_DEPTH, SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::{Host, SiftError};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use super::mf_io::{
-    SIFT_PARTLIST_MAGIC, SIFT_PT_PARTLIST, read_image_inner, sift_mf_pg_phase_visit,
-    sift_owner_stats,
-};
 use super::{req_mut, req_ref};
+use crate::manifest::mf::io::SIFT_PARTLIST_MAGIC;
+use crate::manifest::mf::io::SIFT_PT_PARTLIST;
+use crate::manifest::mf::io::read_image_inner;
+use crate::manifest::mf::io::sift_mf_pg_phase_visit;
+use crate::manifest::mf::io::sift_owner_stats;
 
 /// C-ABI mirror of the flat fields of `SiftSourceCursor` passed to `sift_rs_mf_source_next`.
 #[repr(C)]

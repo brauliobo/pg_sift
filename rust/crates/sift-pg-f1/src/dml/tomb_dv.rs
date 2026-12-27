@@ -10,7 +10,7 @@ use sift_f1_store::tomb::{
     dv_slots_of,
 };
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::dml::common::host_alloc_in;
 
 /// C-ABI `SiftTomb` matching `src/core/f1/tomb/tomb.h` (32 bytes).

@@ -13,7 +13,7 @@ use sift_f2_scope_store::spill::{JoinStep, SpoolStream};
 use sift_host::SiftError;
 
 use super::{MAX_ALLOC_SIZE, host_pfree};
-use crate::c_host::{
+use crate::c::{
     sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp,
     sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_realloc,
 };
@@ -67,7 +67,7 @@ fn seek_row(file: *mut HostBufFile, row: u64) -> Result<(), SiftError> {
     let byte_off = row * (size_of::<CSiftScopeMemberKey>() as u64);
     let fileno = (byte_off / (1u64 << 30)) as i32;
     let offset = (byte_off % (1u64 << 30)) as i64;
-    unsafe { sift_pg_base::c_host::buffile_seek(file, fileno, offset, 0) }
+    unsafe { sift_pg_base::c::buffile_seek(file, fileno, offset, 0) }
 }
 
 fn rw_rows(

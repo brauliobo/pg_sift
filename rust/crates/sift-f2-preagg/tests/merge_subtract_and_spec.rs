@@ -10,7 +10,7 @@ use sift_f2_preagg::path::{
     validate_paths,
 };
 use sift_f2_preagg::reader::{PartDict, PreaggPartReader};
-use sift_f2_preagg::soa_pack::SoaPackOptions;
+use sift_f2_preagg::soa::pack::SoaPackOptions;
 use sift_f2_preagg::spec::{
     SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_YEAR, date_month,
     month_first_day, trunc_refines, trunc_value,

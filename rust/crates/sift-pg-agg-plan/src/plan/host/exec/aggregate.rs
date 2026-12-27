@@ -3,7 +3,7 @@
 
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -241,8 +241,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     FD_AGGGEN_SORTED,
                 ],
             );
-            let old = pg_leaf::switch(u2p(gcx));
-            let nga = pg_leaf::alloc_zero(struct_size(SZ_AGGGENAGG))?;
+            let old = pg::switch(u2p(gcx));
+            let nga = pg::alloc_zero(struct_size(SZ_AGGGENAGG))?;
             let [fnoid, args, akind, adist, aord, aty, adir, avar, icoll] = {
                 let b1 = fd_batch(
                     ref_p,
@@ -306,7 +306,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let ndirect = list_length(u2p(adir).cast()) as i64;
             let spec_j =
                 fd_get(u2p(gspec), FD_SIFTAGGSPEC_AGG) + (j as u64) * struct_size(SZ_SIFTAGGCALL);
-            let arg_arr = pg_leaf::alloc_zero((nargs.max(1) as u64) * struct_size(SZ_AGGGENARG))?;
+            let arg_arr = pg::alloc_zero((nargs.max(1) as u64) * struct_size(SZ_AGGGENARG))?;
             // AGGKIND_NORMAL == b'n', AGGKIND_HYPOTHETICAL == b'h'
             let ordered = (akind as u8) != b'n';
             let hyp = (akind as u8) == b'h';
@@ -320,8 +320,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 p2u(in_t.as_ptr()),
                 n_a as u64
             )?;
-            let t_ti = pg_leaf::type_layout(tty as u32)?;
-            let r_ti = pg_leaf::type_layout(aty as u32)?;
+            let t_ti = pg::type_layout(tty as u32)?;
+            let r_ti = pg::type_layout(aty as u32)?;
             fd_set_batch(
                 nga,
                 [
@@ -486,8 +486,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 )?;
                 fd_set(nga, FD_AGGGENAGG_INITVAL, iv);
             }
-            let dir = pg_leaf::alloc_zero((ndirect.max(1) as u64) * 8)?;
-            let dirnull = pg_leaf::alloc_zero(ndirect.max(1) as u64)?;
+            let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
+            let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
             let ec = invoke::call!(CreateStandaloneExprContext, ptr)?;
             fd_set_batch(
                 nga,
@@ -500,7 +500,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             );
             arr_rw(u2p(gagg), 8, j as u64, true, p2u(nga));
             fd_set(gn, FD_AGGGEN_SORTED, u64::from(gsort != 0 || sorted));
-            let _ = pg_leaf::switch(old);
+            let _ = pg::switch(old);
             a.p[0] = nga;
             Ok(true)
         }
@@ -533,7 +533,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             if tbv == 0 && nv != ov {
                 let ptm = fd_get(u2p(gacx), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 if !nl {
-                    let old = pg_leaf::switch(u2p(ptm));
+                    let old = pg::switch(u2p(ptm));
                     let mut ea = SiftApArgs::default();
                     ea.u[0] = 9;
                     ea.u[1] = nv;
@@ -541,9 +541,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ea.p[0] = u2p(ptm);
                     operations::pg_star_build(&mut ea)?;
                     if ea.u[0] == 0 {
-                        nv = pg_leaf::copy_datum(nv, 0, tlen as i64)?;
+                        nv = pg::copy_datum(nv, 0, tlen as i64)?;
                     }
-                    let _ = pg_leaf::switch(old);
+                    let _ = pg::switch(old);
                 }
                 if (f & 2) == 0 {
                     let mut ea = SiftApArgs::default();
@@ -554,7 +554,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     if ea.u[1] != 0 {
                         invoke::call!(DeleteExpandedObject, void_u64, ov)?;
                     } else {
-                        let _ = pg_leaf::free(u2p(ov))?;
+                        let _ = pg::free(u2p(ov))?;
                     }
                 }
             }
@@ -608,7 +608,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 );
                 let (mut res, nl) = gen_invoke(gn, ga, u2p(ffc), true, a.u[1] != 0)?;
                 if a.u[1] == 0 && !nl && rbv == 0 {
-                    res = pg_leaf::copy_datum(res, 0, rlen as i64)?;
+                    res = pg::copy_datum(res, 0, rlen as i64)?;
                 }
                 *a = SiftApArgs::default().with_u(&[res, u64::from(nl)]);
             }
@@ -617,7 +617,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         3 => {
             let tmp = fd_get(gn, FD_AGGGEN_TMP);
             let ptm = fd_get(u2p(tmp), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-            let old = pg_leaf::switch(u2p(ptm));
+            let old = pg::switch(u2p(ptm));
             if a.i[0] == 0 {
                 let buf = a.p[2].cast::<ApHugeBytes>();
                 let [sfc, tbv, tlen] = fd_batch(
@@ -654,7 +654,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?;
                     unsafe { (*buf).len += sz };
                 }
-                let _ = pg_leaf::switch(old);
+                let _ = pg::switch(old);
                 crate::plan::host::inlines::reset_expr_context(u2p(tmp))?;
             } else {
                 let mut tail = a.p[2].cast::<u8>();
@@ -665,7 +665,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 let dfc = fd_get(ga, FD_AGGGENAGG_DFC);
                 let v = if dfc != 0 {
-                    let cp = pg_leaf::alloc(u64::from(len))?;
+                    let cp = pg::alloc(u64::from(len))?;
                     unsafe { ptr::copy_nonoverlapping(tail, cp.cast::<u8>(), len as usize) };
                     fc_set_arg(u2p(dfc), 0, p2u(cp), false);
                     fc_set_arg(u2p(dfc), 1, 0, false);
@@ -680,7 +680,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p2u(&raw mut nl)
                     )?
                 };
-                let _ = pg_leaf::switch(old);
+                let _ = pg::switch(old);
                 *a = SiftApArgs::default()
                     .ptrs((unsafe { tail.add(len as usize) },))
                     .with_u(&[v]);

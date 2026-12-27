@@ -57,11 +57,19 @@ thread_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
 
-use crate::pg_leaf::cache::{
-    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try,
-    cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
-    cc_rel_info, cc_stamp_read_try, cc_tv_info,
-};
+use crate::leaf::cache::cc_adopt_cached;
+use crate::leaf::cache::cc_adopt_uncached;
+use crate::leaf::cache::cc_cd_create_try;
+use crate::leaf::cache::cc_cd_fits_read_try;
+use crate::leaf::cache::cc_cd_follow_try;
+use crate::leaf::cache::cc_cd_watch_matches;
+use crate::leaf::cache::cc_init_host;
+use crate::leaf::cache::cc_pd_load_try;
+use crate::leaf::cache::cc_pd_set_probe_rel;
+use crate::leaf::cache::cc_read_pd_head_try;
+use crate::leaf::cache::cc_rel_info;
+use crate::leaf::cache::cc_stamp_read_try;
+use crate::leaf::cache::cc_tv_info;
 
 #[inline]
 fn delete_slot_cx(slot: Option<HostSlot>) {

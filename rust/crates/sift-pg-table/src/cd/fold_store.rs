@@ -1,6 +1,6 @@
 //! Thin C-ABI FFI shim for fold storage with
 //! `#![forbid(unsafe_code)]` `sift_table_f2::col_delta::fold_btree::FoldBTree`
-//! and `c_host::sift_host_buffile_*`.
+//! and `c::sift_host_buffile_*`.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -8,11 +8,13 @@ use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
 use sift_abi::{HostBufFile, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::c_host::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write, sift_host_mem_budget_bytes,
-};
-use sift_table_f2::col_delta::chain_ops::PlacedRow;
+use sift_pg_base::c::sift_host_buffile_close;
+use sift_pg_base::c::sift_host_buffile_create_temp;
+use sift_pg_base::c::sift_host_buffile_read_exact;
+use sift_pg_base::c::sift_host_buffile_seek;
+use sift_pg_base::c::sift_host_buffile_write;
+use sift_pg_base::c::sift_host_mem_budget_bytes;
+use sift_table_f2::col_delta::chain::PlacedRow;
 use sift_table_f2::col_delta::fold_btree::{FOLD_PAGE_WIRE_BYTES, FoldBTree, FoldSpillBackend};
 
 use crate::cd::bridge::CPlaced;

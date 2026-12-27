@@ -3,7 +3,7 @@ mod callbacks;
 pub mod card;
 pub mod card_groups;
 pub mod card_prune;
-pub mod core_bridge;
+pub mod core;
 pub mod cost;
 pub mod cost_scan;
 pub mod cost_share;
@@ -15,7 +15,7 @@ pub mod fuse;
 pub mod gsets;
 pub mod join_safety;
 pub mod join_star;
-pub mod leaf_helpers;
+pub mod leaf;
 pub mod misc;
 pub mod misc_plan;
 pub mod price;
@@ -32,9 +32,9 @@ pub mod rules;
 pub mod rules_cte;
 pub mod scope;
 
-use crate::plan::host::pg_leaf;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
+use crate::plan::host::pg;
+use ::core::ffi::{CStr, c_char, c_void};
+use ::core::ptr;
 
 use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -144,23 +144,24 @@ pub fn bms_membership(bms: *const PgBitmapset) -> u64 {
 pub fn bms_is_member(x: i32, bms: *const PgBitmapset) -> bool {
     client::bitmap(bms).member(x)
 }
-pub(crate) use crate::plan::host::pg_leaf::{
-    append as pg_lappend, list1 as pg_list_make1, list2 as pg_list_make2, list3 as pg_list_make3,
-};
+pub(crate) use crate::plan::host::pg::append as pg_lappend;
+pub(crate) use crate::plan::host::pg::list1 as pg_list_make1;
+pub(crate) use crate::plan::host::pg::list2 as pg_list_make2;
+pub(crate) use crate::plan::host::pg::list3 as pg_list_make3;
 pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if !list.is_null() {
-        pg_leaf::free_list(list.cast())?;
+        pg::free_list(list.cast())?;
     }
     Ok(())
 }
 pub fn pg_copy_object(node: *const c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::ast_copy(node.cast_mut())
+    pg::ast_copy(node.cast_mut())
 }
 pub fn pg_equal(x: *const c_void, y: *const c_void) -> Result<bool, SiftError> {
-    Ok(pg_leaf::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
+    Ok(pg::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
 }
 pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
-    Ok(pg_leaf::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?.cast())
+    Ok(pg::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?.cast())
 }
 #[inline]
 pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
@@ -174,39 +175,39 @@ pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
 
 #[inline]
 pub fn pg_mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(pg_leaf::switch(cx.cast()).cast())
+    Ok(pg::switch(cx.cast()).cast())
 }
 
 #[inline]
 pub fn pg_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    pg_leaf::reset_context(cx.cast()).map(|_| ())
+    pg::reset_context(cx.cast()).map(|_| ())
 }
 
 #[inline]
 pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    pg_leaf::delete_context(cx.cast()).map(|_| ())
+    pg::delete_context(cx.cast()).map(|_| ())
 }
 
 #[inline]
 pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     if zero {
-        pg_leaf::alloc_zero(sz as u64)
+        pg::alloc_zero(sz as u64)
     } else {
-        pg_leaf::alloc(sz as u64)
+        pg::alloc(sz as u64)
     }
 }
 
 #[inline]
 pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
     if !p.is_null() {
-        pg_leaf::free(p.cast())?;
+        pg::free(p.cast())?;
     }
     Ok(())
 }
 
 #[inline]
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
-    crate::plan::host::pg_leaf::ast_check_stack().map(|_| ())
+    crate::plan::host::pg::ast_check_stack().map(|_| ())
 }
 
 #[inline]
@@ -261,9 +262,9 @@ pub fn pg_expr_walk(
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let mut ctx = PlannerWalkContext { f };
-    Ok(pg_leaf::walk_expr(
+    Ok(pg::walk_expr(
         node,
-        backend::core_ops::ap_pb_walk_tramp as *mut c_void,
+        crate::plan::pb::backend::run::ap_pb_walk_tramp as *mut c_void,
         (&raw mut ctx).cast(),
     )? != 0)
 }
@@ -274,9 +275,9 @@ pub fn pg_query_walk(
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let mut ctx = PlannerWalkContext { f };
-    Ok(pg_leaf::walk_query(
+    Ok(pg::walk_query(
         q,
-        backend::core_ops::ap_pb_walk_tramp as *mut c_void,
+        crate::plan::pb::backend::run::ap_pb_walk_tramp as *mut c_void,
         (&raw mut ctx).cast(),
         flags,
     )? != 0)
@@ -287,9 +288,9 @@ pub fn pg_expr_mut(
     f: &mut dyn FnMut(*mut c_void) -> Result<*mut c_void, SiftError>,
 ) -> Result<*mut c_void, SiftError> {
     let mut ctx = MutCtx { f };
-    pg_leaf::mutate_expr(
+    pg::mutate_expr(
         node,
-        backend::core_ops::ap_pb_mut_tramp as *mut c_void,
+        crate::plan::pb::backend::run::ap_pb_mut_tramp as *mut c_void,
         (&raw mut ctx).cast(),
     )
 }

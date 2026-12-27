@@ -56,7 +56,7 @@ pub struct CSiftHybridStats {
     pub empty: bool,
 }
 
-pub use sift_pg_agg_abi::sys_crt_host_hybrid_driver::CSiftHybridBatch;
+pub use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
 
 /// C-ABI mirror of `SiftHybridScan` (`src/core/store/ops.h`).
 #[repr(C)]

@@ -5,7 +5,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::host::inlines::read_fields;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -36,13 +36,13 @@ pub unsafe extern "C" fn reads_rel_cb(
         let tag = node_tags(n, false).1;
         let res = (|| -> Result<bool, SiftError> {
             if tag == 1 {
-                return Ok(pg_leaf::walk_query(n, reads_rel_cb as *mut c_void, ctx, 1 << 4)? != 0);
+                return Ok(pg::walk_query(n, reads_rel_cb as *mut c_void, ctx, 1 << 4)? != 0);
             }
             if tag == 23 {
                 let [rk, rid] = fd_batch(n, [FD_RANGETBLENTRY_RTEKIND, FD_RANGETBLENTRY_RELID]);
                 return Ok(rk == 0 && rid as u32 == c.rel);
             }
-            Ok(pg_leaf::walk_expr(n, reads_rel_cb as *mut c_void, ctx)? != 0)
+            Ok(pg::walk_expr(n, reads_rel_cb as *mut c_void, ctx)? != 0)
         })();
         res.unwrap_or_else(|e| {
             if let Some(eb) = err.as_mut() {
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sublink_id_cb(
                 return true;
             }
         }
-        match pg_leaf::walk_expr(n, sublink_id_cb as *mut c_void, ctx) {
+        match pg::walk_expr(n, sublink_id_cb as *mut c_void, ctx) {
             Ok(hit) => hit != 0,
             Err(e) => {
                 if let Some(eb) = err.as_mut() {
@@ -123,14 +123,14 @@ pub unsafe extern "C" fn var_mut_cb(
             if m.mode == 4 {
                 for i in 0..m.npairs {
                     let (o, v) = (*m.origs.add(i as usize), *m.vals.add(i as usize));
-                    if pg_leaf::ast_equal(n, u2p(o))? != 0 {
-                        return Ok(pg_leaf::ast_copy(u2p(v))?);
+                    if pg::ast_equal(n, u2p(o))? != 0 {
+                        return Ok(pg::ast_copy(u2p(v))?);
                     }
                 }
             }
             if node_tags(n, false).1 == 6 {
                 if m.mode == 0 {
-                    let nv = pg_leaf::ast_copy(n)?;
+                    let nv = pg::ast_copy(n)?;
                     fd_set(nv, FD_VAR_VARNULLINGRELS, 0);
                     return Ok(nv);
                 }
@@ -145,10 +145,10 @@ pub unsafe extern "C" fn var_mut_cb(
                 );
                 if vno as u32 == m.varno && lvl == 0 {
                     if m.mode == 1 {
-                        return pg_leaf::null_const(ty, tm as i64, co);
+                        return pg::null_const(ty, tm as i64, co);
                     }
                     if m.mode == 2 && (m.attno == 0 || att as i16 == m.attno) {
-                        return Ok(pg_leaf::ast_copy(m.repl)?);
+                        return Ok(pg::ast_copy(m.repl)?);
                     }
                     if m.mode == 3 || (m.mode == 4 && !m.row.is_null()) {
                         let len = list_length(m.row.cast()) as i32;
@@ -162,16 +162,16 @@ pub unsafe extern "C" fn var_mut_cb(
                             m.ok = false;
                             return Ok(n);
                         }
-                        let ta = pg_leaf::expression_info(k)?;
+                        let ta = pg::expression_info(k)?;
                         if ta.ty != ty {
                             m.ok = false;
                             return Ok(n);
                         }
-                        return Ok(pg_leaf::ast_copy(k)?);
+                        return Ok(pg::ast_copy(k)?);
                     }
                 }
             }
-            pg_leaf::mutate_expr(n, var_mut_cb as *mut c_void, ctx)
+            pg::mutate_expr(n, var_mut_cb as *mut c_void, ctx)
         })();
         match res {
             Ok(p) => p,
@@ -194,14 +194,14 @@ pub fn match_lax_jsonpath_filter(
 ) -> Result<u64, SiftError> {
     let mut vars = ptr::null_mut();
     if vars_node != 0 {
-        let a = pg_leaf::path_vars(u2p(vars_node))?;
+        let a = pg::path_vars(u2p(vars_node))?;
         if a.ok == 0 {
             return Ok(0);
         }
         vars = a.vars;
     }
 
-    let a = pg_leaf::json_path(jp_datum)?;
+    let a = pg::json_path(jp_datum)?;
     let jp = a.path;
     if (a.header & 0x8000_0000) == 0 {
         return Ok(0);
@@ -215,22 +215,22 @@ pub fn match_lax_jsonpath_filter(
     let mut cur = [0u64; 8];
     // jspInit(&rt, jp)
 
-    let a = pg_leaf::path_init(jp, rt.as_mut_ptr().cast())?;
+    let a = pg::path_init(jp, rt.as_mut_ptr().cast())?;
     if a != 1 {
         return Ok(0);
     }
     // jspGetNext(&rt, &any)
-    let step = pg_leaf::path_next(rt.as_mut_ptr().cast(), any.as_mut_ptr().cast())?;
+    let step = pg::path_next(rt.as_mut_ptr().cast(), any.as_mut_ptr().cast())?;
     if step.found == 0 {
         return Ok(0);
     }
     let mut ak = ptr::null_mut();
     let mut any_t = step.kind;
     if any_t == 2 {
-        let a = pg_leaf::path_string(any.as_mut_ptr().cast())?;
-        ak = pg_leaf::duplicate_n(a.data, a.len as u64)?;
+        let a = pg::path_string(any.as_mut_ptr().cast())?;
+        ak = pg::duplicate_n(a.data, a.len as u64)?;
         cur.copy_from_slice(&any);
-        let step = pg_leaf::path_next(cur.as_mut_ptr().cast(), any.as_mut_ptr().cast())?;
+        let step = pg::path_next(cur.as_mut_ptr().cast(), any.as_mut_ptr().cast())?;
         if step.found == 0 {
             return Ok(0);
         }
@@ -239,22 +239,22 @@ pub fn match_lax_jsonpath_filter(
     if any_t != 3 {
         return Ok(0);
     }
-    let step = pg_leaf::path_next(any.as_mut_ptr().cast(), flt.as_mut_ptr().cast())?;
+    let step = pg::path_next(any.as_mut_ptr().cast(), flt.as_mut_ptr().cast())?;
     if step.found == 0 || step.kind != 4 {
         return Ok(0);
     }
-    let step = pg_leaf::path_next(flt.as_mut_ptr().cast(), cur.as_mut_ptr().cast())?;
+    let step = pg::path_next(flt.as_mut_ptr().cast(), cur.as_mut_ptr().cast())?;
     if step.found != 0 {
         return Ok(0);
     }
-    pg_leaf::path_arg(flt.as_mut_ptr().cast(), cmp.as_mut_ptr().cast())?;
+    pg::path_arg(flt.as_mut_ptr().cast(), cmp.as_mut_ptr().cast())?;
 
-    let a = pg_leaf::path_compare(cmp.as_mut_ptr().cast())?;
+    let a = pg::path_compare(cmp.as_mut_ptr().cast())?;
     if a as i32 != sift_abi::agg::SCMP_EQ {
         return Ok(0);
     }
 
-    let _args = pg_leaf::path_args(
+    let _args = pg::path_args(
         cmp.as_mut_ptr().cast(),
         lhs.as_mut_ptr().cast(),
         rhs.as_mut_ptr().cast(),
@@ -270,11 +270,11 @@ pub fn match_lax_jsonpath_filter(
                     l_buf: &mut [u64],
                     lit: &mut crate::plan::abi::unnest::CLit|
      -> Result<*mut c_void, SiftError> {
-        let ka = pg_leaf::path_key(k_buf.as_mut_ptr().cast())?;
+        let ka = pg::path_key(k_buf.as_mut_ptr().cast())?;
         if ka.is_null() {
             return Ok(ptr::null_mut());
         }
-        let la = pg_leaf::path_literal(
+        let la = pg::path_literal(
             l_buf.as_mut_ptr().cast(),
             vars,
             core::ptr::from_mut(lit).cast(),
@@ -288,7 +288,7 @@ pub fn match_lax_jsonpath_filter(
     if fld.is_null() || lit.kind != b's' as c_char {
         return Ok(0);
     }
-    let val_dup = pg_leaf::duplicate_n(lit.s.cast_mut().cast(), lit.len as u64)?;
+    let val_dup = pg::duplicate_n(lit.s.cast_mut().cast(), lit.len as u64)?;
     out[1] = p2u(ak);
     out[2] = p2u(fld);
     out[3] = p2u(val_dup);

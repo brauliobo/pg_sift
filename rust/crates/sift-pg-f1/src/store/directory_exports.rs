@@ -1,16 +1,22 @@
 //! Split companion module for `core_f1_store_abi.rs`.
 
-use crate::store::fl_ops::{freelist_walk_rs, store_free_stats_rs, store_removable_rs};
+use crate::store::fl::freelist_walk_rs;
+use crate::store::fl::store_free_stats_rs;
+use crate::store::fl::store_removable_rs;
 use crate::store::host::{InspectRuntime, StoreCallback, StoreWal};
-use crate::store::store_ops::prelude::*;
-use crate::store::store_ops::{
-    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr,
-    lock_meta_rs, meta_ptr, meta_update_rs,
-};
+use crate::store::ops::CSiftDirChange;
+use crate::store::ops::CSiftDirSnapshot;
+use crate::store::ops::SIFT_META_OFF_FLAGS;
+use crate::store::ops::SIFT_META_OFF_MAGIC;
+use crate::store::ops::dir_ptr;
+use crate::store::ops::lock_meta_rs;
+use crate::store::ops::meta_ptr;
+use crate::store::ops::meta_update_rs;
+use crate::store::ops::prelude::*;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_base::pg_leaf;
 
-use crate::store::store_abi::store_update;
+use crate::store::abi::store_update;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_publish(

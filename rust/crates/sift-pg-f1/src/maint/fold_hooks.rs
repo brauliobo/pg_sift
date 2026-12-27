@@ -35,8 +35,10 @@ use crate::maint::maintenance_hooks::{
     DvSettleC, dv_settle_begin_rs, dv_settle_end_rs, sift_cpg_mnt_dv_or_bits_cb,
     sift_cpg_mnt_dv_rows_cb,
 };
+use crate::seg::core_exports::sift_rs_col_dir_read;
+use crate::seg::core_exports::sift_rs_cseg_close;
+use crate::seg::core_exports::sift_rs_cseg_open;
 use crate::seg::maint_exports::sift_rs_cseg_clear_keys;
-use crate::seg::seg_core_exports::{sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::track::SiftTombC;
 use crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete;
 use sift_pg_base::pg::frame::pg_rs_call;

@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 
 use super::col_delta_types::{
     CSiftCell, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget, SIFT_CDCOL_IS_NULL,

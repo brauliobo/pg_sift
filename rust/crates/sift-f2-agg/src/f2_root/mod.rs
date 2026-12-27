@@ -10,9 +10,9 @@
 //!   zone/refusal/slab state machine (`par.c`, `pin_win.c`).
 
 pub mod cache_plan;
-pub mod check_aux;
 pub mod check_aux_preagg;
 pub mod check_chunks;
+pub mod check_sections;
 pub mod order_choices;
 pub mod pack_plan;
 pub mod par_pin_state;

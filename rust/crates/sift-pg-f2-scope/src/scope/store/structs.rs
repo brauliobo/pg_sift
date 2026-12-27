@@ -17,7 +17,7 @@ use crate::shared::CSiftPartTailView;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use super::caches::CSiftScopeSpan;
-use super::over_core::CSiftMeasMask;
+use crate::scope::store::over::core::CSiftMeasMask;
 
 /// Exact C ABI mirror of `SiftScopeEntity` (168 bytes).
 #[repr(C)]
@@ -223,7 +223,7 @@ pub struct CScopeParts {
     pub(crate) _mr_pad: u32,
     pub(crate) mr_version: u64,
     pub(crate) _mr_rest: [u8; 8],
-    pub(crate) part_id_map: super::store_structs::CGenMap,
+    pub(crate) part_id_map: crate::scope::store::types::CGenMap,
     pub(crate) _pad13: [u8; 16],
     pub(crate) gone_read: bool,
     pub(crate) _pad14: [u8; 31],

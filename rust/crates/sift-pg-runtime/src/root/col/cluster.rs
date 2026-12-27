@@ -12,7 +12,7 @@ use crate::root::col::abi::SiftColDef;
 
 pub use sift_pg_col::host::types::SiftLeafClust;
 
-use crate::col::types_host::sift_flip7_col_emit_cluster_row;
+use crate::col::types::sift_flip7_col_emit_cluster_row;
 
 /// Computes zone clustering metrics over `za[0..n]` plus `nbad` unzoned units.
 /// Sorts `za` in place by `.order`.

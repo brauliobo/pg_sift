@@ -8,14 +8,10 @@ use crate::guard::opt_slice;
 use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPartDesc;
 
-use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
-use super::super::derived_epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
-use super::super::derived_ledger::{from_wire_epoch, to_wire_epoch};
-use super::super::derived_ops::{SiftExtentC, sift_rs_derived_filter_retained};
 use super::{
     CDerivedOutput, CU64SetPrefix, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY,
     SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP, append_record, derived_track_payload_gen,
@@ -24,6 +20,15 @@ use super::{
     sift_host_derived_u64set_new_retain, sift_spool_budget, sift_spool_close, sift_spool_read,
     sift_spool_rewind, sift_spool_write,
 };
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
+use crate::preagg::derived::epochs::SiftDerivedWatermark;
+use crate::preagg::derived::ledger::from_wire_epoch;
+use crate::preagg::derived::ledger::to_wire_epoch;
+use crate::preagg::derived::ops::SiftExtentC;
+use crate::preagg::derived::ops::sift_rs_derived_filter_retained;
 
 /// Canonical `qsort` comparator for `SiftDerivedEpoch` (`sift_derived_epoch_cmp`).
 ///

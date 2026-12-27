@@ -7,7 +7,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use super::{CCdScanInfo, CF2KeyRange};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaStage;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2::storage::compact::exec_core::pg_try::pg_try_into_err;
+use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
 use crate::f2::storage::l0::ops::CStageBy;
 
 use crate::f2::storage::abi::{sift_f2_pg_next_full_xid, sift_f2st_phase_visit};

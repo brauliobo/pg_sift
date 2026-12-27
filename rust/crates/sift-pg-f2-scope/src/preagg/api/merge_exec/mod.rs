@@ -1,17 +1,17 @@
 //! Direct Rust orchestration replacing `merge_opened_parts`, `extend_dicts_with_corrs`,
 //! and `sift_merge_lookup_part_build` from `src/host_pg/f2_preagg_pg_merge.c`.
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_begin;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_check_interrupts;
+use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::host::sift_compact_lineage_dict_map;
 
 use crate::f2::preagg::api::build_cube::sift_part_view_section;
 use crate::f2::preagg::api::build_idx::{sift_dicts_section, sift_part_write};
-use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::lookup_host_rs::sift_lookup_deps_note_written;
-use crate::f2::preagg::part_helpers::{
+use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
+use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
+use crate::f2::preagg::part::{
     derived_list_link_flags as sift_derived_list_link_flags,
     pg_memctx_switch as MemoryContextSwitchTo,
 };
@@ -28,7 +28,7 @@ use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_deps_writer_close;
 use crate::host::sift_deps_writer_has_rdep;
@@ -40,7 +40,6 @@ use crate::shared::CSecInput;
 use crate::shared::CSiftCompactLineageView;
 
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
-use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
 use super::super::derived_ledger_api::sift_derived_append;
 use super::super::distinct::SiftDictEnc;
 use super::super::merge::SiftPreaggMergeDictsC;
@@ -62,6 +61,9 @@ use super::stream_img::{
     sift_preagg_image_add_dict, sift_preagg_image_intern, sift_preagg_images_begin,
     sift_preagg_images_finish,
 };
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
 
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::preagg::common::{

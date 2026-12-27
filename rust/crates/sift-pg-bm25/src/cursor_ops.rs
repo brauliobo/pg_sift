@@ -11,7 +11,7 @@ use sift_bm25::bitmap::combinator::{
     peek_gid_lim, seek_eq,
 };
 use sift_host::SiftError;
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::cursor::{
     cur_ended, sift_rs_gallop32, sift_rs_gr_decode, sift_rs_gr_prep_read, sift_rs_gr_seek_mem,

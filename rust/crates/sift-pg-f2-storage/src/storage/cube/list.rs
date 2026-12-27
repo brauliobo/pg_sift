@@ -10,9 +10,9 @@ use sift_f2_cube::list_cube::{
     SiftScopeListCubeHdr, merge_list_cubes,
 };
 
-use crate::c_host::{CAbiHost, sift_host_alloc, sift_host_free};
+use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 use crate::f2::storage::codec::core::export_vec_buf;
-/// C-ABI mirror of `SiftScopeListCubeGroup` in `src/col/f2/cube/list_cube.h`.
+/// C-ABI mirror of `SiftScopeListCubeGroup` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CListCubeGroup {
@@ -57,7 +57,7 @@ impl From<SiftScopeListCubeGroup> for CListCubeGroup {
     }
 }
 
-/// C-ABI mirror of `SiftScopeListCubeHdr` in `src/col/f2/cube/list_cube.h`.
+/// C-ABI mirror of `SiftScopeListCubeHdr` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CListCubeHdr {
@@ -94,7 +94,7 @@ impl From<SiftScopeListCubeHdr> for CListCubeHdr {
     }
 }
 
-/// C-ABI mirror of `SiftScopeListCubeCell` in `src/col/f2/cube/list_cube.h`.
+/// C-ABI mirror of `SiftScopeListCubeCell` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CListCubeCell {

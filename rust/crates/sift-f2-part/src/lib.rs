@@ -14,13 +14,6 @@ pub mod extlist;
 pub mod f2_check;
 pub mod granule_state;
 pub mod lookup;
-pub mod lookup_cache;
-pub mod lookup_codecs;
-pub mod lookup_decl;
-pub mod lookup_deps_writer;
-pub mod lookup_dict;
-pub mod lookup_raw_cube;
-pub mod lookup_route_engine;
 pub mod packed;
 pub mod point_dir;
 pub mod probe_write;
@@ -28,16 +21,23 @@ pub mod prune;
 pub mod rdep;
 pub mod rel_view;
 pub mod sec_comp;
-pub mod store_cover;
-pub mod store_filter;
-pub mod store_ops;
-pub mod store_rows;
-pub mod store_scan;
-pub mod store_state;
+pub mod store;
 pub mod tid;
 pub mod tid_locate;
 pub mod wide;
 
+pub use crate::lookup::codecs::RawCubeDecodeErr;
+pub use crate::lookup::codecs::lookup_raw_decode_validate;
+pub use crate::lookup::codecs::order_copied_dims_cells;
+pub use crate::store::state::JpathLocalCache;
+pub use crate::store::state::PredChunkCand;
+pub use crate::store::state::StoreAttField;
+pub use crate::store::state::StoreXactLookup;
+pub use crate::store::state::StoreXactSlot;
+pub use crate::store::state::StoreXactTable;
+pub use crate::store::state::compute_att_sig;
+pub use crate::store::state::compute_idx_sig;
+pub use crate::store::state::plan_whole_granule_chunks;
 pub use agg_totals::{
     AggTotalsCol, AggTotalsHdr, GranSum, SIFT_AGG_TOTALS_MAGIC, SIFT_AGG_TOTALS_VERSION,
     SIFT_AGGTOT_F_HAS_EXC, SIFT_AGGTOT_F_HAS_MINMAX, SIFT_AGGTOT_F_OVERFLOW, i128_add_checked,
@@ -57,7 +57,6 @@ pub use lookup::{
     compute_route_view_hash, cube_has_lookup_out_dim, raw_cube_same_payload,
     sort_preagg_group_cells, validate_derived_list_hdr,
 };
-pub use lookup_codecs::{RawCubeDecodeErr, lookup_raw_decode_validate, order_copied_dims_cells};
 pub use packed::{is_part_consolidated, is_part_small};
 pub use point_dir::{
     PointCol, PointHdr, SIFT_PCOL_UNIQUE, SIFT_POINT_LOAD, SIFT_POINT_MAGIC, SIFT_POINT_MAX_COLS,
@@ -77,10 +76,6 @@ pub use rdep::{
     SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, encode_composite_key, rdep_i64_key, varint_get, varint_put,
 };
 pub use sec_comp::{SIFT_SEC_BLK_CACHE_SLOTS, SIFT_SEC_DECOMP_MAX, SiftSecCompression};
-pub use store_state::{
-    JpathLocalCache, PredChunkCand, StoreAttField, StoreXactLookup, StoreXactSlot, StoreXactTable,
-    compute_att_sig, compute_idx_sig, plan_whole_granule_chunks,
-};
 pub use tid::{
     SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
     SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3,

@@ -7,7 +7,7 @@ pub mod scope_summary;
 
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
@@ -26,7 +26,7 @@ use crate::hooks::sift_store_ops_for_oid;
 use crate::hooks::sift_store_ops_may_own;
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::node::explain::sift_agg_deparse_planning;
-use crate::plan::pb::exports::part3::sift_scope_read_indexes;
+use crate::plan::pb::exports::join::sift_scope_read_indexes;
 use crate::plan::pb::exports::sift_scope_legs;
 use crate::plan::pb::exports::sift_scope_specs;
 use crate::plan::rewrites::partition::sift_agg_index_as_parent;
@@ -57,11 +57,11 @@ pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
     if list_length(u2p(args).cast()) != 4 {
         return Ok(false);
     }
-    let fa = pg_leaf::function_info(fid)?;
+    let fa = pg::function_info(fid)?;
     if fa.name.is_null() || unsafe { CStr::from_ptr(fa.name.cast()) }.to_bytes() != b"in_scope" {
         return Ok(false);
     }
-    let ns = pg_leaf::namespace(c"sift".as_ptr().cast_mut().cast())?;
+    let ns = pg::namespace(c"sift".as_ptr().cast_mut().cast())?;
     Ok(fa.namespace == ns)
 }
 
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn holds_marker_walk(
                 hit = true;
                 return Ok(());
             }
-            hit = pg_leaf::walk_expr(n, holds_marker_walk as *mut c_void, ptr::null_mut())? != 0;
+            hit = pg::walk_expr(n, holds_marker_walk as *mut c_void, ptr::null_mut())? != 0;
             Ok(())
         });
         if rc != SiftStatus::Ok {
@@ -101,7 +101,7 @@ pub fn scope_tbl_oid(sp: *mut c_void) -> Result<u64, SiftError> {
         fc = FD_SCOPEPLAN_FACT
     );
     let relid = fd_get(u2p(if lf != 0 { lf } else { fc }), FD_RELOPTINFO_RELID);
-    let ra = pg_leaf::planner_rte(u2p(rt), relid)?;
+    let ra = pg::planner_rte(u2p(rt), relid)?;
     Ok(fd_get(ra, FD_RANGETBLENTRY_RELID))
 }
 
@@ -207,7 +207,7 @@ impl BandExpr {
 
         let sp = a.plan;
 
-        let br = pg_leaf::ast_strip_relabel(a.group);
+        let br = pg::ast_strip_relabel(a.group);
         let [nbb, me] = fd_batch(
             sp,
             [FD_SCOPEPLAN_SPEC_NBIN_BANDS, FD_SCOPEPLAN_SPEC_MAP_EACH],
@@ -248,7 +248,7 @@ impl BandEqual {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let l1 = pg_leaf::list1(a.left)?;
+        let l1 = pg::list1(a.left)?;
         a.equal = invoke::call!(
             sift_agg_scope_const_lists_equal,
             bool_ptr_ptr,
@@ -378,9 +378,9 @@ impl BandDetails {
             }
         }
         let nau = na as usize;
-        let ks = pg_leaf::alloc((nau.max(1) * 4) as u64)?;
-        let fs = pg_leaf::alloc((nau.max(1) * 4) as u64)?;
-        let as_ = pg_leaf::alloc((nau.max(1) * 4) as u64)?;
+        let ks = pg::alloc((nau.max(1) * 4) as u64)?;
+        let fs = pg::alloc((nau.max(1) * 4) as u64)?;
+        let as_ = pg::alloc((nau.max(1) * 4) as u64)?;
         for j in 0..nau {
             let ag = (aggs + (j as u64) * 424) as usize as *mut c_void;
             read_fields!(
@@ -483,9 +483,9 @@ impl ScopeRelation {
                 );
             }
         }
-        let ro = pg_leaf::relation_open(rid, 1, 0)?;
+        let ro = pg::relation_open(rid, 1, 0)?;
         let sum = if six != 0 {
-            let io_a = pg_leaf::index_open(fd_get(u2p(six), FD_INDEXOPTINFO_INDEXOID), 1)?;
+            let io_a = pg::index_open(fd_get(u2p(six), FD_INDEXOPTINFO_INDEXOID), 1)?;
             io_a
         } else {
             ptr::null_mut()
@@ -518,9 +518,9 @@ impl TableOps {
             a.bound = 0;
             return Ok(());
         }
-        let to = pg_leaf::table_open(rid, 1)?;
+        let to = pg::table_open(rid, 1)?;
         a.bound = bridge::tail::scope_readable(sp, to)?;
-        pg_leaf::table_close(to, 0)?;
+        pg::table_close(to, 0)?;
 
         Ok(())
     }
@@ -566,9 +566,9 @@ impl ScopeIndex {
                 return Ok(());
             }
         }
-        let io_a = pg_leaf::index_open(ioid, 1)?;
+        let io_a = pg::index_open(ioid, 1)?;
         a.valid = bridge::tail::scope_readable(sp, io_a)?;
-        pg_leaf::index_close(io_a, 0)?;
+        pg::index_close(io_a, 0)?;
 
         Ok(())
     }
@@ -607,9 +607,9 @@ impl BindIndex {
             a.status = 1;
             return Ok(());
         }
-        let ho = pg_leaf::table_open(to, 1)?;
+        let ho = pg::table_open(to, 1)?;
         let oid = invoke::call!(sift_derived_plan_base_oid, u32_ptr_int, p2u(ho), ioid)?;
-        pg_leaf::table_close(ho, 0)?;
+        pg::table_close(ho, 0)?;
         if oid == 0 {
             a.status = 2;
             return Ok(());
@@ -639,18 +639,18 @@ impl BindIndex {
             a.status = 0;
             return Ok(());
         }
-        let bo = pg_leaf::relation_open(oid, 1, 0)?;
+        let bo = pg::relation_open(oid, 1, 0)?;
         let sr = if (sc_fl & 2) != 0 {
-            let so = pg_leaf::index_open(ioid, 1)?;
+            let so = pg::index_open(ioid, 1)?;
             so
         } else {
             ptr::null_mut()
         };
         let st = bridge::tail::scope_readiness(sp, bo, sr)?;
         if !sr.is_null() {
-            pg_leaf::index_close(sr, 0)?;
+            pg::index_close(sr, 0)?;
         }
-        pg_leaf::relation_close(bo, 0)?;
+        pg::relation_close(bo, 0)?;
         *a = Self {
             plan: bs,
             status: 3,

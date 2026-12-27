@@ -35,9 +35,9 @@ unsafe impl Sync for F2OrderOpsC {}
 #[unsafe(no_mangle)]
 pub static sift_f2_order_ops: F2OrderOpsC = F2OrderOpsC {
     sorted_by: crate::leaf::scan_callbacks::sift_f2_ops_sorted_by as *const c_void,
-    lead_att: sift_pg_f2_storage::storage::store::order_preagg_ops::sift_rs_order_lead_att
+    lead_att: sift_pg_f2_storage::storage::store::order_preagg::sift_rs_order_lead_att
         as *const c_void,
-    scan_rows: crate::scan::fill::scan_morsel::sift_agg_scan_rows as *const c_void,
+    scan_rows: crate::scan::fill::scan::morsel::sift_agg_scan_rows as *const c_void,
     rows_end: ptr::null(),
     rows_serves: 1 | 2, // SIFT_ROWS_ALL | SIFT_ROWS_MORSELS
     walk_rows: ptr::null(),
@@ -51,12 +51,10 @@ unsafe impl Sync for F2PreaggOpsC {}
 
 #[unsafe(no_mangle)]
 pub static sift_f2_preagg_ops: F2PreaggOpsC = F2PreaggOpsC([
-    sift_pg_f2_storage::storage::store::order_preagg_ops::sift_rs_preagg_keeps_cubes
-        as *const c_void,
-    sift_pg_f2_storage::storage::store::order_preagg_ops::sift_rs_preagg_answered as *const c_void,
-    sift_pg_f2_storage::storage::store::order_preagg_ops::sift_rs_preagg_stored_share
-        as *const c_void,
-    sift_pg_f2_storage::storage::store::order_preagg_ops::sift_rs_preagg_stored_read_cost
+    sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_keeps_cubes as *const c_void,
+    sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_answered as *const c_void,
+    sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_stored_share as *const c_void,
+    sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_stored_read_cost
         as *const c_void,
     sift_f2_preagg_cohort_worth_stored as *const c_void,
 ]);
@@ -88,7 +86,7 @@ pub static sift_f2_scope_ops: F2ScopeOpsC = F2ScopeOpsC([
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_key_rows as *const c_void,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_topk_window_in_reach
         as *const c_void,
-    sift_pg_f2_scope::scope::exec::run::core_bridge::sift_f2_scope_members_covered as *const c_void,
+    sift_pg_f2_scope::scope::exec::run::core::sift_f2_scope_members_covered as *const c_void,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_key_summary_state as *const c_void,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_route_share_est as *const c_void,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_build_router as *const c_void,
@@ -121,25 +119,24 @@ pub static sift_preagg_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
     include: true,
     parallel: true,
     fns: [
-        sift_pg_f2_scope::preagg::pdl_pg::preagg_spec::part1::sift_preagg_index_base_error
+        sift_pg_f2_scope::preagg::pdl::preagg_spec::validate::sift_preagg_index_base_error
             as *const c_void,
         ptr::null(), // allow_parallel
         ptr::null(), // covers
         ptr::null(), // validate
         ptr::null(), // prepare_build
         ptr::null(), // prepare_concurrent_scan
-        sift_pg_f2_scope::preagg::pdl_pg::preagg_spec::part1::sift_preagg_index_prepare
+        sift_pg_f2_scope::preagg::pdl::preagg_spec::validate::sift_preagg_index_prepare
             as *const c_void,
         sift_pg_f2_scope::preagg::api::build_idx::sift_preagg_index_part as *const c_void,
-        sift_pg_f2_scope::preagg::api::am_bridge::sift_preagg_reuse_part as *const c_void,
-        sift_pg_f2_scope::preagg::api::am_bridge::sift_preagg_index_source_current as *const c_void,
+        sift_pg_f2_scope::preagg::api::am::sift_preagg_reuse_part as *const c_void,
+        sift_pg_f2_scope::preagg::api::am::sift_preagg_index_source_current as *const c_void,
         sift_pg_f2_scope::preagg::api::merge_idx::sift_preagg_index_merge as *const c_void,
         sift_pg_f2_scope::preagg::range_finish_api::sift_preagg_index_finish as *const c_void,
         ptr::null(), // refresh_needed
         ptr::null(), // build
-        sift_pg_f2_scope::preagg::pdl_pg::preagg_core::sift_rs_pdl_preagg_hash as *const c_void,
-        sift_pg_f2_scope::preagg::pdl_pg::preagg_core::sift_rs_pdl_preagg_col_delta_bloom
-            as *const c_void,
+        sift_pg_f2_scope::preagg::pdl::preagg::sift_rs_pdl_preagg_hash as *const c_void,
+        sift_pg_f2_scope::preagg::pdl::preagg::sift_rs_pdl_preagg_col_delta_bloom as *const c_void,
         sift_pg_f2_scope::preagg::derived_maint_api::tail::sift_derived_move_idle_tail
             as *const c_void,
     ],
@@ -185,23 +182,20 @@ pub static sift_proj_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
         ptr::null(), // base_error
         ptr::null(), // allow_parallel
         ptr::null(), // covers
-        sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_rs_proj_validate as *const c_void,
+        sift_pg_f2_storage::storage::root::stor::proj::sift_rs_proj_validate as *const c_void,
         ptr::null(), // prepare_build
         ptr::null(), // prepare_concurrent_scan
-        sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_rs_proj_prepare as *const c_void,
-        sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_rs_proj_build_part_cb
-            as *const c_void,
-        sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_rs_proj_reuse_part_cb
-            as *const c_void,
+        sift_pg_f2_storage::storage::root::stor::proj::sift_rs_proj_prepare as *const c_void,
+        sift_pg_f2_storage::storage::root::stor::proj::sift_rs_proj_build_part_cb as *const c_void,
+        sift_pg_f2_storage::storage::root::stor::proj::sift_rs_proj_reuse_part_cb as *const c_void,
         ptr::null(), // check_source
-        sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_rs_proj_merge_part_cb
-            as *const c_void,
+        sift_pg_f2_storage::storage::root::stor::proj::sift_rs_proj_merge_part_cb as *const c_void,
         ptr::null(), // finish
         ptr::null(), // refresh_needed
         ptr::null(), // build
-        sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_rs_proj_hash_options_cb
+        sift_pg_f2_storage::storage::root::stor::proj::sift_rs_proj_hash_options_cb
             as *const c_void,
-        sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_rs_proj_col_delta_bloom_cb
+        sift_pg_f2_storage::storage::root::stor::proj::sift_rs_proj_col_delta_bloom_cb
             as *const c_void,
         sift_pg_f2_scope::preagg::derived_maint_api::tail::sift_derived_move_idle_tail
             as *const c_void,
@@ -330,7 +324,7 @@ pub static sift_f2_store_ops: F2StoreOpsC = F2StoreOpsC {
         crate::leaf::scan_callbacks::sift_f2_ops_leaf_holds as *const c_void,
         crate::leaf::trampolines::sift_r3_rs_f2_card_view as *const c_void,
         crate::proj::qual_store::sift_r3_rs_f2_cached_open as *const c_void,
-        crate::proj::qual_ops::sift_f2_agg_range_prune as *const c_void,
+        crate::proj::qual::sift_f2_agg_range_prune as *const c_void,
         crate::proj::qual_store::sift_r3_rs_f2_card_leaf as *const c_void,
     ],
     ops: [

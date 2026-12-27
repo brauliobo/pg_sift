@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_host_preagg_stamp_part(
     hdr: *const crate::shared::CDerivedListHdr,
@@ -13,7 +13,7 @@ pub(super) unsafe fn sift_host_preagg_stamp_part(
     out: *mut SiftDerivedListPart,
 ) {
     unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_stamp_part(
+        crate::f2::preagg::pdl::preagg::sift_host_preagg_stamp_part(
             hdr.cast(),
             index,
             where_str,
@@ -172,7 +172,7 @@ pub(super) unsafe fn sift_scope_cow_needs_repack(
     index: *mut sift_abi::HostRel,
     part: *const SiftPartDesc,
 ) -> bool {
-    unsafe { crate::f2::scope::store::cow_api::sift_scope_cow_needs_repack(index, part.cast()) }
+    unsafe { crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, part.cast()) }
 }
 
 #[inline]

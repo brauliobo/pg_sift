@@ -9,34 +9,43 @@ use core::ffi::c_void;
 use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_plan_ir::cte_fold_driver::run_fold_consts;
-use sift_plan_ir::cte_hoist_driver::{
-    run_collect_deferred_fences, run_hoist_in_body_and_deps, run_join_needs_deferred_fence,
-    run_needs_materialization, run_prepare_safe_queries, run_restore_deferred_fences,
-    run_tag_deferred_fences, run_wrap_deferred_fences,
-};
-use sift_plan_ir::cte_join_order_driver::{run_join_orders_match, run_test_unmapped_cte_scan};
-use sift_plan_ir::cte_join_pin_driver::{
-    run_mark_join_origins, run_restore_join_origins, run_tag_join_inputs,
-};
-use sift_plan_ir::cte_policy_driver::{
-    run_fact_has_competing_index, run_keep_shared_non_scope_dim,
-};
-use sift_plan_ir::cte_projection_driver::{run_prepare_filters, run_prune_materialized_outputs};
-use sift_plan_ir::cte_props_driver::{
-    SPINE_NONEMPTY, run_func_series_nonempty, run_rel_unnullable_in_from, run_series_nonempty_ex,
-};
-use sift_plan_ir::cte_read_eval_driver::{run_cte_inlined, run_cte_union_all, run_float_agg_ok};
-use sift_plan_ir::cte_scan_driver::{
-    run_discover_scans, run_lateral_share_eligible, run_move_readers, run_reads_scannable_walk,
-};
-use sift_plan_ir::cte_scope_driver::{
-    run_cte_dimension_candidate, run_cte_quiet_dimension, run_cte_scope_key,
-};
+use sift_plan_ir::cte::fold_driver::run_fold_consts;
+use sift_plan_ir::cte::hoist_driver::run_collect_deferred_fences;
+use sift_plan_ir::cte::hoist_driver::run_hoist_in_body_and_deps;
+use sift_plan_ir::cte::hoist_driver::run_join_needs_deferred_fence;
+use sift_plan_ir::cte::hoist_driver::run_needs_materialization;
+use sift_plan_ir::cte::hoist_driver::run_prepare_safe_queries;
+use sift_plan_ir::cte::hoist_driver::run_restore_deferred_fences;
+use sift_plan_ir::cte::hoist_driver::run_tag_deferred_fences;
+use sift_plan_ir::cte::hoist_driver::run_wrap_deferred_fences;
+use sift_plan_ir::cte::join_order_driver::run_join_orders_match;
+use sift_plan_ir::cte::join_order_driver::run_test_unmapped_cte_scan;
+use sift_plan_ir::cte::join_pin_driver::run_mark_join_origins;
+use sift_plan_ir::cte::join_pin_driver::run_restore_join_origins;
+use sift_plan_ir::cte::join_pin_driver::run_tag_join_inputs;
+use sift_plan_ir::cte::policy_driver::run_fact_has_competing_index;
+use sift_plan_ir::cte::policy_driver::run_keep_shared_non_scope_dim;
+use sift_plan_ir::cte::projection_driver::run_prepare_filters;
+use sift_plan_ir::cte::projection_driver::run_prune_materialized_outputs;
+use sift_plan_ir::cte::props_driver::SPINE_NONEMPTY;
+use sift_plan_ir::cte::props_driver::run_func_series_nonempty;
+use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
+use sift_plan_ir::cte::props_driver::run_series_nonempty_ex;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
+use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
+use sift_plan_ir::cte::scan_driver::run_discover_scans;
+use sift_plan_ir::cte::scan_driver::run_lateral_share_eligible;
+use sift_plan_ir::cte::scan_driver::run_move_readers;
+use sift_plan_ir::cte::scan_driver::run_reads_scannable_walk;
+use sift_plan_ir::cte::scope_driver::run_cte_dimension_candidate;
+use sift_plan_ir::cte::scope_driver::run_cte_quiet_dimension;
+use sift_plan_ir::cte::scope_driver::run_cte_scope_key;
 use sift_plan_ir::gsets_driver::{run_plain_grouping_sets, run_prune_grouping_sets};
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_list_append};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::pg_list_append;
 use crate::plan::cte::adaptive_keys::{
     adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs,
     probe_once_stats_hook_rs, try_adaptive_key_plan_rs,

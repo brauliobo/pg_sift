@@ -16,15 +16,22 @@ use sift_host::SiftError;
 use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::pg_rs_call;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
-use crate::amscan::amscan_core::{
-    sift_rs_col_ambeginscan, sift_rs_col_amcanreturn, sift_rs_col_amendscan, sift_rs_col_ammarkpos,
-    sift_rs_col_amrescan, sift_rs_col_amrestrpos, sift_rs_col_getbitmap_inner,
-    sift_rs_col_gettuple_inner,
-};
-use crate::amscan::pg_ops::{
-    col_rel_scan_info, fetch_heap_tuple, form_index_tuple, inv_err, ord_index_rel, scan_fields,
-    status_from_res, tdesc_attr,
-};
+use crate::amscan::core::sift_rs_col_ambeginscan;
+use crate::amscan::core::sift_rs_col_amcanreturn;
+use crate::amscan::core::sift_rs_col_amendscan;
+use crate::amscan::core::sift_rs_col_ammarkpos;
+use crate::amscan::core::sift_rs_col_amrescan;
+use crate::amscan::core::sift_rs_col_amrestrpos;
+use crate::amscan::core::sift_rs_col_getbitmap_inner;
+use crate::amscan::core::sift_rs_col_gettuple_inner;
+use crate::amscan::pg::col_rel_scan_info;
+use crate::amscan::pg::fetch_heap_tuple;
+use crate::amscan::pg::form_index_tuple;
+use crate::amscan::pg::inv_err;
+use crate::amscan::pg::ord_index_rel;
+use crate::amscan::pg::scan_fields;
+use crate::amscan::pg::status_from_res;
+use crate::amscan::pg::tdesc_attr;
 use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, tid_to_key_d};
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -48,7 +55,8 @@ use crate::table::col_am::preds::sift_col_preds_keep;
 use crate::tomb::entry::sift_tomb_find;
 use crate::tomb::runtime::sift_tomb_empty;
 use crate::track::track::sift_rs_col_track_own;
-use sift_pg_col::types_host::{sift_flip7_types_key_numeric, sift_flip7_types_nan_numeric};
+use sift_pg_col::types::sift_flip7_types_key_numeric;
+use sift_pg_col::types::sift_flip7_types_nan_numeric;
 
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_DATE,
@@ -57,10 +65,14 @@ use sift_abi::col::{
 };
 use sift_abi::pg::{TEXTOID, UUIDOID, VARCHAROID};
 
-use super::pg_ops::{
-    SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS,
-    SIFT_COLO_POINTS, SIFT_TOMB_DELETES, SIFT_TOMB_LOCK, UUID_LEN,
-};
+use crate::amscan::pg::SIFT_COLO_NOCHECKS;
+use crate::amscan::pg::SIFT_COLO_NOWBUF;
+use crate::amscan::pg::SIFT_COLO_POINT_LAZY;
+use crate::amscan::pg::SIFT_COLO_POINT_TIDS;
+use crate::amscan::pg::SIFT_COLO_POINTS;
+use crate::amscan::pg::SIFT_TOMB_DELETES;
+use crate::amscan::pg::SIFT_TOMB_LOCK;
+use crate::amscan::pg::UUID_LEN;
 
 unsafe fn am_scan_source(
     so: &mut ColScanOpaqueC,

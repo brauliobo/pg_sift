@@ -48,7 +48,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             && (need_flush
                 || rb.n >= grows
                 || *w.gbuf_str_bytes() + row_str
-                    > crate::c_host::sift_host_limit_get(
+                    > crate::c::sift_host_limit_get(
                         c"granule_bytes_max".as_ptr(),
                         (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
                     ) as u64)

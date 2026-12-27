@@ -3,7 +3,9 @@
 //! `sift.verify`, `sift_bm25_check`, `sift_bm25_stats`, `sift_maintenance_busy`)
 //! (migrated from `src/host_pg/bm25_seg_sql.c`).
 
-use super::{maintenance_ops, sql_workers, write_buffer_ops};
+use super::sql_workers;
+use crate::planner_maintenance::maintenance;
+use crate::planner_maintenance::write_buffer;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -18,12 +20,14 @@ use crate::SiftSegEntry;
 use crate::consts::{
     SIFT_DF_CLASSES, SIFT_SEC_DICTIDX, SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED,
 };
+use crate::dispatch::eval::eval_dir_k1_b;
+use crate::dispatch::io::pg_dir_segs;
+use crate::dispatch::live::seg_live_ndead;
+use crate::dispatch::pg_mcxt_reset;
+use crate::dispatch::pg_mcxt_switch;
+use crate::dispatch::pg_pfree;
+use crate::dispatch::seg::seg_read_header;
 use crate::guard::opt_slice;
-use crate::host_ops::eval_ops::eval_dir_k1_b;
-use crate::host_ops::io_ops::pg_dir_segs;
-use crate::host_ops::live_ops::seg_live_ndead;
-use crate::host_ops::seg_ops::seg_read_header;
-use crate::host_ops::{pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
 use crate::liveness::sift_rs_r3_seg_live_docs;
 use crate::seg_abi::{
     CSiftLive, CSiftScoreRef, CSiftSegment, SIFT_SEC_DICT, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS,
@@ -113,7 +117,7 @@ pub(crate) fn with_srf_segs(
     let mut nsegs: c_int = 0;
     let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let res = f(index.cast(), snap.cast(), cxt.cast(), beg.minor, &segs);
-    let _ = write_buffer_ops::close_index(index, false);
+    let _ = write_buffer::close_index(index, false);
     res
 }
 
@@ -231,14 +235,14 @@ pub(crate) fn bm25_stats(
     index: *mut sift_abi::HostRel,
     st_ptr: *mut CSiftIndexStats,
 ) -> Result<(), SiftError> {
-    let snap = maintenance_ops::read_dir(index)?.snap;
+    let snap = maintenance::read_dir(index)?.snap;
     let res = bm25_stats_snap(index, snap.cast(), st_ptr);
-    let _ = maintenance_ops::free_dir(snap);
+    let _ = maintenance::free_dir(snap);
     res
 }
 
 pub(crate) fn maintenance_busy(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    Ok(write_buffer_ops::maintenance_busy(index)?)
+    Ok(write_buffer::maintenance_busy(index)?)
 }
 
 pub(crate) fn sql_sift_index_info(
@@ -261,7 +265,7 @@ pub(crate) fn sql_sift_index_info(
     } else {
         maintenance_busy(index)?
     };
-    let _ = write_buffer_ops::close_index(index, false);
+    let _ = write_buffer::close_index(index, false);
     const INDEX_INFO_KINDS: [u8; 10] = [
         COL_I64, COL_I64, COL_I64, COL_I64, COL_I64, COL_I32, COL_I32, COL_I64, COL_I64, COL_BOOL,
     ];

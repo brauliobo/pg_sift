@@ -3,9 +3,9 @@
 
 #![allow(private_interfaces)]
 
-use super::super::pg_host::{
-    sift_pg_w4_table_close_nolock, sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_scope_ops_readable,
-};
+use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
+use crate::scope::store::pg::sift_pg_w5b_f2_rel_time_info;
+use crate::scope::store::pg::sift_pg_w5b_scope_ops_readable;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -13,7 +13,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeReadMaskC,
 };
@@ -26,9 +26,6 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
-use super::super::cfg_api::sift_f2s_cfg;
-use super::super::cfg_maps::{sift_f2s_nscopes, sift_f2s_supported};
-use super::super::cfg_structs::{CF2Store, CScopeCfgFull};
 use super::super::cur_rt::{
     sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_pair_edits,
     sift_f2s_route_deltas_clear,
@@ -38,9 +35,6 @@ use super::super::io_api::{
     sift_scope_route_members_keys,
 };
 use super::super::mem_replace::sift_f2s_mem_leaf;
-use super::super::over_rowset::{
-    sift_rs_f2b_route_collect_members, sift_rs_f2b_route_probe_members,
-};
 use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_switch};
 use super::super::route_members::{CSiftScopePck2Cursor, sift_scope_pck2_cursor_close};
 use super::super::route_reader::{
@@ -50,8 +44,15 @@ use super::super::route_reader::{
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::scope_open_rt::sift_f2s_storage_cfg;
 use super::super::slot_abi::{CPlanSnapshot, CScopeGranSourceFull};
-use super::super::store_host::scope_part_at as sift_scope_part_at;
 use super::super::twohop_rt::sift_f2s_probe_edited;
+use crate::scope::store::cfg::api::sift_f2s_cfg;
+use crate::scope::store::cfg::maps::sift_f2s_nscopes;
+use crate::scope::store::cfg::maps::sift_f2s_supported;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::over::rowset::sift_rs_f2b_route_collect_members;
+use crate::scope::store::over::rowset::sift_rs_f2b_route_probe_members;
+use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 
 use crate::host::sift_scope_router_wants_part;
 use sift_abi::col::SIFT_COL_CMP_IN;

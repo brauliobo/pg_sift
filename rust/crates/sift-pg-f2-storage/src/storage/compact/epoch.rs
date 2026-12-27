@@ -14,7 +14,7 @@ use sift_f2_wire::tags::{
     SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_TIME_HOT,
 };
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c::{sift_host_alloc, sift_host_free};
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_copy_row;
 
 pub use crate::f2::storage::abi::SiftZone;

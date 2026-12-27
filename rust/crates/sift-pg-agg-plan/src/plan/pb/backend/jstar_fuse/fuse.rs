@@ -4,7 +4,7 @@ use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 #[derive(Default)]
 pub(crate) struct FuseArm {
@@ -154,7 +154,7 @@ impl TimeZone {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let ap = pg_leaf::timezone(a.name)?;
+        let ap = pg::timezone(a.name)?;
         a.name = ap;
 
         Ok(())
@@ -170,7 +170,7 @@ impl ZoneText {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let ta = pg_leaf::text_cstring(fd_get(a.constant, FD_CONST_CONSTVALUE))?;
+        let ta = pg::text_cstring(fd_get(a.constant, FD_CONST_CONSTVALUE))?;
         let tz = invoke::call!(sift_agg_resolve_tz, ptr_ptr, p2u(ta))?;
         a.valid = u64::from(tz != 0 && invoke::call!(zone_is_utc, bool_ptr, tz)? != 0);
 
@@ -191,7 +191,7 @@ impl CalendarStep {
 
         fd_set(a.step, FD_SIFTAGGSTEP_US, a.micros as u64);
         let z = if a.micros > 0 && a.flags != 0 {
-            p2u(pg_leaf::session_zone(a.zone)?)
+            p2u(pg::session_zone(a.zone)?)
         } else {
             0
         };
@@ -309,7 +309,7 @@ impl GateContext {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let cx = pg_leaf::small_context(
+        let cx = pg::small_context(
             ptr::null_mut(),
             c"sift fuse gate check".as_ptr().cast_mut().cast(),
         )?;
@@ -480,7 +480,7 @@ impl ArmQuals {
         }
         let opf = rel_opf(rl, s_ix == 0, la, ty)?;
         let ono = if opf != 0 {
-            let om = pg_leaf::family_member(opf, ty, ty, 3)?;
+            let om = pg::family_member(opf, ty, ty, 3)?;
             om
         } else {
             0
@@ -488,8 +488,8 @@ impl ArmQuals {
         if ono == 0 {
             return Ok(());
         }
-        let ti = pg_leaf::type_layout(ty as u32)?;
-        let ca = pg_leaf::construct_array(
+        let ti = pg::type_layout(ty as u32)?;
+        let ca = pg::construct_array(
             el.as_mut_ptr().cast(),
             core::ptr::null_mut(),
             ty,
@@ -497,7 +497,7 @@ impl ArmQuals {
             un as i64,
             ti.len,
         )?;
-        let mv = pg_leaf::make_var(
+        let mv = pg::make_var(
             sift_pg_sys::pg_layout().index_var as u32 as u64,
             la,
             ty,
@@ -505,22 +505,22 @@ impl ArmQuals {
             0,
             0,
         )?;
-        let aty = pg_leaf::type_array(ty as u32)?;
-        let arr_c = pg_leaf::make_const(aty, -1, 0, -1, p2u(ca), 0, 0)?;
-        let oa = pg_leaf::operator_info(ono)?;
-        let sa = pg_leaf::make_or_copy(18, core::ptr::null_mut())?;
+        let aty = pg::type_array(ty as u32)?;
+        let arr_c = pg::make_const(aty, -1, 0, -1, p2u(ca), 0, 0)?;
+        let oa = pg::operator_info(ono)?;
+        let sa = pg::make_or_copy(18, core::ptr::null_mut())?;
         fd_set_batch(
             sa,
             [
                 (FD_SCALARARRAYOPEXPR_OPNO, ono),
                 (FD_SCALARARRAYOPEXPR_OPFUNCID, oa.function),
                 (FD_SCALARARRAYOPEXPR_USEOR, 1),
-                (FD_SCALARARRAYOPEXPR_ARGS, p2u(pg_leaf::list2(mv, arr_c)?)),
+                (FD_SCALARARRAYOPEXPR_ARGS, p2u(pg::list2(mv, arr_c)?)),
             ],
         );
         fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
-        let cp = pg_leaf::copy_list(base_q)?;
-        a.cohort = pg_leaf::append(cp, sa)?;
+        let cp = pg::copy_list(base_q)?;
+        a.cohort = pg::append(cp, sa)?;
 
         Ok(())
     }

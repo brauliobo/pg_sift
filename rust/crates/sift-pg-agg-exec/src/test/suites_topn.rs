@@ -11,7 +11,7 @@ use crate::host::{
     sift_rs_tourn_merge, sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_pop_step,
     sift_rs_tourn_push, sift_rs_tourn_stats,
 };
-use crate::shared::plan_order_tournament::SiftRsTournament;
+use crate::shared::plan::order_tournament::SiftRsTournament;
 use crate::win::plan_exports::{CSiftWinZone, sift_win_tail_tie_first};
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -20,10 +20,22 @@ use sift_planner::tourn_sched::{
     SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, SiftTournStats,
 };
 
-use crate::test::pg_host::{
-    SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_string, form_tuple,
-    init_srf, pg_op, pg_raise, read_bool_arr, read_i64_arr, srf_put, str_to_text_datum,
-};
+use crate::test::pg::SiftTestPgArgs;
+use crate::test::pg::TestResult;
+use crate::test::pg::fc_arg;
+use crate::test::pg::fc_bool;
+use crate::test::pg::fc_f64;
+use crate::test::pg::fc_i32;
+use crate::test::pg::fc_i64;
+use crate::test::pg::fc_string;
+use crate::test::pg::form_tuple;
+use crate::test::pg::init_srf;
+use crate::test::pg::pg_op;
+use crate::test::pg::pg_raise;
+use crate::test::pg::read_bool_arr;
+use crate::test::pg::read_i64_arr;
+use crate::test::pg::srf_put;
+use crate::test::pg::str_to_text_datum;
 
 static LAST_TOPN_STATS: Mutex<Option<SiftTournStats>> = Mutex::new(None);
 
@@ -168,7 +180,7 @@ pub fn run_topn(
             nulls_first: nfirst[j],
         };
     }
-    let budget = super::pg_host::pg_work_mem_kb(err)? as u64 * 256;
+    let budget = crate::test::pg::pg_work_mem_kb(err)? as u64 * 256;
     let mut pool = Vec::new();
     let workers = workers as usize;
     let mut theta = 0;

@@ -361,7 +361,7 @@ pub unsafe fn group_filter_init(g_raw: *mut c_void) {
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *const CSiftBatchSel) {
-    use crate::shared::plan_consts::SVD_NUM_EXPR;
+    use crate::shared::plan::consts::SVD_NUM_EXPR;
     use sift_pg_base::abi::consts::SVD_PG_EXPR;
 
     unsafe {

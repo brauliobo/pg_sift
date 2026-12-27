@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::ffi::{CSiftExtent, CSiftSectionRef};
 
 use crate::{SiftSegEntry, SiftTermInfo};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::{
     SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS,

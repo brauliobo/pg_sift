@@ -7,10 +7,12 @@ use core::ptr;
 use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
-use sift_agg_vexpr::group_ops::{all_keys_mask, is_text_oid, merge_may_raise};
+use sift_agg_vexpr::group::all_keys_mask;
+use sift_agg_vexpr::group::is_text_oid;
+use sift_agg_vexpr::group::merge_may_raise;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::group_bulk_free;
 use crate::hooks::group_call_may_overflow;

@@ -7,10 +7,13 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::slice;
 
-use sift_agg_group::keytab_ops::{
-    KEY_HEAD_WORDS, STR_NULL_LEN, keytab_find_empty, keytab_hash_key, keytab_probe,
-    keytab_rehash_slots, keytab_slot_of,
-};
+use sift_agg_group::keytab::KEY_HEAD_WORDS;
+use sift_agg_group::keytab::STR_NULL_LEN;
+use sift_agg_group::keytab::keytab_find_empty;
+use sift_agg_group::keytab::keytab_hash_key;
+use sift_agg_group::keytab::keytab_probe;
+use sift_agg_group::keytab::keytab_rehash_slots;
+use sift_agg_group::keytab::keytab_slot_of;
 
 use crate::group::cmp::CSiftArena;
 

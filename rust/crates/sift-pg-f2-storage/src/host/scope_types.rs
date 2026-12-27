@@ -134,15 +134,15 @@ pub struct CScopePlanSynopsis {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageEvent {
-    pub hdr: crate::f2::storage::compact::xform_ops::CSiftLineageEventHdr,
-    pub old_parts: *mut crate::f2::storage::compact::xform_draft::CSiftLineagePartRef,
+    pub hdr: crate::f2::storage::compact::xform::ops::CSiftLineageEventHdr,
+    pub old_parts: *mut crate::f2::storage::compact::xform::draft::CSiftLineagePartRef,
     pub old_fold: *mut u64,
     pub folded_att_bloom: u64,
     pub has_folded_bloom: bool,
     pub _pad: [u8; 7],
-    pub new_parts: *mut crate::f2::storage::compact::xform_draft::CSiftLineagePartRef,
-    pub gran_map: *mut crate::f2::storage::compact::xform_draft::CSiftLineageGranMap,
-    pub folded: *mut crate::f2::storage::compact::xform_draft::CSiftLineageFoldedRow,
+    pub new_parts: *mut crate::f2::storage::compact::xform::draft::CSiftLineagePartRef,
+    pub gran_map: *mut crate::f2::storage::compact::xform::draft::CSiftLineageGranMap,
+    pub folded: *mut crate::f2::storage::compact::xform::draft::CSiftLineageFoldedRow,
 }
 
 /// Exact C ABI layout of `SiftLineageFoldBuf` (40 bytes).
@@ -150,7 +150,7 @@ pub struct CSiftLineageEvent {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageFoldBuf {
     pub cx: *mut HostMemCtx,
-    pub rows: *mut crate::f2::storage::compact::xform_draft::CSiftLineageFoldedRow,
+    pub rows: *mut crate::f2::storage::compact::xform::draft::CSiftLineageFoldedRow,
     pub n: u32,
     pub cap: u32,
     pub ndel: u32,
@@ -163,7 +163,7 @@ pub struct CSiftLineageFoldBuf {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageLog {
-    pub hdr: crate::f2::storage::compact::xform_ops::CSiftLineageLogHdr,
+    pub hdr: crate::f2::storage::compact::xform::ops::CSiftLineageLogHdr,
     pub nevents: u32,
     pub pad: u32,
     pub events: *mut CSiftLineageEvent,

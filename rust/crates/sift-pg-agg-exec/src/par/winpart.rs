@@ -24,7 +24,7 @@ use sift_abi::float::f8_cmp;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 
 use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 
 use crate::abi::agg::CSiftWinFuncSpec;
 

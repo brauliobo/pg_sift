@@ -11,7 +11,9 @@ use core::ffi::{CStr, c_char, c_int};
 use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest_plan::{WinOrdItem, par_distinct_direct_slots, sort_win_ord};
+use sift_agg_exec::unnest::plan::WinOrdItem;
+use sift_agg_exec::unnest::plan::par_distinct_direct_slots;
+use sift_agg_exec::unnest::plan::sort_win_ord;
 use sift_agg_exec::win::frame_math::{
     FrameDesc, spill_compare_fixed_rows, spill_state_code, validate_rolling_frame,
     win_func_arg_type_ok, win_func_kind_by_name, win_func_result_oid, win_spec_order_free,

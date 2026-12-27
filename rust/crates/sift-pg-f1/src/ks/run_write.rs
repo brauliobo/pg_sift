@@ -35,7 +35,7 @@ struct CDirEditArg {
 
 use crate::host::sift_extension_unlock;
 
-use crate::col::ks_host::{
+use crate::col::ks::{
     sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try,
     sift_ks_limit_codes, sift_ks_limit_dict_entry, sift_ks_lock_extend_try,
     sift_ks_seg_extents_try, sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try,

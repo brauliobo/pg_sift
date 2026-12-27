@@ -1,4 +1,4 @@
-mod filter_pg;
+mod filter;
 pub mod jsonb;
 pub(crate) mod jsonb_key;
 pub mod op_dispatch;
@@ -6,8 +6,8 @@ pub(crate) mod op_dispatch_meta;
 pub mod op_dispatch_scan;
 pub(crate) mod op_spec;
 pub mod ops_scope;
-pub mod order_preagg_ops;
-pub(crate) mod pg_ops;
+pub mod order_preagg;
+pub(crate) mod pg;
 pub mod scan;
 pub(crate) mod scan_filter;
 pub(crate) mod scan_part;
@@ -21,24 +21,29 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_f2_part::store_ops::{
-    StoreCacheProbe, StoreCacheSlot, StoreCacheTable, classify_pack_kind,
-};
-use sift_f2_part::store_state::{
-    StoreAttField, StoreXactLookup, StoreXactSlot, StoreXactTable, compute_att_sig, compute_idx_sig,
-};
+use sift_f2_part::store::ops::StoreCacheProbe;
+use sift_f2_part::store::ops::StoreCacheSlot;
+use sift_f2_part::store::ops::StoreCacheTable;
+use sift_f2_part::store::ops::classify_pack_kind;
+use sift_f2_part::store::state::StoreAttField;
+use sift_f2_part::store::state::StoreXactLookup;
+use sift_f2_part::store::state::StoreXactSlot;
+use sift_f2_part::store::state::StoreXactTable;
+use sift_f2_part::store::state::compute_att_sig;
+use sift_f2_part::store::state::compute_idx_sig;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
 use sift_abi::ffi::CRelFileLocator;
 
-use self::pg_ops::{pg_close_rel, pg_open_rel};
 use self::types::{
     CSiftCell, CSiftF2Packer, CSiftPartColIdentity, CStoreAttField, CStoreAttrPackInfo,
     PG_FLOAT4OID, PG_FLOAT8OID, PG_RELKIND_INDEX, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_F2_HOST_INDEX, pg_alloc, pg_alloc0, pg_free, run_store, sift_f2_rel_hash,
 };
+use crate::storage::store::pg::pg_close_rel;
+use crate::storage::store::pg::pg_open_rel;
 
 #[derive(Default)]
 struct StoreFastState {
@@ -655,7 +660,7 @@ pub unsafe fn sift_f2_store_pack_row(
         run_store(rel, (), || {
             let host_kind = (*(*store).host).host_kind;
             if host_kind == SIFT_F2_HOST_INDEX {
-                return crate::f2::storage::compact::exec_core::pg_try::pg_try(move || {
+                return crate::f2::storage::compact::runner::pg_try::pg_try(move || {
                     types::sift_store_row(
                         rel,
                         store,

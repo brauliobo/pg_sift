@@ -1,8 +1,8 @@
 //! Format 1 net pre-aggregates sidecar for dirty units (`seg/net.c` cutover).
 
 use crate::common::host_out;
-use crate::seg::seg_core::cseg_live_impl;
-use crate::seg::seg_core::seg_read_impl;
+use crate::seg::core::cseg_live_impl;
+use crate::seg::core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;

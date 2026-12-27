@@ -14,7 +14,7 @@ use sift_f2_l0::l0_wire::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_GC_SHARD_HEAPREF, sift_l0_href_add, sift_l0_href_fxid, sift_r3_l0h_next_fxid,
     sift_r3_l0h_xid_fxid_at,
@@ -37,7 +37,7 @@ struct CL0ShardCtx {
     flush_now_pages: u32,
 }
 
-use crate::f2::storage::l0::ops::pg_l0::{
+use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0s_io_alloc_pooled_try, sift_r3_l0s_io_rec_abort_try, sift_r3_l0s_test_rotate_fail_try,
 };
 

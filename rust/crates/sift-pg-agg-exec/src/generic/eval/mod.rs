@@ -12,7 +12,7 @@ use sift_host::SiftError;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_DCOLS};
 use crate::host::{gensort_begin, gensort_drain, gensort_each, gensort_end, gensort_put_weighted};
 use crate::host::{s1_ast_q, s1_bms, s1_exec_6, s1_exec_q};
-use crate::shared::plan_s1_host::S1Io;
+use crate::shared::plan::s1::S1Io;
 use sift_pg_core::sys::crt::host_cb::{pg_bool, pg_children_iter, pg_op};
 
 use crate::generic::agg::{
@@ -21,8 +21,11 @@ use crate::generic::agg::{
 use crate::generic::exports::{gen_agg_new, gen_attr_step, gen_can_spill_impl, gen_mem_bytes_impl};
 
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
-pub use crate::shared::plan_consts::TAG_VAR;
-use crate::shared::plan_consts::{TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_WINDOWFUNC};
+use crate::shared::plan::consts::TAG_AGGREF;
+use crate::shared::plan::consts::TAG_PARAM;
+use crate::shared::plan::consts::TAG_PHV;
+pub use crate::shared::plan::consts::TAG_VAR;
+use crate::shared::plan::consts::TAG_WINDOWFUNC;
 const AGGGEN_NOVAL: i64 = 4;
 const AGGGEN_DONE: i64 = 8;
 const AGGGEN_RNULL: i64 = 16;

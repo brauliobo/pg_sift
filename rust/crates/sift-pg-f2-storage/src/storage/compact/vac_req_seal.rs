@@ -7,16 +7,20 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::vac_request::{
-    AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts,
-    find_hopeless_light_groups, scan_unsealed_parts, select_settled_l0_indices,
-};
+use sift_f2_compact::vac::request::AskedKey;
+use sift_f2_compact::vac::request::MaintReqQueue;
+use sift_f2_compact::vac::request::SealPartSummary;
+use sift_f2_compact::vac::request::VacSealHost;
+use sift_f2_compact::vac::request::apply_settle_or_seal_parts;
+use sift_f2_compact::vac::request::find_hopeless_light_groups;
+use sift_f2_compact::vac::request::scan_unsealed_parts;
+use sift_f2_compact::vac::request::select_settled_l0_indices;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{PgFreePtr, err_from_buf, invalid_err};
-use crate::f2::storage::compact::xform_ops::pg_dup_array;
+use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
 use crate::f2::storage::part::vis::{sift_part_seal_due, sift_rs_part_try_seal};
@@ -37,12 +41,12 @@ pub struct CSiftVacSealable {
     pub _pad: u32,
 }
 
-pub use crate::f2::storage::compact::exec_core::pg_try::CSiftCompactGroup;
+pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactGroup;
 
 const _: () = assert!(core::mem::size_of::<CSiftVacSealable>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
 
-use crate::f2::storage::compact::exec_core::vac_req_plan_api::vac_maint_enq_one_try;
+use crate::f2::storage::compact::runner::vac::req_plan_api::vac_maint_enq_one_try;
 use crate::host::sift_maint_req_merge;
 
 thread_local! {

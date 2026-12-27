@@ -1,4 +1,4 @@
-//! Extended field-descriptor IDs matching `ap_fds[]` in `src/host_pg/agg_plan_pg_ast.c`.
+//! Extended field-descriptor IDs matching `ap_fds[]` in `host_pg/agg_plan_pg_ast.c`.
 #![allow(dead_code)]
 
 pub const FD_SORT_NULLSFIRST: u16 = 781;

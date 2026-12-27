@@ -11,9 +11,9 @@ pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_mcxt_alloc_nooom, sift_r3_host_mcxt_reset, sift_r3_host_memtrack_begin,
     sift_r3_host_memtrack_note,
 };
-pub(crate) use crate::crt::host::shm_budget_host::{
-    sift_shm_mem_admit, sift_shm_mem_pressure, sift_shm_mem_release,
-};
+pub(crate) use crate::crt::host::shm_budget::sift_shm_mem_admit;
+pub(crate) use crate::crt::host::shm_budget::sift_shm_mem_pressure;
+pub(crate) use crate::crt::host::shm_budget::sift_shm_mem_release;
 use crate::crt::worker::sift_worker_paced;
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};

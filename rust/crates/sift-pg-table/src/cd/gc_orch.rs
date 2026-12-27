@@ -40,7 +40,7 @@ use crate::cd::trail::{
     sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_set_from,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use sift_pg_base::c_host::sift_host_free;
+use sift_pg_base::c::sift_host_free;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 /* ---- GC, min_xid, fold_gens_collect, test_delta_maintenance ---- */

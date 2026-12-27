@@ -12,7 +12,7 @@ use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
 use crate::seg::dead::{cseg_dead_fits_impl, cseg_unit_dead_impl};
 use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cseg_unit_of_sb};
 use crate::table::col::api::{SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4};
-use crate::table::col::gorder_meta::sift_cgord_leaf_ok;
+use crate::table::col::gorder::meta::sift_cgord_leaf_ok;
 use crate::table::host_helpers::host_alloc;
 
 #[repr(C)]

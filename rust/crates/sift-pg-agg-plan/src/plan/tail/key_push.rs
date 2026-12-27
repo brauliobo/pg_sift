@@ -10,10 +10,12 @@ use core::mem::MaybeUninit;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
 use sift_host::SiftError;
-use sift_planner::plan_tail_ops::{freg_commit_slot, is_xflag_vatt, plan_presence_qual};
+use sift_planner::plan_tail::freg_commit_slot;
+use sift_planner::plan_tail::is_xflag_vatt;
+use sift_planner::plan_tail::plan_presence_qual;
 
 use crate::hooks::sift_like_longest_run;
-use crate::plan::tail::plan_ops::upsert_fcol_rs;
+use crate::plan::tail::plan::upsert_fcol_rs;
 
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, CSiftAggCompileSnap, REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST,
@@ -23,21 +25,50 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, single_rel_query_impl, sort_clause_impl,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_is_empty, bms_is_member, bms_make_singleton, copy_object, expr_type_mod_coll, lappend,
-    lappend_int, lappend_oid, lcons, list_len, list_make1, list_make1_int, list_make1_oid,
-    list_make2, list_nth, list_nth_int, list_nth_oid, list_to_vec, make_alias, make_and_qual,
-    make_ands_explicit, make_bool_const, make_const, make_int4_const, make_int8_const,
-    make_null_test, make_opclause, make_rtr, make_string_node, make_tlist_entry, make_var,
-    pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add,
-};
-use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::bms_is_member;
+use crate::plan::bridge::pg::bms_make_singleton;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lappend_int;
+use crate::plan::bridge::pg::lappend_oid;
+use crate::plan::bridge::pg::lcons;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make1_int;
+use crate::plan::bridge::pg::list_make1_oid;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_nth_int;
+use crate::plan::bridge::pg::list_nth_oid;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_alias;
+use crate::plan::bridge::pg::make_and_qual;
+use crate::plan::bridge::pg::make_ands_explicit;
+use crate::plan::bridge::pg::make_bool_const;
+use crate::plan::bridge::pg::make_const;
+use crate::plan::bridge::pg::make_int4_const;
+use crate::plan::bridge::pg::make_int8_const;
+use crate::plan::bridge::pg::make_null_test;
+use crate::plan::bridge::pg::make_opclause;
+use crate::plan::bridge::pg::make_rtr;
+use crate::plan::bridge::pg::make_string_node;
+use crate::plan::bridge::pg::make_tlist_entry;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::pstrdup_bytes;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::INDEX_VAR;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-use crate::plan::pb::exports::part3::sift_agg_tests_contains_quals;
+use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
 use crate::plan::qual::exports::{sift_agg_contains_quals, sift_agg_json_presence};
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::flat::run_key_eq;
@@ -53,7 +84,7 @@ fn add_mark_group_key(g: u64, rti: u32, inner: u64) -> Result<u64, SiftError> {
     let key = make_tlist_entry(copy_object(inner)?, resno, nm, false)?;
     tl = lappend(tl, key)?;
     node_set(1, g, 2, tl, 0);
-    let sgc = crate::plan::host::pg_leaf::make_or_copy(7, core::ptr::null_mut())? as u64;
+    let sgc = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())? as u64;
     let ops = pg_try(59, &[u64::from(expr_type_mod_coll(inner)?.0), 1, 1])?;
     let sref = pg_try(57, &[key, tl, 0, 2])?[0] as u32;
     node_set(
@@ -145,10 +176,10 @@ fn unnest_left_join_impl(
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
     let g = copy_object(node_get(19, sl, 0)[2])?;
-    let rte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
-    let jrte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
-    let rref = crate::plan::host::pg_leaf::make_or_copy(3, core::ptr::null_mut())? as u64;
-    let j = crate::plan::host::pg_leaf::make_or_copy(5, core::ptr::null_mut())? as u64;
+    let rte = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let jrte = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let rref = crate::plan::host::pg::make_or_copy(3, core::ptr::null_mut())? as u64;
+    let j = crate::plan::host::pg::make_or_copy(5, core::ptr::null_mut())? as u64;
     let rti = (list_len(node_get(1, q, 0)[1]) + 1) as u32;
     if !is_count {
         node_set(1, g, 2, 0, 0);
@@ -173,7 +204,7 @@ fn unnest_left_join_impl(
     let larg = if list_len(fl) == 1 {
         list_nth(fl, 0)?
     } else {
-        crate::plan::bridge::pg_ops::make_from_expr(fl, 0)?
+        crate::plan::bridge::pg::make_from_expr(fl, 0)?
     };
     node_set(21, j, 4, 1, jrti as u64);
     node_set(21, j, 3, larg, rref);
@@ -197,7 +228,7 @@ fn unnest_left_join_impl(
         }
         let cnt = pg_try(28, &[u64::from(rti), list_nth(gtl, 0)?, 0, 0, 5])?[0];
         node_set(19, cnt, 0, bms_make_singleton(jrti)?, 0);
-        let ce = crate::plan::host::pg_leaf::make_or_copy(13, core::ptr::null_mut())? as u64;
+        let ce = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())? as u64;
         node_set(22, ce, 27, u64::from(INT8OID), 0);
         node_set(22, ce, 15, list_make2(cnt, make_int8_const(0)?)?, 0);
         return Ok([ce, 1, 0, 0]);
@@ -285,7 +316,7 @@ fn derived_qual(p: *mut CAggPlan, e: u64) -> Result<u64, SiftError> {
     if slot == 0 {
         return Ok(0);
     }
-    let bt = crate::plan::host::pg_leaf::make_or_copy(10, core::ptr::null_mut())? as u64;
+    let bt = crate::plan::host::pg::make_or_copy(10, core::ptr::null_mut())? as u64;
     node_set(22, bt, 2, make_int4_const(slot)?, 0);
     node_set(22, bt, 26, 0, 0);
     Ok(bt)
@@ -472,7 +503,7 @@ fn build_or_saop_from_vals(
         ],
     )?[0];
     let arrconst = make_const(arrtype, ctm, ccoll, -1, arr, false, false)?;
-    crate::plan::bridge::pg_ops::make_saop_node(opno, inputcollid, key, arrconst)
+    crate::plan::bridge::pg::make_saop_node(opno, inputcollid, key, arrconst)
 }
 
 fn prednorm_ext(
@@ -608,7 +639,7 @@ fn build_key_filter_rs(
         ],
     )?[0];
     let arr_const = make_const(array_type, -1, key_coll, -1, arr, false, false)?;
-    crate::plan::bridge::pg_ops::make_saop_node(eq_op, key_coll, copy_object(key_var)?, arr_const)
+    crate::plan::bridge::pg::make_saop_node(eq_op, key_coll, copy_object(key_var)?, arr_const)
 }
 
 fn build_values_and_join_rs(
@@ -648,7 +679,7 @@ fn build_values_and_join_rs(
     }
     node_set(1, inner, 7, list_make1(sgc)?, 0);
 
-    let rte_val = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let rte_val = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_val, 0, 5, 0);
     node_set(15, rte_val, 5, 0, 1);
     let (mut ct, mut ctm, mut cc) = (
@@ -692,13 +723,13 @@ fn build_values_and_join_rs(
     }
     node_set(15, rte_val, 11, cc, vlists);
 
-    let rte_sub = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let rte_sub = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_sub, 0, 2, 0);
     node_set(15, rte_sub, 1, inner, 0);
     node_set(15, rte_sub, 8, make_alias(b"_sift_ua", sub_names)?, 0);
     node_set(15, rte_sub, 5, 0, 1);
 
-    let rte_join = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let rte_join = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_join, 0, 3, 0);
     node_set(15, rte_join, 6, 1, 0);
     node_set(15, rte_join, 8, make_alias(b"unnamed_join", 0)?, 0);
@@ -713,7 +744,7 @@ fn build_values_and_join_rs(
     )?;
     node_set(22, on_eq, 6, pg_try(70, &[u64::from(eq_op)])?[0], 0);
 
-    let join = crate::plan::host::pg_leaf::make_or_copy(5, core::ptr::null_mut())? as u64;
+    let join = crate::plan::host::pg::make_or_copy(5, core::ptr::null_mut())? as u64;
     node_set(21, join, 4, 1, 3);
     node_set(21, join, 3, make_rtr(1)?, make_rtr(2)?);
     node_set(21, join, 2, on_eq, 0);

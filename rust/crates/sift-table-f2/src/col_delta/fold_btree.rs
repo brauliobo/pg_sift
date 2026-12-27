@@ -13,7 +13,8 @@ use sift_abi::bytes::u32_at;
 use sift_abi::bytes::u64_at;
 use sift_host::SiftError;
 
-use crate::col_delta::chain_ops::{PlacedRow, resolve_placed_rows};
+use crate::col_delta::chain::PlacedRow;
+use crate::col_delta::chain::resolve_placed_rows;
 
 /// Number of entries per B+ tree page (matching `BLCKSZ / sizeof(FoldEntry) - 1 = 255`).
 pub const FOLD_PAGE_ITEMS: usize = 255;

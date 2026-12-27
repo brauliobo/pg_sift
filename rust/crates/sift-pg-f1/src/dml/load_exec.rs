@@ -15,11 +15,12 @@ use crate::dml::c_prims::{
     MemoryContextSwitchTo, box_in_mcxt, mcxt_create_small, mcxt_delete, mcxt_reset, rd_at, rel_off,
 };
 use crate::dml::common::{active_lock_reload_dir, active_unlock};
+use crate::dml::core::dir_backpressure_rs;
+use crate::dml::core::refresh_rs;
 use crate::dml::core_gscan::{
     sift_rs_f1_load_reg_del, sift_rs_f1_load_reg_find, sift_rs_f1_load_reg_put,
     sift_rs_f1_load_reg_snap, sift_rs_f1_load_row_tid,
 };
-use crate::dml::core_ops::{dir_backpressure_rs, refresh_rs};
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::leaf::{
     LOAD_RING_UNITS, LOAD_SB_ROWS, LOAD_SBS, Q_F1_DIR_FIELDS, Q_F1_GUC_VAL, Q_F1_LOAD_FIELDS,
@@ -43,12 +44,12 @@ use crate::host::sift_mem_budget_bytes;
 use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
 use crate::seg_write::types::sift_colw_full;
 use crate::store::types::CSiftSegEntry;
-use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
+use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
 
 const LOAD_ROOM_TRIES: c_int = 8;
-use crate::table::am::opts_leaf::ROW_EXCL_LOCK;
+use crate::table::am::opts::ROW_EXCL_LOCK;
 const SIZEOF_HEAP_TUPLE_HEADER: usize = 23;
 const MIN_TUP_BITS_OFF: usize = 12;
 
@@ -112,9 +113,7 @@ impl LoadState {
 }
 
 #[inline]
-fn st_opts(
-    st: *const sift_abi::HostTableState,
-) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
+fn st_opts(st: *const sift_abi::HostTableState) -> *const crate::table::am::opts::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -359,11 +358,11 @@ fn load_reserve_run_rs(
     ld.run.first = (base + align - 1) & !(align - 1);
     let mut end = ld.run.first + (ld.maxunits as u64) * align;
     let max_vb = unsafe {
-        crate::c_host::sift_host_limit_get(c"table_vblocks".as_ptr(), i64::from(u32::MAX - 1))
+        crate::c::sift_host_limit_get(c"table_vblocks".as_ptr(), i64::from(u32::MAX - 1))
     } as u64;
     if end > max_vb {
         let _ = active_unlock(rel);
-        return Err(super::core_ops::tid_exhausted(rel));
+        return Err(crate::dml::core::tid_exhausted(rel));
     }
     let ch = CDirChange::new(reserve_vb_cb, (&raw mut end).cast(), 0);
     let upd = crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast());

@@ -4,7 +4,9 @@ use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_agg_vexpr::group_ops::{Acc, agg_nan_op_index, fsum_add};
+use sift_agg_vexpr::group::Acc;
+use sift_agg_vexpr::group::agg_nan_op_index;
+use sift_agg_vexpr::group::fsum_add;
 use sift_vec::{SEL_SLACK, VEC_LEN};
 
 use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64};

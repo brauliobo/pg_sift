@@ -8,14 +8,14 @@ use sift_abi::{HostMemCtx, HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
 
 use super::*;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
-use crate::f2::storage::build::core::build::build_exports::{
+use crate::f2::storage::build::core::build::exports::{
     sift_r3_f2_build_budget, sift_r3_f2_build_note_tiny,
 };
-use crate::f2::storage::build::core::stage::stage_exports::{
+use crate::f2::storage::build::core::stage::exports::{
     sift_r3_f2_stage_begin, sift_r3_f2_stage_close, sift_r3_f2_stage_dsa,
     sift_r3_f2_stage_p1_summary, sift_r3_f2_stage_set_shared_codecs,
 };
-use crate::f2::storage::build::core::stage_cursor::stage_cursor_exports::sift_f2_stage_cursor_emit;
+use crate::f2::storage::build::core::stage_cursor::exports::sift_f2_stage_cursor_emit;
 use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::rowbuf::{CClusterGate, CPartSpec, CRowBuf, CRows};
@@ -440,7 +440,7 @@ pub(crate) unsafe fn sift_r3_bs_uniq_filter_finish_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stream_point_free(w: *mut c_void) {
-    unsafe { crate::f2::storage::build::stream_aux::point::sift_stream_point_free(w) };
+    unsafe { crate::f2::storage::build::stream::point::sift_stream_point_free(w) };
 }
 pub(crate) use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_bs_fsm_release_try;
 pub(crate) use crate::f2::storage::l0::delvec::sift_r3_dv_fsm_alloc_meta as sift_r3_bs_fsm_alloc_meta_page_try;

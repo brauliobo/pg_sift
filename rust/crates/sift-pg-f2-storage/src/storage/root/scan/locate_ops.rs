@@ -1,6 +1,6 @@
 //! Format 2 granule interval lookup, TID scan, and point-locate execution.
 
-use super::loc_host::GranuleVisitor;
+use crate::storage::root::scan::loc::GranuleVisitor;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

@@ -163,7 +163,7 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group_range(
+                crate::seg::gorder::exports::sift_rs_cseg_gorder_tids_group_range(
                     seg, col, lo, hi, limit, tids, n, out,
                 )
             }),
@@ -191,7 +191,7 @@ pub unsafe fn cseg_gorder_tids_group_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group(
+                crate::seg::gorder::exports::sift_rs_cseg_gorder_tids_group(
                     seg, col, gcol, group, lo, hi, limit, tids, n, out,
                 )
             }),
@@ -217,7 +217,7 @@ pub unsafe fn cseg_gorder_tids_keys_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_scan::sift_rs_cseg_gorder_tids_keys(
+                crate::seg::gorder::scan::sift_rs_cseg_gorder_tids_keys(
                     seg, col, set, nset, limit, tids, n, out,
                 )
             }),
@@ -243,7 +243,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
-                crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_groups(
+                crate::seg::gorder::exports::sift_rs_cseg_gorder_tids_groups(
                     seg, col, set, nset, limit, tids, n, out,
                 )
             }),
@@ -313,7 +313,7 @@ pub unsafe fn cseg_unit_fill_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(seg, u, off, len, err),
+            crate::seg::core_exports::sift_rs_cseg_unit_fill(seg, u, off, len, err),
         )
     }
 }

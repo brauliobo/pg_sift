@@ -15,7 +15,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 use crate::abi::vec::allocate;
 use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::plan_abi_star::CSiftStarDim;
+use crate::shared::plan::abi_star::CSiftStarDim;
 use sift_host::SiftError;
 
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};

@@ -42,7 +42,7 @@ pub(super) unsafe fn link_covered_rows(
     let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut plan = ptr::null();
     unsafe {
-        super::super::cow_api::sift_f2_scope_open_ref(
+        crate::scope::store::cow::api::sift_f2_scope_open_ref(
             index,
             &r,
             (&raw mut meta).cast(),

@@ -3,8 +3,8 @@
 use core::ffi::c_void;
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
-use sift_pg_f2_storage::storage::leaf_bridge::node_view;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
@@ -97,7 +97,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     if op == 4 {
         if !bc.is_null() {
             let r = unsafe { &*bc };
-            let _a = unsafe { leaf::custom_scan_pg::IndexEndscan::new(r.scan).query() };
+            let _a = unsafe { leaf::custom_scan::IndexEndscan::new(r.scan).query() };
             let mut ds = F2AggLeafArgs::ws(9, 16).ptrs((r.slot,));
             unsafe { call_c(200, &mut ds, ptr::null_mut()) };
             if !r.null_slot.is_null() {
@@ -116,10 +116,10 @@ pub(crate) unsafe fn f2s_pg_btree_op(
         return SiftStatus::Ok;
     }
     if op == 0 {
-        let (st, io) = unsafe { leaf::primitives_pg::IndexOpen::new(uix_oid, 1).with_status(err) };
+        let (st, io) = unsafe { leaf::primitives::IndexOpen::new(uix_oid, 1).with_status(err) };
         sift_pg_base::try_status!(st);
         let uix = io.arg0;
-        let (st, eq) = unsafe { leaf::primitives_pg::GetOpcode3014::new(14, uix).with_status(err) };
+        let (st, eq) = unsafe { leaf::primitives::GetOpcode3014::new(14, uix).with_status(err) };
         sift_pg_base::try_status!(st);
         unsafe {
             *ctx_io = ptr::null_mut();
@@ -128,7 +128,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
         }
         if eq.oid1 == 0 {
             let _cl = unsafe {
-                leaf::primitives_pg::IndexClose {
+                leaf::primitives::IndexClose {
                     arg0: uix,
                     ..Default::default()
                 }
@@ -145,22 +145,22 @@ pub(crate) unsafe fn f2s_pg_btree_op(
         let close_heap = !(!p0.is_null() && f0);
         let heap = if close_heap {
             let mut rm =
-                leaf::primitives_pg::RelationGetDescr::new(if !p0.is_null() { p0 } else { uix });
+                leaf::primitives::RelationGetDescr::new(if !p0.is_null() { p0 } else { uix });
             unsafe { rm.call(err) };
-            let mut to = leaf::primitives_pg::TableOpen::new(rm.oid2, 1);
+            let mut to = leaf::primitives::TableOpen::new(rm.oid2, 1);
             crate::try_status!(unsafe { to.call(err) });
             to.arg0
         } else {
             p0
         };
-        let mut sl = leaf::custom_scan_pg::TableSlotCreate::new(heap);
+        let mut sl = leaf::custom_scan::TableSlotCreate::new(heap);
         crate::try_status!(unsafe { sl.call(err) });
-        let mut sc = leaf::custom_scan_pg::IndexBeginscan::new(1, heap, uix, snap.cast());
+        let mut sc = leaf::custom_scan::IndexBeginscan::new(1, heap, uix, snap.cast());
         crate::try_status!(unsafe { sc.call(err) });
         let null_slot = if p0.is_null() {
-            let mut ns = leaf::custom_scan_pg::TableSlotCreate::new(heap);
+            let mut ns = leaf::custom_scan::TableSlotCreate::new(heap);
             let _ = unsafe { ns.call(err) };
-            let mut an = leaf::custom_scan_pg::ExecStoreAllNullTuple::new(ns.arg0);
+            let mut an = leaf::custom_scan::ExecStoreAllNullTuple::new(ns.arg0);
             let _ = unsafe { an.call(err) };
             ns.arg0
         } else {
@@ -182,14 +182,14 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     }
     if op == 1 {
         let r = unsafe { &*bc };
-        let mut a = leaf::custom_scan_pg::ScanKeyInit::new(r.eq, d0 as u64, r.scan, r.slot);
+        let mut a = leaf::custom_scan::ScanKeyInit::new(r.eq, d0 as u64, r.scan, r.slot);
         crate::try_status!(unsafe { a.call(err) });
         unsafe {
             *b_out = a.flag0;
             *p0.cast::<*mut c_void>() = r.slot;
         }
         if a.flag0 {
-            let mut ga = leaf::custom_scan_pg::SlotGetallattrs::new(r.slot);
+            let mut ga = leaf::custom_scan::SlotGetallattrs::new(r.slot);
             return unsafe { ga.call(err) };
         }
         return SiftStatus::Ok;
@@ -200,7 +200,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
         let saved = unsafe { *ec.cast::<*mut c_void>().add(1) };
         let mut se = F2AggLeafArgs::ws(9, 21).ptrs((ec, if f0 { r.slot } else { r.null_slot }));
         unsafe { call_c(200, &mut se, err) };
-        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(p0, ec);
+        let mut ev = leaf::custom_scan::ExecEvalExprSwitchContext::new(p0, ec);
         let st = unsafe { ev.call(err) };
         se.p[1] = saved;
         unsafe { call_c(200, &mut se, ptr::null_mut()) };
@@ -214,15 +214,15 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     }
     // op == 3
     let att = p1 as isize as i32;
-    let mut ga = leaf::custom_scan_pg::SlotGetattr::new(att, p0);
+    let mut ga = leaf::custom_scan::SlotGetattr::new(att, p0);
     crate::try_status!(unsafe { ga.call(err) });
     if ga.flag0 {
         unsafe { *b_out = false };
         return SiftStatus::Ok;
     }
-    let mut at = leaf::primitives_pg::TupleDescAttr::new(9, att, ga.arg1);
+    let mut at = leaf::primitives::TupleDescAttr::new(9, att, ga.arg1);
     unsafe { at.call(err) };
-    let mut eq = leaf::primitives_pg::DatumImageEq::new(at.index1, ga.value0, d0 as u64, at.flag0);
+    let mut eq = leaf::primitives::DatumImageEq::new(at.index1, ga.value0, d0 as u64, at.flag0);
     let st = unsafe { eq.call(err) };
     if st == SiftStatus::Ok {
         unsafe { *b_out = eq.flag0 };
@@ -284,7 +284,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             st
         }
         6 => {
-            let mut a = leaf::preaggregate_pg::AggStarDimTry::new(i0, a0);
+            let mut a = leaf::preaggregate::AggStarDimTry::new(i0, a0);
             let st = unsafe { a.call(err) };
             if st == SiftStatus::Ok {
                 set_p(a.arg0);
@@ -304,7 +304,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             st
         }
         9 => {
-            let mut s = leaf::primitives_pg::LeafAStripRelabel::new(a0);
+            let mut s = leaf::primitives::LeafAStripRelabel::new(a0);
             unsafe { s.call(err) };
             set_p(s.arg0);
             let u = unsafe { node_view(s.arg0, false) };
@@ -329,7 +329,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             st
         }
         11 => {
-            let mut a9 = leaf::preaggregate_pg::AggSpecNvec::new(
+            let mut a9 = leaf::preaggregate::AggSpecNvec::new(
                 9,
                 ptr::null_mut::<core::ffi::c_void>(),
                 ptr::null_mut::<core::ffi::c_void>(),
@@ -337,7 +337,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             );
             unsafe { a9.call(err) };
             let mut cl_buf = vec![0u8; a9.value0 as usize];
-            let mut ba = leaf::preaggregate_pg::AggClauseBind::new(
+            let mut ba = leaf::preaggregate::AggClauseBind::new(
                 unsafe { pg_list_nth(a9.arg1.cast(), i0 - 1) },
                 a0,
                 cl_buf.as_mut_ptr().cast(),
@@ -347,7 +347,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
                 set_b(false);
                 return st;
             }
-            let mut pi = leaf::preaggregate_pg::Kind {
+            let mut pi = leaf::preaggregate::Kind {
                 oid0: 1,
                 index0: 2,
                 arg0: cl_buf.as_mut_ptr().cast(),
@@ -369,24 +369,24 @@ pub(crate) unsafe fn f2s_pg_two_op(
             let mut where_l = ext.r#where;
             let indpred = unsafe { *p_out.add(2) };
             if !indpred.is_null() {
-                let mut mp = leaf::custom_scan_pg::MakeAttrmap::new(a0, b0, indpred);
+                let mut mp = leaf::custom_scan::MakeAttrmap::new(a0, b0, indpred);
                 crate::try_status!(unsafe { mp.call(err) });
                 let pred = mp.arg0;
                 let mut rest: *mut c_void = ptr::null_mut();
                 let nw = unsafe { pg_list_len(where_l.cast()) };
                 for idx in 0..nw {
                     let q = unsafe { pg_list_nth(where_l.cast(), idx) };
-                    let mut imp = leaf::primitives_pg::PredicateImpliedBy::new(true, q, pred);
+                    let mut imp = leaf::primitives::PredicateImpliedBy::new(true, q, pred);
                     crate::try_status!(unsafe { imp.call(err) });
                     if !imp.flag0 {
-                        let mut ap = leaf::primitives_pg::Lappend::new(rest, q);
+                        let mut ap = leaf::primitives::Lappend::new(rest, q);
                         let _ = unsafe { ap.call(err) };
                         rest = ap.arg0;
                     }
                 }
                 where_l = rest;
             }
-            let mut sm = leaf::primitives_pg::F2StoreOpen::new(a0, true);
+            let mut sm = leaf::primitives::F2StoreOpen::new(a0, true);
             let _ = unsafe { sm.call(err) };
             let r = crate::f2::scope::unnest::run::abi::CUnLeaves {
                 schema: sm.arg1.cast(),
@@ -424,7 +424,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             SiftStatus::Ok
         }
         13 => {
-            let mut a = leaf::custom_scan_pg::HorizonVacuumReadBegin::new(i0, i1, a0, b0, c0);
+            let mut a = leaf::custom_scan::HorizonVacuumReadBegin::new(i0, i1, a0, b0, c0);
             let st = unsafe { a.call(err) };
             if st == SiftStatus::Ok {
                 set_b(a.flag0);
@@ -432,7 +432,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             st
         }
         14 => {
-            use leaf::custom_scan_pg::*;
+            use leaf::custom_scan::*;
             let (st, value) = match i0 {
                 0 => {
                     let (st, slot) = unsafe { MakeSingleTupleTableSlot::new(a0).with_status(err) };
@@ -458,7 +458,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
                 a.s[0] = 22;
                 a.p[0] = a0;
                 unsafe { call_c(200, &mut a, err) };
-                let mut sl = leaf::custom_scan_pg::TtsValues::new(21, a0);
+                let mut sl = leaf::custom_scan::TtsValues::new(21, a0);
                 unsafe { sl.call(err) };
                 let n = sl.index0 as usize;
                 unsafe {
@@ -472,7 +472,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
                 a.p[0] = a0;
                 unsafe { call_c(200, &mut a, err) }
             } else {
-                let mut sl = leaf::custom_scan_pg::TtsValues::new(21, a0);
+                let mut sl = leaf::custom_scan::TtsValues::new(21, a0);
                 unsafe {
                     sl.call(err);
                     *sl.arg1.cast::<bool>().add(i0 as usize) = false;
@@ -482,7 +482,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             }
         }
         16 => {
-            let mut a = leaf::custom_scan_pg::TwoHashProbe::new(i0, a0, b0);
+            let mut a = leaf::custom_scan::TwoHashProbe::new(i0, a0, b0);
             let st = unsafe { a.call(err) };
             if st == SiftStatus::Ok {
                 set_p(a.arg0);
@@ -491,11 +491,11 @@ pub(crate) unsafe fn f2s_pg_two_op(
         }
         17 | 18 => {
             let mut a =
-                leaf::custom_scan_pg::AggGroupUpdateDistCells::new(i0, op == 18, a0, b0, c0, d0);
+                leaf::custom_scan::AggGroupUpdateDistCells::new(i0, op == 18, a0, b0, c0, d0);
             unsafe { a.call(err) }
         }
         _ => {
-            let mut a = leaf::custom_scan_pg::AggVecPutDatum {
+            let mut a = leaf::custom_scan::AggVecPutDatum {
                 index1: i0,
                 arg0: a0,
                 arg1: b0,

@@ -5,49 +5,117 @@
 use core::cell::RefCell;
 use std::collections::HashMap;
 
-use sift_vec::cte_plan_ops::lateral::{
-    is_fromless_row, is_function_rows, is_joined_rows, is_one_row_shape, is_plain_rows,
-    is_raising_lookup_shape, mapping_subquery_shape_ok,
-};
-use sift_vec::cte_plan_ops::left_engine::{
-    run_from_contains_rti, run_grouped_barrier, run_lat_join_after_uncond, run_quals_ec_safe,
-};
-use sift_vec::cte_plan_ops::left_spine::{
-    EC_ALLOW_EXPR_EQ, EC_ALLOW_IS_NULL, EC_ALLOW_NON_HASH_OP, EC_KIND_CONST, EC_KIND_NULLTEST,
-    EC_KIND_OPEXPR, EC_LEVEL0_ONLY, ECF_CONST_NULL, ECF_CONST_TRUE, ECF_HAS_LEVEL0,
-    ECF_KIND_BUILTIN, ECF_KIND_HASHJOINABLE, ECF_KIND_NARGS_2, ECF_LHS_HAS_VAR, ECF_LHS_IS_VAR,
-    ECF_LHS_PRESENT, ECF_NT_IS_NULL, SPINE_ACT_CONTINUE, SPINE_ACT_HALT_FAIL, SPINE_ACT_SERIES,
-    SPINE_ACT_TARGET_SERIES, SPINE_PROOF_DISTINCT, SPINE_PROOF_NONEMPTY, const_pair_matches,
-    ec_conjunct_step, lat_inner_subquery_ok, lat_outer_query_ok, spine_hop_query_step,
-};
-use sift_vec::cte_plan_ops::pg_host::{
-    EX_ANDS_IMPLICIT, EX_CONTAIN_LVL0, EX_EQUAL, EX_MAY_RAISE, PG_EXPR, PG_FIELDS, PG_LIST,
-    PG_QUERY, PG_TAG, PgAstHost, TAG_CONST, TAG_FROM, TAG_JOIN, TAG_NULLTEST, TAG_OP, TAG_REF,
-    TAG_VAR,
-};
-use sift_vec::cte_plan_ops::plan_core::{
-    affine_key_prepare, compile_keys_finish, join_path_finalize_costs, join_path_group_counts,
-    native_agg_post_check, scale_preagg_extra_total, should_fuse_plan_paths, xdim_key_is_map_key,
-};
-use sift_vec::cte_plan_ops::read_walk::{
-    BEGIN_ABORTED, BEGIN_CACHED, BEGIN_RUN, CteReadSession, OWN_BRANCH_BARRIER,
-    OWN_BRANCH_ONLY_HOIST, OWN_BRANCH_POSTAGG_MAT, OWN_BRANCH_QUIET_OWN, OWN_BRANCH_UNEXCUSED,
-    READER_QUIET, READER_RAISES, READER_RAISES_EXCUSED, RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W,
-    RT_WHOLE,
-};
-use sift_vec::cte_plan_ops::read_walk_from::{
-    compute_q_flags, lateral_rarg_subquery_step, post_srf_reader_shape_ok,
-};
-use sift_vec::cte_plan_ops::series::{
-    eval_series_cmp_multi, eval_series_int, eval_series_numeric_p1, eval_series_ts_p1,
-    series_distinct_vals_ok, simple_values_query_ok, values_inspect_finish,
-};
-use sift_vec::cte_plan_ops::{
-    JOIN_KIND_FULL, JOIN_KIND_INNER, JOIN_KIND_LEFT, JOIN_KIND_RIGHT, QF_FROM_EMPTY, QF_FROM_ONE,
-    QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_FROM_ONE_REF, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT,
-    QF_JT_QUALS, QF_LIMIT, QF_LIMIT_OPT_COUNT, QF_RTABLE_EMPTY, QF_RTABLE_ONE, QF_RTABLE_THREE,
-    QF_SELECT, QF_SETOP, QF_TARGET_SRFS,
-};
+use sift_vec::cte_plan::JOIN_KIND_FULL;
+use sift_vec::cte_plan::JOIN_KIND_INNER;
+use sift_vec::cte_plan::JOIN_KIND_LEFT;
+use sift_vec::cte_plan::JOIN_KIND_RIGHT;
+use sift_vec::cte_plan::QF_FROM_EMPTY;
+use sift_vec::cte_plan::QF_FROM_ONE;
+use sift_vec::cte_plan::QF_FROM_ONE_FN;
+use sift_vec::cte_plan::QF_FROM_ONE_JOIN;
+use sift_vec::cte_plan::QF_FROM_ONE_REF;
+use sift_vec::cte_plan::QF_GSETS;
+use sift_vec::cte_plan::QF_HAS_AGGS;
+use sift_vec::cte_plan::QF_HAS_JT;
+use sift_vec::cte_plan::QF_JT_QUALS;
+use sift_vec::cte_plan::QF_LIMIT;
+use sift_vec::cte_plan::QF_LIMIT_OPT_COUNT;
+use sift_vec::cte_plan::QF_RTABLE_EMPTY;
+use sift_vec::cte_plan::QF_RTABLE_ONE;
+use sift_vec::cte_plan::QF_RTABLE_THREE;
+use sift_vec::cte_plan::QF_SELECT;
+use sift_vec::cte_plan::QF_SETOP;
+use sift_vec::cte_plan::QF_TARGET_SRFS;
+use sift_vec::cte_plan::lateral::is_fromless_row;
+use sift_vec::cte_plan::lateral::is_function_rows;
+use sift_vec::cte_plan::lateral::is_joined_rows;
+use sift_vec::cte_plan::lateral::is_one_row_shape;
+use sift_vec::cte_plan::lateral::is_plain_rows;
+use sift_vec::cte_plan::lateral::is_raising_lookup_shape;
+use sift_vec::cte_plan::lateral::mapping_subquery_shape_ok;
+use sift_vec::cte_plan::left_engine::run_from_contains_rti;
+use sift_vec::cte_plan::left_engine::run_grouped_barrier;
+use sift_vec::cte_plan::left_engine::run_lat_join_after_uncond;
+use sift_vec::cte_plan::left_engine::run_quals_ec_safe;
+use sift_vec::cte_plan::left_spine::EC_ALLOW_EXPR_EQ;
+use sift_vec::cte_plan::left_spine::EC_ALLOW_IS_NULL;
+use sift_vec::cte_plan::left_spine::EC_ALLOW_NON_HASH_OP;
+use sift_vec::cte_plan::left_spine::EC_KIND_CONST;
+use sift_vec::cte_plan::left_spine::EC_KIND_NULLTEST;
+use sift_vec::cte_plan::left_spine::EC_KIND_OPEXPR;
+use sift_vec::cte_plan::left_spine::EC_LEVEL0_ONLY;
+use sift_vec::cte_plan::left_spine::ECF_CONST_NULL;
+use sift_vec::cte_plan::left_spine::ECF_CONST_TRUE;
+use sift_vec::cte_plan::left_spine::ECF_HAS_LEVEL0;
+use sift_vec::cte_plan::left_spine::ECF_KIND_BUILTIN;
+use sift_vec::cte_plan::left_spine::ECF_KIND_HASHJOINABLE;
+use sift_vec::cte_plan::left_spine::ECF_KIND_NARGS_2;
+use sift_vec::cte_plan::left_spine::ECF_LHS_HAS_VAR;
+use sift_vec::cte_plan::left_spine::ECF_LHS_IS_VAR;
+use sift_vec::cte_plan::left_spine::ECF_LHS_PRESENT;
+use sift_vec::cte_plan::left_spine::ECF_NT_IS_NULL;
+use sift_vec::cte_plan::left_spine::SPINE_ACT_CONTINUE;
+use sift_vec::cte_plan::left_spine::SPINE_ACT_HALT_FAIL;
+use sift_vec::cte_plan::left_spine::SPINE_ACT_SERIES;
+use sift_vec::cte_plan::left_spine::SPINE_ACT_TARGET_SERIES;
+use sift_vec::cte_plan::left_spine::SPINE_PROOF_DISTINCT;
+use sift_vec::cte_plan::left_spine::SPINE_PROOF_NONEMPTY;
+use sift_vec::cte_plan::left_spine::const_pair_matches;
+use sift_vec::cte_plan::left_spine::ec_conjunct_step;
+use sift_vec::cte_plan::left_spine::lat_inner_subquery_ok;
+use sift_vec::cte_plan::left_spine::lat_outer_query_ok;
+use sift_vec::cte_plan::left_spine::spine_hop_query_step;
+use sift_vec::cte_plan::pg::EX_ANDS_IMPLICIT;
+use sift_vec::cte_plan::pg::EX_CONTAIN_LVL0;
+use sift_vec::cte_plan::pg::EX_EQUAL;
+use sift_vec::cte_plan::pg::EX_MAY_RAISE;
+use sift_vec::cte_plan::pg::PG_EXPR;
+use sift_vec::cte_plan::pg::PG_FIELDS;
+use sift_vec::cte_plan::pg::PG_LIST;
+use sift_vec::cte_plan::pg::PG_QUERY;
+use sift_vec::cte_plan::pg::PG_TAG;
+use sift_vec::cte_plan::pg::PgAstHost;
+use sift_vec::cte_plan::pg::TAG_CONST;
+use sift_vec::cte_plan::pg::TAG_FROM;
+use sift_vec::cte_plan::pg::TAG_JOIN;
+use sift_vec::cte_plan::pg::TAG_NULLTEST;
+use sift_vec::cte_plan::pg::TAG_OP;
+use sift_vec::cte_plan::pg::TAG_REF;
+use sift_vec::cte_plan::pg::TAG_VAR;
+use sift_vec::cte_plan::plan::affine_key_prepare;
+use sift_vec::cte_plan::plan::compile_keys_finish;
+use sift_vec::cte_plan::plan::join_path_finalize_costs;
+use sift_vec::cte_plan::plan::join_path_group_counts;
+use sift_vec::cte_plan::plan::native_agg_post_check;
+use sift_vec::cte_plan::plan::scale_preagg_extra_total;
+use sift_vec::cte_plan::plan::should_fuse_plan_paths;
+use sift_vec::cte_plan::plan::xdim_key_is_map_key;
+use sift_vec::cte_plan::read_walk::BEGIN_ABORTED;
+use sift_vec::cte_plan::read_walk::BEGIN_CACHED;
+use sift_vec::cte_plan::read_walk::BEGIN_RUN;
+use sift_vec::cte_plan::read_walk::CteReadSession;
+use sift_vec::cte_plan::read_walk::OWN_BRANCH_BARRIER;
+use sift_vec::cte_plan::read_walk::OWN_BRANCH_ONLY_HOIST;
+use sift_vec::cte_plan::read_walk::OWN_BRANCH_POSTAGG_MAT;
+use sift_vec::cte_plan::read_walk::OWN_BRANCH_QUIET_OWN;
+use sift_vec::cte_plan::read_walk::OWN_BRANCH_UNEXCUSED;
+use sift_vec::cte_plan::read_walk::READER_QUIET;
+use sift_vec::cte_plan::read_walk::READER_RAISES;
+use sift_vec::cte_plan::read_walk::READER_RAISES_EXCUSED;
+use sift_vec::cte_plan::read_walk::RT_LOCAL_UNCOND_W;
+use sift_vec::cte_plan::read_walk::RT_UNCOND;
+use sift_vec::cte_plan::read_walk::RT_UNCOND_W;
+use sift_vec::cte_plan::read_walk::RT_WHOLE;
+use sift_vec::cte_plan::read_walk_from::compute_q_flags;
+use sift_vec::cte_plan::read_walk_from::lateral_rarg_subquery_step;
+use sift_vec::cte_plan::read_walk_from::post_srf_reader_shape_ok;
+use sift_vec::cte_plan::series::eval_series_cmp_multi;
+use sift_vec::cte_plan::series::eval_series_int;
+use sift_vec::cte_plan::series::eval_series_numeric_p1;
+use sift_vec::cte_plan::series::eval_series_ts_p1;
+use sift_vec::cte_plan::series::series_distinct_vals_ok;
+use sift_vec::cte_plan::series::simple_values_query_ok;
+use sift_vec::cte_plan::series::values_inspect_finish;
 
 fn node4(kind: u32, jk: u32, flags: u32, rti: u32, ca: u32, cb: u32) -> [u32; 4] {
     [kind | (jk << 4) | (flags << 8), rti, ca, cb]

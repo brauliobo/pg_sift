@@ -300,8 +300,7 @@ pub unsafe fn scope_users_vec(
     index: u32,
     eb: *mut sift_abi::SiftErrBuf,
 ) -> Result<std::vec::Vec<u32>, SiftStatus> {
-    let (arr, n) = match unsafe { crate::ks_host::ks_dep_scan(index, true, b'n', true, false, eb) }
-    {
+    let (arr, n) = match unsafe { crate::ks::ks_dep_scan(index, true, b'n', true, false, eb) } {
         Ok(v) => v,
         Err(s) => return Err(s),
     };
@@ -318,8 +317,8 @@ pub unsafe fn scope_users_vec(
     let mut users = std::vec::Vec::new();
     for i in 0..n {
         let oid = unsafe { *arr.add(i) };
-        let mut qk = crate::ks_host::KsRelation::default();
-        let st = unsafe { crate::ks_host::sift_ks_relation(oid, &mut qk, eb) };
+        let mut qk = crate::ks::KsRelation::default();
+        let st = unsafe { crate::ks::sift_ks_relation(oid, &mut qk, eb) };
         if st != SiftStatus::Ok {
             return Err(st);
         }

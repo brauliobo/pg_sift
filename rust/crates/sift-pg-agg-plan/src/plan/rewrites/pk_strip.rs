@@ -13,13 +13,28 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTE as TAG_RTE, REWRITE_TAG_VAR as TAG_VAR,
 };
 use crate::plan::bridge::ast_helpers::group_exprs_ptr;
-use crate::plan::bridge::pg_ops::{
-    bms_add_member, bms_is_empty, copy_object, cstr_eq, expr_kids, expr_type_mod_coll, lappend,
-    list_len, list_nth, list_to_vec, make_ands_explicit, make_ands_implicit, make_null_const,
-    make_null_test, query_kids, query_replace_kids, rt_fetch, run_pg, tag_of,
-};
-use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_add_member;
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::cstr_eq;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_ands_explicit;
+use crate::plan::bridge::pg::make_ands_implicit;
+use crate::plan::bridge::pg::make_null_const;
+use crate::plan::bridge::pg::make_null_test;
+use crate::plan::bridge::pg::query_kids;
+use crate::plan::bridge::pg::query_replace_kids;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pt::PlanRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::cte::tree::{WalkCtrl, walk_tag_and_scopes};
 use crate::plan::host::client::read;

@@ -9,7 +9,7 @@ use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 use sift_bm25::query::QueryLimits;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 
 /// `SIFT_TSCONFIG_BYTES` (128) matching `src/core/sift.h`.
 pub const SIFT_TSCONFIG_BYTES: usize = 128;

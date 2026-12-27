@@ -14,7 +14,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_gpu::shm::{SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, slot_word_state};
 use sift_gpu::vk_types::SiftVkKey;
 
-use crate::c_host::{sift_host_alloc, sift_host_check_interrupts};
+use crate::c::{sift_host_alloc, sift_host_check_interrupts};
 use crate::gpu::slot::{
     SIFT_GPU_S_PAGE, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING, sift_gpu_slot_finish,
     sift_gpu_slot_move,
@@ -36,7 +36,7 @@ use crate::gpu::worker::{
     sift_rs_gpu_worker_write_result,
 };
 use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 
 pub use crate::consts::MAX_ALLOC_SIZE;
 pub use crate::consts::WAIT_SLICE_MS;

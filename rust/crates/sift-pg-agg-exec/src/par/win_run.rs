@@ -52,7 +52,7 @@ use crate::abi::pg_leaves::{
 use crate::abi::win_topn::CSiftParCfg;
 use crate::host::{sift_mem_allocset_create, sift_par_arenas_create, sift_par_run};
 use crate::pg::externs::{MemoryContextReset, pfree, sift_rs_owned_drop, work_mem};
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::spill_run::{
     CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put,
     sift_win_spill_read, sift_win_spill_sort,

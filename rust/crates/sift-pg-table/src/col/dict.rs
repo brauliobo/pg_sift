@@ -14,7 +14,7 @@ use sift_col_api::format::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_MAX_VALUE};
 use crate::col::api::SiftColDef;
 use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::{cstr_bytes, host_alloc, host_free, host_limit, host_realloc, write_err};
-use sift_pg_base::c_host::sift_host_hash_bytes;
+use sift_pg_base::c::sift_host_hash_bytes;
 
 pub const DICT_MINCAP: u32 = 16;
 const DICT_HASH_AFTER: u32 = 8;

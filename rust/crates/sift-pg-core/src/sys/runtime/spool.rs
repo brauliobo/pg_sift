@@ -14,7 +14,7 @@ use sift_col_am::spool::{
 };
 
 use crate::abi::consts::{MAX_ALLOC_SIZE, SEEK_SET};
-use crate::c_host::{
+use crate::c::{
     sift_host_alloc, sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_seek,
     sift_host_buffile_write, sift_host_free, sift_host_mem_budget_bytes, sift_host_realloc,
 };
@@ -35,7 +35,7 @@ pub use sift_pg_base::abi::engine::CSiftSpoolPool;
 pub use sift_pg_base::abi::engine::CSiftSpoolRef;
 
 /// Layout of the fixed fields in `SiftSpoolArena` immediately after `slock_t lock`.
-/// Verified against C with `StaticAssertDecl` in `src/host_pg/core_util_pg.c`.
+/// Verified against C with `StaticAssertDecl` in `host_pg/core_util_pg.c`.
 #[repr(C)]
 struct SpoolArenaTail {
     next: usize,

@@ -32,7 +32,7 @@ use crate::preagg::core::host::{
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live_elem::sift_r3_rs_preagg_elem_live_replay_row;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
-use sift_pg_f2_scope::preagg::derived_v4_api::sift_derived_predicate_end;
+use sift_pg_f2_scope::preagg::derived::v4_api::sift_derived_predicate_end;
 use sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append;
 
 unsafe fn collect_pred_attrs(

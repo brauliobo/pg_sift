@@ -1,9 +1,11 @@
 #[cfg(feature = "testing")]
-use super::pg_host::sift_pg_fast_flip_verify_crc;
-use super::pg_host::{
-    sift_pg_fast_flip_xlog_patch, sift_pg_refreshes_inc, sift_pg_v3_build_one,
-    sift_pg_v3_prebuilt_open, sift_pg_v3_refresh_write, sift_pg_v3_spec_for_flip,
-};
+use crate::scope::store::pg::sift_pg_fast_flip_verify_crc;
+use crate::scope::store::pg::sift_pg_fast_flip_xlog_patch;
+use crate::scope::store::pg::sift_pg_refreshes_inc;
+use crate::scope::store::pg::sift_pg_v3_build_one;
+use crate::scope::store::pg::sift_pg_v3_prebuilt_open;
+use crate::scope::store::pg::sift_pg_v3_refresh_write;
+use crate::scope::store::pg::sift_pg_v3_spec_for_flip;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -13,7 +15,7 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePairMapC, StringInfoDataC,
 };
@@ -23,13 +25,6 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_f2s_diff_parts;
-use super::cfg_rt::{
-    sift_f2b_hook_cfg_build, sift_f2b_hook_cfg_nscopes, sift_f2b_hook_cfg_supported,
-};
-use super::cfg_structs::{CF2Store, CScopeCfgFull};
-use super::chunk_part_pack::sift_rs_f2b_lz4_pack;
-use super::chunk_tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
-use super::cow_root::sift_rs_f2b_write_root_header;
 use super::ctree_flip::{
     sift_rs_f2b_fast_flip_build_plan, sift_rs_f2b_fast_flip_find_hdr,
     sift_rs_f2b_fast_flip_inplace_check,
@@ -44,10 +39,20 @@ use super::pg_leaf::{
     sift_f2b_hook_ctree_packed_read, sift_pg_colz_require, sift_pg_invariant_fail,
     sift_pg_manifest_new_gen, sift_pg_part_read_sec_bytes, sift_pg_seg_corrupt,
 };
-use super::refresh_budget::CSiftF2PartDiff;
 use super::scan_storage::sift_rs_f2b_write_sections;
-use super::store_structs::{CSecInput, sift_pg_rel_locator_copy};
 use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_build;
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_nscopes;
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_supported;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::chunk::part_pack::sift_rs_f2b_lz4_pack;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::chunk::tree_types::CScopeChunkTreeHdr;
+use crate::scope::store::cow::root::sift_rs_f2b_write_root_header;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::types::CSecInput;
+use crate::scope::store::types::sift_pg_rel_locator_copy;
 
 const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432;
 const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
@@ -125,16 +130,19 @@ unsafe fn sift_pg_v3_validate_compat(
     unsafe {
         *then_out = ptr::null_mut();
         let (store, cfg, old) = (
-            &*store_ptr.cast::<super::cfg_structs::CF2Store>(),
+            &*store_ptr.cast::<crate::scope::store::cfg::structs::CF2Store>(),
             &mut *cfg_ptr.cast::<CScopeCfgFull>(),
             &*old_ptr.cast::<SiftScopeMetaC>(),
         );
         let ok = old.hdr.schema_hash == u64::from((*store.schema).hash)
             && super::scope_open_rt::sift_f2s_base_bins_match(cfg, old)
-            && super::cfg_maps::sift_f2s_map_cuts_match(cfg_ptr, (&raw const old.map_meas).cast())
-            && super::list_meas_rt::sift_f2s_lists_buckets_match(store, cfg, old)
-            && super::cfg_maps::sift_f2s_maps_of(cfg_ptr, store_ptr, old_ptr)
-            && super::list_meas_rt::sift_f2s_lists_of(cfg, store, old)
+            && crate::scope::store::cfg::maps::sift_f2s_map_cuts_match(
+                cfg_ptr,
+                (&raw const old.map_meas).cast(),
+            )
+            && crate::scope::store::list::meas_rt::sift_f2s_lists_buckets_match(store, cfg, old)
+            && crate::scope::store::cfg::maps::sift_f2s_maps_of(cfg_ptr, store_ptr, old_ptr)
+            && crate::scope::store::list::meas_rt::sift_f2s_lists_of(cfg, store, old)
             && super::scope_open_rt::sift_f2s_stored_measures(cfg, old) == cfg.shape.nmeas
             && ((old.hdr.flags & (1u32 << 19)) != 0) == (cfg.shape.ndsets > 0)
             && (if cfg.shape.ndsets >= 2 {

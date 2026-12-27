@@ -144,7 +144,7 @@ fn advance_slot(
         })?;
         let gens_vec = if !out_gens.is_null() && out_ngens > 0 {
             let v = core::slice::from_raw_parts(out_gens, out_ngens as usize).to_vec();
-            crate::c_host::sift_host_free(out_gens);
+            crate::c::sift_host_free(out_gens);
             v
         } else {
             Vec::new()

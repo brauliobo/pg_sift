@@ -12,10 +12,14 @@ use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 use sift_table_am::utility::DeferredDerivedQueue;
 
-use crate::am::util_leaf::{
-    rebind_one_leaf, rebind_read_leaf, refresh_deferred_one_leaf, reindex_xid_ready_leaf,
-    val_alloc_leaf, val_arm_leaf, val_run_scan_leaf, wake_built_index_leaf,
-};
+use crate::am::util::rebind_one_leaf;
+use crate::am::util::rebind_read_leaf;
+use crate::am::util::refresh_deferred_one_leaf;
+use crate::am::util::reindex_xid_ready_leaf;
+use crate::am::util::val_alloc_leaf;
+use crate::am::util::val_arm_leaf;
+use crate::am::util::val_run_scan_leaf;
+use crate::am::util::wake_built_index_leaf;
 use crate::common::loc_eq;
 use crate::common::{XACT_EVENT_PRE_COMMIT, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::{

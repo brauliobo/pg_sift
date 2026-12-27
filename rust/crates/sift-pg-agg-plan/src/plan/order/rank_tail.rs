@@ -11,7 +11,7 @@ use sift_planner::sort_layout::{
     rank_encode_u64, rank_mask_byval, rank_should_demote,
 };
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 
 use super::rank::{
     RankKeyState, RankState, sift_apc_rank_apply_cmp, sift_apc_rank_cxt_delete,

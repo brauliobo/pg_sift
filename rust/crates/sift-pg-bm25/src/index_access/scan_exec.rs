@@ -8,6 +8,16 @@ use sift_host::SiftError;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
+use crate::dispatch::eval::eval_dir_read;
+use crate::dispatch::eval::eval_vis_filter_page;
+use crate::dispatch::eval::eval_vis_sb_mask;
+use crate::dispatch::eval::rank_work_mem_kb;
+use crate::entry::cache_api::CSiftHitSpill;
+use crate::entry::cache_api::sift_hitspill_begin;
+use crate::entry::cache_api::sift_hitspill_end;
+use crate::entry::cache_api::sift_hitspill_finish;
+use crate::entry::cache_api::sift_hitspill_next;
+use crate::entry::cache_api::sift_hitspill_put;
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
 use crate::eval_abi::{
     CSiftGroupCounts, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
@@ -17,23 +27,17 @@ use crate::eval_api::{
     sift_iter_next, sift_plan_docs, sift_plan_export, sift_state_open, sift_state_open_dir,
 };
 use crate::host::{pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
-use crate::host_ops::eval_ops::{
-    eval_dir_read, eval_vis_filter_page, eval_vis_sb_mask, rank_work_mem_kb,
-};
 use crate::index_access::guarded_status;
-use crate::index_access::host_build::Bm25aScanStats;
-use crate::index_access::host_scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
-use crate::index_access::host_system::Bm25aCall;
+use crate::index_access::host::build::Bm25aScanStats;
+use crate::index_access::host::scan::bm25a_leaf_cscan;
+use crate::index_access::host::scan::bm25a_leaf_fb;
+use crate::index_access::host::system::Bm25aCall;
 use crate::index_access::ranges_exec::check_st;
 use crate::iter::{sift_iter_end, sift_iter_ranges};
 use crate::par_api::{
     CSiftPar, sift_par_estimate, sift_par_filter_attach, sift_par_filter_claim,
     sift_par_filter_publish, sift_par_get_bind, sift_par_init, sift_par_next_range,
     sift_par_reinit, sift_par_set_bind,
-};
-use crate::pg_cache_api::{
-    CSiftHitSpill, sift_hitspill_begin, sift_hitspill_end, sift_hitspill_finish,
-    sift_hitspill_next, sift_hitspill_put,
 };
 use crate::phrase_api::{sift_plan_eval_doc, sift_plan_recheck_needed};
 use crate::rank_api::{
@@ -262,7 +266,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                 let (hchecks, hpages) = if h.vis_open {
                     let v = &*h.vis_ptr.cast::<sift_pg_base::abi::engine::CSiftVis>();
                     let r = (v.heap_checks, v.heap_pages);
-                    crate::bm25_host::sift_vis_end(h.vis_ptr.cast());
+                    crate::bm25::sift_vis_end(h.vis_ptr.cast());
                     r
                 } else {
                     (0, 0)

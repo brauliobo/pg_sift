@@ -16,7 +16,7 @@ use sift_abi::SiftStatus;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::abi::{SiftPartBuf, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 #[cfg(feature = "host-pg")]
@@ -476,7 +476,7 @@ pub(crate) unsafe fn compact_lineage_read_for_ledger(
     lin_out: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_read_for_ledger(
+        crate::f2::storage::compact::runner::xform_lineage_api::sift_compact_lineage_read_for_ledger(
             rel,
             part,
             previous,
@@ -633,7 +633,7 @@ pub fn mcxt_alloc(
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` and populates `eb` on failure.
-    let p = unsafe { crate::c_host::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, &mut eb) };
+    let p = unsafe { crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, &mut eb) };
     if p.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }
@@ -648,7 +648,7 @@ pub(crate) unsafe fn host_realloc(
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: caller guarantees `ptr_arg` was allocated by PG `palloc`; `sift_host_realloc` uses `SIFT_HOST_TRY`.
-    let q = unsafe { crate::c_host::sift_host_realloc(ptr_arg, ptr::null_mut(), bytes, &mut eb) };
+    let q = unsafe { crate::c::sift_host_realloc(ptr_arg, ptr::null_mut(), bytes, &mut eb) };
     if q.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }

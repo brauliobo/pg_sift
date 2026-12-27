@@ -9,7 +9,7 @@ use sift_abi::HostRel;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
 use sift_f2_wire::page::crc32c;
 
-use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
+use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
 use crate::f2::storage::abi::base::{
     CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator,
 };
@@ -116,9 +116,9 @@ thread_local! {
     static META_PLAN: RefCell<MetaPlanCache> = RefCell::new(MetaPlanCache::new());
 }
 
-use crate::f2::manifest::mf_rt_read::sift_struct_read_active;
+use crate::f2::manifest::mf::rt_read::sift_struct_read_active;
 
-use crate::f2::storage::root::stor_pg::{
+use crate::f2::storage::root::stor::{
     sift_f2d_inval_and_cid, sift_f2d_meta_read_tail_inline_uncached_try,
 };
 

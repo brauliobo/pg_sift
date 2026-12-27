@@ -43,7 +43,7 @@ pub const COL_TEST_CACHE: usize = 16;
 pub const SIFT_GORD_PIN_MAX: usize = 16;
 pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
 pub(crate) use crate::core::unit::SIFT_CKEYED_BATCH;
-pub use crate::table::col::gorder_read::SIFT_CGORD_ROWS;
+pub use crate::table::col::gorder::read::SIFT_CGORD_ROWS;
 pub use sift_f1_store::wire::SIFT_BLK_PAGES;
 
 pub const SIFT_CPOINT_MAX_KEYS: c_int = 65536;

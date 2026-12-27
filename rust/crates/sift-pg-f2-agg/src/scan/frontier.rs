@@ -9,15 +9,30 @@ use core::ptr;
 use sift_f2_agg::scan::{FrontierBound, FrontierPart, sort_frontier_parts};
 
 use crate::common::host_free_ptr;
-use crate::leaf::pg_leaf::{
-    CSiftPlanPartList, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS, OFF_PLAN_TAILS,
-    rd_off, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_partition_step,
-    sift_f2as_pg_frontier_unit_call, sift_f2as_pg_frontier_walk_begin, sift_f2as_pg_part_key_marks,
-    sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open,
-    sift_f2as_pg_pin_unhold, sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey,
-    sift_f2as_pg_stat_add, sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count,
-    sift_f2as_pg_stride_sub_overlaps, sift_f2as_pg_stride_sub_time, wr_off,
-};
+use crate::leaf::pg::CSiftPlanPartList;
+use crate::leaf::pg::OFF_PLAN_MVER;
+use crate::leaf::pg::OFF_PLAN_PARTITIONS;
+use crate::leaf::pg::OFF_PLAN_PARTLISTS;
+use crate::leaf::pg::OFF_PLAN_TAILS;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_f2_rel;
+use crate::leaf::pg::sift_f2as_pg_frontier_partition_step;
+use crate::leaf::pg::sift_f2as_pg_frontier_unit_call;
+use crate::leaf::pg::sift_f2as_pg_frontier_walk_begin;
+use crate::leaf::pg::sift_f2as_pg_part_key_marks;
+use crate::leaf::pg::sift_f2as_pg_pending_head;
+use crate::leaf::pg::sift_f2as_pg_pin_aux;
+use crate::leaf::pg::sift_f2as_pg_pin_exc;
+use crate::leaf::pg::sift_f2as_pg_pin_open;
+use crate::leaf::pg::sift_f2as_pg_pin_unhold;
+use crate::leaf::pg::sift_f2as_pg_point_dir_cands;
+use crate::leaf::pg::sift_f2as_pg_scan_survey;
+use crate::leaf::pg::sift_f2as_pg_stat_add;
+use crate::leaf::pg::sift_f2as_pg_stride_read_tstride;
+use crate::leaf::pg::sift_f2as_pg_stride_sub_count;
+use crate::leaf::pg::sift_f2as_pg_stride_sub_overlaps;
+use crate::leaf::pg::sift_f2as_pg_stride_sub_time;
+use crate::leaf::pg::wr_off;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_core::sys::root::range::{SiftBound, SiftComp, sift_bound_comp, sift_bound_unpack};
 use sift_pg_f2_storage::storage::abi::base::CVariantExcSummary;
@@ -25,7 +40,7 @@ use sift_pg_f2_storage::storage::abi::structs::{
     CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_sparse;
-use sift_pg_f2_storage::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release;
+use sift_pg_f2_storage::storage::l0::del::pend::stamp::sift_pdel_idx_release;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 use sift_pg_f2_storage::storage::part::prune::sift_f2_time_window_leaf;
@@ -133,7 +148,7 @@ struct CStrideMaskView {
 use crate::common::{err_failed, err_status, finish_out};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_ZONE_PROMO};
-use sift_pg_base::c_host::sift_host_check_interrupts;
+use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 
 use sift_pg_f2_storage::storage::store::op_dispatch::f64_order_i64;

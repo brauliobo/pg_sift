@@ -13,7 +13,7 @@ use crate::shared::SiftScopeCubeAccC;
 use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 use sift_abi::pg::DATEOID;
 
-pub(crate) use crate::f2::scope::exec::run::execution_host::*;
+pub(crate) use crate::f2::scope::exec::run::execution::*;
 
 /// Live C-ABI cutover of `sift_f2_scope_read_months`.
 ///
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_scope_read_months(
         ));
         if *inexact {
             if !months_ptr.is_null() {
-                crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr);
+                crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
             }
             *ok_out = false;
             return SiftStatus::Ok;
@@ -96,7 +96,7 @@ pub unsafe fn sift_rs_scope_read_months(
         for &mo in months {
             if let Err(st) = check_interrupts(err) {
                 if !months_ptr.is_null() {
-                    crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr);
+                    crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
                 }
                 return st;
             }
@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_scope_read_months(
             if info.time_type == DATEOID && info.month_utc {
                 if !pg_scope_date_utc_safe(GRAIN_MONTH, mo) {
                     if !months_ptr.is_null() {
-                        crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr);
+                        crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
                     }
 
                     pg_scope_set_fallback(
@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_scope_read_months(
             );
             if st != SiftStatus::Ok {
                 if !months_ptr.is_null() {
-                    crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr);
+                    crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
                 }
                 return st;
             }
@@ -144,16 +144,16 @@ pub unsafe fn sift_rs_scope_read_months(
             }
             in_months = in_months.wrapping_add(cube.row_count);
             let st = pg_scope_add_row_cb(add_row, add_arg, &cube, key, mo, err);
-            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
+            crate::f2::scope::exec::run::pg::scube_free(&mut cube);
             if st != SiftStatus::Ok {
                 if !months_ptr.is_null() {
-                    crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr);
+                    crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
                 }
                 return st;
             }
         }
         if !months_ptr.is_null() {
-            crate::f2::scope::exec::run::pg_leaf::pg_pfree(months_ptr);
+            crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
         }
         if win.ranged {
             *ok_out = true;
@@ -174,7 +174,7 @@ pub unsafe fn sift_rs_scope_read_months(
         }
         let eq_cnt = all.row_count == in_months;
 
-        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut all);
+        crate::f2::scope::exec::run::pg::scube_free(&mut all);
         *inexact |= !exact;
         *ok_out = eq_cnt;
 
@@ -295,10 +295,10 @@ pub unsafe fn sift_rs_scope_read_merged(
             );
             if st != SiftStatus::Ok {
                 if any {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut all);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut all);
                 }
                 if !ak_ptr.is_null() {
-                    crate::f2::scope::exec::run::pg_leaf::pg_pfree(ak_ptr);
+                    crate::f2::scope::exec::run::pg::pg_pfree(ak_ptr);
                 }
                 return st;
             }
@@ -309,15 +309,15 @@ pub unsafe fn sift_rs_scope_read_merged(
                 *merged_keys += 1;
             }
             if flat {
-                crate::f2::scope::exec::run::pg_leaf::scube_flatten_leaves(&mut c);
+                crate::f2::scope::exec::run::pg::scube_flatten_leaves(&mut c);
             }
             if any {
                 let st = crate::f2::scope::exec::merge::pg_merge_scube_merge(&mut all, &c, err);
-                crate::f2::scope::exec::run::pg_leaf::scube_free(&mut c);
+                crate::f2::scope::exec::run::pg::scube_free(&mut c);
                 if st != SiftStatus::Ok {
-                    crate::f2::scope::exec::run::pg_leaf::scube_free(&mut all);
+                    crate::f2::scope::exec::run::pg::scube_free(&mut all);
                     if !ak_ptr.is_null() {
-                        crate::f2::scope::exec::run::pg_leaf::pg_pfree(ak_ptr);
+                        crate::f2::scope::exec::run::pg::pg_pfree(ak_ptr);
                     }
 
                     return st;
@@ -328,11 +328,11 @@ pub unsafe fn sift_rs_scope_read_merged(
             }
         }
         if !ak_ptr.is_null() {
-            crate::f2::scope::exec::run::pg_leaf::pg_pfree(ak_ptr);
+            crate::f2::scope::exec::run::pg::pg_pfree(ak_ptr);
         }
         if any {
             let st = pg_scope_add_row_cb(add_row, add_arg, &all, 0, 0, err);
-            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut all);
+            crate::f2::scope::exec::run::pg::scube_free(&mut all);
             crate::try_status!(st);
         } else {
             let is_scalar = crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast());
@@ -370,10 +370,10 @@ fn lookup_root_checked(
         let st = pg_scope_root_at_or_find(sc, by_ord, arg, scratch, r_key, r_found, err);
         if st != SiftStatus::Ok {
             if any {
-                crate::f2::scope::exec::run::pg_leaf::scube_free(all);
+                crate::f2::scope::exec::run::pg::scube_free(all);
             }
             if !ak_ptr.is_null() {
-                crate::f2::scope::exec::run::pg_leaf::pg_pfree(ak_ptr);
+                crate::f2::scope::exec::run::pg::pg_pfree(ak_ptr);
             }
         }
         st

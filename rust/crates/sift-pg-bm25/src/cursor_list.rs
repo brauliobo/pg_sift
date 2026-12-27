@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int};
 use core::ptr;
 
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::blob::{sift_blob_kind, sift_w_for};
 use super::cursor::{GroupBuilder, cur_ended, cur_found, gallop_tid, gr_poff, set_err};

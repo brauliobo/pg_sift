@@ -6,7 +6,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_pass::rehome::{self, Collected, Counters, Host, Lock, Meta, Space, Stats};
 use sift_host::SiftError;
 
-use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_set;
+use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::{
     check_eb, err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out,
@@ -418,7 +418,7 @@ impl Host for RehomeHost {
     fn report(&mut self, advanced: u64, written: u64) -> Result<(), SiftError> {
         // SAFETY: reads `sift_rehome_stats.holders`.
         let holders = unsafe { (*sift_f2s3_tail_stats_ptr()).holders };
-        use crate::f2::storage::compact::exec_core::vac_run_api::SIFT_PHASE_RELOCATE;
+        use crate::f2::storage::compact::runner::vac::run_api::SIFT_PHASE_RELOCATE;
         crate::host::sift_maint_stage(SIFT_PHASE_RELOCATE as u32, holders, 0);
         sift_progress_step(advanced as i64, written.saturating_mul(SIFT_BLCKSZ));
         Ok(())

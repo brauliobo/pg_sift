@@ -2,11 +2,16 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use sift_ht::distinct::fused_ops::{
-    FUSED_BUCKETS, FusedSlot, du_pack_h32, fused_bucket_hash_dedup, fused_bucket_of,
-    fused_bucket_of_h32, fused_bucket_sort_dedup, fused_flat_insert_fresh, fused_flat_rehash,
-    fused_plan_bucket_caps,
-};
+use sift_ht::distinct::fused::FUSED_BUCKETS;
+use sift_ht::distinct::fused::FusedSlot;
+use sift_ht::distinct::fused::du_pack_h32;
+use sift_ht::distinct::fused::fused_bucket_hash_dedup;
+use sift_ht::distinct::fused::fused_bucket_of;
+use sift_ht::distinct::fused::fused_bucket_of_h32;
+use sift_ht::distinct::fused::fused_bucket_sort_dedup;
+use sift_ht::distinct::fused::fused_flat_insert_fresh;
+use sift_ht::distinct::fused::fused_flat_rehash;
+use sift_ht::distinct::fused::fused_plan_bucket_caps;
 use sift_ht::distinct::genkey::GenKeyTable;
 use sift_ht::hash::{du64_pair_hash, hash1};
 use sift_ht::sip::{

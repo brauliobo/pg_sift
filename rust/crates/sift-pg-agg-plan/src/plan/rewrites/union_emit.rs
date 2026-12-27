@@ -20,20 +20,43 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_PARAM as TAG_PARAM, TYPECACHE_RANGE_INFO,
 };
 use crate::plan::bridge::ast_helpers::case_when_impl;
-use crate::plan::bridge::pg_ops::{
-    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_len,
-    list_make1, list_make2, list_nth, list_to_vec, make_alias, make_and_qual, make_andclause,
-    make_ands_explicit, make_const, make_from_expr, make_int4_const, make_null_const,
-    make_opclause, make_orclause, make_rtr, make_string_node, make_var, palloc0, pg_equal, tag_of,
-    vec_to_list,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lappend_int;
+use crate::plan::bridge::pg::lappend_oid;
+use crate::plan::bridge::pg::list_copy;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1;
+use crate::plan::bridge::pg::list_make2;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_alias;
+use crate::plan::bridge::pg::make_and_qual;
+use crate::plan::bridge::pg::make_andclause;
+use crate::plan::bridge::pg::make_ands_explicit;
+use crate::plan::bridge::pg::make_const;
+use crate::plan::bridge::pg::make_from_expr;
+use crate::plan::bridge::pg::make_int4_const;
+use crate::plan::bridge::pg::make_null_const;
+use crate::plan::bridge::pg::make_opclause;
+use crate::plan::bridge::pg::make_orclause;
+use crate::plan::bridge::pg::make_rtr;
+use crate::plan::bridge::pg::make_string_node;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::palloc0;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::vec_to_list;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts};
 
-use crate::plan::bridge::ir_host::{pg_ptr, ptr_u};
+use crate::plan::bridge::ir::pg_ptr;
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::rewrites::flat::make_join_expr;
 
 // ---- Union collapse helpers ----
@@ -137,7 +160,7 @@ pub fn emit_collapsed_body_impl(
     let narms = arms.len();
     let mut arm_vals = vec![0u64; narms];
     let mut col_buf = vec![0u64; narms];
-    let vals = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let vals = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
     let vals_rti = (list_len(node_get(1, first, 0)[1]) + 1) as u32;
     node_set(15, vals, 0, 5, 0);
     node_set(15, vals, 8, make_alias(b"_sift_ub", 0)?, 0);
@@ -224,8 +247,7 @@ pub fn emit_collapsed_body_impl(
                     };
                     let empty_d = pg_try(89, &[tc, 0, 0, 1 | 4 | 16])?[0];
                     let empty_c = make_const(key.range_type, -1, 0, -1, empty_d, false, false)?;
-                    let ce =
-                        crate::plan::host::pg_leaf::make_or_copy(13, core::ptr::null_mut())? as u64;
+                    let ce = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())? as u64;
                     node_set(22, ce, 27, u64::from(key.range_type), 0);
                     node_set(22, ce, 15, list_make2(copy_object(ptr_u(r))?, empty_c)?, 0);
                     col_buf[i] = ce;
@@ -337,8 +359,7 @@ pub fn emit_collapsed_body_impl(
                     bid_var = emit_values_col(vals, vals_rti, &mut arm_vals, b"_bid", &col_buf)?;
                 }
                 let (et, etm, ec) = expr_type_mod_coll(exprs[0])?;
-                let ce =
-                    crate::plan::host::pg_leaf::make_or_copy(11, core::ptr::null_mut())? as u64;
+                let ce = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())? as u64;
                 node_set(
                     22,
                     ce,
@@ -349,8 +370,7 @@ pub fn emit_collapsed_body_impl(
                 node_set(22, ce, 3, 0, make_null_const(et, etm, ec)?);
                 let mut cargs = 0u64;
                 for (i, &ex) in exprs.iter().enumerate() {
-                    let w =
-                        crate::plan::host::pg_leaf::make_or_copy(12, core::ptr::null_mut())? as u64;
+                    let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())? as u64;
                     let eq = make_opclause(
                         INT4_EQUAL_OP,
                         BOOLOID,
@@ -379,7 +399,7 @@ pub fn emit_collapsed_body_impl(
     }
     node_set(15, vals, 11, node_get(2, vals, 3)[2], vlists);
 
-    let body = crate::plan::host::pg_leaf::make_or_copy(1, qu as *mut _)? as u64;
+    let body = crate::plan::host::pg::make_or_copy(1, qu as *mut _)? as u64;
     let fq3 = node_get(1, first, 3);
     let fq4 = node_get(1, first, 4);
     node_set(1, body, 12, fq3[3], (fq4[1] & 0xFFFF_FFFF) | (fq4[2] << 32));

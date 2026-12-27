@@ -4,16 +4,17 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-pub use sift_pg_agg_exec::shared::f2_preagg_api::CPart;
+pub use sift_pg_agg_exec::shared::f2::preagg_api::CPart;
 
 use crate::shared::CSiftCompactLineageGran;
 
-use super::super::derived_abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
-};
-use super::super::lookup_deps::SiftDerivedListPart;
 use super::super::plan::SiftPreaggPlan;
 use super::CPreaggDvPart;
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::preagg::lookup::deps::SiftDerivedListPart;
 
 /// C-ABI mirror of `SiftPreaggStreamCaps` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]
@@ -670,15 +671,15 @@ pub(crate) unsafe fn part_repack_payloads(
 pub(crate) unsafe fn apply_lookup_cert(
     ledger: *const SiftDerivedLedger,
     record: *const SiftDerivedRecord,
-    entity_stamp: &mut super::super::derived_abi::SiftConnStamp,
-    lookup_stamp: &mut super::super::derived_abi::SiftConnStamp,
+    entity_stamp: &mut crate::preagg::derived::abi::SiftConnStamp,
+    lookup_stamp: &mut crate::preagg::derived::abi::SiftConnStamp,
 ) {
     use crate::pg::externs::sift_pg_xid_precedes;
 
     #[inline]
     unsafe fn apply_one(
-        cert: &super::super::derived_abi::SiftConnStamp,
-        cur: &mut super::super::derived_abi::SiftConnStamp,
+        cert: &crate::preagg::derived::abi::SiftConnStamp,
+        cur: &mut crate::preagg::derived::abi::SiftConnStamp,
         replace: bool,
     ) {
         if cert.lineage == 0 || cert.xmin == 0 {

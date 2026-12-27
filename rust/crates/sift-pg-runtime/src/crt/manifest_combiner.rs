@@ -1,9 +1,10 @@
 //! Rust cutover of `src/core/manifest_combiner.c`.
 
 pub(crate) use crate::crt::host::runtime::sift_r3_host_mc_submit;
-pub(crate) use crate::crt::host::shm_host::sift_comb_queue_init;
-use crate::shm::shm_combiner::sift_comb_pool_init;
-pub use crate::shm::shm_combiner::{CCombArena, CCombHdr};
+pub(crate) use crate::crt::host::shm::sift_comb_queue_init;
+pub use crate::shm::combiner::CCombArena;
+pub use crate::shm::combiner::CCombHdr;
+use crate::shm::combiner::sift_comb_pool_init;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 

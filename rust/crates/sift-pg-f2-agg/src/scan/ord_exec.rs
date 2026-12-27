@@ -11,17 +11,37 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
 
 use crate::common::{err_failed, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset};
-use crate::leaf::pg_leaf::{
-    CF2Batch, CSiftPlanPartList, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS,
-    OFF_PLAN_TAILS, rd_off, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
-    sift_f2as_pg_frontier_scan_span, sift_f2as_pg_ord_part_open, sift_f2as_pg_ord_qsort_rows,
-    sift_f2as_pg_ord_scan_slab, sift_f2as_pg_ord_sink_fn, sift_f2as_pg_ord_slab_seek,
-    sift_f2as_pg_ord_sort_slot_put, sift_f2as_pg_pending_head, sift_f2as_pg_phase,
-    sift_f2as_pg_pin_open, sift_f2as_pg_pin_slot_detach, sift_f2as_pg_scan_count,
-    sift_f2as_pg_scan_plan_get, sift_f2as_pg_scan_prepare_run, sift_f2as_pg_scan_sort_end_pg,
-    sift_f2as_pg_slab_wanted, sift_f2as_pg_stage_plan_init, sift_f2as_pg_tuplesort_op,
-    sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch, wr_off,
-};
+use crate::leaf::pg::CF2Batch;
+use crate::leaf::pg::CSiftPlanPartList;
+use crate::leaf::pg::OFF_PLAN_MVER;
+use crate::leaf::pg::OFF_PLAN_PARTITIONS;
+use crate::leaf::pg::OFF_PLAN_PARTLISTS;
+use crate::leaf::pg::OFF_PLAN_TAILS;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2agg_mcxt_create;
+use crate::leaf::pg::sift_f2as_pg_col_rel;
+use crate::leaf::pg::sift_f2as_pg_f2_rel;
+use crate::leaf::pg::sift_f2as_pg_frontier_scan_span;
+use crate::leaf::pg::sift_f2as_pg_ord_part_open;
+use crate::leaf::pg::sift_f2as_pg_ord_qsort_rows;
+use crate::leaf::pg::sift_f2as_pg_ord_scan_slab;
+use crate::leaf::pg::sift_f2as_pg_ord_sink_fn;
+use crate::leaf::pg::sift_f2as_pg_ord_slab_seek;
+use crate::leaf::pg::sift_f2as_pg_ord_sort_slot_put;
+use crate::leaf::pg::sift_f2as_pg_pending_head;
+use crate::leaf::pg::sift_f2as_pg_phase;
+use crate::leaf::pg::sift_f2as_pg_pin_open;
+use crate::leaf::pg::sift_f2as_pg_pin_slot_detach;
+use crate::leaf::pg::sift_f2as_pg_scan_count;
+use crate::leaf::pg::sift_f2as_pg_scan_plan_get;
+use crate::leaf::pg::sift_f2as_pg_scan_prepare_run;
+use crate::leaf::pg::sift_f2as_pg_scan_sort_end_pg;
+use crate::leaf::pg::sift_f2as_pg_slab_wanted;
+use crate::leaf::pg::sift_f2as_pg_stage_plan_init;
+use crate::leaf::pg::sift_f2as_pg_tuplesort_op;
+use crate::leaf::pg::sift_f2as_pg_view_datum_idx;
+use crate::leaf::pg::sift_r3_pg_mcxt_switch;
+use crate::leaf::pg::wr_off;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
 use crate::scan::rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
 use sift_pg_f2_storage::storage::abi::structs::{
@@ -547,7 +567,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         let heap = host_alloc_in(pcx, cap * size_of::<c_int>(), 4, false);
         wr_off(os, OFF_OS_CUR, cur);
         wr_off(os, OFF_OS_HEAP, heap);
-        crate::leaf::pg_leaf::sift_f2as_pg_ord_reg_release(pcx, os, err);
+        crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, err);
 
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
@@ -624,7 +644,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 let mut ngran = 0u32;
                 let open_ok = nspans > 0
                     && (cached
-                        || crate::leaf::pg_leaf::sift_f2as_pg_ord_part_slot_open(
+                        || crate::leaf::pg::sift_f2as_pg_ord_part_slot_open(
                             os, c, e, tv, mver, err,
                         ));
                 if err_failed(err) {
@@ -714,7 +734,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
             if !sn.is_null() {
                 sn
             } else {
-                crate::leaf::pg_leaf::sift_f2as_pg_active_snap(err)
+                crate::leaf::pg::sift_f2as_pg_active_snap(err)
             }
         };
         if err_failed(err) {
@@ -771,7 +791,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
             .enumerate()
         {
             let lf = *ret_leaf.add(j);
-            let byval = crate::leaf::pg_leaf::sift_f2as_pg_tupdesc_byval(itupdesc.cast(), att - 1);
+            let byval = crate::leaf::pg::sift_f2as_pg_tupdesc_byval(itupdesc.cast(), att - 1);
             leaf_add_arr(all_leaves, &mut *(nall_leaves), lf);
             if byval {
                 *ret_slot.add(j) = nret_byval;
@@ -801,8 +821,8 @@ pub(crate) unsafe fn ord_begin_init_impl(
 
         wr_off(
             scan,
-            sift_pg_table::pg_leaf::dispatch::pg_off::get(
-                sift_pg_table::pg_leaf::dispatch::pg_off::ISCAN_ITUPDESC,
+            sift_pg_table::leaf::dispatch::pg_off::get(
+                sift_pg_table::leaf::dispatch::pg_off::ISCAN_ITUPDESC,
             ),
             itupdesc,
         );
@@ -832,7 +852,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
             }
             wr_off(os, OFF_OS_STAGED_PX, staged_px);
             if !(rd_off::<bool>(s, OFF_S_COMPILED)) {
-                crate::leaf::pg_leaf::sift_f2as_pg_compile_preds(s, schema, err);
+                crate::leaf::pg::sift_f2as_pg_compile_preds(s, schema, err);
                 if err_failed(err) {
                     sift_r3_pg_mcxt_switch(old);
                     return ptr::null_mut();

@@ -13,7 +13,7 @@ use crate::{
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_core::c_host::sift_host_free;
+use sift_pg_core::c::sift_host_free;
 use sift_shred::suggest::SuggestTree;
 
 pub(super) const WJB_DONE: c_int = 0;

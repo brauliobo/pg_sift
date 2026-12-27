@@ -1,24 +1,28 @@
 //! Rust replacement for standby evaluation, horizon ring, F2 WAL/page pacing, and
 //! crash tracker host bridge (formerly in `maint_pg_exec.c`).
 
-use super::maintenance_pg::{self, Request};
+use crate::maint::pg;
+use crate::maint::pg::Request;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
-use crate::runtime::maint_policy::{
+use crate::runtime::maint::policy::{
     CCrashReapEvent, CStandbyHorizon, CStandbyResult, CWalSenderSample, sift_f2_pace_deadline_us,
     sift_horizon_ring_record, sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
     sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units,
     sift_rs_f2_step_budget, sift_rs_horizon_ring_lagged, sift_rs_horizon_wraparound_urgent,
     sift_rs_standby_evaluate, sift_rs_wal_reserve,
 };
-use crate::shm::maint_sched::sift_maint_enqueue;
-use crate::shm::maint_types::{
-    CMaintClaim, CMaintHost, CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK,
-    SIFT_SLOT_FREE, SIFT_TIER_P2,
-};
+use crate::shm::maint::sched::sift_maint_enqueue;
+use crate::shm::maint::types::CMaintClaim;
+use crate::shm::maint::types::CMaintHost;
+use crate::shm::maint::types::CMaintReq;
+use crate::shm::maint::types::SIFT_MAINT_TIER_DEFAULT;
+use crate::shm::maint::types::SIFT_MK_QUARANTINE_MARK;
+use crate::shm::maint::types::SIFT_SLOT_FREE;
+use crate::shm::maint::types::SIFT_TIER_P2;
 use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
 
 use super::pacer::{
@@ -72,7 +76,7 @@ thread_local! {
                 version: core::sync::atomic::AtomicU32::new(0),
                 head: core::sync::atomic::AtomicU32::new(0),
                 slot: [const {
-                    crate::runtime::maint_policy::CHorizonSample {
+                    crate::runtime::maint::policy::CHorizonSample {
                         ts: core::sync::atomic::AtomicI64::new(0),
                         horizon: core::sync::atomic::AtomicU64::new(0),
                     }
@@ -204,13 +208,13 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
-        let mut ha = maintenance_pg::Horizon {
+        let mut ha = pg::Horizon {
             arg0: (index).cast(),
             ..Default::default()
         };
         ha.execute()?;
         raw = ha.value0;
-        let mut wa = maintenance_pg::RelationGetRelid {
+        let mut wa = pg::RelationGetRelid {
             arg0: (index).cast(),
             ..Default::default()
         };
@@ -261,7 +265,7 @@ pub fn sift_standby_horizon_heartbeat() {
     }
     let mut fxid = 0u64;
     pg_call(|| {
-        let mut a = maintenance_pg::U64FromFullTransactionId::default();
+        let mut a = pg::U64FromFullTransactionId::default();
         a.execute()?;
         fxid = a.value0;
         Ok(())
@@ -356,7 +360,7 @@ pub unsafe fn sift_f2_pace_attach_parallel(p: *const CParPace) {
     let need_hook = PACE.with(|st| !st.borrow().exit_hooked);
     if need_hook {
         pg_call(|| {
-            let mut a = maintenance_pg::ShmRegisterBeforeExit { number1: 0 };
+            let mut a = pg::ShmRegisterBeforeExit { number1: 0 };
             a.execute()
         });
         PACE.with(|st| st.borrow_mut().exit_hooked = true);
@@ -521,7 +525,7 @@ fn reload_pending() -> Result<(), sift_host::SiftError> {
     let btype = leaf_q(1, ptr::null(), ptr::null(), 4) as i64;
     let is_av = leaf_q(1, ptr::null(), ptr::null(), 9) != 0;
     if reload && !in_par && (btype == B_BG_WORKER || is_av) {
-        let mut a = maintenance_pg::ProcessConfigFile { value1: 1 };
+        let mut a = pg::ProcessConfigFile { value1: 1 };
         a.execute()?;
     }
     Ok(())
@@ -570,7 +574,7 @@ pub extern "C" fn sift_f2_pace_pay() {
             delay_ms = sift_pacer_pause_ms(tier, 0);
             if delay_ms > 0 {
                 for _ in 0..units {
-                    let mut ta = maintenance_pg::Elog::default();
+                    let mut ta = pg::Elog::default();
                     ta.execute()?;
                 }
             }
@@ -584,7 +588,7 @@ pub extern "C" fn sift_f2_pace_pay() {
         let res = (|| -> Result<(), sift_host::SiftError> {
             loop {
                 let slice = if sift_maint_step_active() { 100 } else { 1000 };
-                let mut wa = maintenance_pg::Wait {
+                let mut wa = pg::Wait {
                     number1: ((wait + 999) / 1000).min(slice),
                 };
                 wa.execute()?;
@@ -619,7 +623,7 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
 /* ---- 3. Crash Tracker Host Bridge ---- */
 
 fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
-    let mut a = maintenance_pg::SiftDamageOtherData {
+    let mut a = pg::SiftDamageOtherData {
         arg0: (err.as_ptr().cast_mut()).cast(),
         number1: i64::from(rc != 2 && rc != -2),
         ..Default::default()
@@ -738,7 +742,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                     let _ = sift_maint_enqueue(m, host, &req);
 
                     sift_maint_begin(m);
-                    let slots = ptrs[16].cast::<crate::runtime::maint_sched::CMaintSlot>();
+                    let slots = ptrs[16].cast::<crate::runtime::maint::sched::CMaintSlot>();
                     for i in 0..SIFT_MAINT_SLOTS {
                         let s = &mut *slots.add(i);
                         if s.state != SIFT_SLOT_FREE
@@ -758,7 +762,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                 } else {
                     [9, 3, ev.backoff_us / 1000]
                 };
-                let mut crash = maintenance_pg::SiftDamageOtherData {
+                let mut crash = pg::SiftDamageOtherData {
                     number1: detail[1],
                     number2: detail[2],
                     value0: 0,

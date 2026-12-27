@@ -73,10 +73,10 @@ pub struct CVacSettlePart {
     pub needs_compact: bool,
 }
 
-use crate::pg_leaf::vac::{
-    vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable, vac_io_try,
-    vac_part_info,
-};
+use crate::leaf::vac::vac_compact_dead_due;
+use crate::leaf::vac::vac_cutoff_allowable as sift_r3_vac_cutoff_allowable;
+use crate::leaf::vac::vac_io_try;
+use crate::leaf::vac::vac_part_info;
 
 struct VacPartInfo {
     level: u8,
@@ -384,7 +384,7 @@ impl F2VacFullHost for PgVacHost {
     fn vac_flush_orphans(&mut self) -> Result<(bool, bool), SiftError> {
         let mut io = CVacIo::default();
         self.io(23, &mut io)?;
-        unsafe { crate::pg_leaf::sift_f2_pg_phase_visit_tbl(4) };
+        unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(4) };
         Ok((io.b0, io.b1))
     }
 
@@ -577,7 +577,7 @@ pub unsafe fn sift_rs_vac_settle_run(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_vacuum_run(ctx: *mut c_void) -> Result<(), sift_host::SiftError> {
     let mut host = PgVacHost { ctx };
-    unsafe { crate::pg_leaf::sift_f2_pg_phase_visit_tbl(3) };
+    unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(3) };
     run_vac_full(&mut host)
 }
 

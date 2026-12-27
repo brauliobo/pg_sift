@@ -37,7 +37,7 @@ use crate::seg_write::points::{segw_build_points, segw_free_points, segw_put8, s
 use crate::seg_write::summary::{segw_write_vers, segw_write_zones};
 use crate::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, MirrorPiece, MirrorPrio, segw_sw_pad8};
 use crate::table::col::api::{sift_cschema_nconn, sift_cschema_nscope, sift_cschema_serialize};
-use crate::table::col::gorder_meta::sift_cgord_rows;
+use crate::table::col::gorder::meta::sift_cgord_rows;
 use crate::table::col::ktab::sift_ktab_finish;
 use crate::table::host_helpers::{host_alloc, host_free};
 

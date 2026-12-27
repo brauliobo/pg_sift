@@ -13,6 +13,8 @@
      in `rust/crates/sift-abi/src/**/*.rs`.
   6. no-self-ffi: reject `extern "C" { ... }` imports in `rust/crates/**/src/**/*.rs`
      matching a `#[unsafe(no_mangle)]` / `#[export_name]` export in `sift-ffi`.
+  7. naming: reject arbitrary numeric/part/letter/ext/aux/misc/util/common/rs
+     filename suffixes and parent-directory prefix duplication (`dir/dir_*.rs`).
 
   scripts/check/rust-hygiene.py                    the gate
   scripts/check/rust-hygiene.py --update-baseline  lower baseline rows (never raises)
@@ -64,6 +66,9 @@ FORBID_UNSAFE_RE = re.compile(r"^#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]$"
 REPR_C_RE = re.compile(r"^#\s*\[\s*repr\s*\(\s*C\b")
 NO_MANGLE_RE = re.compile(r"^#\s*\[\s*(?:unsafe\s*\(\s*)?no_mangle\s*\)?\s*\]$")
 EXPORT_NAME_RE = re.compile(r'^#\s*\[\s*(?:unsafe\s*\(\s*)?export_name\s*=\s*"([^"]+)"\s*\)?\s*\]$')
+BAD_FILENAME_RE = re.compile(
+    r'(?:_[0-9]+|part[0-9]+|_(?:a|b|c|d|ext|extra|rest|aux|misc|util|utils|common|rs))\.rs$'
+)
 
 
 class Source:
@@ -397,6 +402,14 @@ def read_baseline(path):
 def check_hygiene(tree, paths, sources):
     ok = True
     for p in paths:
+        parts = p.split("/")
+        base = parts[-1]
+        if BAD_FILENAME_RE.search(base):
+            print(f"{p}: naming: arbitrary/chunk filename suffix; use a semantic name or subfolder", file=sys.stderr)
+            ok = False
+        if len(parts) >= 6 and parts[-2] not in ("src", "tests", "benches") and base[:-3].startswith(parts[-2] + "_"):
+            print(f"{p}: naming: filename repeats parent directory prefix `{parts[-2]}_`; drop the duplicate prefix", file=sys.stderr)
+            ok = False
         if not is_src_file(p):
             nlines = len((tree / p).read_text(encoding="utf-8", errors="replace").splitlines())
             if nlines > LOC_LIMIT:
@@ -514,6 +527,16 @@ def selftest():
         ok, err = run()
         assert not ok and "no-self-ffi" in err and "sift_demo_export" in err, f"selftest self-ffi: {err}"
         (tree / "rust/crates/sift-ffi/src/caller.rs").unlink()
+        w("rust/crates/demo-safe/src/foo_2.rs", short)
+        ok, err = run()
+        assert not ok and "naming: arbitrary/chunk filename suffix" in err, f"selftest bad suffix: {err}"
+        (tree / "rust/crates/demo-safe/src/foo_2.rs").unlink()
+        (tree / "rust/crates/demo-safe/src/sub").mkdir(parents=True)
+        w("rust/crates/demo-safe/src/sub/sub_item.rs", short)
+        ok, err = run()
+        assert not ok and "repeats parent directory prefix" in err, f"selftest dup prefix: {err}"
+        (tree / "rust/crates/demo-safe/src/sub/sub_item.rs").unlink()
+        (tree / "rust/crates/demo-safe/src/sub").rmdir()
         w("rust/crates/demo-safe/src/big.rs", "// line\n" * (LOC_LIMIT + 1))
         ok, err = run()
         assert not ok and f"limit {LOC_LIMIT}" in err, f"selftest LOC limit: {err}"

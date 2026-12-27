@@ -3,16 +3,18 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use sift_host::SiftError;
 use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
 use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
 use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR, PgPtr};
 
-use crate::plan::bridge::pg_ast_host::{
-    PgCteHost, node_kind, pg_contain_volatile, pg_equal, var_fields,
-};
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::node_kind;
+use crate::plan::bridge::pg_ast::pg_contain_volatile;
+use crate::plan::bridge::pg_ast::pg_equal;
+use crate::plan::bridge::pg_ast::var_fields;
 use crate::plan::cte::leaf::{
     FD_BOOL_ARGS, FD_BOOL_OP, FD_BTEST_ARG, FD_BTEST_TYPE, FD_FE_ARGS, FD_GF_LVLSUP, FD_NTEST_ARG,
     FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_ARGS, FD_OPER_FUNCID, FD_PHV_EXPR, FD_PHV_LVLSUP,
@@ -83,7 +85,7 @@ fn grouping_func_walk(node: u64, depth: i32) -> Result<bool, SiftError> {
     if node == 0 {
         return Ok(false);
     }
-    pg_leaf::ast_check_stack()?;
+    pg::ast_check_stack()?;
     if pred(44, node, 0, 0)? != 0 {
         return Ok(false);
     }
@@ -191,7 +193,7 @@ impl GsetHost for PgCteHost {
             fd_set(chk, FD_Q_TLIST, pred(38, p, read::query_target_list(p), 0)?)?;
             fd_set(chk, FD_Q_HAVING, pred(63, fd_get(p, FD_Q_HAVING), 0, 0)?)?;
             pe = !postagg_raises(chk, false, false, true)?;
-            pg_leaf::free(chk as *mut _)?;
+            pg::free(chk as *mut _)?;
         }
         Ok((qs, ps, pe))
     }
@@ -233,7 +235,7 @@ impl GsetHost for PgCteHost {
                 } else {
                     read::func_id(p)
                 };
-                if fid != 0 && (cte_leaf::procedure_flags(fid)? & 1) != 0 {
+                if fid != 0 && (cte::procedure_flags(fid)? & 1) != 0 {
                     GsetHostExpr::StrictCall(PgPtr(fd_get(
                         p,
                         if is_op { FD_OPER_ARGS } else { FD_FE_ARGS },
@@ -274,7 +276,7 @@ impl GsetHost for PgCteHost {
                 if fd_get(p, FD_SCALAR_ARR_USEOR) != 0
                     && p_list_len(args) == 2
                     && fid != 0
-                    && (cte_leaf::procedure_flags(fid)? & 1) != 0
+                    && (cte::procedure_flags(fid)? & 1) != 0
                 {
                     GsetHostExpr::SaopAnyStrict(PgPtr(p_list_nth(args, 0)))
                 } else {

@@ -19,16 +19,20 @@ use crate::hooks::sift_json_build_object_calls;
 use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::ile::safety::agg_query_reads_rls;
 use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::{
-    cur_mcxt, leaf_q, list_len, list_nth, node_kind, planner_pg, sift_pg_planner_config,
-    sift_plan_disabled_rs,
-};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::cur_mcxt;
+use crate::plan::bridge::support::leaf_q;
+use crate::plan::bridge::support::list_len;
+use crate::plan::bridge::support::list_nth;
+use crate::plan::bridge::support::node_kind;
+use crate::plan::bridge::support::sift_pg_planner_config;
+use crate::plan::bridge::support::sift_plan_disabled_rs;
 use crate::plan::cte::exports::{
     sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
 };
 use crate::plan::ir::extract::sift_pg_extract_query_ir;
-use crate::plan::pb::exports::part2::cte_runs_agg_scan;
+use crate::plan::pb::exports::card::cte_runs_agg_scan;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;
 
@@ -113,7 +117,7 @@ impl CCteWalk {
 /* ---- 1. Top-level CTE / Statement Planner ---- */
 
 pub fn cte_plan_query_op(pctx: *mut c_void, q: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = planner_pg::CtePlanQuery::default();
+    let mut a = planner::CtePlanQuery::default();
 
     a.arg0 = pctx;
     a.arg1 = q;
@@ -129,7 +133,7 @@ pub fn cte_prepare_variant(
     mark_dims: bool,
     w: *mut CCteWalk,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut a = planner_pg::CtePrepareCteVariant::default();
+    let mut a = planner::CtePrepareCteVariant::default();
 
     a.arg0 = parse;
     a.arg1 = caller;
@@ -153,7 +157,7 @@ pub fn cte_plan_dim_alt(
     plain_out: *mut *mut c_void,
     plain_cx: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let mut a = planner_pg::CtePlanDimensionAlternative {
+    let mut a = planner::CtePlanDimensionAlternative {
         arg0: pctx,
         arg1: q,
         arg2: orig,
@@ -170,7 +174,7 @@ pub fn cte_plan_dim_alt(
 }
 
 pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    let mut a = planner_pg::MemoryContextSwitchTo::default();
+    let mut a = planner::MemoryContextSwitchTo::default();
 
     a.arg0 = cx.cast();
     a.execute()
@@ -405,13 +409,13 @@ pub fn plan_statement_impl(
                         let has_func = tlist_has_func_expr(tlist);
                         if (has_or || has_func) && sift_agg_rel_scannable(relid) {
                             if has_or {
-                                let mut a = planner_pg::AggNormalizeOrMembership::default();
+                                let mut a = planner::AggNormalizeOrMembership::default();
 
                                 a.arg0 = parse;
                                 a.execute()?;
                             }
                             if has_func && sift_json_build_object_calls(parse) {
-                                let mut a = planner_pg::JsonBuildObjectSwap::default();
+                                let mut a = planner::JsonBuildObjectSwap::default();
 
                                 a.arg0 = parse;
                                 a.execute()?;
@@ -425,7 +429,7 @@ pub fn plan_statement_impl(
 
         let caller = cur_mcxt();
         let mut memo = CScanMemo::default();
-        let mut ma = planner_pg::CteScanMemoTable::default();
+        let mut ma = planner::CteScanMemoTable::default();
 
         ma.execute()?;
         memo.rels = ma.value0 as usize as *mut c_void;
@@ -436,13 +440,13 @@ pub fn plan_statement_impl(
             has_cte: false,
             _pad: [0; 6],
         };
-        let mut da = planner_pg::CteDiscoverScans::default();
+        let mut da = planner::CteDiscoverScans::default();
 
         da.arg0 = parse;
         da.arg1 = (&raw mut discovery).cast();
         let disc_res = da.execute();
         if disc_res.is_err() || !discovery.scannable {
-            let mut ha = planner_pg::HashDestroy::default();
+            let mut ha = planner::HashDestroy::default();
 
             ha.arg0 = memo.rels;
             let _ = ha.execute();
@@ -460,7 +464,7 @@ pub fn plan_statement_impl(
         let mut best: *mut c_void = ptr::null_mut();
 
         let run_res = (|| -> Result<(), SiftError> {
-            let mut na = planner_pg::AggNormalizeOrMembership::default();
+            let mut na = planner::AggNormalizeOrMembership::default();
 
             na.arg0 = parse;
             na.execute()?;
@@ -470,7 +474,7 @@ pub fn plan_statement_impl(
                 let (drv, st) = notify_cte_driver_begin(parse);
                 rs_driver = drv;
                 rs_step = st;
-                let mut joa = planner_pg::CteMarkJoinOrigins::default();
+                let mut joa = planner::CteMarkJoinOrigins::default();
 
                 joa.arg0 = parse;
                 joa.execute()?;
@@ -479,7 +483,7 @@ pub fn plan_statement_impl(
                 dw.join_origins = jo;
                 if !jo.is_null() {
                     postgres = parse;
-                    let mut ca = planner_pg::CopyObject::default();
+                    let mut ca = planner::CopyObject::default();
 
                     ca.arg0 = parse;
                     ca.execute()?;
@@ -491,20 +495,20 @@ pub fn plan_statement_impl(
                     || (fl & 8) != 0
                     || query_has_lateral_rte(qi[2] as usize as *const sift_abi::PgList)
                 {
-                    let mut a = planner_pg::AggDropUnusedLaterals::default();
+                    let mut a = planner::AggDropUnusedLaterals::default();
 
                     a.arg0 = parse;
                     a.execute()?;
                 }
                 if has_cte || (fl & 8) != 0 || (fl & 32) != 0 {
-                    let mut a = planner_pg::AggPlainGroupingSets::default();
+                    let mut a = planner::AggPlainGroupingSets::default();
 
                     a.arg0 = parse;
                     a.execute()?;
                 }
             }
             if cmd == CMD_SELECT && sift_json_build_object_calls(parse) {
-                let mut a = planner_pg::JsonBuildObjectSwap::default();
+                let mut a = planner::JsonBuildObjectSwap::default();
 
                 a.arg0 = parse;
                 a.execute()?;
@@ -514,12 +518,12 @@ pub fn plan_statement_impl(
                 return Ok(());
             }
             if cmd == CMD_SELECT && (has_cte || (fl & 8) != 0 || (fl & 32) != 0) {
-                let mut a = planner_pg::AggPruneGroupingSets::default();
+                let mut a = planner::AggPruneGroupingSets::default();
 
                 a.arg0 = parse;
                 a.execute()?;
                 if a.value0 != 0 {
-                    let mut b = planner_pg::AggPlainGroupingSets::default();
+                    let mut b = planner::AggPlainGroupingSets::default();
 
                     b.arg0 = parse;
                     b.execute()?;
@@ -529,7 +533,7 @@ pub fn plan_statement_impl(
                 probe_once = sift_cte_probe_once_begin();
             }
             if cmd == CMD_SELECT {
-                let mut ua = planner_pg::CtePlanUnionBucketsAlternative::default();
+                let mut ua = planner::CtePlanUnionBucketsAlternative::default();
 
                 ua.arg0 = pctx;
                 ua.arg1 = parse;
@@ -608,17 +612,17 @@ pub fn plan_statement_impl(
                 }
             }
             if has_cte && cmd == CMD_SELECT && !agg_force && dw.lateral_share_eligible {
-                let mut ca = planner_pg::MemAllocsetCreate::default();
+                let mut ca = planner::MemAllocsetCreate::default();
 
                 ca.arg0 = caller.cast();
                 ca.arg2 = c"sift shared lateral cte plan".as_ptr().cast_mut().cast();
                 ca.execute()?;
                 lcx = ca.value0 as usize as *mut c_void;
                 mcxt_switch(lcx.cast())?;
-                let mut cnt = planner_pg::SiftPlanCount::default();
+                let mut cnt = planner::SiftPlanCount::default();
 
                 cnt.execute()?;
-                let mut cpy = planner_pg::CopyObject::default();
+                let mut cpy = planner::CopyObject::default();
 
                 cpy.arg0 = parse;
                 cpy.execute()?;
@@ -629,7 +633,7 @@ pub fn plan_statement_impl(
                 if !dw.full_join_order_needed {
                     postgres = ptr::null_mut();
                 }
-                let mut pa = planner_pg::CtePlanPlainIn {
+                let mut pa = planner::CtePlanPlainIn {
                     arg0: pctx,
                     arg1: parse,
                     arg2: caller.cast(),
@@ -689,7 +693,7 @@ pub fn plan_statement_impl(
                 }
                 if !alt.is_null() {
                     mcxt_switch(caller)?;
-                    let mut ca = planner_pg::CtePlanCteAlternative {
+                    let mut ca = planner::CtePlanCteAlternative {
                         arg0: pctx,
                         arg1: parse,
                         arg2: alt,
@@ -712,7 +716,7 @@ pub fn plan_statement_impl(
                     best,
                     (&raw const memo).cast_mut().cast(),
                 ) {
-                    let mut la = planner_pg::CtePlanLateralShareAlternative {
+                    let mut la = planner::CtePlanLateralShareAlternative {
                         arg0: pctx,
                         arg1: parse,
                         arg2: lat,
@@ -742,13 +746,13 @@ pub fn plan_statement_impl(
         if !plain_cx.is_null() && best != plain {
             pg_mcxt_delete(plain_cx);
         }
-        let mut ha = planner_pg::HashDestroy::default();
+        let mut ha = planner::HashDestroy::default();
 
         ha.arg0 = memo.rels;
         let _ = ha.execute();
         run_res?;
         if !dw.join_origins.is_null() {
-            let mut ra = planner_pg::CteRestoreJoinOrigins::default();
+            let mut ra = planner::CteRestoreJoinOrigins::default();
 
             ra.arg0 = best;
             ra.arg1 = dw.join_origins.cast_mut();
@@ -764,7 +768,7 @@ pub unsafe extern "C" fn sift_rs_plan_statement(
     pctx: *mut c_void,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         out = plan_statement_impl(parse, pctx)?;
         Ok(())
     });

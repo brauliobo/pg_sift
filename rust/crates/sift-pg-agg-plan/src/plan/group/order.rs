@@ -7,7 +7,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_abi::pg_host::VexprHostOp;
+use sift_pg_agg_abi::host_rt::VexprHostOp;
 
 use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{
@@ -15,7 +15,7 @@ use sift_col_am::osa::{
     group_order_sweep_eligible,
 };
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::hooks::sift_agg_sweep_lead_col;
 use crate::hooks::{
     explain_int, explain_text, explain_uint, mcxt_delete, mcxt_reset, ord_work_mem_bytes,
@@ -28,12 +28,12 @@ use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
 use sift_pg_agg_abi::acc_sweep::CSiftAggSweepLead;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_TOPK_ITEMS};
 use sift_pg_agg_abi::externs::{sift_apc_rank_cxt_new, vector_leaf};
-use sift_pg_agg_abi::pg_host::CTgvIo;
+use sift_pg_agg_abi::host_rt::CTgvIo;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
-pub use sift_pg_agg_exec::shared::plan_group_order::SWEEP_GROUP_BYTES;
+pub use sift_pg_agg_exec::shared::plan::group_order::SWEEP_GROUP_BYTES;
 
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 

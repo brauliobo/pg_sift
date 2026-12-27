@@ -3,11 +3,14 @@
 
 #![allow(private_interfaces)]
 
-use super::super::pg_host::{
-    sift_pg_w5b_derived_lock_inputs, sift_pg_w5b_maint_snap, sift_pg_w5b_mcxt_reg_cb,
-    sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_tables_lock_nowait,
-    sift_pg_w5b_scope_tables_unlock, sift_pg_w5b_snap_fields,
-};
+use crate::scope::store::pg::sift_pg_w5b_derived_lock_inputs;
+use crate::scope::store::pg::sift_pg_w5b_maint_snap;
+use crate::scope::store::pg::sift_pg_w5b_mcxt_reg_cb;
+use crate::scope::store::pg::sift_pg_w5b_rel_is_scope_am;
+use crate::scope::store::pg::sift_pg_w5b_scope_changed;
+use crate::scope::store::pg::sift_pg_w5b_scope_tables_lock_nowait;
+use crate::scope::store::pg::sift_pg_w5b_scope_tables_unlock;
+use crate::scope::store::pg::sift_pg_w5b_snap_fields;
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -16,37 +19,38 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::absorb_rt::sift_pg_f2_store_open;
-use super::super::build_cur_bridge::{
-    sift_rs_f2b_delta_journal_answers, sift_rs_f2b_snapshot_same,
-};
-use super::super::cfg_api::sift_f2s_cfg;
-use super::super::cfg_maps::{sift_f2s_map_cuts_match, sift_f2s_supported};
-use super::super::cfg_structs::{CF2Store, CScopeCfgFull};
-use super::super::cow_api::sift_f2_scope_open_ref;
 use super::super::cur_twohop::{
     sift_rs_f2b_range_resume_clear, sift_rs_f2b_range_resume_invalidate,
     sift_rs_f2b_range_resume_match, sift_rs_f2b_range_resume_record, sift_rs_f2b_watermark_ahead,
     sift_rs_f2b_watermark_set,
 };
-use super::super::lineage_api::sift_f2s_checkpoint_diff;
-use super::super::list_meas_rt::sift_f2s_lists_buckets_match;
 use super::super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
-use super::super::refresh_budget::sift_f2s_refresh_member_cap;
-use super::super::refresh_parts::sift_f2s_checkpoint_diff_free;
 use super::super::scope_open_rt::sift_f2s_base_bins_match;
 use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_in_xact_xid};
 use super::super::storage_api::sift_f2s_readiness_memo;
-use super::super::store_structs::sift_pg_rel_locator_copy;
 use super::super::twohop_rt::CConnKeysFull;
+use crate::scope::store::build_cur::sift_rs_f2b_delta_journal_answers;
+use crate::scope::store::build_cur::sift_rs_f2b_snapshot_same;
+use crate::scope::store::cfg::api::sift_f2s_cfg;
+use crate::scope::store::cfg::maps::sift_f2s_map_cuts_match;
+use crate::scope::store::cfg::maps::sift_f2s_supported;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cow::api::sift_f2_scope_open_ref;
+use crate::scope::store::lineage::api::sift_f2s_checkpoint_diff;
+use crate::scope::store::list::meas_rt::sift_f2s_lists_buckets_match;
+use crate::scope::store::refresh::budget::sift_f2s_refresh_member_cap;
+use crate::scope::store::refresh::parts::sift_f2s_checkpoint_diff_free;
+use crate::scope::store::types::sift_pg_rel_locator_copy;
 
 use super::*;
 
@@ -760,8 +764,8 @@ unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMe
                 loc,
                 mg,
                 (*m).hdr.stamps.as_ptr().cast(),
-                super::super::store_host::sift_pg_scope_njournals(
-                    super::super::cfg_structs::sift_pg_scope_spec_at(rel, ord).cast(),
+                crate::scope::store::rt::sift_pg_scope_njournals(
+                    crate::scope::store::cfg::structs::sift_pg_scope_spec_at(rel, ord).cast(),
                 ) as u32,
             )
     }

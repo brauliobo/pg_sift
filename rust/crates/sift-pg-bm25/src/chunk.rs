@@ -11,7 +11,9 @@ use sift_bm25::bitmap::{
     chunk_offsets, chunk_pagemask, chunk_width, decode_keylist_cstr, pages_count,
 };
 
-use sift_pg_core::bm25_simd::{SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, SiftGrp};
+use sift_pg_core::bm25::simd::SIFT_VEC_PRED_AND;
+use sift_pg_core::bm25::simd::SIFT_VEC_PRED_OR;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::{
     SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, SIFT_MAX_W, active_kernels, ld32,

@@ -4,7 +4,7 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast_host::PgPtr;
+use crate::ast::PgPtr;
 
 /// Shape of one expression node, as the short-circuit analysis reads it.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

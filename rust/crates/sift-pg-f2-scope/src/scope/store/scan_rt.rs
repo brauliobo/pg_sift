@@ -8,14 +8,12 @@ use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::shared::CSiftPartTailView;
 use crate::shared::CSiftPartitionEntry;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::chunk_cow::sift_f2b_hook_scope_write;
-use super::delta_rt::sift_host_pg_mcxt_reset;
 use super::impact_slice::{InputSliceAccC, sift_rs_f2b_input_slice_accum};
 use super::pack_open::sift_rs_f2b_scope_file_seek;
 #[cfg(feature = "testing")]
@@ -26,23 +24,44 @@ use super::pg_leaf::{
     create_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_switch, sift_pg_mem_used,
     sift_pg_part_open_desc,
 };
-#[cfg(feature = "testing")]
-use super::store_structs::sift_pg_f2_gate;
-#[cfg(feature = "testing")]
-use super::store_structs::sift_pg_scan_pair_fold;
-use super::store_structs::{
-    CManifestRead, CScopeCursor, CScopeGranSource, CScopeInput, CScopeInputPart,
-    CScopePartMapEntry, CScopePartSource, CSourcePage, sift_pg_buffile_close,
-    sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_fileset_create_parts,
-    sift_pg_fileset_export_close, sift_pg_fileset_open_parts_rd, sift_pg_limit_exceeded_err,
-    sift_pg_maint_step_lock_waiter, sift_pg_mcxt_create_exact, sift_pg_mcxt_parent,
-    sift_pg_scan_build_on_granule, sift_pg_scan_build_reports, sift_pg_scan_build_try_preagg,
-    sift_pg_scan_granule_done, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
-    sift_pg_scan_sibling_preagg_close, sift_pg_scan_sibling_preagg_open, sift_pg_scan_source,
-    sift_pg_source_begin, sift_pg_source_next, sift_pg_struct_walk_partitions,
-};
 use super::structs::CScopeSlot;
 use super::{INVALID_BLOCK_NUMBER, SIFT_PAGE_PAYLOAD};
+use crate::scope::store::chunk::cow::sift_f2b_hook_scope_write;
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::types::CManifestRead;
+use crate::scope::store::types::CScopeCursor;
+use crate::scope::store::types::CScopeGranSource;
+use crate::scope::store::types::CScopeInput;
+use crate::scope::store::types::CScopeInputPart;
+use crate::scope::store::types::CScopePartMapEntry;
+use crate::scope::store::types::CScopePartSource;
+use crate::scope::store::types::CSourcePage;
+use crate::scope::store::types::sift_pg_buffile_close;
+use crate::scope::store::types::sift_pg_buffile_read_exact;
+use crate::scope::store::types::sift_pg_buffile_write;
+#[cfg(feature = "testing")]
+use crate::scope::store::types::sift_pg_f2_gate;
+use crate::scope::store::types::sift_pg_fileset_create_parts;
+use crate::scope::store::types::sift_pg_fileset_export_close;
+use crate::scope::store::types::sift_pg_fileset_open_parts_rd;
+use crate::scope::store::types::sift_pg_limit_exceeded_err;
+use crate::scope::store::types::sift_pg_maint_step_lock_waiter;
+use crate::scope::store::types::sift_pg_mcxt_create_exact;
+use crate::scope::store::types::sift_pg_mcxt_parent;
+use crate::scope::store::types::sift_pg_scan_build_on_granule;
+use crate::scope::store::types::sift_pg_scan_build_reports;
+use crate::scope::store::types::sift_pg_scan_build_try_preagg;
+use crate::scope::store::types::sift_pg_scan_granule_done;
+#[cfg(feature = "testing")]
+use crate::scope::store::types::sift_pg_scan_pair_fold;
+use crate::scope::store::types::sift_pg_scan_parts_add;
+use crate::scope::store::types::sift_pg_scan_parts_new;
+use crate::scope::store::types::sift_pg_scan_sibling_preagg_close;
+use crate::scope::store::types::sift_pg_scan_sibling_preagg_open;
+use crate::scope::store::types::sift_pg_scan_source;
+use crate::scope::store::types::sift_pg_source_begin;
+use crate::scope::store::types::sift_pg_source_next;
+use crate::scope::store::types::sift_pg_struct_walk_partitions;
 
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
 

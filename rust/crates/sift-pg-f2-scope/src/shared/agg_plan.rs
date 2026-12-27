@@ -16,8 +16,8 @@ pub use sift_pg_agg_plan::plan::abi::star::CSiftStarPush;
 pub use sift_pg_agg_plan::plan::abi::star::CSiftStarRange;
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnPairBuf;
 pub use sift_pg_agg_plan::plan::group::genkeys::RsAggGenKeys;
-pub use sift_pg_agg_plan::plan::join::pg_leaf::CSiftAggFoundFact;
-pub use sift_pg_agg_plan::plan::join::pg_leaf::CSiftAggFoundStats;
+pub use sift_pg_agg_plan::plan::join::pg::CSiftAggFoundFact;
+pub use sift_pg_agg_plan::plan::join::pg::CSiftAggFoundStats;
 pub use sift_pg_agg_plan::plan::node::OwnedSlot;
 #[cfg(feature = "testing")]
 pub use sift_pg_agg_plan::plan::scope::col_keys::sift_test_member_hash_bits;

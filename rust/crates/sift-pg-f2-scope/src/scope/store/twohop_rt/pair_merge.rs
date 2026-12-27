@@ -3,16 +3,17 @@
 
 #![allow(private_interfaces)]
 
-use super::super::pg_host::{
-    sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_mem_init,
-    sift_pg_w5b_probe_keys, sift_pg_w5b_scan_pairs,
-};
 use crate::scope::store::Phase;
+use crate::scope::store::pg::sift_pg_w4_index_close_nolock;
+use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
+use crate::scope::store::pg::sift_pg_w5b_mem_init;
+use crate::scope::store::pg::sift_pg_w5b_probe_keys;
+use crate::scope::store::pg::sift_pg_w5b_scan_pairs;
 use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at,
@@ -20,14 +21,15 @@ use crate::f2::cube::pairmap::{
 };
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::super::cfg_structs::CScopeKeyDecl;
-use super::super::cow_api::{
-    sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_put, sift_scope_spool_sort,
-};
 use super::super::impact_members::sift_f2s_selected_key;
 use super::super::io_api::sift_f2s_member_add;
 use super::super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::super::spool::sift_scope_spool_free;
+use crate::scope::store::cfg::structs::CScopeKeyDecl;
+use crate::scope::store::cow::api::sift_scope_spool_new;
+use crate::scope::store::cow::api::sift_scope_spool_next;
+use crate::scope::store::cow::api::sift_scope_spool_put;
+use crate::scope::store::cow::api::sift_scope_spool_sort;
 
 use super::*;
 

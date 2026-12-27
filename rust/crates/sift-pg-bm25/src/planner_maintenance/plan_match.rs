@@ -1,4 +1,7 @@
-use super::{hook_dispatch, host, planner_costs, planner_ops};
+use super::hook_dispatch;
+use super::host;
+use super::planner_costs;
+use crate::planner_maintenance::planner;
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -8,17 +11,56 @@ use sift_pg_base::sys::pg_layout;
 use sift_bm25::planner_rules::{tie_hybrid_k, tie_limit_rows, tie_ranked_scan_ok};
 use sift_host::SiftError;
 
-use super::plan_ast::{
-    BTEQUAL_STRAT, BTREE_AM_OID, FLOAT8OID, INT8OID, INTERNALOID, NT_CONST, NT_CUSTOMSCAN,
-    NT_FUNCEXPR, NT_GATHER, NT_GATHERMERGE, NT_INCREMENTALSORT, NT_LIMIT, NT_MERGEAPPEND,
-    NT_OPEXPR, NT_PARAM, NT_RESTRICTINFO, NT_RESULT, NT_SAOP, NT_VAR, SIFT_PRIV_GROUP, SIFT_PRIV_K,
-    SIFT_PRIV_KEYOPS, SIFT_PRIV_LATE, SIFT_PRIV_MODE, SIFT_PRIV_TIES, TEXTOID, bms_is_empty,
-    bms_is_member, bms_is_subset, bms_next_member, bms_singleton_member, catalog_oids, idx_info,
-    list_append, list_concat, list_len, list_nth, list_nth_int, list_set_nth, list_set_nth_int,
-    make_bool_const, make_int4_const, make_int8_const, make_oid_const, node_equal, node_inspect,
-    planner_globals, root_info, strip_relabel,
-};
 use crate::guard::opt_slice;
+use crate::planner_maintenance::plan::ast::BTEQUAL_STRAT;
+use crate::planner_maintenance::plan::ast::BTREE_AM_OID;
+use crate::planner_maintenance::plan::ast::FLOAT8OID;
+use crate::planner_maintenance::plan::ast::INT8OID;
+use crate::planner_maintenance::plan::ast::INTERNALOID;
+use crate::planner_maintenance::plan::ast::NT_CONST;
+use crate::planner_maintenance::plan::ast::NT_CUSTOMSCAN;
+use crate::planner_maintenance::plan::ast::NT_FUNCEXPR;
+use crate::planner_maintenance::plan::ast::NT_GATHER;
+use crate::planner_maintenance::plan::ast::NT_GATHERMERGE;
+use crate::planner_maintenance::plan::ast::NT_INCREMENTALSORT;
+use crate::planner_maintenance::plan::ast::NT_LIMIT;
+use crate::planner_maintenance::plan::ast::NT_MERGEAPPEND;
+use crate::planner_maintenance::plan::ast::NT_OPEXPR;
+use crate::planner_maintenance::plan::ast::NT_PARAM;
+use crate::planner_maintenance::plan::ast::NT_RESTRICTINFO;
+use crate::planner_maintenance::plan::ast::NT_RESULT;
+use crate::planner_maintenance::plan::ast::NT_SAOP;
+use crate::planner_maintenance::plan::ast::NT_VAR;
+use crate::planner_maintenance::plan::ast::SIFT_PRIV_GROUP;
+use crate::planner_maintenance::plan::ast::SIFT_PRIV_K;
+use crate::planner_maintenance::plan::ast::SIFT_PRIV_KEYOPS;
+use crate::planner_maintenance::plan::ast::SIFT_PRIV_LATE;
+use crate::planner_maintenance::plan::ast::SIFT_PRIV_MODE;
+use crate::planner_maintenance::plan::ast::SIFT_PRIV_TIES;
+use crate::planner_maintenance::plan::ast::TEXTOID;
+use crate::planner_maintenance::plan::ast::bms_is_empty;
+use crate::planner_maintenance::plan::ast::bms_is_member;
+use crate::planner_maintenance::plan::ast::bms_is_subset;
+use crate::planner_maintenance::plan::ast::bms_next_member;
+use crate::planner_maintenance::plan::ast::bms_singleton_member;
+use crate::planner_maintenance::plan::ast::catalog_oids;
+use crate::planner_maintenance::plan::ast::idx_info;
+use crate::planner_maintenance::plan::ast::list_append;
+use crate::planner_maintenance::plan::ast::list_concat;
+use crate::planner_maintenance::plan::ast::list_len;
+use crate::planner_maintenance::plan::ast::list_nth;
+use crate::planner_maintenance::plan::ast::list_nth_int;
+use crate::planner_maintenance::plan::ast::list_set_nth;
+use crate::planner_maintenance::plan::ast::list_set_nth_int;
+use crate::planner_maintenance::plan::ast::make_bool_const;
+use crate::planner_maintenance::plan::ast::make_int4_const;
+use crate::planner_maintenance::plan::ast::make_int8_const;
+use crate::planner_maintenance::plan::ast::make_oid_const;
+use crate::planner_maintenance::plan::ast::node_equal;
+use crate::planner_maintenance::plan::ast::node_inspect;
+use crate::planner_maintenance::plan::ast::planner_globals;
+use crate::planner_maintenance::plan::ast::root_info;
+use crate::planner_maintenance::plan::ast::strip_relabel;
 
 const SELF_ITEM_POINTER_ATTR: i64 = -1;
 const SIFT_HYBP_DIR: usize = 0;
@@ -99,7 +141,7 @@ pub(crate) fn index_matches_key(
     expr: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let cat = catalog_oids()?;
-    let idx = super::plan_ast::idx_info(index);
+    let idx = crate::planner_maintenance::plan::ast::idx_info(index);
     if idx.am as u32 != cat.am {
         return Ok(false);
     }
@@ -115,7 +157,7 @@ fn unwrap_promotable_clause(
     let idx = idx_info(index);
     let mut ci = node_inspect(clause);
     if ci.tag == NT_RESTRICTINFO {
-        let ok = planner_ops::promotable(clause, idx.rel)?;
+        let ok = planner::promotable(clause, idx.rel)?;
         if !ok {
             return Ok(None);
         }
@@ -143,7 +185,7 @@ pub(crate) fn match_clause(
         if a3.tag != NT_CONST {
             return Ok(None);
         }
-        let serves = planner_ops::serves(idx.oid, a3.value)?;
+        let serves = planner::serves(idx.oid, a3.value)?;
         if !serves {
             return Ok(None);
         }
@@ -156,7 +198,7 @@ pub(crate) fn match_clause(
     if !index_matches_key(index, lhs)? {
         return Ok(None);
     }
-    let bad = planner_ops::has_vars(rhs)?;
+    let bad = planner::has_vars(rhs)?;
     if bad {
         return Ok(None);
     }
@@ -176,7 +218,7 @@ fn match_any_clause(
     }
     let lhs = list_nth(ci.child.cast(), 0);
     let rhs = list_nth(ci.child.cast(), 1);
-    if !index_matches_key(index, lhs)? || planner_ops::has_vars(rhs)? {
+    if !index_matches_key(index, lhs)? || planner::has_vars(rhs)? {
         return Ok(None);
     }
     Ok(Some(rhs))
@@ -186,10 +228,10 @@ fn match_or_clause(
     mut clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
-    let idx = super::plan_ast::idx_info(index);
+    let idx = crate::planner_maintenance::plan::ast::idx_info(index);
     let ci = node_inspect(clause);
     if ci.tag == NT_RESTRICTINFO {
-        let ok = planner_ops::promotable(clause, idx.rel)?;
+        let ok = planner::promotable(clause, idx.rel)?;
         if !ok {
             return Ok(None);
         }
@@ -207,7 +249,7 @@ fn match_or_clause(
             return Ok(None);
         };
         let arg = strip_relabel(q)?;
-        let ty = planner_ops::expr_type(arg)? as u32;
+        let ty = planner::expr_type(arg)? as u32;
         if ty != TEXTOID {
             return Ok(None);
         }
@@ -240,7 +282,7 @@ pub(crate) fn rinfo_pushable(ri: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     if r.oid == 0 {
         return Ok(true);
     }
-    Ok(!planner_ops::leaked_vars(r.child)?)
+    Ok(!planner::leaked_vars(r.child)?)
 }
 
 pub(crate) fn scan_match_clause(
@@ -253,7 +295,7 @@ pub(crate) fn scan_match_clause(
     if ranked && g.rls_scores {
         let ci = node_inspect(clause);
         if ci.tag == NT_RESTRICTINFO {
-            let qsec = super::plan_ast::root_info(root).security;
+            let qsec = crate::planner_maintenance::plan::ast::root_info(root).security;
             if ci.oid < qsec {
                 return Ok(None);
             }
@@ -330,15 +372,15 @@ fn score_cutoff(clause: *mut sift_abi::PgNode, relid: u32) -> Result<Option<bool
     }
     let mut ff = FLOAT_FAMILY_OID.with(Cell::get);
     if ff == 0 {
-        ff = planner_ops::opfamily(u64::from(FLOAT8OID), u64::from(BTREE_AM_OID))? as u32;
+        ff = planner::opfamily(u64::from(FLOAT8OID), u64::from(BTREE_AM_OID))? as u32;
         FLOAT_FAMILY_OID.with(|cell| cell.set(ff));
     }
-    let strat = planner_ops::op_strategy(ci.oid, u64::from(ff))? as i32;
+    let strat = planner::op_strategy(ci.oid, u64::from(ff))? as i32;
     if strat == 0 || strat == BTEQUAL_STRAT {
         return Ok(None);
     }
     let cutoff = if score_left { a1 } else { a0 };
-    if planner_ops::unsafe_clause(cutoff)? {
+    if planner::unsafe_clause(cutoff)? {
         return Ok(None);
     }
     let lower = if score_left {
@@ -397,7 +439,7 @@ pub(crate) fn score_exprs(
     } else {
         relid
     };
-    let rinfo = super::plan_ast::root_info(root);
+    let rinfo = crate::planner_maintenance::plan::ast::root_info(root);
     let mut found = score_walker_collect(rinfo.targets, top_relid, ptr::null_mut())?;
     found = score_walker_collect(rinfo.having, top_relid, found)?;
     let mut own = ptr::null_mut();
@@ -441,7 +483,7 @@ pub(crate) fn sorted_by_score(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
-    let qpk = super::plan_ast::root_info(root).pathkeys;
+    let qpk = crate::planner_maintenance::plan::ast::root_info(root).pathkeys;
     if qpk.is_null() {
         return Ok(None);
     }
@@ -450,7 +492,7 @@ pub(crate) fn sorted_by_score(
 }
 
 pub(crate) fn query_limit(root: *mut sift_abi::HostPlannerInfo) -> Result<i64, SiftError> {
-    let lt = super::plan_ast::root_info(root).limit;
+    let lt = crate::planner_maintenance::plan::ast::root_info(root).limit;
     if !(lt > 0.0) {
         return Ok(0);
     }
@@ -465,7 +507,7 @@ pub(crate) fn scan_limit(
     ranked: bool,
 ) -> Result<i64, SiftError> {
     let k = query_limit(root)?;
-    let qpk = super::plan_ast::root_info(root).pathkeys;
+    let qpk = crate::planner_maintenance::plan::ast::root_info(root).pathkeys;
     if !ranked {
         return Ok(if qpk.is_null() { k } else { 0 });
     }
@@ -486,7 +528,7 @@ pub(crate) fn joined_limit(
     if k <= 0 {
         return Ok(k);
     }
-    let rinfo = super::plan_ast::root_info(root);
+    let rinfo = crate::planner_maintenance::plan::ast::root_info(root);
     let rel_info = host::rel_info(rel);
     let mut pass = kept;
     let mut x = -1i32;
@@ -568,7 +610,7 @@ pub(crate) fn keyed_order(
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<Option<KeyedOrder>, SiftError> {
     let mut ko = KeyedOrder::default();
-    let qpk = super::plan_ast::root_info(root).pathkeys;
+    let qpk = crate::planner_maintenance::plan::ast::root_info(root).pathkeys;
     let ri = host::rel_info(rel);
     let relid = ri.relid as u32;
     let relids = ri.relids;
@@ -587,11 +629,11 @@ pub(crate) fn keyed_order(
         for j in 0..nm {
             let em_ptr = list_nth(members, j);
             let em = host::member_info(em_ptr);
-            let varnos = planner_ops::varnos(root, em.expr)?;
+            let varnos = planner::varnos(root, em.expr)?;
             if !bms_is_empty(varnos)?
                 && bms_is_subset(varnos, relids)?
                 && !reads_score_of(em.expr, relid)?
-                && !planner_ops::volatile_or_subplan(em.expr)?
+                && !planner::volatile_or_subplan(em.expr)?
             {
                 chosen = em_ptr;
                 chosen_expr = em.expr;

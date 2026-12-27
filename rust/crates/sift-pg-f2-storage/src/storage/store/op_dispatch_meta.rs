@@ -5,7 +5,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::compact::exec_core::pg_try::pg_try;
+use crate::f2::storage::compact::runner::pg_try::pg_try;
 
 use super::op_dispatch::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK, sift_f2_ops_leaf_holds};
 
@@ -220,7 +220,7 @@ pub(super) fn scope_layout(
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
-            let oid = crate::f2::storage::compact::exec_core::f2cv_op::sift_f2v_rel_id(rel);
+            let oid = crate::f2::storage::compact::runner::f2cv_op::sift_f2v_rel_id(rel);
             let mut ctx: sift_pg_base::abi::engine::CErrCtx = zeroed();
             crate::host::sift_errctx_push(&mut ctx, oid);
             let storage = scope_storage(rel.cast(), summary);
@@ -520,7 +520,7 @@ pub(super) fn pair_edits(
                 &mut nchanged,
             );
             if !changed.is_null() {
-                crate::c_host::sift_host_free(changed);
+                crate::c::sift_host_free(changed);
             }
             let changed: u64 = u64::from(nchanged);
             (valid, changed)

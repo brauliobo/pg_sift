@@ -1,4 +1,4 @@
-pub mod host_ops;
+pub mod host;
 pub mod identity;
 pub mod lookup;
 pub mod ops;

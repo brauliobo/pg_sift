@@ -4,11 +4,11 @@
 //! eliminating 32 C trampolines in `pg_engine_bridge.c` and all orchestration in `v2.c`/`image.c`.
 
 #[cfg(feature = "testing")]
-pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_set_cancel_pending;
+pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_set_cancel_pending;
 use sift_pg_base::pg::frame::pg_result;
 
-pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
-pub(super) use crate::f2::preagg::part_helpers::{
+pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+pub(super) use crate::f2::preagg::part::{
     part_buf_reserve as sift_part_buf_reserve, pg_memctx_switch as MemoryContextSwitchTo,
     preagg_budget_add_granule as sift_preagg_budget_add_granule,
     sift_host_stat_add as sift_stat_add,

@@ -123,7 +123,7 @@ pub const SIFT_LINEAGE_ROW_DEL: u16 = 1;
 pub const SIFT_MAX_PART_LEVEL: u16 = 2;
 pub const SIFT_MEAS_ASIDE: u8 = 2;
 pub const SIFT_MEM_INIT_BLOCK: usize = 0x2000;
-pub use sift_f2_compact::vac_orch::SIFT_MK_TAIL_SHRINK;
+pub use sift_f2_compact::vac::orch::SIFT_MK_TAIL_SHRINK;
 pub const SIFT_MPOST_MAGIC: u32 = 0x534D5031;
 pub const SIFT_MPOST_VER: u16 = 1;
 pub const SIFT_OPT_DIR_MAGIC: u32 = 0x534F4432;

@@ -12,17 +12,6 @@ use sift_f2_scope_store::chunk_wire::{
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
-use super::chunk_part_pack::{
-    CScopeOptSubEntry, sift_rs_f2b_opt_compress_sub, sift_rs_f2b_opt_prepare_sub,
-    sift_rs_f2b_opt_read_old_ents,
-};
-use super::chunk_planes_io::{
-    le_u16, le_u32, le_u64, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
-    sift_f2b_hook_write_meta,
-};
-use super::chunk_tree_types::{
-    CScopeChunkReader, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
-};
 use super::pack_par::{
     PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, emit_sub, pack_slots, par_raw_read, run_pack_window,
     sift_f2b_hook_pack_threads,
@@ -31,7 +20,21 @@ use super::{
     CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT,
     host_palloc, host_pfree, status_to_err,
 };
-use crate::c_host::{sift_host_alloc, sift_host_colz_bound, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_colz_bound, sift_host_realloc};
+use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
+use crate::scope::store::chunk::part_pack::sift_rs_f2b_opt_compress_sub;
+use crate::scope::store::chunk::part_pack::sift_rs_f2b_opt_prepare_sub;
+use crate::scope::store::chunk::part_pack::sift_rs_f2b_opt_read_old_ents;
+use crate::scope::store::chunk::planes_io::le_u16;
+use crate::scope::store::chunk::planes_io::le_u32;
+use crate::scope::store::chunk::planes_io::le_u64;
+use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_add_len;
+use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_mark_reused;
+use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_meta;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::chunk::tree_types::CScopePackedRange;
+use crate::scope::store::chunk::tree_types::CScopeSubChunk;
+use crate::scope::store::chunk::tree_types::CScopeSubIndexPatch;
 
 use crate::f2::consts::{
     SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2,
@@ -542,10 +545,15 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
             if lo > hi || hi > pay_end || (b == 0 && lo != 0) {
                 return fallback(&mut eb);
             }
-            super::chunk_opt_pack::push_opt_blocks(&mut ents, lo, hi, max_sub);
+            crate::scope::store::chunk::opt_pack::push_opt_blocks(&mut ents, lo, hi, max_sub);
         }
         if !is_v2 {
-            super::chunk_opt_pack::push_opt_blocks(&mut ents, ft_restarts_off, raw_len, max_sub);
+            crate::scope::store::chunk::opt_pack::push_opt_blocks(
+                &mut ents,
+                ft_restarts_off,
+                raw_len,
+                max_sub,
+            );
         }
 
         let mut old_cnt = 0u32;
@@ -649,10 +657,10 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 &mut has_mark_reused,
                 &mut _rr,
             );
-            super::chunk_opt_pack::mark_opt_sub_range(out, base_off, ent.blob_off)?;
+            crate::scope::store::chunk::opt_pack::mark_opt_sub_range(out, base_off, ent.blob_off)?;
         }
         let cnt = ents.len() as u32;
-        super::chunk_opt_pack::finish_opt_entries(out, &ents, cnt)?;
+        crate::scope::store::chunk::opt_pack::finish_opt_entries(out, &ents, cnt)?;
 
         host_pfree(raw_buf);
         host_pfree(comp_buf);

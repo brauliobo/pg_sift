@@ -4,7 +4,7 @@ use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_f2_part::store_scan::jpath_hash_words;
+use sift_f2_part::store::scan::jpath_hash_words;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};

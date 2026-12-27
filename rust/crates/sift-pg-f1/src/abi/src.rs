@@ -23,7 +23,7 @@ use crate::scan::{
     COL_TEST_CACHE, ColCursorC, ColGOrdMemC, ColMemC, ColTestC, ColUnitC, SIFT_GORD_PIN_MAX,
     SiftColCountersC, SiftColVisibilityC,
 };
-use crate::store_ops::member::SiftF1MemberC;
+use crate::store_run::member::SiftF1MemberC;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::{SiftCWbufKeysC, SiftCWbufTokenC, SiftSegEntryC};

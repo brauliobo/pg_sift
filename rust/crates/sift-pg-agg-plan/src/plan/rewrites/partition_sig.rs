@@ -15,7 +15,8 @@ use crate::hooks::cschema_serialize_vec;
 
 use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
 use crate::plan::abi::scope::CSiftScopeLayoutRollup;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::rewrite::node_get;
 
 fn push_bytes(s: &mut Vec<u8>, ptr: *const u8, len: usize) {

@@ -5,13 +5,39 @@ use core::ffi::c_int;
 use core::ptr;
 
 use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
-use sift_agg_vexpr::group_ops::{
-    Acc, FoldErr, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SAGG_MAX, SAGG_MIN, SAGG_SUM, acc_add_i128, acc_f64, acc_f64_row, acc_set_f64,
-    acc_wide_add_i64, acc_wide_add_i128, acc_wide_add_i256, agg_nan_op_index, agg_takes_nan,
-    argacc_offer, count_nan_rows, f8_add_checked, f8_takes, fold_nan, fsum_add, is_ext_call,
-    is_gen_kind, is_sum_wide, kind_distinct, ord_u64_of_f64, ord_u64_of_i64, row_is_valid,
-};
+use sift_agg_vexpr::group::Acc;
+use sift_agg_vexpr::group::FoldErr;
+use sift_agg_vexpr::group::SAGG_ARG_MAX;
+use sift_agg_vexpr::group::SAGG_ARG_MIN;
+use sift_agg_vexpr::group::SAGG_AVG;
+use sift_agg_vexpr::group::SAGG_COUNT;
+use sift_agg_vexpr::group::SAGG_COUNT_STAR;
+use sift_agg_vexpr::group::SAGG_GROUPING;
+use sift_agg_vexpr::group::SAGG_MAX;
+use sift_agg_vexpr::group::SAGG_MIN;
+use sift_agg_vexpr::group::SAGG_SUM;
+use sift_agg_vexpr::group::acc_add_i128;
+use sift_agg_vexpr::group::acc_f64;
+use sift_agg_vexpr::group::acc_f64_row;
+use sift_agg_vexpr::group::acc_set_f64;
+use sift_agg_vexpr::group::acc_wide_add_i64;
+use sift_agg_vexpr::group::acc_wide_add_i128;
+use sift_agg_vexpr::group::acc_wide_add_i256;
+use sift_agg_vexpr::group::agg_nan_op_index;
+use sift_agg_vexpr::group::agg_takes_nan;
+use sift_agg_vexpr::group::argacc_offer;
+use sift_agg_vexpr::group::count_nan_rows;
+use sift_agg_vexpr::group::f8_add_checked;
+use sift_agg_vexpr::group::f8_takes;
+use sift_agg_vexpr::group::fold_nan;
+use sift_agg_vexpr::group::fsum_add;
+use sift_agg_vexpr::group::is_ext_call;
+use sift_agg_vexpr::group::is_gen_kind;
+use sift_agg_vexpr::group::is_sum_wide;
+use sift_agg_vexpr::group::kind_distinct;
+use sift_agg_vexpr::group::ord_u64_of_f64;
+use sift_agg_vexpr::group::ord_u64_of_i64;
+use sift_agg_vexpr::group::row_is_valid;
 use sift_host::SiftError;
 use sift_vec::VEC_WORDS;
 

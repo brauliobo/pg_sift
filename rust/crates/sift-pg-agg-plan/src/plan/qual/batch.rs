@@ -26,10 +26,10 @@ use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_exe
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_col_am::qual_pipeline::{run_plan_optional, run_specialize_optional, run_split_quals};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
-use sift_pg_agg_abi::sys_crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-use sift_pg_agg_exec::shared::plan_node_misc::CSiftAggExec;
+use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 
 use crate::plan::qual::batch_keys::{
     apply_pgqual_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, finish_batch_sel,

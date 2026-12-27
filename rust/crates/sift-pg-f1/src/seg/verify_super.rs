@@ -2,8 +2,8 @@
 
 use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::core::cseg_unit_impl;
 use crate::seg::pagg::cseg_cube_impl;
-use crate::seg::seg_core::cseg_unit_impl;
 use core::ffi::c_int;
 use core::ptr;
 

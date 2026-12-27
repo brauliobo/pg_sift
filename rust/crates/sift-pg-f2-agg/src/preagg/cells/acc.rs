@@ -602,8 +602,8 @@ pub(super) unsafe fn merge_dist(
         kb_reset(v, pb);
 
         for i in 0..(ncells as usize) {
-            if sift_pg_base::c_host::sift_host_interrupt_pending() {
-                let _ = sift_pg_base::c_host::sift_host_check_interrupts(
+            if sift_pg_base::c::sift_host_interrupt_pending() {
+                let _ = sift_pg_base::c::sift_host_check_interrupts(
                     sift_abi::SiftErrBuf::uninit_header().as_mut_ptr(),
                 );
             }

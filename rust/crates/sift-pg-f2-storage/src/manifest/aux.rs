@@ -18,7 +18,7 @@ use sift_f2_manifest::wire::{
 use sift_host::{BlockNo, SiftError};
 
 use super::{CSiftPartTailView, page_mut, page_ref, require_rel};
-use crate::c_host::{CAbiHost, sift_host_alloc};
+use crate::c::{CAbiHost, sift_host_alloc};
 
 fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.

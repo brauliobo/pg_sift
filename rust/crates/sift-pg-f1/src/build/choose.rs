@@ -364,7 +364,7 @@ pub fn sift_rs_bld_new_layout_refusal(
     core::ptr::null()
 }
 
-use crate::build::pg_par_build::sift_r3_bld_btree_worker_exec;
+use crate::build::pg::par_build::sift_r3_bld_btree_worker_exec;
 
 /// # Safety
 /// `seg`, `toc` must be valid per the C-ABI contract.

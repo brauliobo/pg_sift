@@ -12,7 +12,7 @@ use crate::host::sift_agg_vec_col;
 use crate::host::sift_f2_pull_stats;
 use crate::host::sift_rs_pipe_finish;
 use crate::host::sift_rs_un_path_recheck_rows;
-use crate::scope::store::dims_rt::col_def_is_present;
+use crate::scope::store::dims::rt::col_def_is_present;
 use crate::shared::CColDef;
 use crate::shared::CSiftF2ElemStream;
 use crate::shared::CSiftF2ExtBatch;

@@ -16,7 +16,7 @@ pub(crate) mod prelude {
 
     pub(crate) use crate::abi::src::SiftF1SrcC;
     pub(crate) use crate::abi::ws::{SiftAggBatchC, SiftColUnitC, SiftF1RelC};
-    pub(crate) use crate::c_host::sift_host_alloc;
+    pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::core::batch::sift_cbatch_create;
     pub(crate) use crate::core::ctest::{SiftCTestC, sift_ctest_make};
@@ -39,6 +39,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::lane::ops::lane_read_locked_rs;
     pub(crate) use crate::pagg::reader_preagg::sift_src_preagg_spec;
     pub(crate) use crate::store::dirchain::{sift_dirchain_leaf_cap, sift_rs_f1_dirchain_read};
+    pub(crate) use crate::store::entry::sift_dirchain_parts;
     pub(crate) use crate::store::host::{
         GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset,
         PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
@@ -46,9 +47,10 @@ pub(crate) mod prelude {
         UnlockReleaseBuffer, check_page_rs, current_mcxt, raise_ereport, rel_info, rel_name_string,
         relid_is_sift_table_op, sift_cseg_close, sift_stat_add, sift_wt_abort, switch_mcxt,
     };
+    pub(crate) use crate::store::ops::CSiftDirSnapshot;
+    pub(crate) use crate::store::ops::sift_dir_copy;
+    pub(crate) use crate::store::ops::sift_dir_free;
     pub(crate) use crate::store::space_relocation::{insp_cb_dispatch, space_step_cb_dispatch};
-    pub(crate) use crate::store::store_entry::sift_dirchain_parts;
-    pub(crate) use crate::store::store_ops::{CSiftDirSnapshot, sift_dir_copy, sift_dir_free};
     pub(crate) use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::tomb::entry::sift_xid_state;
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;

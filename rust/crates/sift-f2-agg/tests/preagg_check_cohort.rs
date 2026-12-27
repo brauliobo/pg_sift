@@ -7,17 +7,27 @@
 
 use core::ffi::CStr;
 
-use sift_f2_agg::f2_root::check_aux::{
-    AuxExternalHooks, AuxGranDesc, AuxPartView, SEC_PREAGG, SEC_VERS, SEC_ZONES, aux_check_absent,
-    aux_checked, check_dicts, check_range_zones, check_schema, check_tid_index, check_tid_offsets,
-    check_variant_exc, check_zones,
-};
 use sift_f2_agg::f2_root::check_aux_preagg::check_preagg;
 use sift_f2_agg::f2_root::check_chunks::{
     VAL_F8, VAL_INT, VAL_NONE, VAL_STR, check_f8_zone_values, check_fsst_integrity,
     check_int_zone_values, check_key_present_rows, check_list_len_body, check_zone_header_meta,
     chunk_val_class,
 };
+use sift_f2_agg::f2_root::check_sections::AuxExternalHooks;
+use sift_f2_agg::f2_root::check_sections::AuxGranDesc;
+use sift_f2_agg::f2_root::check_sections::AuxPartView;
+use sift_f2_agg::f2_root::check_sections::SEC_PREAGG;
+use sift_f2_agg::f2_root::check_sections::SEC_VERS;
+use sift_f2_agg::f2_root::check_sections::SEC_ZONES;
+use sift_f2_agg::f2_root::check_sections::aux_check_absent;
+use sift_f2_agg::f2_root::check_sections::aux_checked;
+use sift_f2_agg::f2_root::check_sections::check_dicts;
+use sift_f2_agg::f2_root::check_sections::check_range_zones;
+use sift_f2_agg::f2_root::check_sections::check_schema;
+use sift_f2_agg::f2_root::check_sections::check_tid_index;
+use sift_f2_agg::f2_root::check_sections::check_tid_offsets;
+use sift_f2_agg::f2_root::check_sections::check_variant_exc;
+use sift_f2_agg::f2_root::check_sections::check_zones;
 use sift_f2_agg::key_buf::KeyPart;
 use sift_f2_agg::map_preagg::emit_cost::{
     PreopenCubeEstInput, cube_dims_superset, map_budget_dir_rejects, map_budget_rec_rejects,

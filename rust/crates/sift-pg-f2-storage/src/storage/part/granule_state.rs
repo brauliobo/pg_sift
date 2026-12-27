@@ -12,7 +12,7 @@ use sift_f2_part::granule_state::{
     SIFT_GSTATE_HASH_SEED0, SIFT_GSTATE_HASH_SEED1, SIFT_GSTATE_HDR_KNOWN, SIFT_GSTATE_KNOWN,
 };
 
-use crate::c_host::sift_host_realloc;
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{
     CColDeltaPatch, PG_MAX_ALLOC_SIZE, SEC_GRANULE_STATE, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc,
     pg_free, sift_f2d_ensure_gstate_compat_try, sift_f2d_hash_bytes_ext,

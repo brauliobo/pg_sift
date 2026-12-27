@@ -7,7 +7,8 @@ use crate::guard::opt_slice;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::periods::window::{expr_grain, window_extract_bound};
 use crate::plan::scope::pg_leaf::{list_nth, p2u, u2p};
-use sift_scope_plan::window_core::{WindowBoundItem, windows_whole_units};
+use sift_scope_plan::window::WindowBoundItem;
+use sift_scope_plan::window::windows_whole_units;
 
 /// Window bound metadata extracted from a PG `Const` expression.
 #[derive(Clone, Copy, Debug, Default)]

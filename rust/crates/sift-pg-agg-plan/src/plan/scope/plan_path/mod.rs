@@ -17,14 +17,20 @@ use sift_host::SiftError;
 use sift_scope_plan::plan_core::{
     rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie,
 };
-use sift_vec::scope_plan_ops::path_engine::{
-    ReadPriceIn, ScanPriceIn, candidate_cost_total, out_price_delta, read_price_compute,
-    run_detach_summary_paths, run_out_has_summary_path, run_pathkey_is_month_asc,
-    run_reattach_summary_paths, run_take_child, scan_price_compute,
-};
-use sift_vec::scope_plan_ops::spec_codec::{
-    InputLayoutError, InputLayoutParams, compute_input_layout,
-};
+use sift_vec::scope_plan::path_engine::ReadPriceIn;
+use sift_vec::scope_plan::path_engine::ScanPriceIn;
+use sift_vec::scope_plan::path_engine::candidate_cost_total;
+use sift_vec::scope_plan::path_engine::out_price_delta;
+use sift_vec::scope_plan::path_engine::read_price_compute;
+use sift_vec::scope_plan::path_engine::run_detach_summary_paths;
+use sift_vec::scope_plan::path_engine::run_out_has_summary_path;
+use sift_vec::scope_plan::path_engine::run_pathkey_is_month_asc;
+use sift_vec::scope_plan::path_engine::run_reattach_summary_paths;
+use sift_vec::scope_plan::path_engine::run_take_child;
+use sift_vec::scope_plan::path_engine::scan_price_compute;
+use sift_vec::scope_plan::spec_codec::InputLayoutError;
+use sift_vec::scope_plan::spec_codec::InputLayoutParams;
+use sift_vec::scope_plan::spec_codec::compute_input_layout;
 
 use crate::plan::abi::scope::{CScopePlan, CScopeSpec, plain_agg_col};
 use crate::plan::scope::compile::{compile_fact_quals_rs, sift_rs_scope_plan_compile_agg};

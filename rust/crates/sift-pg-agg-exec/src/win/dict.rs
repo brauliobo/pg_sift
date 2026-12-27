@@ -14,7 +14,7 @@ use sift_agg_exec::win::carry::{
 };
 use sift_ht::hash::hash_bytes;
 
-use crate::c_host::{sift_host_buffile_write, sift_host_free};
+use crate::c::{sift_host_buffile_write, sift_host_free};
 
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 

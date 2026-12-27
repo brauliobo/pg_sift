@@ -26,7 +26,7 @@ pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
 pub use crate::consts::SIFT_COL_FORMAT_KINDS;
 pub const SIFT_COL_FORMAT_REFBUF: u16 = 44;
-pub(crate) use crate::store::store_ops::SIFT_COL_FORMAT_WBUFKEY;
+pub(crate) use crate::store::ops::SIFT_COL_FORMAT_WBUFKEY;
 
 pub const SIFT_COLR_DELETED: u16 = 0x0001;
 pub const SIFT_COLR_CONT: u16 = 0x0002;
@@ -38,7 +38,7 @@ pub const COLV_OVERFLOW: u8 = 0x02;
 pub const COLV_TAG_SHIFT: u32 = 4;
 
 pub const SIFT_COL_MAX_VALUE: u64 = 1_073_741_823;
-pub(crate) use crate::dml::scan_reader::SIFT_COL_UNIT_MAX_ROWS;
+pub(crate) use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
 
 pub(crate) use crate::bm25::consts::SIFT_WBUFPAGE_SPANS;
 pub const SIFT_WBUFPAGE_KEYS: u16 = 8;

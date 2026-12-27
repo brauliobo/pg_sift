@@ -7,26 +7,36 @@ pub use sift_abi::format::{
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod api;
 pub mod consolidate;
-pub mod dv_core;
+pub mod dv;
 pub mod dv_delta;
 pub mod dv_delta_exports;
 pub mod dv_exports;
-pub mod pg_leaf;
+pub mod pg;
 pub mod v2_append;
 pub mod write;
 
-pub use pg_leaf::{
-    sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try, sift_r3_dv_count_image_walk,
-    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream,
-    sift_r3_dv_guard_track_blocks, sift_r3_dv_guard_track_extents, sift_r3_dv_horizon_open_try,
-    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid,
-    sift_r3_dv_phase_visit, sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace,
-    sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
-};
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_conflict_out_try;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_consolidate_try;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_count_image_walk;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_fsm_alloc;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_fsm_alloc_meta;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_fsm_alloc_stream;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_guard_track_blocks;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_guard_track_extents;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_horizon_open_try;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_meta_upgrade_v2;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_ops_committed;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_ops_fxid;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_phase_visit;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_test_fail_replace;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_write_delta_try;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_write_fn_try;
+pub use crate::storage::l0::delvec::pg::sift_r3_dv_write_streams_try;
 
 pub(crate) use self::consolidate::sift_r3_dv_set_meta_try;
 
-pub use dv_core::*;
+pub use crate::storage::l0::delvec::dv::*;
 pub use dv_delta_exports::*;
 pub use dv_exports::*;
 pub use v2_append::*;
@@ -377,7 +387,7 @@ pub(crate) fn fxid_follows(a: u64, b: u64) -> bool {
     a > b
 }
 
-// Host leaf functions live in `pg_leaf.rs` backed by `src/host_pg/f2_del_uniq_pg.c`.
+// Host leaf functions live in `pg_leaf.rs` backed by `host_pg/f2_del_uniq_pg.c`.
 
 /// Direct Rust call to `sift_dv_image_header`.
 ///
@@ -522,7 +532,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     unsafe {
         let mut buf = sift_abi::HostBuf::INVALID;
         let mut eb = SiftErrBuf::zeroed();
-        let st = crate::c_host::sift_host_buf_read(
+        let st = crate::c::sift_host_buf_read(
             rel,
             blk,
             sift_abi::SIFT_BUF_LOCK_SHARE,
@@ -549,7 +559,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
 
             Ok(())
         })();
-        crate::c_host::sift_host_buf_release(&mut buf);
+        crate::c::sift_host_buf_release(&mut buf);
         res
     }
 }

@@ -13,7 +13,7 @@ use sift_f2_wire::tags::SIFT_PART_FLAG_DV_SETTLED;
 use sift_host::SiftError;
 
 use crate::record::INVALID_BLOCK_NUMBER;
-use crate::v4_leaf::Lz4Codec;
+use crate::v4::Lz4Codec;
 
 pub(crate) const EPOCH_TREE_LEAF_CAP: usize = 254;
 pub(crate) const EPOCH_TREE_LZ4_CAP: usize = 1024;

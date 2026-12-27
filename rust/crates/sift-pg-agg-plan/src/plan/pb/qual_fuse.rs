@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -82,7 +82,7 @@ fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftErr
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(None);
     }
-    let text = backend::core_ops::tail::constant_text(k)?;
+    let text = backend::run::tail::constant_text(k)?;
     // SAFETY: `TextDatumGetCString` returns NUL-terminated string.
     let s = unsafe { CStr::from_ptr(text.cast::<c_char>()) }
         .to_str()
@@ -101,7 +101,7 @@ fn bin_step(f: *const c_void) -> Result<i64, SiftError> {
     if node_tag(s) != TAG_CONST || node_tag(o) != TAG_CONST {
         return Ok(0);
     }
-    let origin = backend::core_ops::tail::interval_origin(s, o)?;
+    let origin = backend::run::tail::interval_origin(s, o)?;
     let Some((months, days, time, origin)) = origin else {
         return Ok(0);
     };
@@ -222,7 +222,7 @@ fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
     if inner == 0 {
         return Ok(0);
     }
-    let et = pg_leaf::expression_info(arg.cast_mut())?.ty;
+    let et = pg::expression_info(arg.cast_mut())?.ty;
     let want_clk = if instant {
         StepClock::Instant
     } else {

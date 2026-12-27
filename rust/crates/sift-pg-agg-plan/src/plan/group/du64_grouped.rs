@@ -8,11 +8,11 @@ use sift_host::check_interrupts;
 use sift_planner::distinct_du64g::Du64GCore;
 use sift_planner::distinct_u64::{SiftDuStats, du64_pair_hash};
 
-use crate::c_host::CAbiHost;
+use crate::c::CAbiHost;
 use crate::plan::common::c_slice;
 use crate::plan::common::req_mut;
 
-pub use sift_pg_agg_exec::shared::plan_group_du64_grouped::SiftRsDu64G;
+pub use sift_pg_agg_exec::shared::plan::group_du64_grouped::SiftRsDu64G;
 
 /// Creates a new `SiftRsDu64G`.
 pub extern "C" fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> *mut SiftRsDu64G {

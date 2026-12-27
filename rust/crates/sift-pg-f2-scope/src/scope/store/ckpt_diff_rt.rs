@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_realloc};
+use crate::c::{sift_host_check_interrupts, sift_host_realloc};
 use crate::f2::cube::abi::{
     SiftPairCkptV2HdrC, SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeMetaC,
     SiftScopePairMapC,
@@ -20,22 +20,22 @@ use crate::f2::cube::pairmap::{
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::cfg_structs::CScopeCfgFull;
 use super::mem_replace::sift_rs_f2b_mem_open;
 use super::pairs_probe::{sift_rs_f2b_build_pairs, sift_rs_f2b_key_map};
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
-use super::refresh_budget::{
-    CSiftScopeRefreshBudget, sift_f2s_refresh_member_cap, sift_f2s_refresh_pair_cap,
-};
 use super::scan_storage::CSiftScopeStorage;
-use super::store_structs::sift_pg_scope_am_owner;
 use super::v3_rt::{
     CReconcileCost, SIFT_SMETA_CODED_MEM, sift_pg_pairs_multiset, sift_pg_pck2_iter_diff_live,
     sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_load_pairs,
     sift_pg_v3_range_resume_start,
 };
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
+use crate::scope::store::refresh::budget::sift_f2s_refresh_member_cap;
+use crate::scope::store::refresh::budget::sift_f2s_refresh_pair_cap;
+use crate::scope::store::types::sift_pg_scope_am_owner;
 
 #[repr(C)]
 pub(crate) struct CCkptDiff {
@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         *ok_out = false;
 
         #[cfg(feature = "testing")]
-        if super::refresh_parts::sift_test_scope_no_checkpoint_diff
+        if crate::scope::store::refresh::parts::sift_test_scope_no_checkpoint_diff
             .load(core::sync::atomic::Ordering::Relaxed)
         {
             return SiftStatus::Ok;

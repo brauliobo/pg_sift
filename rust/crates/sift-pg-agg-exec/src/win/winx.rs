@@ -12,7 +12,7 @@ use sift_abi::HostBufFile;
 use sift_host::SiftError;
 
 use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
-use crate::c_host::sift_host_buffile_close;
+use crate::c::sift_host_buffile_close;
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::common::f8_takes;

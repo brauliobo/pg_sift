@@ -13,6 +13,6 @@
 pub mod carry;
 pub mod datebin;
 pub mod frame_math;
-pub mod plan_helpers;
+pub mod plan;
 pub mod regroup;
 pub mod spill_codec;

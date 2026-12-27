@@ -9,8 +9,10 @@ pub mod col_delta;
 pub mod common;
 #[cfg(feature = "host-pg")]
 pub mod compact;
-pub mod storage_exports;
-pub use storage_exports as compat;
+pub mod exports;
+#[cfg(feature = "host-pg")]
+pub mod leaf;
+pub use crate::storage::exports as compat;
 pub mod cube;
 #[cfg(feature = "host-pg")]
 pub mod derived;
@@ -18,8 +20,6 @@ pub mod derived;
 pub mod granule;
 #[cfg(feature = "host-pg")]
 pub mod l0;
-#[cfg(feature = "host-pg")]
-pub mod leaf_bridge;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
 pub mod meta;

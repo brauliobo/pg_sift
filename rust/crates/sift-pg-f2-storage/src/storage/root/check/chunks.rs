@@ -20,7 +20,7 @@ use crate::f2::storage::abi::granule::{
     SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_FSST_CHECKPOINT_ROWS,
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_mcxt_reset};
-use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::granule::dec::exports::sift_chunk_close;
 use crate::f2::storage::granule::fsst::sift_fsst_chunk_close;
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_key_val_encodable};

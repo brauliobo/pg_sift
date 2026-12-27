@@ -8,7 +8,7 @@ pub mod tail;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -105,9 +105,9 @@ pub fn star_build(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 tl = FD_AGGGENAGG_TLEN
             );
             let ptm = fd_get(u2p(cx), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-            let old = pg_leaf::switch(u2p(ptm));
-            let cp = pg_leaf::copy_datum(a.u[1], bv as i64, tl as i64)?;
-            let _ = pg_leaf::switch(old);
+            let old = pg::switch(u2p(ptm));
+            let cp = pg::copy_datum(a.u[1], bv as i64, tl as i64)?;
+            let _ = pg::switch(old);
             a.u[0] = cp;
             Ok(true)
         }
@@ -116,7 +116,7 @@ pub fn star_build(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         6 if a.i[0] == 1 => {
-            let as_p = pg_leaf::make_or_copy(41, core::ptr::null_mut())?;
+            let as_p = pg::make_or_copy(41, core::ptr::null_mut())?;
             fd_set(as_p, FD_AGGSTATE_TMPCONTEXT, p2u(a.p[0]));
             a.p[0] = as_p;
             Ok(true)
@@ -236,12 +236,12 @@ pub fn star_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     invoke::call!(FreeExprContext, void_ptr_bool, p0, 1)?;
                 }
                 7 => {
-                    let ea = pg_leaf::eval_switch(a.p[0], a.p[1])?;
+                    let ea = pg::eval_switch(a.p[0], a.p[1])?;
                     a.u[0] = ea.value;
                     a.u[1] = ea.is_null;
                 }
                 8 => {
-                    let fi = pg_leaf::context_zero(a.p[0], struct_size(SZ_FMGRINFO))?;
+                    let fi = pg::context_zero(a.p[0], struct_size(SZ_FMGRINFO))?;
                     invoke::call!(fmgr_info_cxt, void_u32_ptr_ptr, a.u[1], p2u(fi), p0)?;
                     a.p[0] = fi;
                 }
@@ -294,7 +294,7 @@ pub fn star_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     } else {
                         fd_get(u2p(ec), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY)
                     };
-                    let old = pg_leaf::switch(u2p(cx));
+                    let old = pg::switch(u2p(cx));
                     invoke::call!(
                         sift_agg_result_put,
                         void_u32_ptr_u16_u64,
@@ -303,7 +303,7 @@ pub fn star_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         a.u[2],
                         a.u[3]
                     )?;
-                    let _ = pg_leaf::switch(old);
+                    let _ = pg::switch(old);
                 }
                 16 => {
                     a.p[0] = u2p(invoke::call!(

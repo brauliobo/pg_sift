@@ -17,14 +17,34 @@ use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, group_exprs_ptr, is_pg_count_agg_impl, query_is_simple_arm_impl,
     tree_any, ungroup_expr_impl,
 };
-use crate::plan::bridge::pg_ops::{
-    copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll, lappend, lappend_int,
-    lappend_oid, list_copy, list_len, list_make1_oid, list_member_int, list_nth, list_nth_oid,
-    list_to_vec, make_and_qual, make_arg_list, make_string_node, make_tlist_entry, make_var,
-    pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of,
-};
-use crate::plan::bridge::pt_bridge::{PlanRestHost, PtRestHost};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::expr_replace_kids;
+use crate::plan::bridge::pg::expr_type_mod_coll;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lappend_int;
+use crate::plan::bridge::pg::lappend_oid;
+use crate::plan::bridge::pg::list_copy;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make1_oid;
+use crate::plan::bridge::pg::list_member_int;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_nth_oid;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_and_qual;
+use crate::plan::bridge::pg::make_arg_list;
+use crate::plan::bridge::pg::make_string_node;
+use crate::plan::bridge::pg::make_tlist_entry;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::pstrdup_bytes;
+use crate::plan::bridge::pg::rt_fetch;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pt::PlanRestHost;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -320,8 +340,7 @@ fn up_ext_dispatch(
                     let nm = pstrdup_bytes(format!("d{rn}").as_bytes())?;
                     let te = make_tlist_entry(dex, rn, nm, false)?;
                     node_set(22, te, 1, i64::from(rn) as u64, rn as u64);
-                    let g =
-                        crate::plan::host::pg_leaf::make_or_copy(7, core::ptr::null_mut())? as u64;
+                    let g = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())? as u64;
                     let ops = pg_try(59, &[u64::from(expr_type_mod_coll(dex)?.0), 1, 1])?;
                     node_set(
                         22,

@@ -70,19 +70,19 @@ pub const PG_CTE_MAT_DEFAULT: u8 = 0;
 pub const PG_CTE_MAT_ALWAYS: u8 = 1;
 pub const PG_CTE_MAT_NEVER: u8 = 2;
 
-/// RT-flag bits matching `src/agg/plan/ffi.h`.
+/// RT-flag bits matching `sift-abi`.
 pub const RT_WHOLE: u8 = 1;
 pub const RT_UNCOND: u8 = 2;
 pub(crate) const RT_UNCOND_W: u8 = 4;
 pub const RT_LOCAL_UNCOND_W: u8 = 8;
 
-/// EC-safety flag bits matching `src/agg/plan/ffi.h`.
+/// EC-safety flag bits matching `sift-abi`.
 pub(crate) const EC_ALLOW_EXPR_EQ: u8 = 1;
 pub(crate) const EC_LEVEL0_ONLY: u8 = 2;
 pub(crate) const EC_ALLOW_IS_NULL: u8 = 4;
 pub(crate) const EC_ALLOW_NON_HASH_OP: u8 = 8;
 
-/// Copy caps and `src/agg/plan/ffi.h`.
+/// Copy caps and `sift-abi`.
 pub(crate) const CTE_MAX_COPIES: i32 = 32;
 
 /// Opaque non-owning handle to a PostgreSQL AST node (0 = NULL).

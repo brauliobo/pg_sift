@@ -206,7 +206,7 @@ pub struct CSpecPreaggInfo {
 pub use crate::abi::sift_types::CSiftCell;
 const _: () = assert!(size_of::<CSiftCell>() == 56);
 
-pub use sift_pg_table::pg_leaf::ddl::CSiftPartColIdentity;
+pub use sift_pg_table::leaf::ddl::CSiftPartColIdentity;
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
 
 pub use super::types_scan::*;
@@ -595,7 +595,7 @@ impl Drop for StoreMcxtGuard {
     }
 }
 use super::op_dispatch::context_or_current;
-use crate::f2::storage::compact::exec_core::pg_try::pg_try;
+use crate::f2::storage::compact::runner::pg_try::pg_try;
 pub(crate) fn pg_alloc0(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
@@ -610,7 +610,7 @@ pub(crate) fn pg_alloc_huge(cx: *mut c_void, bytes: usize) -> Result<*mut c_void
 }
 pub fn pg_free(p: *mut c_void) {
     if !p.is_null() {
-        unsafe { crate::c_host::sift_host_free(p) };
+        unsafe { crate::c::sift_host_free(p) };
     }
 }
 pub fn pg_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {

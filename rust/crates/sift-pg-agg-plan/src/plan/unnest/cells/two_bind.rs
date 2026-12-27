@@ -22,7 +22,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest_dead::{bind_dead_lookup_attnums, jexpr_injective_col_ok};
+use sift_agg_exec::unnest::dead::bind_dead_lookup_attnums;
+use sift_agg_exec::unnest::dead::jexpr_injective_col_ok;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
 

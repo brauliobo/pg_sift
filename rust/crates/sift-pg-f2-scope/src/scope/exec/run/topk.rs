@@ -16,8 +16,8 @@ use crate::f2::cube::abi::{
     SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeNewestC,
 };
 use crate::f2::scope::common::{Datum, Oid};
-use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2::scope::store::over_core::CSiftF2ScopeCell;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::over::core::CSiftF2ScopeCell;
 use crate::host::agg_class_of_oid;
 use crate::shared::CScopeSpec;
 use crate::shared::SiftScopeCubeAccC;
@@ -26,12 +26,20 @@ use super::abi::{
     SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_DUAL_EXCL,
     SIFT_SMETA_NULL_FILTERED, TOPK_KEY_LIMIT,
 };
-use super::core_bridge::meta_topk_in_reach_impl;
-use super::pg_leaf::{
-    cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, f2s_pg_rel_op, pg_pfree,
-    scope_excl_cube_checked, scope_key_cube, scope_l2_find, scope_months_live_vec, scope_need,
-    scope_root_ordinal_checked, scope_view, scube_free,
-};
+use crate::scope::exec::run::core::meta_topk_in_reach_impl;
+use crate::scope::exec::run::pg::cstring_to_text;
+use crate::scope::exec::run::pg::f2s_pg_datum_op;
+use crate::scope::exec::run::pg::f2s_pg_entity_op;
+use crate::scope::exec::run::pg::f2s_pg_rel_op;
+use crate::scope::exec::run::pg::pg_pfree;
+use crate::scope::exec::run::pg::scope_excl_cube_checked;
+use crate::scope::exec::run::pg::scope_key_cube;
+use crate::scope::exec::run::pg::scope_l2_find;
+use crate::scope::exec::run::pg::scope_months_live_vec;
+use crate::scope::exec::run::pg::scope_need;
+use crate::scope::exec::run::pg::scope_root_ordinal_checked;
+use crate::scope::exec::run::pg::scope_view;
+use crate::scope::exec::run::pg::scube_free;
 
 pub use super::topk_fetch::topk_run;
 
@@ -393,7 +401,7 @@ unsafe fn topn_collect_key(
         let mut arank = false;
         crate::check_status(unsafe {
             crate::guard::run_ffi(err, || {
-                crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_added_rank(
+                crate::f2::scope::store::delta::serve::sift_rs_f2b_scope_added_rank(
                     sc,
                     key,
                     ring,

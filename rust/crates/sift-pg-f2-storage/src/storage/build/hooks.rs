@@ -15,7 +15,7 @@ pub(crate) use crate::pg::externs::sift_r3_host_read_next_fxid;
 
 #[inline]
 pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
-    unsafe { crate::c_host::sift_host_hash_bytes_ext(data, len.max(0) as usize, seed) }
+    unsafe { crate::c::sift_host_hash_bytes_ext(data, len.max(0) as usize, seed) }
 }
 
 #[inline]
@@ -164,9 +164,7 @@ pub unsafe fn sift_f2d_colz_decompress_prefix(
 
 #[inline]
 pub unsafe fn sift_f2d_limit_skip_off_max() -> u64 {
-    unsafe {
-        crate::c_host::sift_host_limit_get(c"skip_off_max".as_ptr(), i64::from(u32::MAX)) as u64
-    }
+    unsafe { crate::c::sift_host_limit_get(c"skip_off_max".as_ptr(), i64::from(u32::MAX)) as u64 }
 }
 
 #[inline]
@@ -179,9 +177,8 @@ pub unsafe fn sift_f2d_part_buf_append_try(
     if len == 0 {
         return SiftStatus::Ok;
     }
-    let st = unsafe {
-        crate::f2::storage::build::stream_aux::sift_r3_saux_part_buf_reserve(buf, len, err)
-    };
+    let st =
+        unsafe { crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(buf, len, err) };
     sift_pg_base::try_status!(st);
     unsafe {
         ptr::copy_nonoverlapping(src, (*buf).data.add((*buf).len as usize), len as usize);
@@ -205,7 +202,7 @@ pub unsafe fn sift_f2d_aux_skip_budget(aux: *const c_void) -> u64 {
     unsafe { crate::f2::storage::meta::aux_budget::sift_aux_skip_budget(aux.cast()) }
 }
 
-pub use crate::f2::storage::build::stream_aux::sift_r3_saux_skip_caps as sift_f2d_aux_skip_caps;
+pub use crate::f2::storage::build::stream::sift_r3_saux_skip_caps as sift_f2d_aux_skip_caps;
 
 #[inline]
 pub unsafe fn sift_f2d_aux_bloom_ok(aux: *const c_void, ndict: u64) -> bool {
@@ -321,7 +318,7 @@ pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
 
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void {
-    unsafe { crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_build(tids, n).cast() }
+    unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n).cast() }
 }
 
 #[inline]
@@ -581,7 +578,7 @@ pub unsafe fn sift_f2d_granule_rows() -> u64 {
 }
 #[inline]
 pub unsafe fn sift_f2d_hash_bytes_u32(data: *const u8, len: c_int) -> u32 {
-    unsafe { crate::c_host::sift_host_hash_bytes(data, len.max(0) as usize) }
+    unsafe { crate::c::sift_host_hash_bytes(data, len.max(0) as usize) }
 }
 #[inline]
 pub unsafe fn sift_f2d_pend_del_read_live_try(
@@ -595,7 +592,7 @@ pub unsafe fn sift_f2d_pend_del_read_live_try(
     let mut s = sift_abi::pg::INVALID_BLOCK_NUMBER;
     let mut r = ptr::null_mut();
     let st = unsafe {
-        crate::f2::storage::l0::del_ops::pend::sift_r3_pend_del_read_chain(
+        crate::f2::storage::l0::del::pend::sift_r3_pend_del_read_chain(
             rel,
             part_id,
             pd_head,
@@ -621,8 +618,7 @@ pub unsafe fn sift_f2d_pdel_idx_chain(
     base: *const HostPendingIndex,
 ) -> *mut HostPendingIndex {
     unsafe {
-        crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_chain(tids, n, base.cast())
-            .cast()
+        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_chain(tids, n, base.cast()).cast()
     }
 }
 #[inline]
@@ -657,7 +653,7 @@ pub unsafe fn sift_f2d_main_nblocks_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_strinfo_len(out: *const c_void) -> c_int {
-    unsafe { crate::c_host::sift_host_stringinfo_len(out) }
+    unsafe { crate::c::sift_host_stringinfo_len(out) }
 }
 #[inline]
 pub unsafe fn sift_f2d_strinfo_data(out: *mut c_void) -> *mut u8 {
@@ -671,7 +667,7 @@ pub unsafe fn sift_f2d_strinfo_append_try(
     len: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::c_host::sift_host_stringinfo_append(out, data, len.max(0) as usize, err) }
+    unsafe { crate::c::sift_host_stringinfo_append(out, data, len.max(0) as usize, err) }
 }
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 #[inline]
@@ -748,7 +744,7 @@ pub unsafe fn sift_f2d_stage_cursor_cmp_tail(
     keys_cover_order: bool,
 ) -> c_int {
     unsafe {
-        crate::f2::storage::build::core::stage::stage_exports::sift_f2_stage_cursor_cmp_tail(
+        crate::f2::storage::build::core::stage::exports::sift_f2_stage_cursor_cmp_tail(
             a.cast(),
             b.cast(),
             keys_cover_order,
@@ -762,7 +758,7 @@ pub unsafe fn sift_f2d_stage_cursor_advance_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::build::core::stage_cursor::stage_cursor_exports::sift_r3_f2_stage_cursor_advance(
+        crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_advance(
             cur.cast(),
             has_next,
             err,

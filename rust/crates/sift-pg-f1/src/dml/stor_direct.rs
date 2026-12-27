@@ -1,8 +1,8 @@
 use crate::common::host_out;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_live_impl;
+use crate::seg::core::cseg_open_impl;
 use crate::seg::pagg::cseg_cube_impl;
-use crate::seg::seg_core::cseg_close_impl;
-use crate::seg::seg_core::cseg_live_impl;
-use crate::seg::seg_core::cseg_open_impl;
 use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use crate::core::batch::sift_cbatch_reset;
 use crate::core::batch_copy::sift_cbatch_row;
 use crate::dml::c_prims::ptr_at;
-use crate::dml::core_ops::wbuf_page_rs;
+use crate::dml::core::wbuf_page_rs;
 use crate::dml::leaf::CSiftTblSeg;
 use crate::host::sift_rs_r3_meta_resolve_major;
 use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock};
@@ -33,21 +33,28 @@ use crate::scan::source::ops::{
     sift_col_drop_batches, sift_rs_col_add_batches, sift_rs_col_begin_zones, sift_rs_col_close,
     sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
 };
+use crate::seg::core_exports::sift_rs_cseg_page_rows;
+use crate::seg::core_exports::sift_rs_cseg_unit_keys;
 use crate::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
 use crate::seg::maint_verify::sift_rs_cseg_verify;
 use crate::seg::pagg::sift_rs_cseg_preagg_bytes;
-use crate::seg::seg_core_exports::{sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys};
 use crate::seg::vers_live::{sift_rs_cseg_ver_range, sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
 use crate::seg::zone_prune::sift_rs_cseg_leaf_stats;
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
 use crate::store::types::CSiftSegEntry;
-use crate::store_ops::sel::{
-    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live,
-    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit,
-    sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
-};
+use crate::store_run::sel::sift_rs_srcsel_fill;
+use crate::store_run::sel::sift_rs_srcsel_filter_types;
+use crate::store_run::sel::sift_rs_srcsel_leaf_buf;
+use crate::store_run::sel::sift_rs_srcsel_live;
+use crate::store_run::sel::sift_rs_srcsel_ords;
+use crate::store_run::sel::sift_rs_srcsel_read;
+use crate::store_run::sel::sift_rs_srcsel_read_lane;
+use crate::store_run::sel::sift_rs_srcsel_unit;
+use crate::store_run::sel::sift_rs_srcsel_vet;
+use crate::store_run::sel::sift_rs_srcsel_vet_needed;
+use crate::store_run::sel::sift_srcsel_init;
 
 use crate::table::common::pg_alloc_in;
 
@@ -540,7 +547,7 @@ pub fn cseg_live_rows(
     input_seg: *mut sift_pg_col::host::types::SiftColSegmentC,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let out = crate::seg::seg_core_exports::cseg_live_rows(input_seg)?;
+        let out = crate::seg::core_exports::cseg_live_rows(input_seg)?;
         Ok(out)
     }
 }

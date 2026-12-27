@@ -5,7 +5,9 @@
 use crate::plan::scope::pg::p2u;
 use core::ffi::{c_int, c_void};
 
-use sift_cost::star_plan::{star_hoist_dim_ok, star_hoist_param_ok, star_hoist_pick_dim};
+use sift_cost::star::plan::star_hoist_dim_ok;
+use sift_cost::star::plan::star_hoist_param_ok;
+use sift_cost::star::plan::star_hoist_pick_dim;
 use sift_host::SiftError;
 
 use crate::hooks::pg_op;

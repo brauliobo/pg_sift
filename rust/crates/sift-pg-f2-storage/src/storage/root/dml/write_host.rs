@@ -10,8 +10,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{GranuleScanRunC, PendDelRecC, ProbeDeadHitC};
 use sift_host::SiftError;
 
-use crate::f2::manifest::mf_rt_aux::read_parts_bounded_inner;
-use crate::f2::manifest::mf_rt_read::read_range_guarded;
+use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
+use crate::f2::manifest::mf::rt_read::read_range_guarded;
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_mcxt_reset;
@@ -19,8 +19,8 @@ use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::f2::storage::part::base::sift_part_section;
-use crate::f2::storage::root::dml::dml_prims::sift_f2s3_wr_apply_del_bulk_try;
 use crate::f2::storage::root::dml::heap_probe::HeapVisibilityProbe;
+use crate::f2::storage::root::dml::prims::sift_f2s3_wr_apply_del_bulk_try;
 use crate::f2::storage::root::dml::write::{
     sift_f2s3_vac_stat_bump_rs, sift_f2s3_write_apply_probe_hits_rs,
     sift_f2s3_write_plan_gran_runs_rs, sift_f2s3_write_should_probe_part_rs,
@@ -102,7 +102,7 @@ impl WrDeadBuf {
             if fold {
                 let mut out_n = 0;
 
-                crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
+                crate::f2::storage::l0::del::sift_r3_del_bulk_try(
                     self.rel,
                     (*self.entry).part_id,
                     (*self.entry).key_lo.as_ptr(),
@@ -310,7 +310,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             host_result!(f2e_vac_remap(rel, e.cast(), mr.version, &mut rm))?;
 
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
+            crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
             let l0_head = tv.l0_head;
             let pd_head = tv.pd_head;
 
@@ -471,7 +471,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             if !dead.folded && !use_probe && pd_head != INVALID_BLOCK_NUMBER {
                 let mut out_n = 0;
                 {
-                    crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
+                    crate::f2::storage::l0::del::sift_r3_del_bulk_try(
                         rel,
                         (*e).part_id,
                         (*e).key_lo.as_ptr(),
@@ -775,7 +775,7 @@ unsafe fn wr_offer_part_rs(
     }
 }
 
-pub(super) use super::bulkdel_host::wr_ambulkdelete_rs;
+pub(super) use crate::storage::root::dml::bulkdel::wr_ambulkdelete_rs;
 
 unsafe extern "C" {
     fn f2e_vac_hash(

@@ -96,9 +96,9 @@ pub struct CSiftVariantExcSummary {
 
 pub use sift_pg_table::types::SiftCdGroupCellFn;
 
-pub(super) use super::fm_leaf::{
-    sift_r3_cd_ops_visible_try, sift_r3_cdi_group_cb_try, sift_r3_cdi_load_leaves_try,
-};
+pub(super) use crate::manifest::fm::sift_r3_cd_ops_visible_try;
+pub(super) use crate::manifest::fm::sift_r3_cdi_group_cb_try;
+pub(super) use crate::manifest::fm::sift_r3_cdi_load_leaves_try;
 
 #[inline]
 fn patch_cell_cmp(a: &CSiftColDeltaPatch, b: &CSiftColDeltaPatch) -> Ordering {

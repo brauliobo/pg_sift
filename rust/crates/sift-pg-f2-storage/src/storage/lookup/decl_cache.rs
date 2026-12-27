@@ -6,13 +6,18 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_f2_part::lookup_cache::{
-    DirtyViewCache, EntitySetAssocCache, LookupCacheKey, LookupLruCache, StrPoolIndex,
-};
-use sift_f2_part::lookup_decl::{
-    LookupDeclErr, SchemaLeafMeta, base_part_zones_pruned, is_bypass_suffix, lookup_stage_name,
-    match_schema_leaf, parse_lookup_decl,
-};
+use sift_f2_part::lookup::cache::DirtyViewCache;
+use sift_f2_part::lookup::cache::EntitySetAssocCache;
+use sift_f2_part::lookup::cache::LookupCacheKey;
+use sift_f2_part::lookup::cache::LookupLruCache;
+use sift_f2_part::lookup::cache::StrPoolIndex;
+use sift_f2_part::lookup::decl::LookupDeclErr;
+use sift_f2_part::lookup::decl::SchemaLeafMeta;
+use sift_f2_part::lookup::decl::base_part_zones_pruned;
+use sift_f2_part::lookup::decl::is_bypass_suffix;
+use sift_f2_part::lookup::decl::lookup_stage_name;
+use sift_f2_part::lookup::decl::match_schema_leaf;
+use sift_f2_part::lookup::decl::parse_lookup_decl;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 

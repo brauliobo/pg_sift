@@ -10,48 +10,26 @@ pub mod corr;
 pub mod decl;
 pub mod delta;
 pub mod delta_rows_api;
-pub mod derived_abi;
-pub mod derived_budget;
-pub mod derived_check;
-pub mod derived_demand;
-pub mod derived_dirty;
-pub mod derived_epochs;
-pub mod derived_host_ops;
+pub mod derived;
 pub mod derived_host_plan;
-pub mod derived_io;
-pub mod derived_io_read;
-pub mod derived_ledger;
 pub mod derived_ledger_api;
 pub mod derived_maint_api;
-pub mod derived_maintenance;
-pub mod derived_ops;
-pub mod derived_par;
 pub mod derived_plan_api;
-pub mod derived_refresh;
-pub mod derived_sched_tail;
-pub mod derived_status;
-pub mod derived_v4;
-pub mod derived_v4_api;
+pub mod derived_run;
 pub mod distinct;
 pub mod distinct_write;
 pub mod elem;
 pub mod elem_map;
 pub mod fold;
 pub mod fresh;
-pub mod lookup_cache_rs;
-pub mod lookup_deps;
-pub mod lookup_deps_sec;
-pub mod lookup_host_rs;
-pub mod lookup_rdep;
-pub mod lookup_read_api;
-pub mod lookup_route;
+pub mod lookup;
 pub mod merge;
 pub mod meta;
 pub mod ops;
 pub mod overlay;
-pub mod part_helpers;
+pub mod part;
 pub mod path;
-pub mod pdl_pg;
+pub mod pdl;
 pub mod plan;
 pub mod proj_build;
 pub mod range_finish_api;
@@ -66,6 +44,24 @@ pub use common::*;
 
 // Transitional submodule aliases for untouched sibling branches.
 #[allow(unused_imports)]
+pub use crate::preagg::derived::check as derived_check_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::demand as derived_demand_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::io as derived_io_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::io_read as derived_io_read_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::ledger as derived_ledger_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::par as derived_par_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::refresh as derived_refresh_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::sched_tail as derived_sched_tail_ffi;
+#[allow(unused_imports)]
+pub use crate::preagg::derived::status as derived_status_ffi;
+#[allow(unused_imports)]
 pub use api as preagg_api;
 #[allow(unused_imports)]
 pub use cond as preagg_cond;
@@ -79,24 +75,6 @@ pub use corr as preagg_corr_ffi;
 pub use decl as preagg_decl;
 #[allow(unused_imports)]
 pub use delta as preagg_delta_ffi;
-#[allow(unused_imports)]
-pub use derived_check as derived_check_ffi;
-#[allow(unused_imports)]
-pub use derived_demand as derived_demand_ffi;
-#[allow(unused_imports)]
-pub use derived_io as derived_io_ffi;
-#[allow(unused_imports)]
-pub use derived_io_read as derived_io_read_ffi;
-#[allow(unused_imports)]
-pub use derived_ledger as derived_ledger_ffi;
-#[allow(unused_imports)]
-pub use derived_par as derived_par_ffi;
-#[allow(unused_imports)]
-pub use derived_refresh as derived_refresh_ffi;
-#[allow(unused_imports)]
-pub use derived_sched_tail as derived_sched_tail_ffi;
-#[allow(unused_imports)]
-pub use derived_status as derived_status_ffi;
 #[allow(unused_imports)]
 pub use distinct as preagg_distinct;
 #[allow(unused_imports)]

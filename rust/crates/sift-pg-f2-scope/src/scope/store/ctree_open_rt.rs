@@ -9,27 +9,30 @@ use std::ffi::CString;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeSectionC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
 use crate::host::sift_scope_spans_valid;
 
 use super::SEC_SCOPE_HDR;
-use super::chunk_cow::{CScopeCowSpan, sift_rs_f2b_cow_open};
-use super::chunk_tree_opt::{sift_rs_f2b_ctree_read_em_dir, sift_scope_ctree_opt_blob_valid};
-use super::chunk_tree_types::{
-    CScopeChunkReader, CScopeChunkTreeHdr, CScopeSubLruSlot, SIFT_SCOPE_SUB_LRU_SLOTS,
-};
-use super::cow_api::sift_ctree_read;
-use super::cow_root::sift_rs_f2b_scope_root_read;
 use super::ctree_flip::{sift_rs_f2b_ctree_populate_reader, sift_rs_f2b_ctree_validate_hdr};
-use super::delta_journal::sift_rs_f2b_dj_open;
 use super::pack_open::sift_rs_f2b_ctree_open;
 use super::pg_leaf::{
     sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
     sift_pg_corrupt, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_section,
     sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
 };
+use crate::scope::store::chunk::cow::CScopeCowSpan;
+use crate::scope::store::chunk::cow::sift_rs_f2b_cow_open;
+use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read_em_dir;
+use crate::scope::store::chunk::tree_opt::sift_scope_ctree_opt_blob_valid;
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::chunk::tree_types::CScopeChunkTreeHdr;
+use crate::scope::store::chunk::tree_types::CScopeSubLruSlot;
+use crate::scope::store::chunk::tree_types::SIFT_SCOPE_SUB_LRU_SLOTS;
+use crate::scope::store::cow::api::sift_ctree_read;
+use crate::scope::store::cow::root::sift_rs_f2b_scope_root_read;
+use crate::scope::store::delta::journal::sift_rs_f2b_dj_open;
 
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
 use crate::f2::scope::common::{SEC_SCOPE_DELTA_JOURNAL, SIFT_PART_READ_PAGE_SIZE};

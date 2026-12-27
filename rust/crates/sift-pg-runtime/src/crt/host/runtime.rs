@@ -33,7 +33,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 #[inline]
 pub(crate) fn sift_r3_host_xact_touch() {
-    super::leaf_q_rt::xact_touch();
+    crate::crt::host::leaf::q_rt::xact_touch();
 }
 
 #[inline]
@@ -53,12 +53,12 @@ pub(crate) unsafe fn sift_r3_host_xid_mvcc_status(
     has_own_xid: bool,
 ) -> i32 {
     let packed = i64::from(xid) | (i64::from(has_own_xid) << 32);
-    unsafe { super::leaf_q_rt::xid_mvcc_stat(snap.cast(), packed) as i32 }
+    unsafe { crate::crt::host::leaf::q_rt::xid_mvcc_stat(snap.cast(), packed) as i32 }
 }
 
 #[inline]
 pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 {
-    super::leaf_q_rt::xid_foreign_stat(i64::from(xid)) as i32
+    crate::crt::host::leaf::q_rt::xid_foreign_stat(i64::from(xid)) as i32
 }
 
 // ---- Manifest Combiner host adapters & direct C-ABI exports ----
@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_r3_host_mc_submit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::leaf_op_rt::mc_submit(
+        crate::crt::host::leaf::op_rt::mc_submit(
             arena.cast_mut().cast(),
             queue,
             adapter.cast(),
@@ -152,14 +152,22 @@ pub(crate) unsafe fn sift_r3_host_part_stripes(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::return_value(out, |result| super::leaf_op_rt::part_stripes(result, err)) }
+    unsafe {
+        super::return_value(out, |result| {
+            crate::crt::host::leaf::op_rt::part_stripes(result, err)
+        })
+    }
 }
 
 pub(crate) unsafe fn sift_r3_host_part_append_slots(
     out: *mut *mut CAppendSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::return_value(out, |result| super::leaf_op_rt::part_appends(result, err)) }
+    unsafe {
+        super::return_value(out, |result| {
+            crate::crt::host::leaf::op_rt::part_appends(result, err)
+        })
+    }
 }
 
 pub(crate) unsafe fn sift_r3_host_lwlock_acquire(
@@ -172,7 +180,7 @@ pub(crate) unsafe fn sift_r3_host_lwlock_acquire(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_lwlock_cond_acquire(lock: *mut c_void, mode: i32) -> bool {
-    unsafe { super::leaf_q_rt::lwlock_cond(lock, i64::from(mode)) != 0 }
+    unsafe { crate::crt::host::leaf::q_rt::lwlock_cond(lock, i64::from(mode)) != 0 }
 }
 
 #[inline]
@@ -191,7 +199,7 @@ pub(crate) unsafe fn sift_r3_host_part_lock_acquire(
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_ok, |result| {
-            super::leaf_op_rt::part_lock_acq(
+            crate::crt::host::leaf::op_rt::part_lock_acq(
                 rel.cast(),
                 u64::from(part_id),
                 u64::from(nowait),
@@ -213,7 +221,11 @@ pub(crate) unsafe fn sift_r3_host_part_lock_release(
 ) {
     let packed = (i64::from(kind) << 32) | (i64::from(mode) & 0xFFFF_FFFF);
     unsafe {
-        super::leaf_q_rt::part_lock_rel(rel.cast(), part_id as usize as *const c_void, packed);
+        crate::crt::host::leaf::q_rt::part_lock_rel(
+            rel.cast(),
+            part_id as usize as *const c_void,
+            packed,
+        );
     }
 }
 
@@ -226,8 +238,11 @@ pub(crate) unsafe fn sift_r3_host_part_lock_mode_held(
 ) -> bool {
     let packed = (i64::from(kind) << 32) | (i64::from(mode) & 0xFFFF_FFFF);
     unsafe {
-        super::leaf_q_rt::part_lock_mode_held(rel.cast(), part_id as usize as *const c_void, packed)
-            != 0
+        crate::crt::host::leaf::q_rt::part_lock_mode_held(
+            rel.cast(),
+            part_id as usize as *const c_void,
+            packed,
+        ) != 0
     }
 }
 
@@ -345,13 +360,17 @@ pub unsafe fn sift_part_lock_held() -> bool {
 
 #[inline]
 pub(crate) fn sift_r3_host_prng_range(lo: u64, hi: u64) -> u64 {
-    unsafe { super::leaf_q_rt::prng_range((&raw const lo).cast(), (&raw const hi).cast()) }
+    unsafe {
+        crate::crt::host::leaf::q_rt::prng_range((&raw const lo).cast(), (&raw const hi).cast())
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_meta_reads_get(meta: *const c_void, kind: i32) -> CMetaReads {
     let mut out = CMetaReads { gen_id: 0, paid: 0 };
-    unsafe { super::leaf_q_rt::meta_reads_get(meta, (&raw mut out).cast(), i64::from(kind)) };
+    unsafe {
+        crate::crt::host::leaf::q_rt::meta_reads_get(meta, (&raw mut out).cast(), i64::from(kind))
+    };
     out
 }
 
@@ -446,7 +465,7 @@ pub unsafe fn sift_r3_host_rel_lock_id(rel: *mut HostRel) -> CLockRelId {
 
 #[inline]
 pub(crate) fn sift_r3_host_vac_lock_held(lr: CLockRelId) -> bool {
-    unsafe { super::leaf_q_rt::vac_lock_held((&raw const lr).cast()) != 0 }
+    unsafe { crate::crt::host::leaf::q_rt::vac_lock_held((&raw const lr).cast()) != 0 }
 }
 
 pub(crate) unsafe fn sift_r3_host_vac_lock_share(
@@ -458,22 +477,22 @@ pub(crate) unsafe fn sift_r3_host_vac_lock_share(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_vac_unlock_share(index: *mut HostRel) {
-    unsafe { super::leaf_q_rt::vac_unlock_share(index.cast()) };
+    unsafe { crate::crt::host::leaf::q_rt::vac_unlock_share(index.cast()) };
 }
 
 #[inline]
 pub(crate) fn sift_r3_host_vac_unlock_share_lr(lr: CLockRelId) {
-    unsafe { super::leaf_q_rt::vac_unlock_lr((&raw const lr).cast()) };
+    unsafe { crate::crt::host::leaf::q_rt::vac_unlock_lr((&raw const lr).cast()) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_vac_cond_lock_excl_and_unlock(index: *mut HostRel) -> bool {
-    unsafe { super::leaf_q_rt::vac_cond_excl(index.cast()) != 0 }
+    unsafe { crate::crt::host::leaf::q_rt::vac_cond_excl(index.cast()) != 0 }
 }
 
 #[inline]
 pub(crate) fn sift_r3_host_register_horizon_cbs() {
-    super::leaf_q_rt::reg_hor_cbs();
+    crate::crt::host::leaf::q_rt::reg_hor_cbs();
 }
 
 #[inline]
@@ -493,7 +512,7 @@ pub unsafe fn sift_r3_host_in_parallel_mode() -> bool {
 
 #[inline]
 pub(crate) fn sift_r3_host_standby_replay_floor() -> u64 {
-    super::leaf_q_rt::standby_floor()
+    crate::crt::host::leaf::q_rt::standby_floor()
 }
 
 #[inline]

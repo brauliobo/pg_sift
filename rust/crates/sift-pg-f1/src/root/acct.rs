@@ -21,14 +21,17 @@ use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info,
 };
 use crate::seg::SiftColSegmentC;
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
+use crate::seg::core::cseg_unit_impl;
 use crate::seg::dict_exports::sift_rs_cseg_dict_stored;
 use crate::seg::net_exports::sift_rs_cseg_net_pages;
 use crate::seg::pagg::{
     sift_rs_cseg_hll_bytes, sift_rs_cseg_preagg_bytes, sift_rs_cseg_run_bytes,
     sift_rs_cseg_set_bytes,
 };
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
-use crate::seg::seg_points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
+use crate::seg::points_read::sift_rs_cseg_gorder_bytes;
+use crate::seg::points_read::sift_rs_cseg_point_bytes;
 
 #[derive(Default)]
 struct SegSums {

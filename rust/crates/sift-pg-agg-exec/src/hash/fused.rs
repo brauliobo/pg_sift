@@ -6,14 +6,21 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-use sift_ht::distinct::fused_ops::{
-    FUSED_BUCKET_FIRST_CAP, FUSED_BUCKETS, FUSED_FIRST_CAP, FusedSlot, du_pack_h32,
-    fused_bucket_hash_dedup, fused_bucket_of, fused_bucket_of_h32, fused_bucket_sort_dedup,
-    fused_flat_insert_fresh, fused_flat_rehash, fused_plan_bucket_caps,
-};
+use sift_ht::distinct::fused::FUSED_BUCKET_FIRST_CAP;
+use sift_ht::distinct::fused::FUSED_BUCKETS;
+use sift_ht::distinct::fused::FUSED_FIRST_CAP;
+use sift_ht::distinct::fused::FusedSlot;
+use sift_ht::distinct::fused::du_pack_h32;
+use sift_ht::distinct::fused::fused_bucket_hash_dedup;
+use sift_ht::distinct::fused::fused_bucket_of;
+use sift_ht::distinct::fused::fused_bucket_of_h32;
+use sift_ht::distinct::fused::fused_bucket_sort_dedup;
+use sift_ht::distinct::fused::fused_flat_insert_fresh;
+use sift_ht::distinct::fused::fused_flat_rehash;
+use sift_ht::distinct::fused::fused_plan_bucket_caps;
 use sift_ht::hash::du64_pair_hash;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::guard::{opt_slice, opt_slice_mut};
 use sift_planner::distinct_u64::SiftDuStats;
 

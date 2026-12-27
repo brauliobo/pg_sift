@@ -21,7 +21,7 @@ use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 
 use crate::vexpr::types::{
     CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,

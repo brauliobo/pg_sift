@@ -18,7 +18,7 @@ use sift_host::SiftError;
 
 use crate::abi::consts::SIFT_TBL_VER_ALL;
 pub(super) use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::dml::core_gscan::{sift_rs_f1_chain_end_step, sift_rs_f1_tomb_claim_eval};
 use crate::dml::gcache::{
     CSiftColVerSum as GcColVerSum, sift_rs_f1_gcache_vg_copy, sift_rs_f1_gcache_vg_get,
@@ -46,11 +46,11 @@ use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 
 pub(super) use crate::consts::SIFT_TOMB_LOCK;
 use crate::table::common::{LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK};
+use crate::table::leaf::dml::SIFT_TBL_ACT_DELETE;
+pub(super) use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
+use crate::table::leaf::dml::SIFT_TBL_ACT_UPDATE;
+use crate::table::leaf::dml::{TU_ALL, TU_NONE};
 pub(super) use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
-use crate::table::pg_leaf::dml::SIFT_TBL_ACT_DELETE;
-pub(super) use crate::table::pg_leaf::dml::SIFT_TBL_ACT_INSERT;
-use crate::table::pg_leaf::dml::SIFT_TBL_ACT_UPDATE;
-use crate::table::pg_leaf::dml::{TU_ALL, TU_NONE};
 pub(crate) use sift_pg_col::host::types::SIFT_TOMB_DELETE;
 pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
 
@@ -426,10 +426,10 @@ pub unsafe fn sift_tbl_vers_build(
                     let sums_p = load_io.p3.cast::<GcColVerSum>();
                     sift_rs_f1_gcache_vg_put(st, gen_id, sbs_p, sums_p, nsb);
                     if !sbs_p.is_null() {
-                        crate::c_host::sift_host_free(sbs_p);
+                        crate::c::sift_host_free(sbs_p);
                     }
                     if !sums_p.is_null() {
-                        crate::c_host::sift_host_free(sums_p);
+                        crate::c::sift_host_free(sums_p);
                     }
                 }
                 let mut sbs = vec![0u32; (nsb as usize).max(1)];
@@ -443,10 +443,10 @@ pub unsafe fn sift_tbl_vers_build(
             }
             sift_rs_f1_gcache_vg_retain(st, live_ptr, n_live);
             if !gens_ptr.is_null() {
-                crate::c_host::sift_host_free(gens_ptr);
+                crate::c::sift_host_free(gens_ptr);
             }
             if !live_ptr.is_null() {
-                crate::c_host::sift_host_free(live_ptr);
+                crate::c::sift_host_free(live_ptr);
             }
             let boxed = Box::into_raw(Box::new(F1TblVersRs {
                 rel,

@@ -21,15 +21,18 @@ use sift_pg_agg_exec::abi::spec::SIFT_AGG_XSTREAMS;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XTESTS;
 pub(super) use sift_pg_base::abi::consts::UNNEST_BATCH_ROWS;
 
-use super::pg_unnest::{SIFT_AGG_MAX_COLS, UnRun, sift_cpg_un_arm_path_eq};
-use super::{pg_unnest_batch as batch, pg_unnest_open as source};
 use crate::abi::src::SiftAggInputC;
 use crate::abi::ws::{SiftAggBatchC, SiftF1ElemBatchC};
+use crate::engine::pg::unnest::SIFT_AGG_MAX_COLS;
+use crate::engine::pg::unnest::UnRun;
+use crate::engine::pg::unnest::sift_cpg_un_arm_path_eq;
+use crate::engine::pg::unnest_batch as batch;
+use crate::engine::pg::unnest_open as source;
 use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
 use core::mem::size_of;
 
 #[derive(Copy, Clone, Default)]
-pub(super) struct UnBatchInfoC {
+pub(crate) struct UnBatchInfoC {
     pub n: c_int,
     pub ntests: c_int,
     pub nst: c_int,
@@ -48,7 +51,7 @@ pub(super) struct UnBatchInfoC {
 }
 
 #[derive(Copy, Clone)]
-pub(super) struct UnTestMetaC {
+pub(crate) struct UnTestMetaC {
     pub needs: [c_int; SIFT_AGG_XTESTS],
     pub nullables: [bool; SIFT_AGG_XTESTS],
     pub fneed: [bool; SIFT_AGG_XTESTS],
@@ -440,7 +443,7 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let n = (*cohort.cast::<sift_pg_agg_exec::shared::plan_fuse_scope::CSiftAggFuseCohort>())
+        let n = (*cohort.cast::<sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort>())
             .narms as usize;
         let runs = source::allocate_runs(n)?;
         let maps = source::allocate_maps(n)?;

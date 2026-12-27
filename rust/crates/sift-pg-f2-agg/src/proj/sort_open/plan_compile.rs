@@ -21,7 +21,7 @@ use crate::preagg::core::host::{
 };
 use crate::proj::ctx_key::sift_r3_rs_proj_pred_of_key;
 use crate::proj::sort_ios::{SORT_IOS_MAX, sift_agg_sort_ios_type};
-use sift_f2_agg::scan::scan_plan::sort_plan_residual_read_rows;
+use sift_f2_agg::scan::plan::sort_plan_residual_read_rows;
 use sift_pg_agg_exec::f2_proj::{CSiftProjPred, CSiftProjSpec, sift_agg_proj_pick_sort};
 
 use crate::consts::{

@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use sift_abi::{HostLookupCache, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::common::part_buf_free;

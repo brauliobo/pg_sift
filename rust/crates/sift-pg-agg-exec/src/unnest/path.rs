@@ -4,16 +4,27 @@
 use core::ffi::{CStr, c_char};
 use core::slice;
 
-use sift_agg_exec::unnest_exists::{
-    cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param,
-    find_test_info_idx, members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok,
-    resolve_array_length_leaf, reuse_fixed_stream_check, select_elems_leaf_type, test_need_code,
-    unnest_exists_cost,
-};
-use sift_agg_exec::unnest_path::{
-    PathAtomSpec, PathExprNode, PathPredTerm, commute_cmp_op, compile_path_filter_cnf,
-    expand_atom_clause, path_recheck_rows, validate_int_pattern,
-};
+use sift_agg_exec::unnest::exists::cmp_op_from_strategies;
+use sift_agg_exec::unnest::exists::elem_null_cast_raises;
+use sift_agg_exec::unnest::exists::exists_subplan_flags_ok;
+use sift_agg_exec::unnest::exists::find_subplan_param;
+use sift_agg_exec::unnest::exists::find_test_info_idx;
+use sift_agg_exec::unnest::exists::members_cast_type_ok;
+use sift_agg_exec::unnest::exists::normalize_exists_fn;
+use sift_agg_exec::unnest::exists::outer_cmp_types_ok;
+use sift_agg_exec::unnest::exists::resolve_array_length_leaf;
+use sift_agg_exec::unnest::exists::reuse_fixed_stream_check;
+use sift_agg_exec::unnest::exists::select_elems_leaf_type;
+use sift_agg_exec::unnest::exists::test_need_code;
+use sift_agg_exec::unnest::exists::unnest_exists_cost;
+use sift_agg_exec::unnest::path::PathAtomSpec;
+use sift_agg_exec::unnest::path::PathExprNode;
+use sift_agg_exec::unnest::path::PathPredTerm;
+use sift_agg_exec::unnest::path::commute_cmp_op;
+use sift_agg_exec::unnest::path::compile_path_filter_cnf;
+use sift_agg_exec::unnest::path::expand_atom_clause;
+use sift_agg_exec::unnest::path::path_recheck_rows;
+use sift_agg_exec::unnest::path::validate_int_pattern;
 
 use crate::two::plan_exports::{opt_slice, opt_slice_mut};
 

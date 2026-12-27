@@ -3,7 +3,7 @@ pub mod tail;
 
 use crate::plan::host::inlines::{read_fields, set_pointers};
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -124,7 +124,7 @@ pub fn text_in_fn(ty: u32) -> *mut c_void {
 }
 
 pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
-    let scalar = pg_leaf::json_scalar(pl, ln, true)?;
+    let scalar = pg::json_scalar(pl, ln, true)?;
     if !scalar.scalar {
         return Ok(scalar.data);
     }
@@ -240,7 +240,7 @@ pub fn prepare_batch(
         if lo <= hi {
             invoke::call!(zone_cover, void_ptr_i64_i64, zn, lo as u64, hi as u64)?;
         }
-        let ob = pg_leaf::alloc(2048 * 8)?.cast::<i64>();
+        let ob = pg::alloc(2048 * 8)?.cast::<i64>();
         for w in 0..nw {
             let mut b = unsafe { *bmask.add(w) };
             while b != 0 {
@@ -284,7 +284,7 @@ pub fn extract_json(
     let ln = length;
     let out = unsafe { &mut *output.cast::<SiftAggJsonValue>() };
     if jc && cls != 3 {
-        let scalar = pg_leaf::json_scalar(payload, ln, false)?;
+        let scalar = pg::json_scalar(payload, ln, false)?;
         let want = if ty == 16 { 3 } else { 2 };
         if !scalar.scalar || (scalar.kind != want && scalar.kind != 0) {
             return Ok(2);
@@ -311,7 +311,7 @@ pub fn extract_json(
         }
     }
     let (s, rz) = if jc {
-        let scalar = pg_leaf::json_scalar(payload, ln, false)?;
+        let scalar = pg::json_scalar(payload, ln, false)?;
         let bad = !scalar.scalar || (scalar.kind != 2 && scalar.kind != 0);
         let sp = if scalar.scalar && scalar.kind == 2 {
             u2p(invoke::call!(
@@ -343,7 +343,7 @@ pub fn extract_json(
             value: 0,
         };
     } else if res == 1 {
-        let parsed = pg_leaf::parse_input(text_in_fn(ty), s)?;
+        let parsed = pg::parse_input(text_in_fn(ty), s)?;
         if parsed.valid == 0 {
             res = 2;
         } else {
@@ -360,10 +360,10 @@ pub fn check_json_cast(
     json_cast: u64,
     length: u64,
 ) -> Result<(), SiftError> {
-    let old = pg_leaf::switch(context);
+    let old = pg::switch(context);
     let ty = type_id as u32;
     if json_cast != 0 {
-        let jb = pg_leaf::alloc(length)?;
+        let jb = pg::alloc(length)?;
         unsafe { ptr::copy_nonoverlapping(payload.cast::<u8>(), jb.cast::<u8>(), length as usize) };
         let f = match ty {
             21 => jsonb_int2 as *mut c_void,
@@ -386,7 +386,7 @@ pub fn check_json_cast(
             )?;
         }
     }
-    let _ = pg_leaf::switch(old);
+    let _ = pg::switch(old);
     let _ = DirectInputFunctionCallSafe as *const c_void;
 
     Ok(())
@@ -415,9 +415,9 @@ pub fn make_clause(
     spec: *mut c_void,
 ) -> Result<u64, SiftError> {
     let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-    let sp = pg_leaf::alloc(ssz as u64)?;
+    let sp = pg::alloc(ssz as u64)?;
     unsafe { ptr::copy_nonoverlapping(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
-    let gt = pg_leaf::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
+    let gt = pg::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
     let result = invoke::call!(
         sift_agg_clause_make,
         bool_ptr_ptr_ptr_ptr_ptr,
@@ -535,8 +535,8 @@ pub fn set_arm_gate(
     fd_set(ar, FD_SIFTAGGSCANARM_GATE, 0);
     if !clause.is_null() {
         let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-        let ps = pg_leaf::context_alloc(context, ssz as u64)?;
-        let gt = pg_leaf::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
+        let ps = pg::context_alloc(context, ssz as u64)?;
+        let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
         let old_sp = u2p(fd_get(ar, FD_SIFTAGGSCANARM_SPEC));
         unsafe { ptr::copy_nonoverlapping(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
         invoke::call!(
@@ -631,7 +631,7 @@ pub fn allocate_window(
 ) -> Result<(), SiftError> {
     let s = spec;
     let (np, no, nf) = (partitions as usize, orders as usize, functions as usize);
-    let pa = |n: usize| pg_leaf::alloc(n as u64);
+    let pa = |n: usize| pg::alloc(n as u64);
     fd_set_batch(
         s,
         [
@@ -725,11 +725,11 @@ pub fn allocate_groups(
             allocate(e(i) as u64 * struct_size(size))
         }
     };
-    let p0 = alloc(0, pg_leaf::alloc, SZ_SCOPEKEYGROUP)?;
-    let p1 = alloc(1, pg_leaf::alloc, SZ_SCOPETOPKDIM)?;
-    let p2 = alloc(2, pg_leaf::alloc, SZ_INTERVAL)?;
-    let p3 = alloc(3, pg_leaf::alloc_zero, SZ_SCOPELOOKUPJOIN)?;
-    let p4 = alloc(4, pg_leaf::alloc_zero, SZ_SCOPELOOKUPGROUP)?;
+    let p0 = alloc(0, pg::alloc, SZ_SCOPEKEYGROUP)?;
+    let p1 = alloc(1, pg::alloc, SZ_SCOPETOPKDIM)?;
+    let p2 = alloc(2, pg::alloc, SZ_INTERVAL)?;
+    let p3 = alloc(3, pg::alloc_zero, SZ_SCOPELOOKUPJOIN)?;
+    let p4 = alloc(4, pg::alloc_zero, SZ_SCOPELOOKUPGROUP)?;
     set_pointers(
         s,
         [
@@ -752,16 +752,16 @@ pub fn allocate_columns(
     let e = |i: usize| unsafe { *ec.add(i) as usize };
 
     let p0 = if e(0) > 0 {
-        pg_leaf::alloc((e(0) * 4) as u64)?
+        pg::alloc((e(0) * 4) as u64)?
     } else {
         ptr::null_mut()
     };
     let p1 = if e(1) > 0 {
-        pg_leaf::alloc((e(1) * 4) as u64)?
+        pg::alloc((e(1) * 4) as u64)?
     } else {
         ptr::null_mut()
     };
-    let p2 = pg_leaf::alloc((e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL))?;
+    let p2 = pg::alloc((e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL))?;
     set_pointers(
         s,
         [

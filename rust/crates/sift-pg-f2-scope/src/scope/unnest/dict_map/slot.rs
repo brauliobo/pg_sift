@@ -40,7 +40,7 @@ unsafe fn alloc_vbuf(
         if ob > 0 {
             unsafe { ptr::copy_nonoverlapping(old.cast::<u8>(), p.cast::<u8>(), ob) };
         }
-        unsafe { crate::c_host::sift_host_free(old) };
+        unsafe { crate::c::sift_host_free(old) };
     }
     p
 }

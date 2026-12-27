@@ -2,7 +2,7 @@
 //! planning, JSONB measure cast retry, and dim-join filter encoding
 //! (`src/agg/scope/{plan,plan_ext}.c`).
 
-use crate::dim_core::make_dim_fclause;
+use crate::dim::make_dim_fclause;
 
 /// PG type OIDs (`catalog/pg_type_d.h`).
 const OID_INT2: u32 = 21;

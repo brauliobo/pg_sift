@@ -16,7 +16,7 @@ use sift_pg_core::sys::root::tidbridge_probe::{
 use sift_abi::HostMemCtx;
 use sift_vec::VEC_WORDS;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge};

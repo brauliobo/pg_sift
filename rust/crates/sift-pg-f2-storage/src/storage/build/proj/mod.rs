@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
 }
 
 pub(crate) unsafe fn sift_r3_proj_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::c_host::sift_host_check_interrupts(err) }
+    unsafe { crate::c::sift_host_check_interrupts(err) }
 }
 
 pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     Ok(())
 }
 
-pub(crate) use crate::f2::storage::root::stor_pg::{
+pub(crate) use crate::f2::storage::root::stor::{
     sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_whole_try,
     sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
 };

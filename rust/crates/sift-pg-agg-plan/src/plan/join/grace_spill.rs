@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::hooks::sift_host_alloc_huge;
 
 use crate::plan::bridge::shells::{

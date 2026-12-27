@@ -118,7 +118,7 @@ fn f1_guc_val(idx: usize, kind: i64) -> u64 {
 }
 
 pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
-    if let Some(v) = crate::f2::tuple_ops::fast_q_ext(op, p0, p1, i0) {
+    if let Some(v) = crate::f2::tuple::fast_q_ext(op, p0, p1, i0) {
         return Some(v);
     }
     unsafe {

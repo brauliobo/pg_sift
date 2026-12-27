@@ -11,7 +11,7 @@ use core::slice;
 use sift_abi::HostMemCtx;
 use sift_ht::hash::hash1;
 
-use crate::c_host::{sift_host_free, sift_host_limit_get};
+use crate::c::{sift_host_free, sift_host_limit_get};
 
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge};
 

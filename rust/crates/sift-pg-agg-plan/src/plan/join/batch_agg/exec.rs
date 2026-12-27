@@ -7,10 +7,12 @@ use core::ptr;
 
 use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_host::SiftError;
-use sift_planner::join_batch_agg::{
-    BAGG_EVAL_DONE_VEC, BAGG_EVAL_USE_SRC, bagg_compile_col, bagg_extract_active_rows,
-    bagg_fill_count_filt, bagg_mask_direct_valid,
-};
+use sift_planner::join::batch_agg::BAGG_EVAL_DONE_VEC;
+use sift_planner::join::batch_agg::BAGG_EVAL_USE_SRC;
+use sift_planner::join::batch_agg::bagg_compile_col;
+use sift_planner::join::batch_agg::bagg_extract_active_rows;
+use sift_planner::join::batch_agg::bagg_fill_count_filt;
+use sift_planner::join::batch_agg::bagg_mask_direct_valid;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::join::batch_pipe::{
@@ -19,11 +21,24 @@ use crate::plan::join::batch_pipe::{
     batch_put_value, batch_register, pipe_batch_eval_filters, pipe_batch_free, pipe_batch_init,
     pipe_batch_slot_cols, sift_batch_unregister,
 };
-use crate::plan::join::pg_leaf::{
-    CSiftBatchFilter, cscan_end_owned, list_append, list_len, list_make_ptrs, list_nth,
-    list_nth_int, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_cfi, pg_equal, pg_expr_type,
-    pg_own_box, pump_pipe_batch, u64_p, u64_pm,
-};
+use crate::plan::join::pg::CSiftBatchFilter;
+use crate::plan::join::pg::cscan_end_owned;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_make_ptrs;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::list_nth_int;
+use crate::plan::join::pg::mcxt_delete;
+use crate::plan::join::pg::mcxt_reset;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::pc_u64;
+use crate::plan::join::pg::pg_cfi;
+use crate::plan::join::pg::pg_equal;
+use crate::plan::join::pg::pg_expr_type;
+use crate::plan::join::pg::pg_own_box;
+use crate::plan::join::pg::pump_pipe_batch;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use sift_abi::agg::SVEC_DATUM;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;

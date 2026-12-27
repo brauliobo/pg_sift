@@ -6,7 +6,7 @@ use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_f2_wire::page::crc32c;
 
-use crate::c_host::sift_host_realloc;
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, pg_alloc, pg_free};
 
 const SIFT_DEFAULTS_MAGIC: u32 = 1_279_673_427;

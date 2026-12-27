@@ -301,9 +301,9 @@ pub struct CSiftUnPairBuf {
     pub typlen: [i16; SIFT_AGG_XELEM_COLS],
 }
 
-pub use sift_pg_agg_exec::shared::f2_two_core::CSiftAggPgIn;
+pub use sift_pg_agg_exec::shared::f2::two::CSiftAggPgIn;
 
-pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
+pub use sift_pg_agg_exec::shared::f2::preagg::CSiftAggPgItem;
 
 /// C-ABI mirror of `SiftTwoBinPred` (`src/agg/expr/pg.h`).
 #[repr(C)]

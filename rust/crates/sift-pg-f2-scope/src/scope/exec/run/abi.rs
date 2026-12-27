@@ -18,7 +18,7 @@ use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMetaC, SiftScopeMonthTabl
 use crate::f2::scope::common::{Datum, Oid, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
-use crate::f2::scope::store::list_meas_exec::CSiftScopeListMeasures;
+use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::shared::CScopeKeyGroup;
 use crate::shared::CScopeSpec;
 use crate::shared::SCOPE_LAYOUT_MEAS;
@@ -405,7 +405,7 @@ pub unsafe fn read_spec_info(
     out.nhi = sp.nhi;
     out.map_slots[..SCOPE_LAYOUT_MEAS].copy_from_slice(&sp.map_slots);
     if !sc_p.is_null() {
-        let sv = unsafe { super::pg_leaf::scope_view(sc_p) };
+        let sv = unsafe { crate::scope::exec::run::pg::scope_view(sc_p) };
         // SAFETY: `sv.meta` is a valid `SiftScopeMetaC`.
         let m = unsafe { &*sv.meta };
         for d in 0..SIFT_SCOPE_DIMS_CAP {
@@ -463,7 +463,7 @@ pub unsafe fn read_dim_filter_desc(
     unsafe {
         const SDFLT_JOIN_KEYS: u8 = 4;
         let (sp, dx) = (&*sp_p, &*dx_p);
-        let sv = super::pg_leaf::scope_view(sc_p);
+        let sv = crate::scope::exec::run::pg::scope_view(sc_p);
         let (flt, fe, m) = (
             &*sp.dim_filters.add(f as usize),
             &*dx.filters.add(f as usize),
@@ -574,7 +574,7 @@ pub unsafe fn spec_is_scalar(sp_p: *const CScopeSpec) -> bool {
 #[inline]
 pub unsafe fn flat_need(q_p: *const c_void) -> bool {
     // SAFETY: `q_p` is a valid `CSiftScopeQueryNeeds`.
-    let q = unsafe { &*q_p.cast::<crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds>() };
+    let q = unsafe { &*q_p.cast::<crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds>() };
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }
 
@@ -596,7 +596,7 @@ pub unsafe fn scope_input_layout(
     sp: &CScopeSpec,
     n_ps: i32,
     n_exprs: i32,
-) -> sift_vec::scope_plan_ops::spec_codec::ScopeInputLayout {
+) -> sift_vec::scope_plan::spec_codec::ScopeInputLayout {
     let mut n_sets = 0i32;
     let mut n_dn = 0i32;
     let mut n_dfn = 0i32;
@@ -613,9 +613,10 @@ pub unsafe fn scope_input_layout(
                 n_dn += 1;
             }
         }
-        let njfr = unsafe { super::pg_leaf::list_len(sp.join_filter_refs.cast()) };
+        let njfr = unsafe { crate::scope::exec::run::pg::list_len(sp.join_filter_refs.cast()) };
         for r in 0..njfr {
-            let (jk, _) = unsafe { super::pg_leaf::list_int_pair(sp.join_filter_refs, r) };
+            let (jk, _) =
+                unsafe { crate::scope::exec::run::pg::list_int_pair(sp.join_filter_refs, r) };
             let dj = unsafe { &*sp.dim_joins.add(jk as usize) };
             if dj.left && dj.nfilters > 0 {
                 n_dfn += 1;
@@ -629,7 +630,7 @@ pub unsafe fn scope_input_layout(
             }
         }
     }
-    let layout_params = sift_vec::scope_plan_ops::spec_codec::InputLayoutParams {
+    let layout_params = sift_vec::scope_plan::spec_codec::InputLayoutParams {
         n_sets,
         n_dim_nulls: n_dn,
         n_dim_flt_nulls: n_dfn,
@@ -650,9 +651,9 @@ pub unsafe fn scope_input_layout(
         ndim_joins: sp.ndim_joins,
         nperiods: sp.nperiods,
     };
-    sift_vec::scope_plan_ops::spec_codec::compute_input_layout(layout_params).unwrap_or_else(|_| {
+    sift_vec::scope_plan::spec_codec::compute_input_layout(layout_params).unwrap_or_else(|_| {
         // Fallback unreachable when planner built valid layout.
-        sift_vec::scope_plan_ops::spec_codec::ScopeInputLayout {
+        sift_vec::scope_plan::spec_codec::ScopeInputLayout {
             ps_dim_joins: (1, sp.ndim_joins),
             ps_key_rel: -1,
             ps_member_rel: -1,

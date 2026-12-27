@@ -10,7 +10,7 @@ use sift_f2_tier::fc_shm::estimate_tier_backlog;
 use sift_f2_tier::step::{SweepEnd, SweepListing, sweep_listing, tier_out, ttl_step};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{check_interrupts, run_pg};
 use crate::f2::storage::common::err_from_buf;

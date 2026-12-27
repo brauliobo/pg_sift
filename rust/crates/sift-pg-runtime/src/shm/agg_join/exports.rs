@@ -5,17 +5,37 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_col_api::agg_join::rels_ops::{note_try_fact_call, test_try_fact_calls};
+use sift_col_api::agg_join::rels::note_try_fact_call;
+use sift_col_api::agg_join::rels::test_try_fact_calls;
 use sift_host::SiftError;
 
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
-use sift_pg_agg_plan::plan::join::pg_leaf::{
-    OID_DATE, OID_TIMESTAMP, SAGG_RCAT_EVAL_ORDER, SIFT_AGG_ARM_SINGLE, SIFT_AGG_REFUSE_JSON_ORDER,
-    jpg, jpg_in, jpg4, list_append, list_len, list_make_ptrs, list_nth, p_u64, pc_u64, pg_call,
-    pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
-};
+use sift_pg_agg_plan::plan::join::pg::OID_DATE;
+use sift_pg_agg_plan::plan::join::pg::OID_TIMESTAMP;
+use sift_pg_agg_plan::plan::join::pg::SAGG_RCAT_EVAL_ORDER;
+use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_ARM_SINGLE;
+use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_REFUSE_JSON_ORDER;
+use sift_pg_agg_plan::plan::join::pg::jpg;
+use sift_pg_agg_plan::plan::join::pg::jpg_in;
+use sift_pg_agg_plan::plan::join::pg::jpg4;
+use sift_pg_agg_plan::plan::join::pg::list_append;
+use sift_pg_agg_plan::plan::join::pg::list_len;
+use sift_pg_agg_plan::plan::join::pg::list_make_ptrs;
+use sift_pg_agg_plan::plan::join::pg::list_nth;
+use sift_pg_agg_plan::plan::join::pg::p_u64;
+use sift_pg_agg_plan::plan::join::pg::pc_u64;
+use sift_pg_agg_plan::plan::join::pg::pg_call;
+use sift_pg_agg_plan::plan::join::pg::pg_call_ret;
+use sift_pg_agg_plan::plan::join::pg::pg_cost_gucs;
+use sift_pg_agg_plan::plan::join::pg::pg_var_info;
+use sift_pg_agg_plan::plan::join::pg::u64_p;
+use sift_pg_agg_plan::plan::join::pg::u64_pm;
 
-use super::{JoinExtCtx, call_join, ext_b, run_join, run_join_ctx};
+use super::JoinExtCtx;
+use super::call_join;
+use super::run_join;
+use super::run_join_ctx;
+use crate::shm::agg_join::ext::pairs;
 
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
@@ -737,7 +757,7 @@ pub extern "C" fn sift_agg_join_subquery_blocking(r: *mut c_void, p: *const c_vo
 
 pub extern "C" fn sift_agg_pair_expr(p: *mut c_void, e: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
-        Ok(p_u64(ext_b::pair_expr(u64_pm(p), u64_pm(e))?))
+        Ok(p_u64(pairs::pair_expr(u64_pm(p), u64_pm(e))?))
     })
 }
 

@@ -4,7 +4,7 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use crate::plan::unnest::host::requests;
 use core::ptr;
 use sift_host::SiftError;
@@ -85,12 +85,12 @@ impl requests::PlannerRelation {
                 r.arg0 = u2p(inspect::simple_rel(r.arg0, i64::from(r.i32s[1])));
             }
             1 => {
-                let a = pg_leaf::planner_rte(r.arg0, u64::from(r.u32s[0]))?;
+                let a = pg::planner_rte(r.arg0, u64::from(r.u32s[0]))?;
                 r.arg0 = a;
             }
             3 => fd_set(r.arg0, FD_PLANNERINFO_INIT_PLANS, p2u(r.arg1)),
             _ => {
-                let a = pg_leaf::base_rel(r.arg0, i64::from(r.i32s[1]))?;
+                let a = pg::base_rel(r.arg0, i64::from(r.i32s[1]))?;
                 r.arg0 = a;
             }
         }
@@ -368,7 +368,7 @@ impl requests::PlanAction {
 impl requests::SwitchContext {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        r.arg0 = pg_leaf::switch(r.arg0);
+        r.arg0 = pg::switch(r.arg0);
         Ok(r)
     }
 }
@@ -378,12 +378,12 @@ impl requests::Allocate {
         let mut r = self;
         let k = r.i32s[0];
         r.arg0 = match k {
-            0 => pg_leaf::context_alloc(r.arg0, r.u64s[0])?,
-            1 => pg_leaf::context_zero(r.arg0, r.u64s[0])?,
-            2 => pg_leaf::aligned(r.arg0, r.u64s[0], r.u64s[1], i64::from(r.i32s[1]))?,
-            3 => pg_leaf::resize(r.arg1, r.u64s[0])?,
-            5 => pg_leaf::chunk_context(r.arg1),
-            6 => pg_leaf::create_context(r.arg0, r.arg1)?,
+            0 => pg::context_alloc(r.arg0, r.u64s[0])?,
+            1 => pg::context_zero(r.arg0, r.u64s[0])?,
+            2 => pg::aligned(r.arg0, r.u64s[0], r.u64s[1], i64::from(r.i32s[1]))?,
+            3 => pg::resize(r.arg1, r.u64s[0])?,
+            5 => pg::chunk_context(r.arg1),
+            6 => pg::create_context(r.arg0, r.arg1)?,
             _ => {
                 let settings = crate::plan::host::snapshot::planner_settings();
                 settings.current_context
@@ -400,35 +400,35 @@ impl requests::Datum {
         let k = r.i32s[0];
         match k {
             0 => {
-                let a = pg_leaf::copy_datum(r.u64s[0], i64::from(r.i32s[1]), i64::from(r.i32s[2]))?;
+                let a = pg::copy_datum(r.u64s[0], i64::from(r.i32s[1]), i64::from(r.i32s[2]))?;
                 r.u64s[0] = a;
             }
             1 => {
-                let a = pg_leaf::text_datum(r.arg0)?;
+                let a = pg::text_datum(r.arg0)?;
                 r.u64s[0] = a;
             }
-            2 => r.arg0 = pg_leaf::text_cstring(r.u64s[0])?,
+            2 => r.arg0 = pg::text_cstring(r.u64s[0])?,
             3 => {
-                let a = pg_leaf::text_with_len(r.arg0, i64::from(r.i32s[1]))?;
+                let a = pg::text_with_len(r.arg0, i64::from(r.i32s[1]))?;
                 r.arg0 = a;
             }
-            4 => r.arg0 = pg_leaf::duplicate_n(r.arg0, r.i32s[1] as u64)?,
+            4 => r.arg0 = pg::duplicate_n(r.arg0, r.i32s[1] as u64)?,
             5 => {
-                let a = pg_leaf::packed_bytes(r.u64s[0])?;
+                let a = pg::packed_bytes(r.u64s[0])?;
                 r = Self::default();
                 r.arg0 = a.data;
                 r.u32s[0] = a.len as u32;
             }
             6 => {
-                let a = pg_leaf::bytea_const(r.u64s[0], r.arg0)?;
+                let a = pg::bytea_const(r.u64s[0], r.arg0)?;
                 r.arg0 = a;
             }
             7 => {
-                pg_leaf::copy_interval(r.u64s[0], r.arg0)?;
+                pg::copy_interval(r.u64s[0], r.arg0)?;
             }
-            8 => r.f64s[0] = pg_leaf::widen(r.u64s[0])?,
+            8 => r.f64s[0] = pg::widen(r.u64s[0])?,
             _ => {
-                let a = pg_leaf::truncate_date(r.u64s[0], i64::from(r.i32s[1]))?;
+                let a = pg::truncate_date(r.u64s[0], i64::from(r.i32s[1]))?;
                 r.i32s[0] = a as i32;
             }
         }
@@ -442,7 +442,7 @@ impl requests::Array {
         let k = r.i32s[0];
         match k {
             0 => {
-                let a = pg_leaf::array_info(r.u64s[0])?;
+                let a = pg::array_info(r.u64s[0])?;
                 r = Self::default();
                 r.i32s[0..3].copy_from_slice(&[
                     a.dimensions as i32,
@@ -453,7 +453,7 @@ impl requests::Array {
                 r.arg0 = a.array;
             }
             1 => {
-                let a = pg_leaf::array_values(
+                let a = pg::array_values(
                     r.arg0,
                     u64::from(r.u32s[0]),
                     i64::from(r.i32s[1]),
@@ -465,21 +465,21 @@ impl requests::Array {
             }
             2 | 3 => {
                 if k == 2 {
-                    let n = pg_leaf::exact_integer(r.arg0)?;
+                    let n = pg::exact_integer(r.arg0)?;
                     r = Self::default();
                     r.i64s[0] = n.integer;
                     r.u64s[0] = n.exact;
                 } else {
-                    let n = pg_leaf::finite_double(r.arg0)?;
+                    let n = pg::finite_double(r.arg0)?;
                     r.f64s[0] = n.value;
                     r.u64s[0] = n.finite;
                 }
             }
             4 => {
-                let a = pg_leaf::numeric_compare(r.u64s[0], 0, r.i64s[0])?;
+                let a = pg::numeric_compare(r.u64s[0], 0, r.i64s[0])?;
                 r.i32s[0] = a as i32;
             }
-            _ => r.arg0 = pg_leaf::numeric_out(r.u64s[0])?,
+            _ => r.arg0 = pg::numeric_out(r.u64s[0])?,
         }
         Ok(r)
     }
@@ -527,39 +527,39 @@ impl requests::JsonValue {
         let k = r.i32s[0];
         match k {
             0 => {
-                let v = pg_leaf::json_root(r.u64s[0], core::ptr::null_mut())?;
+                let v = pg::json_root(r.u64s[0], core::ptr::null_mut())?;
                 r = Self::default();
                 [r.arg0, r.arg1] = [v.root, v.numeric];
                 r.i32s[..2].copy_from_slice(&[v.count as i32, v.kind as i32]);
                 r.u32s[0] = v.flags as u32;
             }
             1 => {
-                r.arg0 = pg_leaf::json_iter(r.arg0)?;
+                r.arg0 = pg::json_iter(r.arg0)?;
                 r.u64s[0] = 1;
             }
             2 => {
-                let v = pg_leaf::json_next(r.arg0, r.arg1, i64::from(r.i32s[1]))?;
+                let v = pg::json_next(r.arg0, r.arg1, i64::from(r.i32s[1]))?;
                 r = Self::default();
                 [r.arg0, r.arg1] = [v.iterator, v.data];
                 r.i32s[..3].copy_from_slice(&[v.token as i32, v.kind as i32, v.len as i32]);
                 r.u32s[0] = v.flags as u32;
             }
             3 => {
-                let v = pg_leaf::json_key(r.arg0, r.arg1, i64::from(r.i32s[1]))?;
+                let v = pg::json_key(r.arg0, r.arg1, i64::from(r.i32s[1]))?;
                 r = Self::default();
                 r.i32s[..2].copy_from_slice(&[v.kind as i32, v.len as i32]);
                 r.arg0 = v.data;
             }
-            4 => r.u64s[0] = pg_leaf::json_datum(r.arg0)?,
+            4 => r.u64s[0] = pg::json_datum(r.arg0)?,
             5 => {
-                let v = pg_leaf::json_push(r.arg0, i64::from(r.i32s[1]), r.arg1)?;
+                let v = pg::json_push(r.arg0, i64::from(r.i32s[1]), r.arg1)?;
                 r = Self::default();
                 r.arg0 = v.value;
                 r.i32s[0] = v.pairs as i32;
             }
-            6 => r.u64s[0] = pg_leaf::json_literal(r.arg0, r.arg1)?,
-            7 => r.u64s[0] = pg_leaf::json_sizes()?.value,
-            _ => r.u64s[0] = pg_leaf::json_sizes()?.build,
+            6 => r.u64s[0] = pg::json_literal(r.arg0, r.arg1)?,
+            7 => r.u64s[0] = pg::json_sizes()?.value,
+            _ => r.u64s[0] = pg::json_sizes()?.build,
         }
         Ok(r)
     }
@@ -571,47 +571,43 @@ impl requests::JsonPath {
         let k = r.i32s[0];
         match k {
             0 => {
-                let v = pg_leaf::json_path(r.u64s[0])?;
+                let v = pg::json_path(r.u64s[0])?;
                 r = Self::default();
                 r.arg0 = v.path;
                 r.u32s[0] = v.header as u32;
             }
             1 | 4 => {
-                let f = if k == 1 {
-                    pg_leaf::path_init
-                } else {
-                    pg_leaf::path_arg
-                };
+                let f = if k == 1 { pg::path_init } else { pg::path_arg };
                 r.i32s[0] = f(r.arg0, r.arg1)? as i32;
                 r.u64s[0] = 0;
             }
             2 => {
-                let v = pg_leaf::path_next(r.arg0, r.arg1)?;
+                let v = pg::path_next(r.arg0, r.arg1)?;
                 r.i32s[0] = v.kind as i32;
                 r.u64s[0] = v.found;
             }
-            3 => r.u64s[0] = pg_leaf::path_has_next(r.arg0)?,
+            3 => r.u64s[0] = pg::path_has_next(r.arg0)?,
             5 => {
-                let v = pg_leaf::path_args(r.arg0, r.arg1, r.arg2)?;
+                let v = pg::path_args(r.arg0, r.arg1, r.arg2)?;
                 r.i32s[..2].copy_from_slice(&[v.lhs as i32, v.rhs as i32]);
             }
             6 => {
-                let v = pg_leaf::path_string(r.arg0)?;
+                let v = pg::path_string(r.arg0)?;
                 r.arg0 = v.data;
                 r.i32s[0] = v.len as i32;
             }
-            7 => r.u64s[0] = pg_leaf::path_compare(r.arg0)?,
+            7 => r.u64s[0] = pg::path_compare(r.arg0)?,
             8 => {
-                r.arg0 = pg_leaf::path_key(r.arg0)?;
+                r.arg0 = pg::path_key(r.arg0)?;
                 r.u64s[0] = 14;
             }
-            9 => r.u64s[0] = pg_leaf::path_literal(r.arg0, r.arg1, r.arg2)?,
+            9 => r.u64s[0] = pg::path_literal(r.arg0, r.arg1, r.arg2)?,
             10 => {
-                let v = pg_leaf::path_vars(r.arg0)?;
+                let v = pg::path_vars(r.arg0)?;
                 r.arg0 = v.vars;
                 r.u64s[0] = v.ok;
             }
-            _ => r.u64s[0] = pg_leaf::json_sizes()?.item,
+            _ => r.u64s[0] = pg::json_sizes()?.item,
         }
         Ok(r)
     }

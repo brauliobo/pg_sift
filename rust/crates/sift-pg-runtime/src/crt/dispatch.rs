@@ -6,8 +6,8 @@ pub(crate) use crate::crt::host::worker_par::{
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
-pub use sift_pg_agg_exec::shared::sys_crt_dispatch::CXactCb;
-use sift_pg_f2_scope::preagg::pdl_pg::derived_am::sift_derived_flush_requests;
+pub use sift_pg_agg_exec::shared::sys::crt_dispatch::CXactCb;
+use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_flush_requests;
 
 use super::INVALID_OID;
 
@@ -15,7 +15,7 @@ pub const SIFT_XACT_LISTENERS: usize = 128;
 pub const SIFT_SYSCACHE_LISTENERS: usize = 64;
 const PLAIN_CACHE_SIZE: usize = 256;
 
-pub use sift_pg_agg_abi::sys_crt_dispatch::CSyscacheCb;
+pub use sift_pg_agg_abi::sys::crt_dispatch::CSyscacheCb;
 pub use sift_pg_table::types::CSubXactCb;
 
 #[derive(Clone, Copy)]

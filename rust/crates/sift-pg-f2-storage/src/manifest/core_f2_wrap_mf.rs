@@ -2,13 +2,35 @@
 
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
-use crate::manifest::core_f2_leaf::{
-    Cf2Alloc, Cf2Allocset, Cf2Gate, Cf2Lease, Cf2ManifestMatch, Cf2ManifestWrite, Cf2MetaCopy,
-    Cf2MetaRead, Cf2MetaVersion, Cf2Own, Cf2PartLock, Cf2PartMatch, Cf2PlanCache, Cf2PreferredPage,
-    Cf2Publish, Cf2SplitLock, Cf2StreamLength, Cf2TailView, Cf2TestPoint, Cf2Transaction,
-    Cf2VisitBlock, Cf2VisitPart, PeekAppendCount, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
-    PeekSwitchContext, PeekUsage,
-};
+use crate::manifest::core_f2::Cf2Alloc;
+use crate::manifest::core_f2::Cf2Allocset;
+use crate::manifest::core_f2::Cf2Gate;
+use crate::manifest::core_f2::Cf2Lease;
+use crate::manifest::core_f2::Cf2ManifestMatch;
+use crate::manifest::core_f2::Cf2ManifestWrite;
+use crate::manifest::core_f2::Cf2MetaCopy;
+use crate::manifest::core_f2::Cf2MetaRead;
+use crate::manifest::core_f2::Cf2MetaVersion;
+use crate::manifest::core_f2::Cf2Own;
+use crate::manifest::core_f2::Cf2PartLock;
+use crate::manifest::core_f2::Cf2PartMatch;
+use crate::manifest::core_f2::Cf2PlanCache;
+use crate::manifest::core_f2::Cf2PreferredPage;
+use crate::manifest::core_f2::Cf2Publish;
+use crate::manifest::core_f2::Cf2SplitLock;
+use crate::manifest::core_f2::Cf2StreamLength;
+use crate::manifest::core_f2::Cf2TailView;
+use crate::manifest::core_f2::Cf2TestPoint;
+use crate::manifest::core_f2::Cf2Transaction;
+use crate::manifest::core_f2::Cf2VisitBlock;
+use crate::manifest::core_f2::Cf2VisitPart;
+use crate::manifest::core_f2::PeekAppendCount;
+use crate::manifest::core_f2::PeekLimit;
+use crate::manifest::core_f2::PeekPhase;
+use crate::manifest::core_f2::PeekPhaseLog;
+use crate::manifest::core_f2::PeekRuntime;
+use crate::manifest::core_f2::PeekSwitchContext;
+use crate::manifest::core_f2::PeekUsage;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg_leaf;
@@ -18,14 +40,15 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartit
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
 
-use super::core_f2_leaf::*;
-use super::core_f2_wrap_pg::*;
-use super::mf_io::{
-    CSiftManifestEntryDelta, CSiftManifestPublish, CSiftPlanTailStats, SiftMcPublishFn,
-};
 use super::pg_io::CSiftXlog;
 use super::{CSiftPartTailView, core_f2_dsm_rt};
 use crate::guard::write_err_buf;
+use crate::manifest::core_f2::*;
+use crate::manifest::core_f2_wrap::*;
+use crate::manifest::mf::io::CSiftManifestEntryDelta;
+use crate::manifest::mf::io::CSiftManifestPublish;
+use crate::manifest::mf::io::CSiftPlanTailStats;
+use crate::manifest::mf::io::SiftMcPublishFn;
 
 use crate::f2::manifest::common::{
     EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDLA_INDEXED_DIR, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE,
@@ -179,9 +202,7 @@ pub(crate) unsafe fn sift_mf_pg_spool_op_try(
 ) -> SiftStatus {
     unsafe {
         let st = mf_stream_file_op(
-            |p0, p1, u0, n0, err| {
-                crate::manifest::core_f2_leaf::Cf2Spool { p0, p1, u0, n0 }.call(err)
-            },
+            |p0, p1, u0, n0, err| crate::manifest::core_f2::Cf2Spool { p0, p1, u0, n0 }.call(err),
             op,
             sp,
             buf,
@@ -204,9 +225,7 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
 ) -> SiftStatus {
     unsafe {
         mf_stream_file_op(
-            |p0, p1, u0, n0, err| {
-                crate::manifest::core_f2_leaf::Cf2File { p0, p1, u0, n0 }.call(err)
-            },
+            |p0, p1, u0, n0, err| crate::manifest::core_f2::Cf2File { p0, p1, u0, n0 }.call(err),
             op,
             handle,
             buf.cast(),
@@ -353,7 +372,7 @@ pub(crate) fn sift_mf_pg_holdoff() -> u32 {
 #[inline]
 pub(crate) fn sift_mf_pg_xlog_catch_release_buf(holdoff: u32, buf: i32) {
     let mut xl = CSiftXlog::default();
-    unsafe { super::rt_io_meta::sift_xlog_catch_release(&mut xl, holdoff, buf) };
+    unsafe { crate::manifest::rt::io_meta::sift_xlog_catch_release(&mut xl, holdoff, buf) };
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_rel_unshared(rel: *mut HostRel) -> bool {
@@ -432,7 +451,7 @@ pub(crate) unsafe fn sift_mf_pg_store_open_meta_try(
         .am_kind
     };
     res_to_status(
-        super::rt_io_meta::store_open_meta_inner(
+        crate::manifest::rt::io_meta::store_open_meta_inner(
             rel,
             page,
             u32::from(am_kind),
@@ -455,7 +474,7 @@ pub unsafe fn sift_mf_pg_page_expect_snap_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     res_to_status(
-        super::rt_io_meta::page_expect_snap_inner(
+        crate::manifest::rt::io_meta::page_expect_snap_inner(
             rel, page, blk, ptype, generation, part_id, snap_ver,
         ),
         err,
@@ -468,7 +487,7 @@ pub(crate) unsafe fn sift_mf_pg_standby_recycled(
     stamp: u64,
     snap_ver: u64,
 ) -> bool {
-    super::rt_io_meta::standby_recycled_inner(rel, blk, stamp, snap_ver).unwrap_or(false)
+    crate::manifest::rt::io_meta::standby_recycled_inner(rel, blk, stamp, snap_ver).unwrap_or(false)
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_standby_recycled_cd(
@@ -542,7 +561,7 @@ pub(crate) unsafe fn sift_mf_pg_write_pages_try(
             sift_mf_pg_write_image_try(rel, *blks, imgs, err)
         } else if n > 1 {
             res_to_status(
-                super::rt_bulk::pages_write_inner(
+                crate::manifest::rt::bulk::pages_write_inner(
                     rel,
                     blks,
                     n,
@@ -595,7 +614,7 @@ pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
             let why = a.p4.cast::<c_char>();
             if !why.is_null() {
                 return res_to_status(
-                    super::mf_rt_tail::cddir_handle_error_inner(
+                    crate::manifest::mf::rt_tail::cddir_handle_error_inner(
                         rel,
                         &vr.col_delta,
                         part_id,

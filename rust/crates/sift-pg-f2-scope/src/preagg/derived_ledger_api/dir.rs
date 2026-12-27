@@ -1,15 +1,15 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/{ledger_dir.c,
 //! ledger_dir_v3.c, ledger_epochs.c}` and the read/write/retire paths of `ledger.c`.
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_derived_read_root_branches_raw, sift_host_derived_corrupt, sift_host_derived_corrupt_blk,
 };
 #[cfg(feature = "testing")]
-pub(crate) use crate::f2::preagg::pdl_pg::test_sql::sift_host_derived_test_add_pages_records;
+pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_add_pages_records;
 #[cfg(feature = "testing")]
-pub(crate) use crate::f2::preagg::pdl_pg::test_sql::sift_host_derived_test_track_retired;
+pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_track_retired;
 
-pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::host::sift_maint_page_write_cost;
 
 #[inline]
@@ -42,13 +42,13 @@ pub(crate) unsafe fn sift_fsm_release(
 ) {
     unsafe { crate::host::sift_fsm_release(rel, ext.cast(), n, horizon) }
 }
-pub(super) use crate::f2::preagg::derived_host_ops::{
+pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_bsort_begin, sift_host_derived_maint_budget_div,
     sift_host_derived_output_guard_armed, sift_host_derived_part_blocks,
     sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict,
     sift_host_derived_preagg_verdict_certify,
 };
-pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(super) use crate::f2::preagg::trampoline::{
     sift_derived_bsort_next_try, sift_derived_rec_get_try, sift_host_derived_dir_spool_put_try,
     sift_host_derived_retire_put_try,
@@ -63,25 +63,27 @@ use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use crate::host::host_alloc_bytes;
 
-use super::super::derived_abi::{
-    DerivedBranchEntry, DirShape, GRANULE_DIR_LEVELS, SiftDerivedBuildPrefix, SiftDerivedLedger,
-    SiftDerivedRecord,
-};
-use super::super::derived_io::SiftDerivedIoHostC;
-use super::super::derived_io_read::{
-    SiftCursorNodeOutC, SiftRecPutTryFn, sift_rs_derived_cursor_read_node_io,
-    sift_rs_derived_dir_read_io,
-};
-use super::super::derived_ops::{
-    SiftExtentC, sift_rs_derived_fence_compare, sift_rs_derived_tree_shape_levels,
-    sift_rs_derived_v3_branch_bsearch,
-};
 pub(crate) use super::epochs::{
     derived_dir_touched_pages, derived_epochs_current, derived_ledger_write_cost,
     sift_derived_ledger_first, sift_derived_ledger_read, sift_derived_ledger_write,
     sift_derived_ledger_write_below, sift_derived_previous,
 };
 use super::{CDerivedOutput, SIFT_DERIVED_GRANULE_LINKS, record_granule_span};
+use crate::preagg::derived::abi::DerivedBranchEntry;
+use crate::preagg::derived::abi::DirShape;
+use crate::preagg::derived::abi::GRANULE_DIR_LEVELS;
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::io::SiftDerivedIoHostC;
+use crate::preagg::derived::io_read::SiftCursorNodeOutC;
+use crate::preagg::derived::io_read::SiftRecPutTryFn;
+use crate::preagg::derived::io_read::sift_rs_derived_cursor_read_node_io;
+use crate::preagg::derived::io_read::sift_rs_derived_dir_read_io;
+use crate::preagg::derived::ops::SiftExtentC;
+use crate::preagg::derived::ops::sift_rs_derived_fence_compare;
+use crate::preagg::derived::ops::sift_rs_derived_tree_shape_levels;
+use crate::preagg::derived::ops::sift_rs_derived_v3_branch_bsearch;
 
 pub(super) const LEAF_CAP: usize = 21;
 pub(super) const V4_LEAF_LZ4_CAP: usize = 576;

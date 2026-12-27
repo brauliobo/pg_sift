@@ -1,5 +1,6 @@
 use super::*;
-use crate::plan::bridge::pt_bridge::{PlanRestHost, plan_bridge_dispatch};
+use crate::plan::bridge::pt::PlanRestHost;
+use crate::plan::bridge::pt::plan_bridge_dispatch;
 use sift_planner::plan_rewrites::{
     ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead,
 };

@@ -17,7 +17,8 @@ use sift_host::SiftError;
 use crate::analyze::RsAnalyzer;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
 
-use crate::host_ops::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compile};
+use crate::dispatch::sift_bm25_host_float_shortest;
+use crate::dispatch::sift_bm25_host_regex_compile;
 
 #[inline]
 pub(crate) fn u32_to_qkind(k: u32) -> QKind {

@@ -9,16 +9,29 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
-use crate::leaf::pg_leaf::{
-    CF2Batch, CSiftStoreScanOpts, rd_off, sift_f2as_pg_agg_arms_batch_ctrl,
-    sift_f2as_pg_agg_arms_consume_run, sift_f2as_pg_agg_arms_fill_col,
-    sift_f2as_pg_agg_arms_scan_run, sift_f2as_pg_agg_clause_eval, sift_f2as_pg_agg_fuse_dispatch,
-    sift_f2as_pg_agg_rows_bound_leaf, sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scan_set_bound,
-    sift_f2as_pg_agg_scan_setup, sift_f2as_pg_agg_scope_router, sift_f2as_pg_agg_spec_fvec,
-    sift_f2as_pg_agg_store_key_preds, sift_f2as_pg_agg_zone_tests, sift_f2as_pg_arms_sink_fn,
-    sift_f2as_pg_err_raise, sift_f2as_pg_filter_pred_zone_leaf, sift_f2as_pg_store_open,
-    sift_f2as_pg_store_scan_sink, wr_off,
-};
+use crate::leaf::pg::CF2Batch;
+use crate::leaf::pg::CSiftStoreScanOpts;
+use crate::leaf::pg::rd_off;
+use crate::leaf::pg::sift_f2as_pg_agg_arms_batch_ctrl;
+use crate::leaf::pg::sift_f2as_pg_agg_arms_consume_run;
+use crate::leaf::pg::sift_f2as_pg_agg_arms_fill_col;
+use crate::leaf::pg::sift_f2as_pg_agg_arms_scan_run;
+use crate::leaf::pg::sift_f2as_pg_agg_clause_eval;
+use crate::leaf::pg::sift_f2as_pg_agg_fuse_dispatch;
+use crate::leaf::pg::sift_f2as_pg_agg_rows_bound_leaf;
+use crate::leaf::pg::sift_f2as_pg_agg_scan_end;
+use crate::leaf::pg::sift_f2as_pg_agg_scan_set_bound;
+use crate::leaf::pg::sift_f2as_pg_agg_scan_setup;
+use crate::leaf::pg::sift_f2as_pg_agg_scope_router;
+use crate::leaf::pg::sift_f2as_pg_agg_spec_fvec;
+use crate::leaf::pg::sift_f2as_pg_agg_store_key_preds;
+use crate::leaf::pg::sift_f2as_pg_agg_zone_tests;
+use crate::leaf::pg::sift_f2as_pg_arms_sink_fn;
+use crate::leaf::pg::sift_f2as_pg_err_raise;
+use crate::leaf::pg::sift_f2as_pg_filter_pred_zone_leaf;
+use crate::leaf::pg::sift_f2as_pg_store_open;
+use crate::leaf::pg::sift_f2as_pg_store_scan_sink;
+use crate::leaf::pg::wr_off;
 use crate::proj::host_store::CSiftStoreQuals;
 use crate::scan::zones::CSiftColPrune;
 use crate::source::datum_sink::sift_f2_agg_flush_grans;
@@ -295,7 +308,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
             a.off = off;
             a.n = n;
             a.n_live = unsafe {
-                crate::leaf::pg_leaf::sift_f2as_pg_agg_vet_slice(
+                crate::leaf::pg::sift_f2as_pg_agg_vet_slice(
                     lead, b.part, b.live, b.tid, why, off, n, err,
                 )
             };

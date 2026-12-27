@@ -12,9 +12,11 @@ use crate::f2::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::shared::SiftMeasMaskC;
 
 use super::abi::CSiftScopeStorage;
-use super::pg_leaf::{
-    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_rel_op, f2s_pg_state_op, f2s_pg_two_op,
-};
+use crate::scope::exec::run::pg::f2s_pg_btree_op;
+use crate::scope::exec::run::pg::f2s_pg_entity_op;
+use crate::scope::exec::run::pg::f2s_pg_rel_op;
+use crate::scope::exec::run::pg::f2s_pg_state_op;
+use crate::scope::exec::run::pg::f2s_pg_two_op;
 
 #[inline]
 pub unsafe fn rel_open(

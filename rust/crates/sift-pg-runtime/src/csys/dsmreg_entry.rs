@@ -3,14 +3,15 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_abi::sys_crt_entry_pg_ops::EntryNamedSegment;
+use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
 use std::ffi::CString;
 
-use crate::crt::entry_pg_ops::{
-    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_OBJECT_NOT_IN_PREREQ, PG_ERROR, core_ereport,
-};
+use crate::crt::entry::ERRCODE_CONFIG_LIMIT_EXCEEDED;
+use crate::crt::entry::ERRCODE_OBJECT_NOT_IN_PREREQ;
+use crate::crt::entry::PG_ERROR;
+use crate::crt::entry::core_ereport;
 use crate::crt::pg_rs_call;
-use crate::crt::vis_dsm_ops::dsm_host_code_id;
+use crate::crt::vis_dsm::dsm_host_code_id;
 use crate::csys::shm_dsmreg::{
     SiftDsmInitFn, sift_dsm_why, sift_rs_dsm_attach, sift_rs_dsm_entry, sift_rs_dsm_find_build,
     sift_rs_dsm_list, sift_rs_dsm_try, sift_rs_dsm_unmap, sift_rs_dsm_why_hint,

@@ -6,7 +6,8 @@ use sift_f2_derived::lookup::{
     SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LOOKUP_IMPACT_ENTITY, SIFT_LOOKUP_IMPACT_FULL,
     SIFT_LOOKUP_IMPACT_MAPPING, SIFT_LOOKUP_IMPACT_ROUTE_ONLY,
 };
-use sift_f2_part::lookup_cache::{PlanPayloadCache, rdep_range_has_hit};
+use sift_f2_part::lookup::cache::PlanPayloadCache;
+use sift_f2_part::lookup::cache::rdep_range_has_hit;
 
 use crate::guard::opt_slice;
 use crate::host::SiftDerivedListPart;

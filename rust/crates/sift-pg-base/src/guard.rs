@@ -140,7 +140,7 @@ macro_rules! ptr_field_accessors {
 pub unsafe fn free_opt<T>(p: *mut T) {
     if !p.is_null() {
         // SAFETY: caller upholds `p` allocation contract.
-        unsafe { crate::c_host::sift_host_free(p.cast::<core::ffi::c_void>()) };
+        unsafe { crate::c::sift_host_free(p.cast::<core::ffi::c_void>()) };
     }
 }
 

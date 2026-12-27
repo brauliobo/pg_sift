@@ -1,5 +1,5 @@
 //! Format 2 table `SiftTableFormatOps` vtable static moved from
-//! `src/host_pg/table_f2_pg.c` into Rust so its 11 Rust callbacks need not be
+//! `host_pg/table_f2_pg.c` into Rust so its 11 Rust callbacks need not be
 //! `#[unsafe(no_mangle)]`.
 
 use core::ffi::{c_char, c_void};
@@ -36,18 +36,18 @@ pub static sift_tbl_v2_ops: F2TableFormatOpsC = F2TableFormatOpsC {
     fns: [
         crate::f2::api_slot_vac::sift_f2_slot_getattr_single as *const c_void,
         crate::am::opts_orch::sift_tbl_f2_option_check_set as *const c_void,
-        crate::f2::api_aux::sift_tbl_f2_options_unapplied_c as *const c_void,
+        crate::f2::api_ddl::sift_tbl_f2_options_unapplied_c as *const c_void,
         crate::row::cost_opts::sift_tbl_f2_option_known as *const c_void,
-        crate::am::opts_leaf::sift_tbl_f2_option_names_array as *const c_void,
+        crate::am::opts::sift_tbl_f2_option_names_array as *const c_void,
         crate::am::opts_orch::sift_tbl_f2_option_default as *const c_void,
-        crate::f2::api_aux::sift_tbl_f2_ddl_before as *const c_void,
-        crate::f2::api_aux::sift_tbl_f2_ddl_after as *const c_void,
-        crate::f2::api_aux::sift_tbl_f2_paths_changed as *const c_void,
-        crate::f2::api_aux::sift_tbl_f2_paths_check as *const c_void,
+        crate::f2::api_ddl::sift_tbl_f2_ddl_before as *const c_void,
+        crate::f2::api_ddl::sift_tbl_f2_ddl_after as *const c_void,
+        crate::f2::api_ddl::sift_tbl_f2_paths_changed as *const c_void,
+        crate::f2::api_ddl::sift_tbl_f2_paths_check as *const c_void,
         sift_tbl_f2_fetch_filter_page_in_scope as *const c_void,
         sift_tbl_f2_fetch_order_in_scope as *const c_void,
-        crate::f2::api_aux::sift_tbl_f2_nvblocks as *const c_void,
-        crate::f2::api_aux::sift_tbl_f2_row_ends_c as *const c_void,
+        crate::f2::api_ddl::sift_tbl_f2_nvblocks as *const c_void,
+        crate::f2::api_ddl::sift_tbl_f2_row_ends_c as *const c_void,
         sift_tbl_v2_check_diagnostic_c as *const c_void,
         crate::am::vm_clear_orphan::sift_tbl_vm_orphan_dropping as *const c_void,
     ],

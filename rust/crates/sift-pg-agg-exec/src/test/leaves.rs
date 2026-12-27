@@ -1,4 +1,5 @@
-use super::pg_host::{SiftTestPgArgs, TestResult};
+use crate::test::pg::SiftTestPgArgs;
+use crate::test::pg::TestResult;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe extern "C" {

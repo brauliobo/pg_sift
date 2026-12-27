@@ -12,7 +12,7 @@ use sift_f2_cube::read_mask::{
     sdict_validate_entry,
 };
 
-use crate::c_host::sift_host_hash_bytes;
+use crate::c::sift_host_hash_bytes;
 use crate::f2::cube::abi::{
     SiftScopeDictC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_meta_dict_info,
     sift_f2a_section_len,

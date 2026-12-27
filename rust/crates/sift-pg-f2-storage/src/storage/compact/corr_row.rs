@@ -6,7 +6,7 @@ use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
-use crate::c_host::sift_host_realloc;
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::CSiftRowBuf;
 
@@ -92,7 +92,7 @@ use crate::f2::storage::build::pruning_hooks::sift_f2d_current_memctx;
 
 use crate::f2::storage::build::delta_hooks::sift_f2d_corr_row_enabled_try;
 
-use crate::f2::storage::root::stor_pg::sift_f2d_fold_folds_granule;
+use crate::f2::storage::root::stor::sift_f2d_fold_folds_granule;
 
 #[inline]
 fn corr_kind_ok(k: i32) -> bool {

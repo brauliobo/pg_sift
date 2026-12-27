@@ -37,7 +37,7 @@ use crate::proj::host_store::sift_r3_rs_agg_host_base;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_has_pending_row;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_part_meets_pend;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;

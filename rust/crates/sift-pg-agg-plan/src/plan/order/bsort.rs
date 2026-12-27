@@ -11,7 +11,7 @@ use sift_planner::sort_layout::{
     BSORT_TAPE_BYTES, bsort_bytes_cmp_slices, bsort_bytes_prefix_k0, bsort_clamp_budget, maxalign,
 };
 
-use crate::c_host::sift_host_buffile_close;
+use crate::c::sift_host_buffile_close;
 
 use super::bsort_merge::{
     bsort_heap_free_runs, bsort_merge_runs, bsort_spill_current_run, bsort_tape_close,
@@ -36,19 +36,19 @@ pub const BSORT_PHASE_MATERIALIZE_RANDOM: u32 = 8;
 pub const BSORT_PHASE_MERGE_RUNS: u32 = 9;
 pub const BSORT_PHASE_READ_RANDOM_ROW: u32 = 10;
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::SiftBsRawCmp;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::SiftBsRawCmp;
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::CSiftBsStats;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBsStats;
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::BsEntry;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::BsEntry;
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::BsRun;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::BsRun;
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::BsTape;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::BsTape;
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::BsMergeRun;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::BsMergeRun;
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::BsRandPos;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::BsRandPos;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -58,7 +58,7 @@ pub struct BsRandHdr {
     pub prev_offset: i64,
 }
 
-pub use sift_pg_agg_exec::shared::plan_order_bsort::CSiftBlockSort;
+pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBlockSort;
 
 pub use crate::plan::order::host::{
     sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell,

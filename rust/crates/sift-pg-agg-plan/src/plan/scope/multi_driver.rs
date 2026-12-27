@@ -8,8 +8,8 @@ use core::ptr;
 
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR};
 use sift_host::SiftError;
-use sift_scope_plan::dim_core::make_arr_fclause;
-use sift_scope_plan::map_each_core::map_val_type_ok;
+use sift_scope_plan::dim::make_arr_fclause;
+use sift_scope_plan::map_each::map_val_type_ok;
 use sift_scope_plan::scope_drivers::{MultiRelTryHost, drive_multi_rel_pair_search};
 
 use crate::guard::opt_slice;

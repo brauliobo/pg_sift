@@ -8,9 +8,10 @@ use core::ffi::c_void;
 use core::ptr;
 use core::slice;
 
-use sift_agg_group::keytab_ops::{
-    compact_str_find_off, compact_str_probe, compact_str_tag, hash_dict32_compact_batch,
-};
+use sift_agg_group::keytab::compact_str_find_off;
+use sift_agg_group::keytab::compact_str_probe;
+use sift_agg_group::keytab::compact_str_tag;
+use sift_agg_group::keytab::hash_dict32_compact_batch;
 
 use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
 use crate::shared::exec_abi_vec::CSiftVec;

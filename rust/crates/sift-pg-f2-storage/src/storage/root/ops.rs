@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::f2::manifest::core_walk_meta::sift_f2_ambuildphasename;
-use crate::f2::storage::l0::ops::stage_api::sift_stage_flush_all;
+use crate::f2::storage::l0::ops::stage::api::sift_stage_flush_all;
 
 use crate::abi::consts::SIFT_FORMAT2_MAJOR;
 
@@ -67,7 +67,7 @@ use crate::f2::storage::root::dml::write::{
 use crate::f2::storage::root::journal::sift_f2_journal_flush;
 use crate::f2::storage::root::maint::maint::{sift_col_v2_sql, sift_f2_check};
 use crate::f2::storage::root::plan::cost::sift_f2_amcostestimate;
-use crate::f2::storage::root::rel::rel_ops::{
+use crate::f2::storage::root::rel::ops::{
     sift_f2_alter_check, sift_f2_init_rel, sift_f2_max_leaves, sift_f2_rekey_layout,
     sift_f2_stored_layout, sift_f2_take_leaves,
 };
@@ -78,13 +78,12 @@ unsafe extern "C" fn sift_f2_ambuild(
     info: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        crate::f2::storage::build::core::build::build_exports::sift_f2_ambuild(heap, index, info)
-            .cast()
+        crate::f2::storage::build::core::build::exports::sift_f2_ambuild(heap, index, info).cast()
     }
 }
 
 unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
-    unsafe { crate::f2::storage::build::core::build::build_exports::sift_f2_ambuildempty(index) };
+    unsafe { crate::f2::storage::build::core::build::exports::sift_f2_ambuildempty(index) };
 }
 
 use crate::host::sift_f2_amcanreturn;

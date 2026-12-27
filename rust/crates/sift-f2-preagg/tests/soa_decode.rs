@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
-use sift_f2_preagg::soa_codec::{SIFT_SOA_CODEC_FOR_BP, decode_u64};
+use sift_f2_preagg::soa::codec::SIFT_SOA_CODEC_FOR_BP;
+use sift_f2_preagg::soa::codec::decode_u64;
 
 #[test]
 fn packed_widths_and_tails() {
@@ -32,7 +33,7 @@ fn packed_widths_and_tails() {
 
 #[test]
 fn delta_widths_wrap_across_block_boundaries() {
-    use sift_f2_preagg::soa_codec::SIFT_SOA_CODEC_DELTA_FOR;
+    use sift_f2_preagg::soa::codec::SIFT_SOA_CODEC_DELTA_FOR;
 
     for width in 0usize..=64 {
         for n in [2usize, 8, 9, 257, 258, 514] {
@@ -84,7 +85,8 @@ fn varint_boundaries_and_truncated_spans() {
 
 #[test]
 fn dense_float_extrema_round_trip() {
-    use sift_f2_preagg::soa_float::{pack_float_meas, unpack_float_meas};
+    use sift_f2_preagg::soa::float::pack_float_meas;
+    use sift_f2_preagg::soa::float::unpack_float_meas;
     use sift_f2_preagg::wire::{PreaggMeasure, SIFT_PM_IS_FLOAT, Span};
 
     for spread in [0.0, 0.25] {

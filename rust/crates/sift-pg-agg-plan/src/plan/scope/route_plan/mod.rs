@@ -19,12 +19,16 @@ use sift_scope_plan::route_plan::{
     ROUTE_SHARE_MAX, RouteWhyCode, card_route_share, rank_and_combine_routes,
 };
 use sift_scope_plan::scan_routing::sort_dedup_i64;
-use sift_vec::scope_plan_ops::rewrite_keyrels_host::{run_scope_placed, run_stmt_has};
-use sift_vec::scope_plan_ops::route_engine::{
-    combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_str,
-    route_why_to_code, routing_key_ok, run_route_attach,
-};
-use sift_vec::scope_plan_ops::route_share_ops::run_route_same;
+use sift_vec::scope_plan::rewrite_keyrels::run_scope_placed;
+use sift_vec::scope_plan::rewrite_keyrels::run_stmt_has;
+use sift_vec::scope_plan::route_engine::combine_route_chain_shares;
+use sift_vec::scope_plan::route_engine::route_cand_insert_slot;
+use sift_vec::scope_plan::route_engine::route_price_join_share;
+use sift_vec::scope_plan::route_engine::route_why_str;
+use sift_vec::scope_plan::route_engine::route_why_to_code;
+use sift_vec::scope_plan::route_engine::routing_key_ok;
+use sift_vec::scope_plan::route_engine::run_route_attach;
+use sift_vec::scope_plan::route_share::run_route_same;
 
 use crate::plan::abi::scope::CSiftScopeLeg;
 use crate::plan::scope::keys_cube::keys::route_members;

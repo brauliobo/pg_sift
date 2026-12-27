@@ -12,11 +12,14 @@ use sift_f2_agg::scan::{PrefetchSpans, SIFT_COLTAG_JNULL, elem_kind_val, poison_
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 
 use crate::common::{err_failed, host_alloc_in};
-use crate::leaf::pg_leaf::{
-    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read,
-    sift_f2as_pg_gran_str_codes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load,
-    sift_f2as_pg_vec_cursor_decode, sift_f2as_pg_vec_cursor_open,
-};
+use crate::leaf::pg::CSiftLazyGranule;
+use crate::leaf::pg::sift_f2as_pg_call_void_cb;
+use crate::leaf::pg::sift_f2as_pg_gran_read;
+use crate::leaf::pg::sift_f2as_pg_gran_str_codes;
+use crate::leaf::pg::sift_f2as_pg_l0_slab_read;
+use crate::leaf::pg::sift_f2as_pg_lazy_gran_load;
+use crate::leaf::pg::sift_f2as_pg_vec_cursor_decode;
+use crate::leaf::pg::sift_f2as_pg_vec_cursor_open;
 use crate::sink::patch::{child_can_dict, pull_granule_answered, pull_read_ahead_prefetch};
 use crate::sink::slice::{
     CPullGroup, CSiftArrayLayout, OFF_AHEAD, OFF_AHEAD_AT, OFF_AHEAD_N, OFF_CHILD_CUR, OFF_CHUNKS,

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
-use crate::c_host::{
+use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write,
 };

@@ -5,7 +5,9 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use sift_pg_base::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use sift_pg_base::c::sift_host_alloc;
+use sift_pg_base::c::sift_host_free;
+use sift_pg_base::c::sift_host_realloc;
 
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 pub(crate) use sift_f2_agg::pred_ext::fnv1a_64;
@@ -262,7 +264,7 @@ pub(crate) struct CSiftProjVisIn {
 pub(crate) use sift_pg_agg_plan::plan::pb::refuse::sift_agg_arms_noted;
 pub(crate) use sift_pg_agg_plan::plan::qual::exports::sift_agg_json_text_unambiguous;
 pub(crate) use sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec;
-pub(crate) use sift_pg_f2_storage::storage::root::stor_pg::proj_pg::sift_derived_proj_orderable;
+pub(crate) use sift_pg_f2_storage::storage::root::stor::proj::sift_derived_proj_orderable;
 
 #[inline]
 pub(crate) unsafe fn sift_agg_key_generic(spec: *const c_void, col: *const c_void) -> bool {

@@ -3,14 +3,28 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
-pub use sift_pg_agg_exec::shared::plan_node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
+pub use sift_pg_agg_exec::shared::plan::node_gpu::CGpuRawGranule;
+pub use sift_pg_agg_exec::shared::plan::node_gpu::CGpuTopkItem;
+pub use sift_pg_agg_exec::shared::plan::node_gpu::CGpuVkTopk;
 
-use sift_agg_vexpr::gpu_ops::{
-    CpuGranule, TopkItemInput, bin_shift_base, build_device_topk, cmp_op_from_strategy,
-    compare_vec_type, dedup_covered_gens, device_shape_ok, domain_of, in_list_domain_ok,
-    is_text_oid, lookup_cpu_granule, partition_covered_rows, slot_of_leaf, topn_forced,
-    topn_shape_ok, vec_type_of, zone_domain,
-};
+use sift_agg_vexpr::gpu::CpuGranule;
+use sift_agg_vexpr::gpu::TopkItemInput;
+use sift_agg_vexpr::gpu::bin_shift_base;
+use sift_agg_vexpr::gpu::build_device_topk;
+use sift_agg_vexpr::gpu::cmp_op_from_strategy;
+use sift_agg_vexpr::gpu::compare_vec_type;
+use sift_agg_vexpr::gpu::dedup_covered_gens;
+use sift_agg_vexpr::gpu::device_shape_ok;
+use sift_agg_vexpr::gpu::domain_of;
+use sift_agg_vexpr::gpu::in_list_domain_ok;
+use sift_agg_vexpr::gpu::is_text_oid;
+use sift_agg_vexpr::gpu::lookup_cpu_granule;
+use sift_agg_vexpr::gpu::partition_covered_rows;
+use sift_agg_vexpr::gpu::slot_of_leaf;
+use sift_agg_vexpr::gpu::topn_forced;
+use sift_agg_vexpr::gpu::topn_shape_ok;
+use sift_agg_vexpr::gpu::vec_type_of;
+use sift_agg_vexpr::gpu::zone_domain;
 use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 
 use crate::guard::{opt_slice, opt_slice_mut};

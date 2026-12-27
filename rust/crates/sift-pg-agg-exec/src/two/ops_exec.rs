@@ -23,7 +23,7 @@ use crate::shared::externs::{
     ExecEndNode, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot,
     tuplesort_performsort, tuplesort_puttupleslot,
 };
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 use crate::two::abi::state_tail;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 
@@ -100,7 +100,7 @@ pub(super) fn state_op(io: &mut CTgvIo) -> Result<(), SiftError> {
     // SAFETY: The custom-scan state operation executes under the C host error boundary.
     unsafe {
         sift_pg_base::host_result!(crate::shared::externs::two_host(
-            crate::shared::pg_host::TwoHostOp::StateCss as u32,
+            crate::shared::pg::TwoHostOp::StateCss as u32,
             io
         ))
     }

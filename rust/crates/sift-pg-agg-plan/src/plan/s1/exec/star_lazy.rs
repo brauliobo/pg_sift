@@ -4,7 +4,7 @@ use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [sub, i1, ..] = io.i;
@@ -74,7 +74,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 }) << 16))
         }
         1 => match i1 {
-            0 => Ok(p2u(pg_leaf::ast_tle_by_resno(
+            0 => Ok(p2u(pg::ast_tle_by_resno(
                 u2p(fd_get(
                     u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN)),
                     FD_PLAN_TARGETLIST,
@@ -320,7 +320,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(cr | (spm << 32))
             }
             3 => {
-                let _ = pg_leaf::on_reset(u2p(a0), u2p(a2), u2p(a1))?;
+                let _ = pg::on_reset(u2p(a0), u2p(a2), u2p(a1))?;
                 Ok(0)
             }
             4 => {
@@ -360,9 +360,9 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         ),
         8 => invoke::call!(sift_star_lazy_resolve_ios_var, ptr_ptr_ptr, a0, a1),
         9 => invoke::call!(sift_star_lazy_rewrite_ios_expr, ptr_ptr_ptr, a0, a1),
-        10 => Ok(pg_leaf::ast_implied(u2p(a0), u2p(a1), 0)?),
+        10 => Ok(pg::ast_implied(u2p(a0), u2p(a1), 0)?),
         11 => {
-            let ap = pg_leaf::type_cache(a0, 1)?;
+            let ap = pg::type_cache(a0, 1)?;
             Ok(ap.eq)
         }
         12 => lazy::strategy(u2p(a1), a0, a2),

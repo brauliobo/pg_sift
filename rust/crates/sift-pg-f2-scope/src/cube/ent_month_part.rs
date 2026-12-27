@@ -11,9 +11,7 @@ use core::sync::atomic::{AtomicU32, Ordering as AtomicOrd};
 
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{
-    sift_host_buffile_create_temp, sift_host_buffile_seek, sift_host_check_interrupts,
-};
+use crate::c::{sift_host_buffile_create_temp, sift_host_buffile_seek, sift_host_check_interrupts};
 use crate::f2::cube::abi::{
     EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP,
     SIFT_SCOPE_MEAS_CAP, SiftEntityMonthAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeRowsFullC,

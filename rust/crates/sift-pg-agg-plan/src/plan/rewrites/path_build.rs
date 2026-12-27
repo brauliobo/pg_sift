@@ -23,17 +23,28 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
     REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, TAG_GROUP_PATH, TAG_GSETS_PATH,
 };
-use crate::plan::bridge::pg_ops::{
-    bms_add_member, bms_is_empty, bms_is_member, copy_object, expr_kids, lappend, lappend_oid,
-    list_len, list_nth, list_to_vec, pg_equal, run_pg, tag_of, tlist_add,
-};
-use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::bms_add_member;
+use crate::plan::bridge::pg::bms_is_empty;
+use crate::plan::bridge::pg::bms_is_member;
+use crate::plan::bridge::pg::copy_object;
+use crate::plan::bridge::pg::expr_kids;
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::lappend_oid;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::pg_equal;
+use crate::plan::bridge::pg::run_pg;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-use crate::plan::pb::exports::part2::sift_agg_distinct_sort_cost;
+use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
 pub fn make_path_impl(
     output_rel: u64,
@@ -45,7 +56,7 @@ pub fn make_path_impl(
     custom_private: u64,
     custom_paths: u64,
 ) -> Result<u64, SiftError> {
-    let cp = crate::plan::host::pg_leaf::make_or_copy(21, core::ptr::null_mut())? as u64;
+    let cp = crate::plan::host::pg::make_or_copy(21, core::ptr::null_mut())? as u64;
     let target = node_get(48, output_rel, 2)[0];
     let clamped = pg_try(103, &[rows.to_bits(), 0, 0, 3])?[0];
     node_set(23, cp, 17, methods, custom_paths);
@@ -305,7 +316,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
     {
         return Ok(0);
     }
-    let native = crate::plan::host::pg_leaf::make_or_copy(26, p2u(ap.out) as *mut _)? as u64;
+    let native = crate::plan::host::pg::make_or_copy(26, p2u(ap.out) as *mut _)? as u64;
     let mut pl = 0u64;
     for path in list_to_vec(node_get(48, p2u(ap.out), 1)[2])? {
         if invoke::call!(sift_agg_join_has_custom_path, bool_ptr, path)? == 0 {
@@ -333,7 +344,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
         TAG_PROJ_PATH => 30,
         _ => return Ok(0),
     };
-    Ok(crate::plan::host::pg_leaf::make_or_copy(k, best as *mut _)? as u64)
+    Ok(crate::plan::host::pg::make_or_copy(k, best as *mut _)? as u64)
 }
 
 pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
@@ -345,7 +356,7 @@ pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftErro
     let mut out = [0u64; 2];
     run_plan_tail_entry(34, &host, &[root, pl], &mut out)?;
     if out[0] != 0 {
-        let _ = crate::plan::host::pg_leaf::sort_paths(pl as *mut _)?;
+        let _ = crate::plan::host::pg::sort_paths(pl as *mut _)?;
     }
     Ok(())
 }
@@ -533,7 +544,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
-            let cs = crate::plan::host::pg_leaf::make_or_copy(22, core::ptr::null_mut())? as u64;
+            let cs = crate::plan::host::pg::make_or_copy(22, core::ptr::null_mut())? as u64;
             let b0 = node_get(51, p2u(best), 0);
             let b2 = node_get(51, p2u(best), 2);
             node_set(23, cs, 12, p2u(tlist), 0);

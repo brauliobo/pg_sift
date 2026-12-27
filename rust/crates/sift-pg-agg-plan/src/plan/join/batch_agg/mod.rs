@@ -9,18 +9,34 @@ use core::ffi::c_void;
 
 use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_host::SiftError;
-use sift_planner::join_batch_agg::{bagg_classify_agg_packed, bagg_plan_costs, bagg_plan_gate_ok};
+use sift_planner::join::batch_agg::bagg_classify_agg_packed;
+use sift_planner::join::batch_agg::bagg_plan_costs;
+use sift_planner::join::batch_agg::bagg_plan_gate_ok;
 
 use crate::hooks::call_join;
 use crate::hooks::sift_distinct_type_ok;
 use crate::hooks::{batch_path_rows, child_resno, target_has};
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::join::batch_pipe::SIFT_PIPE_MAX_COLS;
-use crate::plan::join::pg_leaf::{
-    ExprCbHeader, bms_singleton, list_append, list_len, list_make_ints, list_make_ptrs,
-    list_member, list_nth, list_nth_int, pg_call, pg_call_ret, pg_copy_object, pg_cost_gucs,
-    pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_var_info, u64_p, u64_pm,
-};
+use crate::plan::join::pg::ExprCbHeader;
+use crate::plan::join::pg::bms_singleton;
+use crate::plan::join::pg::list_append;
+use crate::plan::join::pg::list_len;
+use crate::plan::join::pg::list_make_ints;
+use crate::plan::join::pg::list_make_ptrs;
+use crate::plan::join::pg::list_member;
+use crate::plan::join::pg::list_nth;
+use crate::plan::join::pg::list_nth_int;
+use crate::plan::join::pg::pg_call;
+use crate::plan::join::pg::pg_call_ret;
+use crate::plan::join::pg::pg_copy_object;
+use crate::plan::join::pg::pg_cost_gucs;
+use crate::plan::join::pg::pg_equal;
+use crate::plan::join::pg::pg_expr_type_mod_coll;
+use crate::plan::join::pg::pg_node_tag;
+use crate::plan::join::pg::pg_var_info;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::u64_pm;
 use sift_pg_agg_abi::agg::SIFT_AGG_MAX_KEYS;
 
 pub const BAGG_MAX_KEYS: usize = SIFT_AGG_MAX_KEYS;

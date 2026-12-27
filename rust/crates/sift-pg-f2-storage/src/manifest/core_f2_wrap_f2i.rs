@@ -3,12 +3,27 @@
 
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
-use crate::manifest::core_f2_leaf::{
-    Cf2Alloc, Cf2CompactCut, Cf2Crowded, Cf2DirtyGranules, Cf2FoldDue, Cf2Heap, Cf2InspectDead,
-    Cf2InspectParts, Cf2MetaNow, Cf2OpenDesc, Cf2OpenPart, Cf2Partition, Cf2PendingIndex,
-    Cf2PendingLive, Cf2PendingPages, Cf2ReadGuard, Cf2ReadSection, Cf2SlabRows, Cf2Status,
-    Cf2Vacuum, PeekPhase,
-};
+use crate::manifest::core_f2::Cf2Alloc;
+use crate::manifest::core_f2::Cf2CompactCut;
+use crate::manifest::core_f2::Cf2Crowded;
+use crate::manifest::core_f2::Cf2DirtyGranules;
+use crate::manifest::core_f2::Cf2FoldDue;
+use crate::manifest::core_f2::Cf2Heap;
+use crate::manifest::core_f2::Cf2InspectDead;
+use crate::manifest::core_f2::Cf2InspectParts;
+use crate::manifest::core_f2::Cf2MetaNow;
+use crate::manifest::core_f2::Cf2OpenDesc;
+use crate::manifest::core_f2::Cf2OpenPart;
+use crate::manifest::core_f2::Cf2Partition;
+use crate::manifest::core_f2::Cf2PendingIndex;
+use crate::manifest::core_f2::Cf2PendingLive;
+use crate::manifest::core_f2::Cf2PendingPages;
+use crate::manifest::core_f2::Cf2ReadGuard;
+use crate::manifest::core_f2::Cf2ReadSection;
+use crate::manifest::core_f2::Cf2SlabRows;
+use crate::manifest::core_f2::Cf2Status;
+use crate::manifest::core_f2::Cf2Vacuum;
+use crate::manifest::core_f2::PeekPhase;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg_leaf;
@@ -20,10 +35,12 @@ use sift_f2_manifest::wire::{
 };
 
 use super::CSiftPartTailView;
-use super::core_f2_leaf::*;
-use super::core_f2_wrap_pg::*;
-use super::rt_inspect::{CF2StatusFill, CInspectSpace, SiftF2PartitionFn};
-use sift_f2_manifest::inspect_ops::CSecDirEntry;
+use crate::manifest::core_f2::*;
+use crate::manifest::core_f2_wrap::*;
+use crate::manifest::rt::inspect::CF2StatusFill;
+use crate::manifest::rt::inspect::CInspectSpace;
+use crate::manifest::rt::inspect::SiftF2PartitionFn;
+use sift_f2_manifest::inspect::CSecDirEntry;
 
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
 
@@ -188,7 +205,7 @@ pub(crate) unsafe fn sift_f2i_pg_pdel_idx_build_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_pdel_idx_free(px: *mut c_void) {
-    unsafe { crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_free(px.cast()) };
+    unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(px.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_pend_del_pages_try(

@@ -3,14 +3,14 @@
 
 use crate::host::sift_f2_gbuf_hold;
 use crate::host::sift_horizon_read_guard;
-use crate::pg_leaf::cache::{
-    sift_pend_del_log_count, sift_pend_del_log_newest, sift_pend_del_log_prev,
-    sift_pend_del_log_rec,
-};
-use crate::pg_leaf::cd_exec::{
-    CSiftColDeltaOps as CColDeltaOps, CSiftColDeltaWriters as CColDeltaWriters,
-    sift_col_delta_ops_init, sift_col_delta_writers_of,
-};
+use crate::leaf::cache::sift_pend_del_log_count;
+use crate::leaf::cache::sift_pend_del_log_newest;
+use crate::leaf::cache::sift_pend_del_log_prev;
+use crate::leaf::cache::sift_pend_del_log_rec;
+use crate::leaf::cd_exec::CSiftColDeltaOps as CColDeltaOps;
+use crate::leaf::cd_exec::CSiftColDeltaWriters as CColDeltaWriters;
+use crate::leaf::cd_exec::sift_col_delta_ops_init;
+use crate::leaf::cd_exec::sift_col_delta_writers_of;
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
@@ -321,7 +321,7 @@ unsafe extern "C" fn row_cb_locked(
         crate::common::tbl_pg_void(rel, || {
             let r = &mut *arg.cast::<LockedRowCtxRs>();
             #[cfg(feature = "testing")]
-            crate::pg_leaf::sift_f2_pg_gate(SIFT_F2_GATE_ROW_STATE);
+            crate::leaf::sift_f2_pg_gate(SIFT_F2_GATE_ROW_STATE);
             r.verdict = CColDeltaVerdict {
                 result: TM_OK,
                 ..Default::default()
@@ -442,7 +442,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 snap: io.p1.cast(),
                 locker: 0,
                 state: crate::row::state::SiftRowStateC::default(),
-                writers: crate::pg_leaf::cd_exec::CSiftColDeltaWriters::default(),
+                writers: crate::leaf::cd_exec::CSiftColDeltaWriters::default(),
             };
             let (ok, loc) = locate_checked_rs(
                 io.p0.cast(),
@@ -457,7 +457,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     let peek = sift_tbl_rowlock_peek(io.p0.cast(), io.u64_0);
                     ctx.locker = peek.locker;
                     ctx.state = crate::row::state::SiftRowStateC::default();
-                    ctx.writers = crate::pg_leaf::cd_exec::CSiftColDeltaWriters::default();
+                    ctx.writers = crate::leaf::cd_exec::CSiftColDeltaWriters::default();
                     let (mut xn, mut cn, mut found) = (0u32, 0u32, false);
                     let mut eb = SiftErrBuf::zeroed();
                     err_st(

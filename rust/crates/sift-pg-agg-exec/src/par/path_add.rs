@@ -5,13 +5,13 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_agg_vexpr::pipe_ops::mode_preserves_dim;
+use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::group::cube_approx::sift_agg_spec_path_avgs;
 use crate::host::sift_mem_raw_bytes;
 use crate::host::{sift_rs_par_gather_rows, sift_rs_par_parallel_ms, sift_rs_par_total_cost};

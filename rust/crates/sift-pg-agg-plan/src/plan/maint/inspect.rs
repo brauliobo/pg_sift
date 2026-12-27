@@ -13,8 +13,10 @@ use sift_maint::step_policy::{
 use sift_maint::types::MaintMode;
 
 use crate::hooks::{host_lock as sift_maint_host_lock, host_unlock as sift_maint_host_unlock};
-use sift_pg_agg_abi::sys_shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
-use sift_pg_core::sys::runtime::maint_sched::{CMaintSlot, SIFT_MAINT_REL_BUCKETS};
+use sift_pg_agg_abi::sys::shm_maint::SIFT_MAINT_OUTCOMES;
+use sift_pg_agg_abi::sys::shm_maint::SIFT_SLOT_QUEUED;
+use sift_pg_core::sys::runtime::maint::sched::CMaintSlot;
+use sift_pg_core::sys::runtime::maint::sched::SIFT_MAINT_REL_BUCKETS;
 
 pub const SIFT_MAINT_REL_OBS: usize = 512;
 pub const SIFT_MAINT_HISTORY_SLOTS: usize = 256;

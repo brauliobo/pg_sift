@@ -2,18 +2,20 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
-pub use sift_pg_agg_abi::sys_root_cache_lru::{
-    DListHead, DListNode, SiftCacheLru, SiftCacheLruNode,
-};
+pub use sift_pg_agg_abi::sys::root_cache_lru::DListHead;
+pub use sift_pg_agg_abi::sys::root_cache_lru::DListNode;
+pub use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru;
+pub use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLruNode;
 
 use sift_abi::HostMemCtx;
 pub(super) const HASH_FIND: c_int = 0;
 pub(super) const HASH_ENTER: c_int = 1;
 pub(super) const HASH_REMOVE: c_int = 2;
 
-pub(super) use crate::crt::entry_pg_ops::{
-    cache_create_context, cache_destroy_hash, hash_create, hash_search,
-};
+pub(super) use crate::crt::entry::cache_create_context;
+pub(super) use crate::crt::entry::cache_destroy_hash;
+pub(super) use crate::crt::entry::hash_create;
+pub(super) use crate::crt::entry::hash_search;
 
 #[inline]
 pub(super) unsafe fn dlist_init(head: *mut DListHead) {

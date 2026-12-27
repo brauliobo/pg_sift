@@ -3,7 +3,7 @@ use super::*;
 use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::{read_fields, scalar_array};
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 
 pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -14,7 +14,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             0 => {
                 let g0 = crate::plan::host::snapshot::planner_settings();
                 let g6 = crate::plan::host::snapshot::path_settings();
-                let ra = pg_leaf::planner_rte(u2p(a0), read::relopt_relid(a1))?;
+                let ra = pg::planner_rte(u2p(a0), read::relopt_relid(a1))?;
                 let rte = ra;
                 let [sq, sb] = fd_batch(
                     rte,
@@ -29,7 +29,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 let cpar = fd_get(u2p(a1), FD_RELOPTINFO_CONSIDER_PARALLEL) != 0;
                 let spar = (g0.flags & (1 << 4)) != 0;
                 let ps_ok = |n: u64| -> Result<bool, SiftError> {
-                    let p = pg_leaf::parallel_safe(u2p(a0), u2p(n))?;
+                    let p = pg::parallel_safe(u2p(a0), u2p(n))?;
                     Ok(p != 0)
                 };
                 let oex = fd_get(
@@ -105,8 +105,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             _ => {
                 let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-                let ps_buf =
-                    pg_leaf::alloc(crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC))?;
+                let ps_buf = pg::alloc(crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC))?;
                 // SAFETY: `sp` is valid `*const SiftAggSpec` copied into `ps_buf`.
                 unsafe {
                     ptr::copy_nonoverlapping(
@@ -126,13 +125,13 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 );
                 let ls = u2p(a4);
                 let l = |i| u2p(list_ptr(ls.cast(), i));
-                let ni = pg_leaf::make_integer((a5 >> 32) as i32 as i64)?;
-                let l5 = pg_leaf::list2(l(3), ni)?;
+                let ni = pg::make_integer((a5 >> 32) as i32 as i64)?;
+                let l5 = pg::list2(l(3), ni)?;
                 let pk = crate::ile::host_spec::spec_pack_impl(ps_buf.cast())?;
-                let mut priv_ = pg_leaf::list2(l(0), l(1))?;
-                priv_ = pg_leaf::append(priv_, pk)?;
-                priv_ = pg_leaf::append(priv_, l(2))?;
-                priv_ = pg_leaf::append(priv_, l5)?;
+                let mut priv_ = pg::list2(l(0), l(1))?;
+                priv_ = pg::append(priv_, pk)?;
+                priv_ = pg::append(priv_, l(2))?;
+                priv_ = pg::append(priv_, l5)?;
                 let meth = unsafe { sift_ap_s1_cb(1) };
                 let mut gr = io.f[1];
                 let cp = u2p(invoke::call!(
@@ -168,14 +167,14 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                         (FD_PATH_TOTAL_COST, io.f[0].to_bits()),
                     ],
                 );
-                pg_leaf::add_path(u2p(a2), g)?;
+                pg::add_path(u2p(a2), g)?;
                 Ok(0)
             }
         },
         15 => {
             let ls = u2p(a2);
             let ints = u2p(list_ptr(ls.cast(), 0));
-            let cs = pg_leaf::make_or_copy(22, core::ptr::null_mut())?;
+            let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
             read_fields!(
                 u2p(a1),
                 fl = FD_CUSTOMPATH_FLAGS,
@@ -211,9 +210,8 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             let glob = u2p(fd_get(u2p(a0), FD_PLANNERINFO_GLOB));
             let roids = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
-            let r1 =
-                pg_leaf::append_oid(roids, crate::plan::host::client::list_int(ints.cast(), 0))?;
-            let r2 = pg_leaf::append_oid(r1, crate::plan::host::client::list_int(ints.cast(), 1))?;
+            let r1 = pg::append_oid(roids, crate::plan::host::client::list_int(ints.cast(), 0))?;
+            let r2 = pg::append_oid(r1, crate::plan::host::client::list_int(ints.cast(), 1))?;
             fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(r2));
             Ok(p2u(cs))
         }
@@ -228,10 +226,10 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(g7.match_op | (g7.match_func << 32))
             }
             1 => {
-                let s = pg_leaf::ast_copy(u2p(a0))?;
+                let s = pg::ast_copy(u2p(a0))?;
                 let [opno, coll] = fd_batch(u2p(a1), [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID]);
-                let oa = pg_leaf::operator_info(opno)?;
-                let arr = pg_leaf::make_or_copy(19, core::ptr::null_mut())?;
+                let oa = pg::operator_info(opno)?;
+                let arr = pg::make_or_copy(19, core::ptr::null_mut())?;
                 // ARRAY_SUBLINK == 6
                 fd_set_batch(
                     arr,
@@ -241,12 +239,12 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                         (FD_SUBLINK_LOCATION, (-1i64) as u64),
                     ],
                 );
-                let cv = pg_leaf::ast_copy(u2p(a3))?;
+                let cv = pg::ast_copy(u2p(a3))?;
                 fd_set(cv, FD_VAR_VARLEVELSUP, 0);
                 let sa = scalar_array(cv, arr, opno, oa.function, coll)?;
                 fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
-                let tl1 = pg_leaf::list1(u2p(a2))?;
-                let mq = pg_leaf::ast_ands_explicit(u2p(a4))?;
+                let tl1 = pg::list1(u2p(a2))?;
+                let mq = pg::ast_ands_explicit(u2p(a4))?;
                 fd_set_batch(
                     s,
                     [(FD_QUERY_TARGETLIST, p2u(tl1)), (FD_QUERY_LIMITCOUNT, a5)],
@@ -296,7 +294,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             4 => {
                 let mut l = u2p(a0);
-                let cp = pg_leaf::ast_copy(u2p(a1))?;
+                let cp = pg::ast_copy(u2p(a1))?;
                 let _ = crate::plan::host::inlines::sift_agg_tlist_add(
                     &mut l,
                     cp,
@@ -318,7 +316,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             6 => crate::ile::unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from),
             7 => {
-                let mq = pg_leaf::ast_ands_explicit(u2p(a1))?;
+                let mq = pg::ast_ands_explicit(u2p(a1))?;
                 fd_set(
                     u2p(fd_get(u2p(a0), FD_QUERY_JOINTREE)),
                     FD_FROMEXPR_QUALS,
@@ -331,21 +329,21 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             10 => Ok(fd_get(u2p(a0), FD_RESTRICTINFO_CLAUSE)),
             11 => match a2 {
                 0 => {
-                    let ap = pg_leaf::target_member(u2p(a1), u2p(a0))?;
+                    let ap = pg::target_member(u2p(a1), u2p(a0))?;
                     Ok(u64::from(!ap.is_null()))
                 }
-                1 => Ok(pg_leaf::list_member(u2p(a0), u2p(a1))?),
-                _ => Ok(p2u(pg_leaf::append_unique(u2p(a0), u2p(a1))?)),
+                1 => Ok(pg::list_member(u2p(a0), u2p(a1))?),
+                _ => Ok(p2u(pg::append_unique(u2p(a0), u2p(a1))?)),
             },
             12 => {
                 Ok(crate::plan::host::inlines::sift_hyb_acl_push_max(a0 as i64, a1 as i64) as u64)
             }
             13 => {
-                let ap = pg_leaf::relation_open(a0, 1, 0)?;
+                let ap = pg::relation_open(a0, 1, 0)?;
                 Ok(p2u(ap))
             }
             14 => {
-                pg_leaf::relation_close(u2p(a0), 1)?;
+                pg::relation_close(u2p(a0), 1)?;
                 Ok(0)
             }
             15 => {
@@ -379,13 +377,13 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             if sub != 0 {
                 let ls = u2p(a2);
                 let l = |i| u2p(list_ptr(ls.cast(), i));
-                let ni = pg_leaf::make_integer(st_len as i64)?;
-                let l5 = pg_leaf::list2(l(3), ni)?;
+                let ni = pg::make_integer(st_len as i64)?;
+                let l5 = pg::list2(l(3), ni)?;
                 let pk = crate::ile::host_spec::spec_pack_impl(sp.cast())?;
-                let mut priv_ = pg_leaf::list2(l(0), l(1))?;
-                priv_ = pg_leaf::append(priv_, pk)?;
-                priv_ = pg_leaf::append(priv_, l(2))?;
-                priv_ = pg_leaf::append(priv_, l5)?;
+                let mut priv_ = pg::list2(l(0), l(1))?;
+                priv_ = pg::append(priv_, pk)?;
+                priv_ = pg::append(priv_, l(2))?;
+                priv_ = pg::append(priv_, l5)?;
                 let meth = unsafe { sift_ap_s1_cb(1) };
                 invoke::call!(
                     sift_agg_add_path,

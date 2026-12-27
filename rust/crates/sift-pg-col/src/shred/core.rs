@@ -12,7 +12,7 @@ use sift_host::SiftError;
 use sift_shred::ShredType;
 use sift_shred::dec::int_fits as shred_int_fits;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 #[cfg(feature = "host-pg")]
 use crate::shred::abi::SIFT_SHRED_FLOAT8;
 use crate::shred::exports::sift_shred_at_root;

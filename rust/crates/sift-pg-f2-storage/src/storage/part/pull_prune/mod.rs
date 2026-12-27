@@ -53,7 +53,7 @@ use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_granule_filter_live_try, sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
 };
 
-use crate::f2::storage::root::stor_pg::{
+use crate::f2::storage::root::stor::{
     sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran,
     sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
 };

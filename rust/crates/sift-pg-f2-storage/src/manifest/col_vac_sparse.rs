@@ -18,7 +18,7 @@ use sift_pg_base::pg::frame::pg_result_out;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 
 use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
 use super::{
@@ -233,9 +233,7 @@ unsafe fn sift_r3_vac_part_read_tids_try(
     }
 }
 
-use crate::f2::storage::root::stor_pg::{
-    sift_r3_vac_record_tid_try, sift_r3_vac_scan_block_cb_try,
-};
+use crate::f2::storage::root::stor::{sift_r3_vac_record_tid_try, sift_r3_vac_scan_block_cb_try};
 
 #[inline]
 const fn sparse_too_dense(ndead: usize, scanned: usize, ndirty: usize, max_dead: usize) -> bool {

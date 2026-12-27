@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_hash_bytes, sift_host_hash_u32_ext};
+use crate::c::{sift_host_hash_bytes, sift_host_hash_u32_ext};
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
 use crate::f2::storage::abi::granule_gp::{

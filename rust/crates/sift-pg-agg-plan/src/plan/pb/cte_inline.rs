@@ -3,7 +3,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::pb_slice_ro;
+use crate::plan::pb::leaf::pb_slice_ro;
 use core::ffi::c_void;
 
 use sift_host::SiftError;

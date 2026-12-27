@@ -16,7 +16,7 @@ use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_swi
 use crate::f2::storage::common::{
     err_from_buf, raw_slice, scope_alloc, scope_free, status_from_eb,
 };
-use crate::f2::storage::l0::delvec::dv_core::dv_read_stream_impl;
+use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::dv_delta::dv_stamp_impl;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::l0::delvec::{

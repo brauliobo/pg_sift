@@ -17,10 +17,10 @@ use crate::f2::scope::unnest::run::rows::xtest_open_inner;
 use crate::f2::scope::unnest::run::{
     unnest_batch_inner, unnest_open_run_inner, unnest_pull_end_inner,
 };
-use crate::f2::scope::unnest::two_outer::{
+use crate::f2::scope::unnest::two::outer::{
     CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS,
 };
-use crate::f2::scope::unnest::two_par_fold::vec_valid_at;
+use crate::f2::scope::unnest::two::par_fold::vec_valid_at;
 use crate::f2::scope::unnest::two_plan::spine::{
     fsum_count_acc, fsum_value_acc, outer_datum_word, two_cov_find, two_stream_key,
     two_stream_word_datum,

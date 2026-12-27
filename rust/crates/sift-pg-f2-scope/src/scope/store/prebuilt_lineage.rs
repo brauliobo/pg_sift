@@ -9,9 +9,9 @@ use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf};
 
-use super::lineage_remap::CSiftLineageGranMap;
-use super::refresh_budget::CSiftF2PartDiff;
 use super::{host_palloc, host_pfree, status_to_err};
+use crate::scope::store::lineage::remap::CSiftLineageGranMap;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 
 const SIFT_CRC32C_POLY: u32 = 0x82F6_3B78;
 const SIFT_LINEAGE_MAGIC: u32 = 1_397_509_703;
@@ -55,11 +55,12 @@ const _: () = assert!(size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(size_of::<CSiftLineageFoldBuf>() == 40);
 
-use super::lineage_rt::{
-    sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run,
-    sift_f2b_hook_lineage_has_folded_run, sift_f2b_hook_lineage_prune_run,
-    sift_f2b_hook_lineage_read_run, sift_f2b_hook_lineage_retired_lossless_run,
-};
+use crate::scope::store::lineage::rt::sift_f2b_hook_fold_buf_grow;
+use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_abort_run;
+use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_has_folded_run;
+use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_prune_run;
+use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_read_run;
+use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_retired_lossless_run;
 
 /* ---- 1. prebuilt.c ---- */
 
@@ -425,9 +426,9 @@ pub unsafe fn sift_rs_f2b_lineage_read(
     unsafe { host_result!(sift_f2b_hook_lineage_read_run(rel, log, ok_out)) }
 }
 
-pub(crate) use super::lineage_rt::sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare;
+pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare;
 
-pub(crate) use super::lineage_rt::sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run;
+pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run;
 
 /// Replaces `sift_f2s_lineage_abort` (`src/col/f2/scope/lineage.c`).
 ///
@@ -502,11 +503,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
     }
 }
 
-pub(crate) use super::lineage_rt::sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents;
+pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents;
 
-pub(crate) use super::lineage_rt::sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary;
+pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary;
 
-pub(crate) use super::lineage_rt::sift_f2b_hook_commit_lineage_cas_run as sift_rs_f2b_commit_lineage_cas;
+pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_commit_lineage_cas_run as sift_rs_f2b_commit_lineage_cas;
 
 /// Replaces `sift_f2s_lineage_prune` (`src/col/f2/scope/lineage.c`).
 ///

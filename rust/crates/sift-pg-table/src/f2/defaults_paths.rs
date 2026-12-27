@@ -15,7 +15,9 @@ use crate::common::{
     TABLE_ERR_INVALID_PARAM, TABLE_ERR_OBJ_NOT_PREREQ, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
     TABLE_ERR_TOO_MANY_COLUMNS, cstr_bytes, cstr_str, pg_strdup_in, raise_pg_err,
 };
-use sift_pg_base::c_host::{sift_host_free, sift_host_hash_bytes, sift_host_limit_get};
+use sift_pg_base::c::sift_host_free;
+use sift_pg_base::c::sift_host_hash_bytes;
+use sift_pg_base::c::sift_host_limit_get;
 
 use crate::common::SIFT_DEFAULTS_OK;
 const SIFT_TBL_F2_MAX_COLS_DEFAULT: c_int = 1600;
@@ -32,10 +34,14 @@ pub struct CR3PathDefMeta {
     pub parent: i16,
 }
 
-use crate::pg_leaf::aux::{
-    def_attach_scan_try, def_natts, pth_add_leaves_try, pth_leaf_count_try, pth_leaf_meta,
-    pth_option_val_try, pth_table_paths_try, pth_validate_spec_try,
-};
+use crate::leaf::aux::def_attach_scan_try;
+use crate::leaf::aux::def_natts;
+use crate::leaf::aux::pth_add_leaves_try;
+use crate::leaf::aux::pth_leaf_count_try;
+use crate::leaf::aux::pth_leaf_meta;
+use crate::leaf::aux::pth_option_val_try;
+use crate::leaf::aux::pth_table_paths_try;
+use crate::leaf::aux::pth_validate_spec_try;
 
 /// Entrypoint for `sift_tbl_f2_defaults_attach`.
 ///

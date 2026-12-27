@@ -85,7 +85,7 @@ pub(super) unsafe fn sift_cache_delete_context(cx: *mut HostMemCtx) {
     unsafe { crate::crt::cachebudget_ops::sift_cache_delete_context(cx) }
 }
 
-pub(super) use crate::col::types_host::{
+pub(super) use crate::col::types::{
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
     sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built,
     sift_flip7_dc_entry_key, sift_flip7_dc_head_matches, sift_flip7_dc_index_loc,
@@ -94,7 +94,7 @@ pub(super) use crate::col::types_host::{
     sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info,
 };
 
-use sift_pg_f2_storage::manifest::legacy_r3::fm_leaf::sift_r3_cache_create_context_in_try;
+use sift_pg_f2_storage::manifest::legacy_r3::fm::sift_r3_cache_create_context_in_try;
 
 unsafe extern "C" fn on_relcache_changed() {
     RELATIONS_CHANGED.store(true, Ordering::Release);

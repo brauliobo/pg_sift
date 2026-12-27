@@ -3,7 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{align_of, offset_of, size_of};
-pub use sift_pg_agg_exec::shared::f2_two_core::CSiftAggPgIn;
+pub use sift_pg_agg_exec::shared::f2::two::CSiftAggPgIn;
 
 use sift_pg_agg_exec::CSiftVec;
 
@@ -19,9 +19,9 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggExt, CSiftAggScanStats, CSiftAggSpec,
 };
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
-use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
-use sift_pg_f2_storage::storage::compact::hybrid_ops::CSiftZone;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
+use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 

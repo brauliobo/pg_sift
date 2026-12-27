@@ -6,25 +6,60 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::{SIFT_CT_AUTO, SiftTermInfo};
-use sift_pg_core::bm25_simd::SiftGrp;
+use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::*;
 
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::io_ops::{
-    seg_bad_format_err, seg_bump_dead_windows, seg_call_attr_close, seg_call_attr_fetch,
-    seg_call_bulkdelete_cb, seg_call_progress, seg_call_read_term, seg_corrupt_hdr,
-    seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_clear, seg_live_copy,
-    seg_live_dirty, seg_live_ndead, seg_live_write, seg_live2_clear, seg_live2_dead,
-    seg_live2_dirty, seg_live2_header, seg_live2_region, seg_live2_set_dead, seg_live2_write,
-    seg_maint_budget, seg_mark_dirty, seg_note_docdir_read, seg_read_header, seg_sink_docs,
-    seg_sink_postings, seg_sink_term, seg_spool_pool, seg_spool_shared, seg_sr_init, seg_sr_read,
-    seg_sr_release, seg_sr_unlock, seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write,
-    seg_sw_write_spool, seg_test_segfmt, seg_wt_bm25_f21, seg_wt_write_seghdr, segcache_get,
-    segcache_has, segcache_ready,
-};
+pub(crate) use crate::dispatch::io::seg_bad_format_err;
+pub(crate) use crate::dispatch::io::seg_bump_dead_windows;
+pub(crate) use crate::dispatch::io::seg_call_attr_close;
+pub(crate) use crate::dispatch::io::seg_call_attr_fetch;
+pub(crate) use crate::dispatch::io::seg_call_bulkdelete_cb;
+pub(crate) use crate::dispatch::io::seg_call_progress;
+pub(crate) use crate::dispatch::io::seg_call_read_term;
+pub(crate) use crate::dispatch::io::seg_corrupt_hdr;
+pub(crate) use crate::dispatch::io::seg_corrupt_msg;
+pub(crate) use crate::dispatch::io::seg_docdir_get;
+pub(crate) use crate::dispatch::io::seg_docdir_ready;
+pub(crate) use crate::dispatch::io::seg_live_clear;
+pub(crate) use crate::dispatch::io::seg_live_copy;
+pub(crate) use crate::dispatch::io::seg_live_dirty;
+pub(crate) use crate::dispatch::io::seg_live_ndead;
+pub(crate) use crate::dispatch::io::seg_live_write;
+pub(crate) use crate::dispatch::io::seg_live2_clear;
+pub(crate) use crate::dispatch::io::seg_live2_dead;
+pub(crate) use crate::dispatch::io::seg_live2_dirty;
+pub(crate) use crate::dispatch::io::seg_live2_header;
+pub(crate) use crate::dispatch::io::seg_live2_region;
+pub(crate) use crate::dispatch::io::seg_live2_set_dead;
+pub(crate) use crate::dispatch::io::seg_live2_write;
+pub(crate) use crate::dispatch::io::seg_maint_budget;
+pub(crate) use crate::dispatch::io::seg_mark_dirty;
+pub(crate) use crate::dispatch::io::seg_note_docdir_read;
+pub(crate) use crate::dispatch::io::seg_read_header;
+pub(crate) use crate::dispatch::io::seg_sink_docs;
+pub(crate) use crate::dispatch::io::seg_sink_postings;
+pub(crate) use crate::dispatch::io::seg_sink_term;
+pub(crate) use crate::dispatch::io::seg_spool_pool;
+pub(crate) use crate::dispatch::io::seg_spool_shared;
+pub(crate) use crate::dispatch::io::seg_sr_init;
+pub(crate) use crate::dispatch::io::seg_sr_read;
+pub(crate) use crate::dispatch::io::seg_sr_release;
+pub(crate) use crate::dispatch::io::seg_sr_unlock;
+pub(crate) use crate::dispatch::io::seg_sw_begin;
+pub(crate) use crate::dispatch::io::seg_sw_finish;
+pub(crate) use crate::dispatch::io::seg_sw_tell;
+pub(crate) use crate::dispatch::io::seg_sw_write;
+pub(crate) use crate::dispatch::io::seg_sw_write_spool;
+pub(crate) use crate::dispatch::io::seg_test_segfmt;
+pub(crate) use crate::dispatch::io::seg_wt_bm25_f21;
+pub(crate) use crate::dispatch::io::seg_wt_write_seghdr;
+pub(crate) use crate::dispatch::io::segcache_get;
+pub(crate) use crate::dispatch::io::segcache_has;
+pub(crate) use crate::dispatch::io::segcache_ready;
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::stats::seg_note_stream_docs;
+pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 
 /* ---- Direct Rust-to-Rust BM25 calls replacing former `seg_host.c` bounces ---- */
 

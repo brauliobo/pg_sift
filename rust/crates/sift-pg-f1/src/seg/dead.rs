@@ -1,7 +1,7 @@
 //! Format 1 per-unit dead-row TID cache (`src/col/f1/seg/dead.c` cutover).
 
 use crate::common::host_out;
-use crate::seg::seg_core::cseg_live_impl;
+use crate::seg::core::cseg_live_impl;
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::host_result;

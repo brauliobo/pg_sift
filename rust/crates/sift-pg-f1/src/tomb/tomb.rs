@@ -6,8 +6,8 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicI32, AtomicU64};
 
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
+use sift_maint::tomb::TombExtra;
 use sift_maint::tomb_alg::TombRec;
-use sift_maint::tomb_ops::TombExtra;
 
 use crate::guard::opt_slice;
 use crate::store::types::CSiftSegEntry;

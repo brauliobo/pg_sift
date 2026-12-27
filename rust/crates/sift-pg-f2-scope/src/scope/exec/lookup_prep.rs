@@ -111,7 +111,7 @@ pub(crate) struct LookupAccum {
     pub(crate) lookup_specs: Vec<LookupJoinSpec>,
 }
 
-pub(crate) use crate::f2::scope::exec::run::execution_host::*;
+pub(crate) use crate::f2::scope::exec::run::execution::*;
 
 pub(crate) fn table_tuple_hash(
     pg_ctx: *const c_void,

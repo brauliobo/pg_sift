@@ -3,6 +3,6 @@
 pub mod meta;
 pub mod meta_api;
 pub mod meta_ops;
+pub mod ops;
 pub mod prims;
 pub mod rel;
-pub mod rel_ops;

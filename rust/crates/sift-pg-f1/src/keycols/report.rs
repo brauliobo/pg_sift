@@ -20,9 +20,11 @@ use crate::keycols::{
     sift_r3_kc_ktab_spec, sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_open_impl;
+use crate::seg::core::sift_r3_dir_segs;
+use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::seg::prune::sift_rs_cseg_pre_census;
-use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
-use crate::seg::seg_core_exports::sift_rs_col_dir_read;
 use crate::seg::sets::cseg_set_impl;
 use crate::seg::sets_exports::sift_rs_cseg_set_kinds;
 use crate::table::col::setsum::sift_cset_pres_leaf_ok;

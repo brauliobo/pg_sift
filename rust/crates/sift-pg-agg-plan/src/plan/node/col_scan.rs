@@ -4,11 +4,12 @@
 use core::ffi::c_void;
 
 use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ast_host::PgPtr;
-use sift_agg_vexpr::col_scan_ops::{
-    ColScanHost, col_scan_fetch_cost, col_scan_path_costs, col_scan_rel_eligible,
-    is_index_opfamily_clause,
-};
+use sift_agg_vexpr::ast::PgPtr;
+use sift_agg_vexpr::col_scan::ColScanHost;
+use sift_agg_vexpr::col_scan::col_scan_fetch_cost;
+use sift_agg_vexpr::col_scan::col_scan_path_costs;
+use sift_agg_vexpr::col_scan::col_scan_rel_eligible;
+use sift_agg_vexpr::col_scan::is_index_opfamily_clause;
 
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::common::write_opt;

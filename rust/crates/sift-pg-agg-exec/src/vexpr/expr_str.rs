@@ -6,10 +6,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::HostMemCtx;
-use sift_agg_vexpr::ext_ops::{
-    check_affine_range, eval_derive_extract, fold_ascii_upper_in_place, fold_ascii_upper_into,
-    prepare_strlen_valid, set_valid_bit,
-};
+use sift_agg_vexpr::ext::check_affine_range;
+use sift_agg_vexpr::ext::eval_derive_extract;
+use sift_agg_vexpr::ext::fold_ascii_upper_in_place;
+use sift_agg_vexpr::ext::fold_ascii_upper_into;
+use sift_agg_vexpr::ext::prepare_strlen_valid;
+use sift_agg_vexpr::ext::set_valid_bit;
 use sift_agg_vexpr::{url_host, utf8_char_len};
 use sift_vec::{STRVIEW_INLINE_MAX, VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 

@@ -4,7 +4,6 @@ use core::sync::atomic::Ordering as AtomicOrdering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use super::super::col_delta_core::cd_att_bit;
 use super::super::{
     err_from_buf_u32, internal_err, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated,
     sift_r3_mcxt_set_parent, sift_r3_pfree, try_alloc,
@@ -14,6 +13,7 @@ use super::*;
 use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaPatch, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, col_kind,
 };
+use crate::manifest::col_delta::cd_att_bit;
 
 ///
 /// # Safety

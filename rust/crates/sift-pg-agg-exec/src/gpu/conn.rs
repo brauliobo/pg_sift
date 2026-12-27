@@ -11,7 +11,7 @@ use sift_gpu::vk_types::SiftVkKey;
 use sift_gpu::worker_proto::status_has_data;
 
 use crate::abi::pg_sys::{sift_gpu_cache_mb, sift_gpu_device, sift_gpu_mode};
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::gpu::local::sift_gpu_local_open;
 use crate::gpu::slot::{
     SIFT_GPU_S_FREE, sift_gpu_slot_abandon, sift_gpu_slot_set, sift_rs_gpu_result_feed,
@@ -38,7 +38,7 @@ use crate::gpu::worker_api::{
 };
 use crate::host::mcxt_reset;
 use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
-use crate::shared::pg_host::CTgvIo;
+use crate::shared::pg::CTgvIo;
 
 struct HostProbeCache {
     probed: bool,

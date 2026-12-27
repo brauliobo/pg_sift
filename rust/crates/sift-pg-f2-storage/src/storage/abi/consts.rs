@@ -89,7 +89,7 @@ pub use crate::abi::consts::{SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW};
 pub use crate::f2::consts::SIFT_CHUNK_GROUP_SHIFT;
 pub const SIFT_CHUNK_OWN_RAW: u8 = 1;
 pub const SIFT_CHUNK_WIDE_STR_MIN: u64 = 1_069_481_729;
-pub use sift_f2_compact::vac_orch::SIFT_COL_DELTA_FOLD_MAX_PAGES;
+pub use sift_f2_compact::vac::orch::SIFT_COL_DELTA_FOLD_MAX_PAGES;
 pub const SIFT_COL_TID_IDX: c_int = 0;
 pub const SIFT_COMPACT_FOREGROUND: c_int = 0;
 pub const SIFT_COMPACT_JOIN_ONLY: c_int = 1;
@@ -188,7 +188,7 @@ pub const SIFT_META_FLAG_TRACK_PROBED: u32 = 1u32 << 5;
 pub const SIFT_META_FLAG_UNKEYED: u32 = 2;
 pub use crate::abi::consts::SIFT_MK_COMPACT_L2;
 pub use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
-pub use sift_f2_compact::vac_orch::SIFT_MK_L0_SETTLE;
+pub use sift_f2_compact::vac::orch::SIFT_MK_L0_SETTLE;
 pub use sift_pg_col::host::types::SIFT_MSTATS_JOINT_MAX;
 
 pub use crate::f2::consts::SIFT_OPT_STREAM_RESTART;

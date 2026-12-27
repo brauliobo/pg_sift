@@ -1,9 +1,9 @@
 //! Rust cutover of `src/core/memcensus.c` and `src/core/limits.c` (`sift.test_limits` parser).
 
-pub(crate) use crate::crt::host::misc_host::{
-    sift_r3_host_census_collect_sift_ctxs, sift_r3_host_census_kb, sift_r3_host_census_log,
-    sift_r3_host_census_sample,
-};
+pub(crate) use crate::crt::host::misc::sift_r3_host_census_collect_sift_ctxs;
+pub(crate) use crate::crt::host::misc::sift_r3_host_census_kb;
+pub(crate) use crate::crt::host::misc::sift_r3_host_census_log;
+pub(crate) use crate::crt::host::misc::sift_r3_host_census_sample;
 use core::cell::RefCell;
 use core::ffi::c_char;
 

@@ -21,11 +21,13 @@ use sift_f2_derived::lookup::{
 use sift_f2_derived::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
-use sift_f2_part::lookup_deps_writer::{
-    DepsSlot, DepsWriterEngine, GranDepsSummary, SlotAppendData, SrcStringPool,
-};
+use sift_f2_part::lookup::deps_writer::DepsSlot;
+use sift_f2_part::lookup::deps_writer::DepsWriterEngine;
+use sift_f2_part::lookup::deps_writer::GranDepsSummary;
+use sift_f2_part::lookup::deps_writer::SlotAppendData;
+use sift_f2_part::lookup::deps_writer::SrcStringPool;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
 use crate::f2::storage::derived::core::{
     SiftDepsRefIter, SiftDepsRefRec, sift_deps_ref_iter_init, sift_deps_ref_iter_next,

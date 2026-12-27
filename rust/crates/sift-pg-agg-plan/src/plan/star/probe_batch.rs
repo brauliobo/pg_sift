@@ -11,7 +11,9 @@ use crate::plan::abi::star::{
     CSiftStarCursor, CSiftStarProbe, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_STR,
     star_is_left, star_mix64, star_period,
 };
-use crate::plan::bridge::pg_common::{bit_at, host_alloc_in, host_free_ptr};
+use crate::plan::bridge::support::bit_at;
+use crate::plan::bridge::support::host_alloc_in;
+use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::star::probe::{
     DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first,
     key_slot, probe_cell, sift_star_probe_i64, slot_first, with_star_cache,

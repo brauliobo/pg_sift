@@ -15,10 +15,11 @@ use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
 use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::*;
-use crate::seg::seg_core::SiftSrRangeC;
+use crate::seg::core::SiftSrRangeC;
 use crate::seg::{DictLookC, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC};
-use crate::store::store_abi::dir_read_segs_rs;
-use crate::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
+use crate::store::abi::dir_read_segs_rs;
+use crate::store::ops::CSiftDirSnapshot;
+use crate::store::ops::dir_read_rs;
 use crate::table::col::dict::SiftCDictC;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
@@ -232,7 +233,7 @@ pub(crate) unsafe fn sift_r3_cseg_unit_view(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust `sift_rs_cseg_unit_view`.
-    unsafe { crate::seg::seg_core_exports::sift_rs_cseg_unit_view(seg, u, v, ok_out, err) }
+    unsafe { crate::seg::core_exports::sift_rs_cseg_unit_view(seg, u, v, ok_out, err) }
 }
 
 #[inline]
@@ -246,7 +247,7 @@ pub(crate) unsafe fn ensure_keyed_body(
             return SiftStatus::ErrInvariant;
         }
         crate::try_status!(unsafe {
-            crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(
+            crate::seg::core_exports::sift_rs_cseg_unit_fill(
                 vr.fill_seg.cast(),
                 vr.fill_u,
                 vr.kbody_at,

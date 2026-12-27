@@ -162,7 +162,7 @@ pub unsafe fn pg_alloc_aligned(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `cx` is null or valid `MemoryContext`; `eb` is a valid stack `SiftErrBuf`.
     let p = unsafe {
-        crate::c_host::sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb)
+        crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb)
     };
     check_pg_alloc_ptr(p, &eb)
 }
@@ -176,9 +176,8 @@ pub unsafe fn pg_alloc_aligned(
 pub unsafe fn pg_realloc(ptr_in: *mut c_void, new_bytes: usize) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `ptr_in` is a valid PG allocation; `eb` is valid stack memory.
-    let p = unsafe {
-        crate::c_host::sift_host_realloc(ptr_in, ptr::null_mut(), new_bytes.max(1), &mut eb)
-    };
+    let p =
+        unsafe { crate::c::sift_host_realloc(ptr_in, ptr::null_mut(), new_bytes.max(1), &mut eb) };
     check_pg_alloc_ptr(p, &eb)
 }
 
@@ -191,7 +190,7 @@ pub unsafe fn pg_realloc(ptr_in: *mut c_void, new_bytes: usize) -> Result<*mut c
 pub unsafe fn pg_free<T>(ptr: *mut T) {
     if !ptr.is_null() {
         // SAFETY: forwarded to `pfree`.
-        unsafe { crate::c_host::sift_host_free(ptr) };
+        unsafe { crate::c::sift_host_free(ptr) };
     }
 }
 

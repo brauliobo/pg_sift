@@ -9,7 +9,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::runtime::arena::{
     SIFT_ARENA_ALIGN, arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_util_raise,
 };
-use crate::runtime::codec_bridge::{CSiftCc, cc_call_a, fill_worker_err};
+use crate::runtime::codec::CSiftCc;
+use crate::runtime::codec::cc_call_a;
+use crate::runtime::codec::fill_worker_err;
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use sift_pg_f2_storage::storage::codec::blob::{
     sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes,

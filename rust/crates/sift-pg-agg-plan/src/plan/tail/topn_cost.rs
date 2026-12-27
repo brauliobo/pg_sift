@@ -28,15 +28,21 @@ use crate::plan::abi::rewrite::{
     SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_OPER_EXPR, agg_kind_reads_column,
     agg_spec_rows_fetch, zero_col,
 };
-use crate::plan::bridge::pg_ops::{
-    lappend, list_copy_head, list_len, list_make3, list_nth, list_to_vec, make_var, tag_of,
-};
-use crate::plan::bridge::rewrite_host::{p2u, u2p};
+use crate::plan::bridge::pg::lappend;
+use crate::plan::bridge::pg::list_copy_head;
+use crate::plan::bridge::pg::list_len;
+use crate::plan::bridge::pg::list_make3;
+use crate::plan::bridge::pg::list_nth;
+use crate::plan::bridge::pg::list_to_vec;
+use crate::plan::bridge::pg::make_var;
+use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::rewrite::p2u;
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::ir::emit_cost::{sift_agg_plan_bound_scan, sift_agg_star_pass_cost};
-use crate::plan::pb::core_bridge::sift_agg_cold_share;
+use crate::plan::pb::core::sift_agg_cold_share;
 use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
 use crate::plan::rewrites::path_build::make_path_impl;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
@@ -466,7 +472,7 @@ pub fn rows_scan_target(rel: u64, ix: u64, spec: *const CSiftAggSpec) -> Result<
             rows_target_add(rel, ix, x.rcol[i], &mut exprs)?;
         }
     }
-    let pt = crate::plan::host::pg_leaf::make_or_copy(31, core::ptr::null_mut())? as u64;
+    let pt = crate::plan::host::pg::make_or_copy(31, core::ptr::null_mut())? as u64;
     node_set(23, pt, 11, exprs, 0);
     Ok(pt)
 }

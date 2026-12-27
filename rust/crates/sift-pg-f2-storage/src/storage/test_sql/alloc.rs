@@ -13,12 +13,12 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::caps::SIFT_ROCOMPAT_META_INLINE;
 use sift_host::SiftError;
 
-use crate::f2::manifest::fsm_release_guard::{
+use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta,
     sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_abort_quiet,
     sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
 };
-use crate::f2::manifest::fsm_shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_shrink};
+use crate::f2::manifest::fsm::shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_shrink};
 use crate::f2::manifest::slab_reclaim_api::CAtomicFsmRecycleCounters;
 use crate::f2::storage::abi::base::{CColPred, CColValue, CExtent, SEC_ZONES, pg_free};
 use crate::f2::storage::abi::granule::{CStrCell, CZone, SIFT_ENC_MASK};

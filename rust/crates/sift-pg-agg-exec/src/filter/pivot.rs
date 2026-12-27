@@ -9,7 +9,7 @@ use core::slice;
 use sift_abi::HostMemCtx;
 use sift_vec::{PIVOT_MAX_FILTERS, VEC_LEN, VEC_WORDS, pivot_transpose64};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 
 use crate::abi::vec::{CSiftBatchSel, host_alloc_in};
 

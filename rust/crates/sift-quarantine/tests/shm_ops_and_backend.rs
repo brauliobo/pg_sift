@@ -1,12 +1,24 @@
 //! Unit tests for `sift_quarantine::shm_ops`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use sift_quarantine::shm_ops::{
-    QUAR_ASKS, QuarBackendState, QuarSlot, audit_active_slice, collect_rows_slices,
-    local_find_reason, local_has_confirmed, local_is_persisted, quarantine_cost_estimate,
-    reap_local_slice, shm_alloc_slot, shm_find, shm_unindex, slot_for_slice, spill_has,
-    spill_try_add, spill_try_del, take_entry_slot,
-};
+use sift_quarantine::shm::QUAR_ASKS;
+use sift_quarantine::shm::QuarBackendState;
+use sift_quarantine::shm::QuarSlot;
+use sift_quarantine::shm::audit_active_slice;
+use sift_quarantine::shm::collect_rows_slices;
+use sift_quarantine::shm::local_find_reason;
+use sift_quarantine::shm::local_has_confirmed;
+use sift_quarantine::shm::local_is_persisted;
+use sift_quarantine::shm::quarantine_cost_estimate;
+use sift_quarantine::shm::reap_local_slice;
+use sift_quarantine::shm::shm_alloc_slot;
+use sift_quarantine::shm::shm_find;
+use sift_quarantine::shm::shm_unindex;
+use sift_quarantine::shm::slot_for_slice;
+use sift_quarantine::shm::spill_has;
+use sift_quarantine::shm::spill_try_add;
+use sift_quarantine::shm::spill_try_del;
+use sift_quarantine::shm::take_entry_slot;
 use sift_quarantine::types::{QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL, QuarEntry, QuarKey};
 
 #[derive(Copy, Clone, Debug)]

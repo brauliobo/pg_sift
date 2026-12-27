@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
                     cur_n += 1;
                 }
             }
-            crate::c_host::sift_host_free(rank);
+            crate::c::sift_host_free(rank);
         }
         *out_ngens = cur_n;
         Ok(())

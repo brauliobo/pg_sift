@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
             r.idx = i as c_int;
             r.khi = u64::MAX;
             let mut sp = ptr::null_mut();
-            let st = crate::runs::runs_api::run_open_read_status(*runs.add(i), &raw mut sp, err);
+            let st = crate::runs::entry::run_open_read_status(*runs.add(i), &raw mut sp, err);
             crate::try_status!(st);
             r.io.spool = sp;
             if let Err(st) = io_seek_phys_rs(&mut r.io, 0, err) {

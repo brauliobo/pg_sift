@@ -2,10 +2,12 @@
 //! and plain-relation EXISTS dimension planning
 //! (`src/agg/unnest/{cells_two_dead,recordset,test_dim}.c`, `src/agg/exists_rel.c`).
 
-use sift_agg_exec::unnest_dead::{
-    compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak,
-    test_dim_direct_key_status, test_dim_outer_header_ok, test_dim_outer_key_ok,
-};
+use sift_agg_exec::unnest::dead::compute_recfn_layout;
+use sift_agg_exec::unnest::dead::numeric_f8_needs_tiebreak;
+use sift_agg_exec::unnest::dead::numeric_f8_tiebreak;
+use sift_agg_exec::unnest::dead::test_dim_direct_key_status;
+use sift_agg_exec::unnest::dead::test_dim_outer_header_ok;
+use sift_agg_exec::unnest::dead::test_dim_outer_key_ok;
 
 use crate::two::plan_exports::opt_slice;
 

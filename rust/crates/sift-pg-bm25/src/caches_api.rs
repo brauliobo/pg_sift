@@ -33,16 +33,20 @@ use crate::{SiftBm25, SiftSegEntry};
 const SIFT_MERGE_DEAD_PCT: c_int = 25;
 use crate::consts::SIFT_BLK_PAGES;
 
-pub(super) use crate::host_ops::eval_ops::eval_mtab_count;
-pub(super) use crate::host_ops::io_ops::{
-    pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock,
-    pg_rel_locator, seg_sr_release,
-};
-use crate::host_ops::io_ops::{
-    pg_cache_register, pg_call_mostly_dead_try, pg_dir_segs, pg_merge_phase,
-};
+pub(super) use crate::dispatch::eval::eval_mtab_count;
+pub(super) use crate::dispatch::io::pg_cache_limit_bytes;
+pub(super) use crate::dispatch::io::pg_cache_lock;
+use crate::dispatch::io::pg_cache_register;
+pub(super) use crate::dispatch::io::pg_cache_stress;
+pub(super) use crate::dispatch::io::pg_cache_tick;
+pub(super) use crate::dispatch::io::pg_cache_unlock;
+use crate::dispatch::io::pg_call_mostly_dead_try;
+use crate::dispatch::io::pg_dir_segs;
+use crate::dispatch::io::pg_merge_phase;
+pub(super) use crate::dispatch::io::pg_rel_locator;
+pub(super) use crate::dispatch::io::seg_sr_release;
 #[cfg(all(feature = "testing", feature = "host-pg"))]
-use crate::host_ops::stats::update_merge_work;
+use crate::dispatch::stats::update_merge_work;
 
 /* =========================================================================
  * 1. bm25/merge/merge.h

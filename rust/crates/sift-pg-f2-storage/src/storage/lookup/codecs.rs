@@ -12,15 +12,17 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_f2_part::lookup::codecs::RawCubeDecodeErr;
+use sift_f2_part::lookup::codecs::lookup_raw_decode_validate;
+use sift_f2_part::lookup::codecs::order_copied_dims_cells;
+use sift_f2_part::lookup::dict::LookupDictBuilder;
+use sift_f2_part::lookup::dict::extract_bypass_column;
+use sift_f2_part::lookup::raw_cube::assemble_raw_cube_section;
+use sift_f2_part::lookup::raw_cube::deduplicate_raw_cubes;
 use sift_f2_part::lookup::{RawCubeShape, SIFT_DERIVED_LEAF_BASE};
-use sift_f2_part::lookup_codecs::{
-    RawCubeDecodeErr, lookup_raw_decode_validate, order_copied_dims_cells,
-};
-use sift_f2_part::lookup_dict::{LookupDictBuilder, extract_bypass_column};
-use sift_f2_part::lookup_raw_cube::{assemble_raw_cube_section, deduplicate_raw_cubes};
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::host_alloc_bytes;

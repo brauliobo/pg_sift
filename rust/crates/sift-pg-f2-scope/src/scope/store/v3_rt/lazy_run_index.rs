@@ -8,21 +8,25 @@ use core::{ptr, slice};
 
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopePartMapEntryC, sift_f2a_scope_part_at};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use super::super::absorb_rt::sift_pg_manifest_read_parts;
-use super::super::dims_lin_rt::sift_pg_gen_map_find;
 #[cfg(feature = "testing")]
 use super::super::pg_leaf::debug1_str;
-use super::super::refresh_budget::CSiftF2PartDiff;
-use super::super::refresh_rt::sift_f2b_hook_part_shape_run;
-use super::super::store_structs::{
-    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_limit_exceeded_err,
-    sift_pg_meta_map, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
-};
 use super::super::structs::{CScopeParts, CScopeSlot};
+use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::rt::sift_f2b_hook_part_shape_run;
+use crate::scope::store::types::CGenMap;
+use crate::scope::store::types::CManifestRead;
+use crate::scope::store::types::sift_pg_gen_map_init;
+use crate::scope::store::types::sift_pg_gen_map_put;
+use crate::scope::store::types::sift_pg_limit_exceeded_err;
+use crate::scope::store::types::sift_pg_meta_map;
+use crate::scope::store::types::sift_pg_scan_parts_add;
+use crate::scope::store::types::sift_pg_scan_parts_new;
 
 use super::*;
 

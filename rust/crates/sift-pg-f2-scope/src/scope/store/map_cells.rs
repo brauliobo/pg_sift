@@ -10,7 +10,10 @@ use sift_pg_base::host_result;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use super::map_rows::sift_scope_dict_code;
-use super::over_core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP};
+use crate::scope::store::over::core::CSiftF2ScopeCell;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::CSiftScopeNewest;
+use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
 
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 

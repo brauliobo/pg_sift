@@ -8,7 +8,8 @@ use super::SiftCur;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::SiftBmw128 as SafeBmw128;
 use sift_bm25::posting::stream_driver::{PostStreamHost, PostStreamState, StreamPhase};
-use sift_bm25::posting::tf_ops::{CGroupBounds, CTfPos};
+use sift_bm25::posting::tf::CGroupBounds;
+use sift_bm25::posting::tf::CTfPos;
 use sift_host::SiftError;
 
 /// Opaque Rust handle backing `SiftPostStream`.
@@ -556,11 +557,11 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
         unsafe extern "C" fn(
             *mut SiftCur,
             u32,
-            *mut *const sift_pg_core::bm25_simd::SiftGrp,
+            *mut *const sift_pg_core::bm25::simd::SiftGrp,
             *mut SiftErrBuf,
         ) -> SiftStatus,
     >,
-    out_grp: &mut *const sift_pg_core::bm25_simd::SiftGrp,
+    out_grp: &mut *const sift_pg_core::bm25::simd::SiftGrp,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {

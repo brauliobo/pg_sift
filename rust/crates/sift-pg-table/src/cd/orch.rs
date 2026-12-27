@@ -14,11 +14,15 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::host::sift_col_delta_batch_free;
 use sift_pg_core::sys::common::CFullTransactionId;
 
-use crate::pg_leaf::cd_disk::cd_disk_release_and_free;
-use crate::pg_leaf::cd_exec::{
-    cd_chain_out_alloc, cd_chain_out_append_page, cd_chain_out_disk_ptr, cd_chain_out_drop,
-    cd_chain_out_prep_feed, cd_chain_out_take_carry, cd_latest_of_into, cd_modify_verdict_into,
-};
+use crate::leaf::cd_disk::cd_disk_release_and_free;
+use crate::leaf::cd_exec::cd_chain_out_alloc;
+use crate::leaf::cd_exec::cd_chain_out_append_page;
+use crate::leaf::cd_exec::cd_chain_out_disk_ptr;
+use crate::leaf::cd_exec::cd_chain_out_drop;
+use crate::leaf::cd_exec::cd_chain_out_prep_feed;
+use crate::leaf::cd_exec::cd_chain_out_take_carry;
+use crate::leaf::cd_exec::cd_latest_of_into;
+use crate::leaf::cd_exec::cd_modify_verdict_into;
 
 unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBatch) {
     // SAFETY: appends batch page via disk writer and frees batch.

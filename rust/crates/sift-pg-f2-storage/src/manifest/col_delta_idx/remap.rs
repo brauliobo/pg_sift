@@ -8,13 +8,14 @@ use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
-use super::super::col_delta_core::{CSiftColDeltaChain, CSiftColDeltaPageData};
 use super::super::{
     SIFT_FIB64, page_get_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
     sift_tid_block_bit, try_alloc,
 };
 use super::*;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
+use crate::manifest::col_delta::CSiftColDeltaChain;
+use crate::manifest::col_delta::CSiftColDeltaPageData;
 
 /* ---- remap map ---- */
 

@@ -11,25 +11,16 @@ pub mod hot;
 pub mod href;
 pub mod href_fetch;
 pub mod l0_api;
-pub mod pg_href_append;
-pub mod pg_href_io;
-pub mod pg_href_ops;
-pub mod pg_l0;
-pub mod pg_l0_hot;
-pub mod pg_l0_hot_flush;
-pub mod pg_slab;
-pub mod pg_stage;
+pub mod pg;
 pub mod shard_dir;
 pub mod slab;
 pub mod slab_flush;
 pub mod stage;
-pub mod stage_api;
-pub mod stage_del;
-pub mod stage_flush;
-pub(crate) mod stage_flush_orch;
-pub mod stage_part;
 pub mod xlog;
 
+pub use crate::storage::l0::ops::stage::del::*;
+pub use crate::storage::l0::ops::stage::flush::*;
+pub use crate::storage::l0::ops::stage::part::*;
 pub use hot::*;
 pub use href::*;
 pub use href_fetch::*;
@@ -37,9 +28,6 @@ pub use shard_dir::*;
 pub use slab::*;
 pub use slab_flush::*;
 pub use stage::*;
-pub use stage_del::*;
-pub use stage_flush::*;
-pub use stage_part::*;
 pub use xlog::*;
 
 use core::ffi::{c_char, c_int, c_void};
@@ -255,7 +243,7 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::l0::del_ops::sift_r3_del_manifest_find_key_try(
+        crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
             rel,
             key_lo,
             entry_buf.cast(),
@@ -264,7 +252,7 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     }
 }
 
-pub use crate::f2::storage::l0::ops::pg_l0::{
+pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member, sift_r3_l0_bms_free,
     sift_r3_l0_bms_is_member, sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try,
     sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot,
@@ -295,7 +283,7 @@ unsafe extern "C" {
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {
     let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };
-    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(core::ptr::from_ref(&loc)) };
+    unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(core::ptr::from_ref(&loc)) };
 }
 
 /// Pure-Rust replacement for `sift_r3_l0_bound_set_tid`.

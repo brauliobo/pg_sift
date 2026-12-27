@@ -159,7 +159,7 @@ pub struct CSiftPartRead {
     pub phys_preds: *mut CColPred,
     pub cf: *mut CSiftCfiltPred,
     pub cf_ok: *mut bool,
-    pub leaves: *mut sift_f2_part::store_filter::SiftPruneLeaf,
+    pub leaves: *mut sift_f2_part::store::filter::SiftPruneLeaf,
     pub skip: *mut c_void,
     pub sq: *mut *mut c_void,
     pub cands: CSiftPointCands,

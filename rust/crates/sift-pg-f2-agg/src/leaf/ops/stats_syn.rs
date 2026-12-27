@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
+use sift_pg_f2_storage::storage::leaf;
 
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::ffi::CRelFileLocator;
@@ -16,7 +16,8 @@ use sift_abi::ffi::CSiftCardZone;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
-use sift_pg_f2_storage::storage::leaf_bridge::{pg_mcxt_alloc, pg_mcxt_switch};
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
 
 use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
 
@@ -29,7 +30,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     *failed_out = false;
-    let mut a = leaf::preaggregate_pg::DsmAttach::new(rel.cast(), bytes as u64);
+    let mut a = leaf::preaggregate::DsmAttach::new(rel.cast(), bytes as u64);
     if unsafe { a.call(err) } != SiftStatus::Ok {
         *failed_out = true;
         return ptr::null_mut();
@@ -57,9 +58,9 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     fblk: &mut u32,
     tparts: &mut u32,
 ) {
-    let ra = unsafe { leaf::primitives_pg::RelationGetDescr::new(rel.cast()).query() };
+    let ra = unsafe { leaf::primitives::RelationGetDescr::new(rel.cast()).query() };
     let ca = unsafe {
-        leaf::preaggregate_pg::AggCardLeaf {
+        leaf::preaggregate::AggCardLeaf {
             oid0: 15,
             flag0: true,
             arg0: cr.cast_mut(),
@@ -67,8 +68,8 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
         }
         .query()
     };
-    let pa = unsafe { leaf::preaggregate_pg::Partitions::new(plan.cast_mut()).query() };
-    let an = unsafe { leaf::preaggregate_pg::PlanPartAnchor::new(14, plan.cast_mut()).query() };
+    let pa = unsafe { leaf::preaggregate::Partitions::new(plan.cast_mut()).query() };
+    let an = unsafe { leaf::preaggregate::PlanPartAnchor::new(14, plan.cast_mut()).query() };
     *slabs = pa.flag0;
     *ncols = ca.index0;
     *timed = ca.flag0;
@@ -111,7 +112,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
     let old = unsafe { pg_mcxt_switch(card_cx) };
-    let mut al = leaf::preaggregate_pg::F2CardViewAlloc::new(
+    let mut al = leaf::preaggregate::F2CardViewAlloc::new(
         ncols,
         nparts,
         n_sample,
@@ -125,7 +126,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     }
     let fv = al.arg0;
     let kr = unsafe { &*key };
-    let mut wr = leaf::preaggregate_pg::View {
+    let mut wr = leaf::preaggregate::View {
         oid0: 8,
         oid1: ncols,
         oid2: nparts,
@@ -148,7 +149,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         ..Default::default()
     };
     unsafe { wr.call(err) };
-    let mut rd = leaf::preaggregate_pg::View::new(8, true, fv);
+    let mut rd = leaf::preaggregate::View::new(8, true, fv);
     unsafe { rd.call(err) };
     *out = CCardShmViewImport {
         view: rd.arg0,
@@ -179,7 +180,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(
     fv: *const c_void,
     out: &mut CCardShmViewExport,
 ) {
-    let rd = unsafe { leaf::preaggregate_pg::View::new(8, true, fv.cast_mut()).query() };
+    let rd = unsafe { leaf::preaggregate::View::new(8, true, fv.cast_mut()).query() };
     unsafe {
         let o = &mut *out;
         o.total_live_rows = rd.value0;
@@ -216,7 +217,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
     jleaf_out: &mut c_int,
 ) {
     let a =
-        unsafe { leaf::preaggregate_pg::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query() };
+        unsafe { leaf::preaggregate::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query() };
     *src_out = a.oid1;
     *idx_out = a.index3;
     *jleaf_out = a.index1;
@@ -229,11 +230,10 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     out: &mut CPatchCheckView,
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
-    let a0 = unsafe { leaf::preaggregate_pg::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
-    let a1 =
-        unsafe { leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
-    let a2 = unsafe { leaf::preaggregate_pg::Vec::new(pa.cast_mut()).query() };
-    let oa = unsafe { leaf::preaggregate_pg::Rel1064::new(4, o.cast_mut().cast()).query() };
+    let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
+    let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
+    let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
+    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query() };
 
     let sp = unsafe { &*a0.arg0.cast::<CSiftAggSpec>() };
     let first: *const c_int = a2.arg9.cast();
@@ -290,9 +290,9 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
     o: *const CSiftF2GranOffer,
     out: &mut CRepatchView,
 ) {
-    let a0 = unsafe { leaf::preaggregate_pg::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
-    let a2 = unsafe { leaf::preaggregate_pg::Vec::new(pa.cast_mut()).query() };
-    let oa = unsafe { leaf::preaggregate_pg::Rel1064::new(4, o.cast_mut().cast()).query() };
+    let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
+    let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
+    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query() };
     *out = CRepatchView {
         cd: a0.arg4.cast(),
         naggs: a0.index0,
@@ -317,9 +317,9 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
 ) -> bool {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let oa = leaf::preaggregate_pg::Rel1064::new(4, o.cast_mut().cast()).query();
+        let oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query();
         let mut it: CSiftColDeltaPatchIter = core::mem::zeroed();
-        let _init = leaf::preaggregate_pg::ColDeltaPatchesOf::new(
+        let _init = leaf::preaggregate::ColDeltaPatchesOf::new(
             i32::from(attno),
             (&raw mut it).cast(),
             oa.arg3,
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         let mut n = 0u16;
         let mut d = 0i32;
         loop {
-            let nx = leaf::preaggregate_pg::ColDeltaPatchNext::new((&raw mut it).cast()).query();
+            let nx = leaf::preaggregate::ColDeltaPatchNext::new((&raw mut it).cast()).query();
             if nx.arg0.is_null() {
                 break;
             }
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
     n: u16,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = leaf::preaggregate_pg::AggCorrectionView {
+    let mut a = leaf::preaggregate::AggCorrectionView {
         oid1: u32::from(n),
         index1: m,
         arg0: cd.cast_mut().cast(),

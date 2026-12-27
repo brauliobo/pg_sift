@@ -1,10 +1,10 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub use sift_pg_agg_exec::shared::sys_crt_expr_eval::CSiftAggPgExpr;
-pub(crate) use sift_pg_agg_exec::shared::sys_crt_expr_eval::{
-    CSiftAggStep, CSiftCoalesceArg, MAX_COLS,
-};
+pub use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
+pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggStep;
+pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftCoalesceArg;
+pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::MAX_COLS;
 use sift_pg_base::host_result;
 
 use sift_col_am::expr_eval::{

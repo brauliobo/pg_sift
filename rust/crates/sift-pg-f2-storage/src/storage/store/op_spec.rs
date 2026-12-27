@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use sift_host::SiftError;
 
-use crate::f2::storage::compact::exec_core::pg_try::pg_try;
+use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::host::CSiftAggCol;
 use crate::host::{CSiftAggBin, CSiftAggSpec};
 
@@ -234,7 +234,7 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
 }
 
 pub(super) fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {
-    super::pg_ops::pg_list_ptrs::<c_void>(list)
+    crate::storage::store::pg::pg_list_ptrs::<c_void>(list)
 }
 
 pub(crate) fn range_prune(spec: *mut c_void) -> Result<f64, SiftError> {

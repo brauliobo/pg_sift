@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 use crate::plan::host::invoke;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
@@ -156,11 +156,11 @@ pub fn sift_rel_unique_bound(
 }
 
 pub fn sift_collate_is_c(oid: u64) -> Result<bool, SiftError> {
-    pg_leaf::collate_is_c(oid as u32)
+    pg::collate_is_c(oid as u32)
 }
 
 pub fn sift_ctype_is_c(oid: u64) -> Result<bool, SiftError> {
-    pg_leaf::ctype_is_c(oid as u32)
+    pg::ctype_is_c(oid as u32)
 }
 
 pub fn sift_op_strategies(opno: u64) -> Result<*mut c_void, SiftError> {
@@ -260,7 +260,7 @@ pub fn sift_stat_add(stat: u64, n: i64) -> Result<(), SiftError> {
 }
 
 pub fn sift_relid_is_sift_table(oid: u64) -> Result<bool, SiftError> {
-    pg_leaf::relid_is_sift_table(oid as u32)
+    pg::relid_is_sift_table(oid as u32)
 }
 
 pub fn is_parallel_worker() -> Result<bool, SiftError> {
@@ -289,7 +289,7 @@ pub fn reset_expr_context(ec: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub fn sift_cscan_rescan(cs: *mut c_void) -> Result<(), SiftError> {
-    pg_leaf::custom_rescan(cs)
+    pg::custom_rescan(cs)
 }
 
 pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
@@ -401,7 +401,7 @@ pub fn sift_agg_spec_free(spec: *mut c_void) -> Result<(), SiftError> {
     }
     let [ext, route] = fd_batch(spec, [FD_SIFTAGGSPEC_EXT, FD_SIFTAGGSPEC_ROUTE]);
     if ext != 0 {
-        let _ = pg_leaf::free(u2p(ext))?;
+        let _ = pg::free(u2p(ext))?;
     }
     if route != 0 {
         invoke::call!(
@@ -410,7 +410,7 @@ pub fn sift_agg_spec_free(spec: *mut c_void) -> Result<(), SiftError> {
             route
         )?;
     }
-    let _ = pg_leaf::free(spec)?;
+    let _ = pg::free(spec)?;
     Ok(())
 }
 
@@ -436,8 +436,8 @@ pub fn sift_agg_spec_reads_score(s: *const c_void) -> bool {
 }
 
 pub fn sift_agg_arg_list(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let node = pg_leaf::target_entry(expr, 1, core::ptr::null_mut(), 0, 0)?;
-    Ok(pg_leaf::list1(node)?)
+    let node = pg::target_entry(expr, 1, core::ptr::null_mut(), 0, 0)?;
+    Ok(pg::list1(node)?)
 }
 
 pub fn sift_agg_tlist_add(
@@ -448,8 +448,8 @@ pub fn sift_agg_tlist_add(
 ) -> Result<*mut c_void, SiftError> {
     let cur = unsafe { *tlist_pp };
     let len = list_length(cur.cast()) as i64;
-    let node = pg_leaf::target_entry(expr, len + 1, name, 0, i64::from(resjunk))?;
-    let nl = pg_leaf::append(cur, node)?;
+    let node = pg::target_entry(expr, len + 1, name, 0, i64::from(resjunk))?;
+    let nl = pg::append(cur, node)?;
     unsafe { *tlist_pp = nl };
     Ok(node)
 }
@@ -572,7 +572,7 @@ pub fn sift_bytes_put(b: *mut c_void, p: *const c_void, n: u32) -> Result<(), Si
         if need > u64::from(br.cap) {
             const MAX_ALLOC: u64 = 0x3FFF_FFFF;
             if need > MAX_ALLOC {
-                pg_leaf::report_error(
+                pg::report_error(
                     0x2015_0000,
                     c"a key is over 1 GB".as_ptr().cast_mut().cast(),
                 )?;
@@ -580,9 +580,9 @@ pub fn sift_bytes_put(b: *mut c_void, p: *const c_void, n: u32) -> Result<(), Si
             let ncap = (u64::from(br.cap) * 2).max(need).max(64).min(MAX_ALLOC) as u32;
             br.cap = ncap;
             br.buf = if br.buf.is_null() {
-                pg_leaf::context_alloc(br.cx, u64::from(ncap))?.cast()
+                pg::context_alloc(br.cx, u64::from(ncap))?.cast()
             } else {
-                pg_leaf::resize(br.buf.cast(), u64::from(ncap))?.cast()
+                pg::resize(br.buf.cast(), u64::from(ncap))?.cast()
             };
         }
         unsafe {
@@ -644,7 +644,7 @@ pub fn sift_int_pair(a: u64, b: u64) -> bool {
 }
 
 pub fn sift_plan_disabled(plan: *const c_void) -> (i64, f64) {
-    let (dis, cost) = crate::plan::bridge::pg_common::sift_plan_disabled_rs(plan);
+    let (dis, cost) = crate::plan::bridge::support::sift_plan_disabled_rs(plan);
     (i64::from(dis), cost)
 }
 
@@ -720,9 +720,9 @@ fn rti_pool_add(
             p.cap = if p.cap == 0 { 32 } else { p.cap * 2 };
             let bytes = (p.cap as u64) * 4;
             p.data = if p.data.is_null() {
-                pg_leaf::alloc(bytes)?.cast()
+                pg::alloc(bytes)?.cast()
             } else {
-                pg_leaf::resize(p.data.cast(), bytes)?.cast()
+                pg::resize(p.data.cast(), bytes)?.cast()
             };
         }
         unsafe { *p.data.add(p.len as usize) = r as u32 };
@@ -739,7 +739,7 @@ pub fn sift_scope_pack_sjs(
 ) -> Result<*mut c_void, SiftError> {
     let n = list_length(list) as i64;
     let sjs = if n > 0 {
-        pg_leaf::alloc((n as u64) * struct_size(SZ_SIFTRSSPECIALJOIN))?.cast::<SiftRsSpecialJoin>()
+        pg::alloc((n as u64) * struct_size(SZ_SIFTRSSPECIALJOIN))?.cast::<SiftRsSpecialJoin>()
     } else {
         ptr::null_mut()
     };
@@ -873,15 +873,12 @@ pub(crate) fn set_pointers<const N: usize>(node: *mut c_void, fields: [(u16, *mu
 }
 
 pub(crate) fn copy_string(src: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_leaf::duplicate(src)
+    pg::duplicate(src)
 }
 
-pub(crate) fn array_elements(
-    array: *mut c_void,
-    ty: u64,
-) -> Result<pg_leaf::ApArrayValues, SiftError> {
-    let info = pg_leaf::type_layout(ty as u32)?;
-    pg_leaf::array_values(array, ty, info.len, info.byval as i64, info.align as i64)
+pub(crate) fn array_elements(array: *mut c_void, ty: u64) -> Result<pg::ApArrayValues, SiftError> {
+    let info = pg::type_layout(ty as u32)?;
+    pg::array_values(array, ty, info.len, info.byval as i64, info.align as i64)
 }
 
 pub(crate) fn new_node<const N: usize>(
@@ -891,7 +888,7 @@ pub(crate) fn new_node<const N: usize>(
     const {
         assert!(N <= 4);
     }
-    let node = pg_leaf::make_or_copy(tag, ptr::null_mut())?;
+    let node = pg::make_or_copy(tag, ptr::null_mut())?;
     super::client::fd_set_batch(node, fields);
     Ok(node)
 }
@@ -903,7 +900,7 @@ pub(crate) fn scalar_array(
     function: u64,
     collation: u64,
 ) -> Result<*mut c_void, SiftError> {
-    let args = pg_leaf::list2(left, right)?;
+    let args = pg::list2(left, right)?;
     let expr = new_node(
         18,
         [

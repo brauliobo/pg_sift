@@ -6,8 +6,8 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_sample_family_meta,
 };
 use core::ffi::{c_int, c_void};
-use sift_pg_f2_storage::storage::leaf_bridge as leaf;
-use sift_pg_f2_storage::storage::leaf_bridge::F2AggLeafArgs;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
 use std::sync::Mutex;
 
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
@@ -255,7 +255,7 @@ struct CostHdrKey {
 }
 
 unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdrKey {
-    let rel = unsafe { leaf::primitives_pg::RelationGetDescr::new(index.cast()).query() };
+    let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.cast()).query() };
     let link = unsafe {
         F2AggLeafArgs::default()
             .ptrs((core::ptr::null_mut::<core::ffi::c_void>(), meta.cast_mut()))

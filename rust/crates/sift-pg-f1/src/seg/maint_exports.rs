@@ -5,9 +5,11 @@ use crate::abi::bm::{SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_init_sub};
 use crate::core::batch::sift_cbatch_create;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC, SiftColBatchC};
-use crate::seg::seg_core::{
-    cseg_close_impl, cseg_live_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
-};
+use crate::seg::core::cseg_close_impl;
+use crate::seg::core::cseg_live_impl;
+use crate::seg::core::cseg_unit_impl;
+use crate::seg::core::cseg_unit_view_impl;
+use crate::seg::core::unit_dirty_impl;
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use core::ffi::{c_int, c_void};
@@ -156,11 +158,8 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
     let removed = unsafe {
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col reap overflow", |cx| {
             let mut mt: SiftMemTrackerC = core::mem::zeroed();
-            let budget = crate::c_host::sift_host_mem_budget_bytes(
-                sift_alloc::BudgetClass::MaintMem as u8,
-                1,
-                1,
-            );
+            let budget =
+                crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 1);
             sift_pg_base::host_result!(sift_r3_mem_init_sub(
                 &mut mt,
                 c"col_orphan_sweep".as_ptr(),

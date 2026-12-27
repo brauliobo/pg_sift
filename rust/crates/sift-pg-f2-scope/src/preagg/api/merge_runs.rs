@@ -1,15 +1,15 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/{merge_runs.c, merge_lookup.c}`.
 
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_repalloc;
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
 
-use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
 use crate::host::sift_derived_list_stamps_current;
 
-use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+use crate::f2::preagg::api::am::sift_part_open_desc;
 use crate::f2::preagg::api::delta_merge::sift_part_in_memory;
-use crate::f2::preagg::lookup_host_rs::sift_derived_list_view_cache;
-use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::lookup::orch::sift_derived_list_view_cache;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -20,7 +20,7 @@ use crate::f2::preagg::common::{
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CPartIn;
@@ -29,16 +29,9 @@ use crate::shared::CSiftCompactLineageGran;
 use crate::shared::CSiftCompactLineageView;
 use crate::shared::SiftPartDesc;
 
-use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
-use super::super::derived_budget::sift_derived_progress_carried;
 use super::super::derived_ledger_api::{
     record_granule_span, record_is_slice, record_range_slice, sift_derived_append_carried,
     sift_derived_lower, sift_derived_next_record, sift_derived_record,
-};
-use super::super::lookup_deps::SiftDerivedListPart;
-use super::super::lookup_read_api::{
-    sift_derived_list_close, sift_derived_list_granule_dependent, sift_derived_list_matches_view,
-    sift_derived_list_open, sift_derived_list_refs_match,
 };
 use super::super::merge::{
     SiftCompactLineageSrcC, SiftPlannedGranRunC, sift_rs_preagg_build_gran_runs,
@@ -48,6 +41,16 @@ use super::super::ops::{SiftCompactLineageGranC, sift_rs_preagg_validate_col_lin
 use super::super::sift_preagg_refresh_stats;
 use super::super::spec::sift_rs_preagg_build_concat_gmap;
 use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
+use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::budget::sift_derived_progress_carried;
+use crate::preagg::lookup::deps::SiftDerivedListPart;
+use crate::preagg::lookup::read_api::sift_derived_list_close;
+use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
+use crate::preagg::lookup::read_api::sift_derived_list_matches_view;
+use crate::preagg::lookup::read_api::sift_derived_list_open;
+use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
 use crate::shared::CDerivedListHdr;
 
 use crate::f2::consts::SIFT_DERIVED_BATCH_DV;

@@ -81,9 +81,10 @@ struct CursorView {
     mcxt: *mut HostMemCtx,
 }
 
-use crate::host_ops::io_ops::pos_sr_read_try;
-use crate::host_ops::stats::pos_on_ckpt_bytes;
-use crate::host_ops::{rs_drop_handle_now, rs_register_drop_handle};
+use crate::dispatch::io::pos_sr_read_try;
+use crate::dispatch::rs_drop_handle_now;
+use crate::dispatch::rs_register_drop_handle;
+use crate::dispatch::stats::pos_on_ckpt_bytes;
 
 #[inline]
 pub(super) fn raise_r3_if_err(st: SiftStatus, eb: &SiftErrBuf) {
@@ -175,7 +176,7 @@ unsafe extern "C" fn ks_sw_write(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { crate::host_ops::io_ops::seg_sw_write((*c.cast::<KsCtx>()).sw, d.cast(), n, e) }
+    unsafe { crate::dispatch::io::seg_sw_write((*c.cast::<KsCtx>()).sw, d.cast(), n, e) }
 }
 
 unsafe extern "C" fn ks_tf_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {

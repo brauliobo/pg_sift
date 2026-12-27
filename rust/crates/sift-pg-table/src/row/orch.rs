@@ -29,7 +29,8 @@ use crate::row::state::{
     SiftRowStateC, sift_rs_row_state_judge, sift_rs_row_succ_followable,
     sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
 };
-use sift_pg_base::c_host::{sift_host_free, sift_host_limit_get};
+use sift_pg_base::c::sift_host_free;
+use sift_pg_base::c::sift_host_limit_get;
 
 #[derive(Copy, Clone, Debug)]
 pub struct CRowOp {

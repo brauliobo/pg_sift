@@ -15,11 +15,11 @@ use crate::core::ctest::{
 use crate::host::{
     sift_cseg_bisect, sift_cseg_bisect_slots, sift_cseg_dict_heavy, sift_cseg_dict_spent,
 };
+use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{
     BISECT_MIN, cdict_hash_cb, cdict_hash_pos, cdict_hash_slots, cseg_dict_perm_read_impl,
     dict_count_head, dict_count_nb, look_code_str_impl,
 };
-use crate::seg::seg_core::seg_read_impl;
 use crate::seg::vers_live::look_load_impl;
 use crate::seg::{
     BISECT_NOSTR, BISECT_STR, BisectSlotC, DICT_BLOCK, DICT_PARSE_COST, DICT_READ_COST,

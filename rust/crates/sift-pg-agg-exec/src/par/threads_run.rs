@@ -30,7 +30,7 @@ use crate::par::threads::{
 };
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
-use crate::shared::plan_par_compute::CParSizes;
+use crate::shared::plan::par_compute::CParSizes;
 
 use crate::abi::entry::sift_agg_group_fold_rec;
 use crate::abi::par::{

@@ -6,7 +6,7 @@
 //! `PlanDecision` (plus a sans-IO `CteTrialDriver` state machine) with zero
 //! PostgreSQL headers or direct `standard_planner` calls.
 
-pub mod agg2_core;
+pub mod agg2;
 pub mod analytical_plan;
 pub mod cte;
 pub mod cte_grouping_sets;
@@ -20,18 +20,9 @@ pub mod fusion_safety;
 pub mod hybrid_rank;
 pub mod hybrid_scan;
 pub mod join;
-pub mod join_asof_exec;
-pub mod join_batch_agg;
-pub mod join_empty_reads;
-pub mod join_exec;
-pub mod join_order_plan;
-pub mod join_pair_period;
-pub mod join_shape_cost;
-pub mod join_shape_plan;
-pub mod join_shared_dim;
 pub mod jsonb_safety;
 pub mod plan_rewrites;
-pub mod plan_tail_ops;
+pub mod plan_tail;
 pub mod rewrite_rules;
 pub mod runtime_layout;
 pub mod single;

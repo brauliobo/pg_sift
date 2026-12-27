@@ -85,9 +85,9 @@ pub(super) fn sift_f2s3_meta_run_seal_one_try(
                     )?;
                 }
             } else {
-                crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
+                crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
                     idx.cast(),
-                    crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
+                    crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_TRACK_SEAL,
                     0,
                     core::ptr::null(),
                 );
@@ -666,7 +666,7 @@ pub(super) unsafe fn sift_f2s3_rel_holds_check_try(
         crate::guard::run_ffi(err, || {
             let e = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
+            crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
             *holds_out = tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER
                 || tv.pd_head != sift_abi::pg::INVALID_BLOCK_NUMBER;
             Ok(())

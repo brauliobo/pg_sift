@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 
 use crate::f2::storage::abi::S3_PART_MIN;

@@ -11,7 +11,7 @@ use crate::abi::bridges::{
     sift_rs_win_order_free,
 };
 use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::consts::{BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID};
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::plan_exports::{sift_rs_win_arg_vec_ok, sift_rs_win_is_value_kind};
@@ -29,7 +29,7 @@ use crate::abi::pg_leaves::{
 use crate::abi::win_topn::CSiftWinFrameSpec;
 use crate::host::{sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var};
 use crate::pg::externs::get_func_name;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 
 use crate::consts::PG_CATALOG_NAMESPACE;
 

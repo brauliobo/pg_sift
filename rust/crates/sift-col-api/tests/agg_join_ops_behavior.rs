@@ -16,10 +16,17 @@ use sift_col_api::agg_join::host::AggJoinOp;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use sift_col_api::agg_join::common_ops::{
-    CMN_EXT_EC_INFO, date_ts_pair, dim_hash_bytes_calc, ec_equates, is_float_oid, is_int_oid,
-    is_text_oid, join_for_clauses, key_type_ok, key_types_agree, std_ec_ops,
-};
+use sift_col_api::agg_join::common::CMN_EXT_EC_INFO;
+use sift_col_api::agg_join::common::date_ts_pair;
+use sift_col_api::agg_join::common::dim_hash_bytes_calc;
+use sift_col_api::agg_join::common::ec_equates;
+use sift_col_api::agg_join::common::is_float_oid;
+use sift_col_api::agg_join::common::is_int_oid;
+use sift_col_api::agg_join::common::is_text_oid;
+use sift_col_api::agg_join::common::join_for_clauses;
+use sift_col_api::agg_join::common::key_type_ok;
+use sift_col_api::agg_join::common::key_types_agree;
+use sift_col_api::agg_join::common::std_ec_ops;
 use sift_col_api::agg_join::host::{
     CLS_I64, CLS_NONE, FN_DATERANGE_3, FN_INT4RANGE_3, JM_ANTI_EQUI, JM_FULL_EQUI, JM_INNER_EQUI,
     JM_LEFT_EQUI, JM_RANGE_ANTI, JM_RANGE_LEFT, JM_RANGE_RIGHT, JM_RANGE_SEMI, JM_RANGE_SMALL,
@@ -32,15 +39,20 @@ use sift_col_api::agg_join::host_ops::{
     FOUND_MAX_PROBES, accum_lookup_reads, batch_active_word, found_collect_probes,
     found_filter_present, found_pay_cols_match, found_serves,
 };
-use sift_col_api::agg_join::join_path_ops::{
-    JoinPathCostIn, compute_join_path_costs, is_outer_join, key_family, shape_type,
-};
-use sift_col_api::agg_join::pairs_ops::column_free_safe;
-use sift_col_api::agg_join::period_ops::{equi_mode, period_mode, range_of};
-use sift_col_api::agg_join::rels_ops::{
-    note_try_fact_call, path_raises_lookup, path_raises_store, reset_plan_rels_if,
-    test_try_fact_calls,
-};
+use sift_col_api::agg_join::join_path::JoinPathCostIn;
+use sift_col_api::agg_join::join_path::compute_join_path_costs;
+use sift_col_api::agg_join::join_path::is_outer_join;
+use sift_col_api::agg_join::join_path::key_family;
+use sift_col_api::agg_join::join_path::shape_type;
+use sift_col_api::agg_join::pairs::column_free_safe;
+use sift_col_api::agg_join::period::equi_mode;
+use sift_col_api::agg_join::period::period_mode;
+use sift_col_api::agg_join::period::range_of;
+use sift_col_api::agg_join::rels::note_try_fact_call;
+use sift_col_api::agg_join::rels::path_raises_lookup;
+use sift_col_api::agg_join::rels::path_raises_store;
+use sift_col_api::agg_join::rels::reset_plan_rels_if;
+use sift_col_api::agg_join::rels::test_try_fact_calls;
 
 #[derive(Default)]
 struct MockHost {

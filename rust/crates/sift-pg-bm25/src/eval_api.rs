@@ -60,8 +60,8 @@ pub struct CSiftEstimate {
     pub ndocs: f64,
 }
 
-use crate::host_ops::io_ops::pg_dir_version;
-use crate::host_ops::pos_text_slice;
+use crate::dispatch::io::pg_dir_version;
+use crate::dispatch::pos_text_slice;
 
 /* ---- Eval public C-ABI entrypoints ---- */
 

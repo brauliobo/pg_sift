@@ -25,17 +25,17 @@ unsafe impl Sync for F2InspectOpsC {}
 
 #[unsafe(no_mangle)]
 pub static sift_f2_inspect_ops: F2InspectOpsC = F2InspectOpsC {
-    space: crate::manifest::rt_inspect::sift_rs_f2_space as *const c_void,
-    parts: crate::manifest::rt_inspect::sift_rs_f2_parts as *const c_void,
-    status: crate::manifest::rt_inspect_ops::sift_rs_f2_fill as *const c_void,
-    maintain: crate::manifest::rt_inspect_ops::sift_rs_f2_maintain as *const c_void,
-    progress_total: crate::manifest::rt_inspect_ops::sift_rs_f2_progress_total as *const c_void,
-    quarantine_mark: crate::manifest::rt_inspect_ops::sift_rs_f2_quarantine_mark as *const c_void,
+    space: crate::manifest::rt::inspect::sift_rs_f2_space as *const c_void,
+    parts: crate::manifest::rt::inspect::sift_rs_f2_parts as *const c_void,
+    status: crate::manifest::rt::inspect_ops::sift_rs_f2_fill as *const c_void,
+    maintain: crate::manifest::rt::inspect_ops::sift_rs_f2_maintain as *const c_void,
+    progress_total: crate::manifest::rt::inspect_ops::sift_rs_f2_progress_total as *const c_void,
+    quarantine_mark: crate::manifest::rt::inspect_ops::sift_rs_f2_quarantine_mark as *const c_void,
     quarantine_flags: ptr::null(),
     maintain_with_promote: true,
     quarantine_on_write: true,
     long_words: ptr::null(),
-    l0_backlog_due: crate::manifest::rt_inspect::sift_f2_l0_backlog_due as *const c_void,
+    l0_backlog_due: crate::manifest::rt::inspect::sift_f2_l0_backlog_due as *const c_void,
     format_note: [ptr::null(); 6],
 };
 

@@ -34,8 +34,8 @@ pub mod shape;
 pub mod spec_pack;
 pub mod spool;
 pub mod src_fold;
-pub mod tidbridge_ops;
-pub mod vexpr_ext_ops;
+pub mod tidbridge;
+pub mod vexpr_eval;
 pub mod zoneoff;
 
 pub use dispatch::{

@@ -54,7 +54,9 @@ thread_local! {
 
 use crate::am::vm_clear_orphan::{sift_tbl_vm_orphan_ensure, sift_tbl_vm_orphan_note_ensured};
 
-use crate::pg_leaf::dml::{dml_register_tid_cbs, dml_tid_ensure_try, dml_tid_next_try};
+use crate::leaf::dml::dml_register_tid_cbs;
+use crate::leaf::dml::dml_tid_ensure_try;
+use crate::leaf::dml::dml_tid_next_try;
 
 /// Xact callback for TID orphan tracking.
 pub extern "C" fn sift_rs_dml_tid_xact_end(event: c_int) {

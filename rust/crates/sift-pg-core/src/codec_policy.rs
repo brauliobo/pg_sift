@@ -9,7 +9,7 @@ use sift_abi::SiftErrBuf;
 use sift_codec::policy::{CcAlg, CcMode, CcPolicy, policy_for_columns, validate_policy_list};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 
 /// C-ABI mirror of `SiftCcPolicy` in `src/col/hll.h`.
 #[repr(C)]

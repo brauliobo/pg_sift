@@ -11,28 +11,35 @@ use sift_abi::{HostSlot, PgList, SiftErrBuf, SiftStatus};
 use crate::SiftAnalyzerConfig;
 use crate::analyze::sift_analyzer_config_default;
 use crate::analyze_api::sift_analyzer_create;
-use crate::bm25_host::sift_analyzer_config_lookup_index;
-use crate::bm25_host::sift_explain_index;
-use crate::bm25_host::sift_vis_fetch;
-use crate::bm25_host::{sift_explain_begin, sift_explain_end, sift_explain_int};
+use crate::bm25::sift_analyzer_config_lookup_index;
+use crate::bm25::sift_explain_begin;
+use crate::bm25::sift_explain_end;
+use crate::bm25::sift_explain_index;
+use crate::bm25::sift_explain_int;
 #[cfg(feature = "testing")]
-use crate::bm25_host::{sift_mem_budget_bytes, sift_mem_init_sub};
+use crate::bm25::sift_mem_budget_bytes;
+#[cfg(feature = "testing")]
+use crate::bm25::sift_mem_init_sub;
+use crate::bm25::sift_vis_fetch;
+use crate::dispatch::eval::eval_vis_sb_mask;
+use crate::dispatch::pos_text_slice;
+use crate::entry::cache_api::sift_semi_cache_get;
+use crate::entry::cache_api::sift_semi_cache_put;
 use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlanStats;
 use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
-use crate::host_ops::eval_ops::eval_vis_sb_mask;
-use crate::host_ops::pos_text_slice;
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
 use crate::index_access::guarded_status;
-use crate::index_access::host_scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
-use crate::index_access::host_system::{
-    Bm25aCall, bm25a_check_interrupts_try, bm25a_limit, bm25a_rel_name,
-};
+use crate::index_access::host::scan::bm25a_leaf_cscan;
+use crate::index_access::host::scan::bm25a_leaf_fb;
+use crate::index_access::host::system::Bm25aCall;
+use crate::index_access::host::system::bm25a_check_interrupts_try;
+use crate::index_access::host::system::bm25a_limit;
+use crate::index_access::host::system::bm25a_rel_name;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
 use crate::index_access::scan_init::bm25a_csc_ranked_vis;
-use crate::pg_cache_api::{sift_semi_cache_get, sift_semi_cache_put};
 use crate::phrase_api::{sift_plan_recheck, sift_plan_recheck_possible};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, CreateExprContext, ExecDropSingleTupleTableSlot, ExecEndNode,
@@ -43,7 +50,9 @@ use crate::planner_maintenance::pg_syms::{
     pull_var_clause, sift_rel_must_exist, table_close, table_open, table_slot_create,
     tuplestore_end, tuplestore_rescan,
 };
-use crate::planner_maintenance::plan_ast::{list_len, list_nth, node_inspect};
+use crate::planner_maintenance::plan::ast::list_len;
+use crate::planner_maintenance::plan::ast::list_nth;
+use crate::planner_maintenance::plan::ast::node_inspect;
 use crate::query_api::{sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::rank_api::sift_rank_tied;
 use crate::seg_abi::{
@@ -84,7 +93,7 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut c_void, node: *mut c_void) {
                     false,
                     bud,
                 );
-                crate::bm25_host::sift_mem_assert_within(tr.as_mut_ptr().cast());
+                crate::bm25::sift_mem_assert_within(tr.as_mut_ptr().cast());
             }
             let nps = list_len(cps.cast());
             for i in 0..nps {
@@ -436,7 +445,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             } else {
                 let mut aa = Bm25aCall::new(()).uints([datum]);
                 check_st(
-                    crate::index_access::host_doc::bm25a_leaf_doc(6, &mut aa, &mut eb),
+                    crate::index_access::host::doc::bm25a_leaf_doc(6, &mut aa, &mut eb),
                     &eb,
                 );
                 let (mut es, mut ns, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);

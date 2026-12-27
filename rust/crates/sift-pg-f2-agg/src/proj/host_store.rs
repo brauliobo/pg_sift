@@ -18,7 +18,7 @@ const OFF_SS_POSSIBLE: usize = 4444;
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 pub use crate::preagg::core::abi::CSiftStoreQuals;
 
-use crate::leaf::pg_leaf::rd_off as rd;
+use crate::leaf::pg::rd_off as rd;
 
 use crate::proj::host::{
     sift_r3_pg_host_assert_plan_hydrated, sift_r3_pg_host_base_build,

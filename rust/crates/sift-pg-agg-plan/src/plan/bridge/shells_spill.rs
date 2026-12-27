@@ -12,7 +12,7 @@ use sift_abi::SiftStatus;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::hooks::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_agg_elems_leaf, sift_agg_leaf_holds, sift_agg_unnest_group_of};
 use crate::hooks::{sift_rs_un_resolve_length_leaf, sift_rs_un_select_elems_type};
@@ -33,11 +33,15 @@ use crate::plan::star::radix::{
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use crate::plan::bridge::pg_common::planner_pg::Request;
-use crate::plan::bridge::pg_common::sift_rs_owned_drop;
-use crate::plan::bridge::pg_common::{
-    err_limit, leaf_q, list_len, list_nth, node_kind, planner_pg, sift_bytes_free,
-};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::err_limit;
+use crate::plan::bridge::support::leaf_q;
+use crate::plan::bridge::support::list_len;
+use crate::plan::bridge::support::list_nth;
+use crate::plan::bridge::support::node_kind;
+use crate::plan::bridge::support::sift_bytes_free;
+use crate::plan::bridge::support::sift_rs_owned_drop;
 
 use crate::plan::bridge::shells::*;
 /* ---- Grace Hash Join shells ---- */
@@ -49,10 +53,10 @@ pub unsafe extern "C" fn sift_gjoin_create(
     est_build_bytes: u64,
 ) -> *mut CSiftGraceJoin {
     let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         let j = pg_alloc_in(cx.cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
         let rs = sift_rs_gjoin_create(cx.cast(), jtype, hash_mem_bytes, est_build_bytes);
-        let mut a = planner_pg::RsOwn::default();
+        let mut a = planner::RsOwn::default();
 
         a.arg0 = cx;
         a.arg1 = rs.cast();
@@ -157,7 +161,7 @@ unsafe fn gjoin_drive(j: &mut CSiftGraceJoin, is_next: bool, pair: *mut CSiftJoi
                     got = true;
                     return SiftStatus::Ok;
                 }
-                let mut a = planner_pg::SiftJoinMatchFn::default();
+                let mut a = planner::SiftJoinMatchFn::default();
 
                 a.arg0 = j.match_fn.cast_mut();
                 a.arg1 = j.match_ctx;
@@ -215,7 +219,7 @@ pub unsafe extern "C" fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
 
 pub unsafe extern "C" fn sift_star_radix_new(cx: *mut c_void) -> *mut CSiftStarRadix {
     let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
+    crate::plan::bridge::support::pg_call(|| {
         let rx =
             pg_alloc_in(cx.cast(), size_of::<CSiftStarRadix>(), true)?.cast::<CSiftStarRadix>();
         // SAFETY: `rx` is freshly zero-allocated.
@@ -326,7 +330,7 @@ pub unsafe extern "C" fn sift_star_radix_fit(
 }
 
 fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let mut a = planner_pg::MemoryContextSwitchTo::default();
+    let mut a = planner::MemoryContextSwitchTo::default();
 
     a.arg0 = cx.cast();
     a.execute()?;
@@ -342,8 +346,8 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        crate::plan::bridge::pg_common::pg_call(|| {
-            let mut ca = planner_pg::MemAllocsetCreate::default();
+        crate::plan::bridge::support::pg_call(|| {
+            let mut ca = planner::MemAllocsetCreate::default();
 
             ca.arg0 = (*rx).cx.cast();
             ca.arg2 = c"sift agg star NULL keys".as_ptr().cast_mut().cast();
@@ -365,7 +369,7 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
                     }
                     host_result!(sift_rs_star_dim_finish(&mut batch))?;
                     let _ = mcxt_switch(old)?;
-                    let mut ea = planner_pg::SiftStarUnmatchedFn::default();
+                    let mut ea = planner::SiftStarUnmatchedFn::default();
 
                     ea.number1 = i64::from(d);
                     ea.arg0 = emit.cast_mut();
@@ -405,7 +409,7 @@ pub unsafe extern "C" fn sift_agg_elems_rte(
     // SAFETY: no Drop locals live across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = planner_pg::AggUnnestArrayRte::default();
+            let mut a = planner::AggUnnestArrayRte::default();
 
             a.arg0 = v.cast_mut();
             a.arg1 = out.cast();
@@ -431,7 +435,7 @@ pub unsafe extern "C" fn sift_agg_elems_seed(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ok = false;
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             if !*(*r).json.add(att as usize) {
                 return Ok(());
             }
@@ -461,7 +465,7 @@ pub unsafe extern "C" fn sift_agg_elems_seed(
             if typ == 0 {
                 return Ok(());
             }
-            let mut a = planner_pg::ListMake1::default();
+            let mut a = planner::ListMake1::default();
 
             a.arg0 = c"value".as_ptr().cast_mut().cast();
             a.execute()?;
@@ -501,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = ptr::null_mut();
-        crate::plan::bridge::pg_common::pg_call(|| {
+        crate::plan::bridge::support::pg_call(|| {
             if !n.is_null() && node_kind(n) == 3 {
                 let mut fi = [0u64; 5];
                 let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
@@ -543,7 +547,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                                 nc as c_int,
                             );
                             if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
-                                let mut a = planner_pg::MakeVar::default();
+                                let mut a = planner::MakeVar::default();
 
                                 a.value0 = u64::from(relid);
                                 a.number1 = i64::from(SIFT_AGG_JHELD_VATT + leaf);
@@ -556,7 +560,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                     }
                 }
             }
-            let mut a = planner_pg::ExpressionTreeMutator::default();
+            let mut a = planner::ExpressionTreeMutator::default();
 
             a.arg0 = n;
             a.arg2 = p;

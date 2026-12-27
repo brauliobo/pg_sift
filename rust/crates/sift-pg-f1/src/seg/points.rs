@@ -12,8 +12,9 @@ use crate::abi::bm::{
     SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_SEG_ROWS,
     SIFT_CPOINT_TID_LIST, SIFT_CPOINT_TID_MAXOFF, sift_r3_mcxt_current,
 };
-use crate::seg::seg_core::{seg_read_impl, sift_cseg_unit_of_sb};
-use crate::seg::seg_points_read::seg_points_read_impl;
+use crate::seg::core::seg_read_impl;
+use crate::seg::core::sift_cseg_unit_of_sb;
+use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{PointLeafC, SIFT_SB_SHIFT, SiftColSegmentC, TidAccC, seg_corrupt};
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_hash};
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};

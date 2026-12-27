@@ -15,7 +15,7 @@ use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
-use crate::c_host::sift_host_limit_get;
+use crate::c::sift_host_limit_get;
 use crate::consts::{FLOAT8OID, INT8OID, TEXTOID};
 use crate::host::sift_genkey_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -43,8 +43,8 @@ use crate::host::{
     sift_genkey_intern, sift_genkey_new, sift_mem_allocset_create,
 };
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop};
-use crate::shared::plan_abi_unnest::CSiftAggInCol;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::abi_unnest::CSiftAggInCol;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::plan_node::window_keep;
 use crate::win::spill_run::{
     CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put,

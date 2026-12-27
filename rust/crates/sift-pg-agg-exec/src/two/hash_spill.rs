@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 
 use crate::two::hash::{

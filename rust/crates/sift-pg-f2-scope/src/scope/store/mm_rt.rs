@@ -12,29 +12,34 @@ use sift_abi::col::{
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_check_interrupts;
+use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::host::sift_dset_filter_pick;
 
-use super::cfg_rt::{
-    sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_map_selected, sift_f2b_hook_cfg_measure_cuts,
-};
-use super::cfg_structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_build_mem,
-    sift_pg_def_map_key, sift_pg_mm_match_list, sift_pg_mm_sort_begin, sift_pg_slot_phys_direct,
-    sift_pg_utf8_valid,
-};
-use super::delta_rt::sift_host_pg_mcxt_reset;
 use super::hooks_exec::sift_rs_f2b_mm_rank_finalize;
-use super::list_meas_rt::sift_f2s_lists_possible;
 use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_count_rt::sift_f2b_hook_mm_granule_elems;
-use super::over_core::SIFT_SCOPE_MEAS_CAP;
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
-use super::store_structs::CSiftPart;
 use super::structs::{CScopeParts, CScopeSlot};
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_kept;
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_map_selected;
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_measure_cuts;
+use crate::scope::store::cfg::structs::CF2Store;
+use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::CScopeMapMeasures;
+use crate::scope::store::cfg::structs::base_measures_of;
+use crate::scope::store::cfg::structs::sift_pg_build_mem;
+use crate::scope::store::cfg::structs::sift_pg_def_map_key;
+use crate::scope::store::cfg::structs::sift_pg_mm_match_list;
+use crate::scope::store::cfg::structs::sift_pg_mm_sort_begin;
+use crate::scope::store::cfg::structs::sift_pg_slot_phys_direct;
+use crate::scope::store::cfg::structs::sift_pg_utf8_valid;
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::list::meas_rt::sift_f2s_lists_possible;
+use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
+use crate::scope::store::types::CSiftPart;
 
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 
@@ -252,7 +257,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: *const c_void, ms_list: *cons
     ok
 }
 
-pub(crate) use super::cfg_structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
+pub(crate) use crate::scope::store::cfg::structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
 
 pub(crate) unsafe fn sift_f2b_hook_mm_sort(
     c_ptr: *const c_void,

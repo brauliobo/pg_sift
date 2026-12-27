@@ -1,8 +1,8 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/{cost_synopsis.c, quantile.c}`.
 
-use crate::f2::preagg::pdl_pg::derived_am::sift_derived_part_id;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_seg_corrupt;
-use crate::f2::preagg::pdl_pg::preagg_core::{
+use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
+use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_kll_close,
     sift_host_preagg_synopsis_allowed,
 };
@@ -11,7 +11,7 @@ mod shims;
 use self::shims::*;
 use crate::host::sift_part_read_section;
 
-use crate::f2::preagg::part_helpers::{
+use crate::f2::preagg::part::{
     derived_part_share as sift_derived_part_share, part_gen_of as sift_part_gen_of,
     pg_memctx_switch as MemoryContextSwitchTo,
     preagg_part_cube_stats as sift_preagg_part_cube_stats,
@@ -28,7 +28,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 
-use crate::c_host::sift_host_free;
+use crate::c::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_horizon_read_unguard;
 use crate::host::sift_part_section;
@@ -41,14 +41,11 @@ use super::super::corr::{
     SiftPreaggCostSynopsisC, SiftPreaggCostSynopsisHdrC, sift_rs_preagg_synopsis_cube_wire_size,
     sift_rs_preagg_synopsis_from_family_meta, sift_rs_preagg_synopsis_to_family_meta,
 };
-use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
-use super::super::derived_demand::sift_derived_same_base;
 use super::super::derived_ledger_api::dir::{sift_derived_dir_read, sift_derived_ledger_read};
 use super::super::derived_ledger_api::{
     CDerivedOutput, record_granule_span, record_is_slice, sift_derived_get,
     sift_derived_granule_record, sift_derived_record,
 };
-use super::super::derived_v4_api::sift_derived_quarantine_guard;
 use super::super::meta::{
     SiftPreaggFamilyMeta, sift_preagg_family_meta_accum, sift_preagg_family_meta_decode,
     sift_preagg_family_meta_scale, sift_preagg_family_meta_serialize,
@@ -60,11 +57,16 @@ use super::super::overlay::{
 use super::super::soa_read::{sift_preagg_soa_gran_inspect, sift_preagg_soa_gran_lead_keys};
 use super::super::spec::sift_rs_preagg_synopsis_may_carry;
 use super::CPreaggSoaSample;
-use super::am_bridge::sift_preagg_family_meta_read;
 use super::engine_v2::{
     sift_preagg_dist_span_read, sift_preagg_gran_read, sift_preagg_part_open,
     sift_preagg_part_open_embedded, sift_preagg_part_open_section,
 };
+use crate::preagg::api::am::sift_preagg_family_meta_read;
+use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::SiftDerivedLinkHeader;
+use crate::preagg::derived::abi::SiftDerivedRecord;
+use crate::preagg::derived::demand::sift_derived_same_base;
+use crate::preagg::derived::v4_api::sift_derived_quarantine_guard;
 use crate::shared::CDerivedListHdr;
 
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
@@ -85,7 +87,7 @@ use crate::f2::preagg::common::{MemoryContextDelete, sift_crc32c};
 
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 
-use crate::f2::preagg::api::am_bridge::sift_col_meta_read;
+use crate::f2::preagg::api::am::sift_col_meta_read;
 
 pub(crate) use crate::host::sift_horizon_read_guard;
 

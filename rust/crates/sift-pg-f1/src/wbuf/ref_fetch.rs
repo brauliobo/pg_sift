@@ -8,7 +8,7 @@ use sift_pg_base::host_result;
 use sift_host::SiftError;
 
 use crate::abi::bm::sift_r3_si_init;
-use crate::c_host::sift_host_stringinfo_reset;
+use crate::c::sift_host_stringinfo_reset;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_realloc;
 use crate::wbuf::arena::{

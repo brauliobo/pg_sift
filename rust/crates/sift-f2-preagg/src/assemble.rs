@@ -4,10 +4,12 @@ use sift_host::SiftError;
 
 use crate::compact::{pack_granule, rollup_elidable, rollup_elide};
 use crate::family_meta::PreaggGranCount;
-use crate::soa_pack::{
-    SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS, SoaPackOptions, soa_gran_pack, soa_should_use,
-};
-use crate::soa_prune::parse_block_dir;
+use crate::soa::pack::SIFT_SOA_SLICE_ROW;
+use crate::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
+use crate::soa::pack::SoaPackOptions;
+use crate::soa::pack::soa_gran_pack;
+use crate::soa::pack::soa_should_use;
+use crate::soa::prune::parse_block_dir;
 use crate::wire::{
     PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec,
     SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PAG_HAS_DIM_NULLS_ZERO,
@@ -69,7 +71,7 @@ pub fn gran_cell_count(
         });
     }
     let (nblocks, total_cells, dir_len) =
-        crate::soa_prune::parse_soa_block_hdr(slice_kind, &mut sp, "soa")?;
+        crate::soa::prune::parse_soa_block_hdr(slice_kind, &mut sp, "soa")?;
     if (dir_len as usize) > sp.remaining() {
         return Err(corrupt("invalid soa block header"));
     }

@@ -25,8 +25,8 @@ use crate::host::{
     sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var,
     sift_agg_window_alloc, sift_genkey_supported,
 };
-use crate::shared::plan_abi_unnest::CSiftAggInCol;
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::abi_unnest::CSiftAggInCol;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::func::sift_agg_win_func_spec;
 use crate::win::winx_glue::{sift_agg_winx_spec, sift_agg_winx_wanted};
 

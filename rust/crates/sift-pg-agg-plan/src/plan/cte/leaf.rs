@@ -4,8 +4,8 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::cte_leaf;
-use crate::plan::host::pg_leaf;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +15,8 @@ use std::ffi::CString;
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::plan::bridge::pg_ast_host::{from_ptr, to_ptr};
+use crate::plan::bridge::pg_ast::from_ptr;
+use crate::plan::bridge::pg_ast::to_ptr;
 use crate::plan::host::client as ap_host;
 
 #[inline]
@@ -68,7 +69,7 @@ pub fn pred_full(sub: u64, a: &[u64]) -> Result<[u64; 8], SiftError> {
     args[0] = sub;
     let n = a.len().min(7);
     args[1..=n].copy_from_slice(&a[..n]);
-    cte_leaf::predicate(&args)
+    cte::predicate(&args)
 }
 
 /// Compares two nullable NUL-terminated C string pointers without heap allocation.
@@ -771,14 +772,14 @@ pub fn p_list_member_ptr(l: u64, v: u64) -> bool {
 #[inline]
 pub fn p_list_free(l: u64) {
     if l != 0 {
-        let _ = pg_leaf::free_list(l as *mut _);
+        let _ = pg::free_list(l as *mut _);
     }
 }
 
 #[inline]
 pub fn p_bms_free(b: u64) {
     if b != 0 {
-        let _ = pg_leaf::bms_free(b as *mut _);
+        let _ = pg::bms_free(b as *mut _);
     }
 }
 

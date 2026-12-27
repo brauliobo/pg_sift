@@ -16,7 +16,8 @@ use sift_maint::step_policy::{
 };
 
 use crate::guard::opt_slice;
-use sift_pg_agg_abi::sys_shm_maint::{SIFT_MAINT_DEFER_STARVE_US, SIFT_TIER_P2};
+use sift_pg_agg_abi::sys::shm_maint::SIFT_MAINT_DEFER_STARVE_US;
+use sift_pg_agg_abi::sys::shm_maint::SIFT_TIER_P2;
 use sift_pg_base::abi::engine::CSiftSegEntry;
 
 thread_local! {

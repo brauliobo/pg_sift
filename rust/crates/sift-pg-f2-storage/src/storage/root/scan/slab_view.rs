@@ -36,12 +36,16 @@ thread_local! {
     static SLAB_ROWS: RefCell<HashMap<SlabKey, Vec<*mut c_void>>> = RefCell::new(HashMap::new());
 }
 
-use super::scan_prims::{
-    sift_f2s3_slab_build_part_try, sift_f2s3_slab_flush_part_try, sift_f2s3_slab_free_rb,
-    sift_f2s3_slab_gate_reread_try, sift_f2s3_slab_hydrated_try, sift_f2s3_slab_locate_try,
-    sift_f2s3_slab_read_try, sift_f2s3_slab_rel_loc, sift_f2s3_slab_tail_head,
-    sift_f2s3_slab_visit_keep,
-};
+use crate::storage::root::scan::prims::sift_f2s3_slab_build_part_try;
+use crate::storage::root::scan::prims::sift_f2s3_slab_flush_part_try;
+use crate::storage::root::scan::prims::sift_f2s3_slab_free_rb;
+use crate::storage::root::scan::prims::sift_f2s3_slab_gate_reread_try;
+use crate::storage::root::scan::prims::sift_f2s3_slab_hydrated_try;
+use crate::storage::root::scan::prims::sift_f2s3_slab_locate_try;
+use crate::storage::root::scan::prims::sift_f2s3_slab_read_try;
+use crate::storage::root::scan::prims::sift_f2s3_slab_rel_loc;
+use crate::storage::root::scan::prims::sift_f2s3_slab_tail_head;
+use crate::storage::root::scan::prims::sift_f2s3_slab_visit_keep;
 
 #[inline]
 fn sift_r3_host_recovery_in_progress() -> bool {

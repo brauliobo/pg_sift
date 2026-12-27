@@ -34,7 +34,7 @@ use crate::host::{
     sift_bsort_put_slot, sift_bsort_skip, sift_mem_allocset_create, sift_store_order_ops,
 };
 use crate::pg::externs::{table_close, work_mem};
-use crate::shared::plan_expr_lower::CSiftAggInput;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::batch::{
     sift_agg_topn_table_open, sift_topn_win_batch_end, sift_topn_win_batch_init,
     sift_topn_win_batch_reset,

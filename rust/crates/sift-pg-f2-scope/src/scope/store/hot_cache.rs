@@ -8,9 +8,7 @@ use std::cell::RefCell;
 use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
 
 use super::CRelFileLocator;
-use super::chunk_cow::CScopeHotSubKey;
-use super::misc_utils::{sift_scope_xs, xs_on};
-use crate::c_host::sift_host_alloc;
+use crate::c::sift_host_alloc;
 use crate::host::sift_pin_cache_bytes;
 use crate::host::sift_pin_cache_drop;
 use crate::host::sift_pin_cache_drop_all;
@@ -23,6 +21,9 @@ use crate::host::sift_pin_cache_victim;
 use crate::host::sift_snap_vis_bytes;
 use crate::host::sift_snap_vis_copy;
 use crate::host::sift_snap_vis_equal;
+use crate::scope::store::chunk::cow::CScopeHotSubKey;
+use crate::scope::store::unnamed::sift_scope_xs;
+use crate::scope::store::unnamed::xs_on;
 use crate::shared::SiftCachePin;
 use crate::shared::SiftCacheSlot;
 use crate::shared::SiftPinCache;
@@ -227,13 +228,13 @@ unsafe fn sift_cache_register(kind: *const SiftCacheKind) {
     unsafe { crate::host::sift_cache_register(kind.cast()) };
 }
 
-use super::delta_rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
-pub(crate) use super::delta_rt::{
-    sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected,
-    sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_slab_entry_copy_in,
-};
 use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
 use crate::pg::externs::sift_f2_invalidator_register;
+pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_dv_delta_copy_in;
+pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_dv_entry_nselected;
+pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_live_cube_copy_in;
+pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_slab_entry_copy_in;
+use crate::scope::store::delta::rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
 
 pub(crate) struct HotState {
     registered: bool,

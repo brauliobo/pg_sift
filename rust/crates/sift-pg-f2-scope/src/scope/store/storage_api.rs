@@ -6,12 +6,6 @@ use core::ptr;
 
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::cow_root::{
-    CScopeChunkExtent, sift_rs_f2b_move_chunk, sift_rs_f2b_obj_append, sift_rs_f2b_obj_close,
-    sift_rs_f2b_obj_init, sift_rs_f2b_obj_read, sift_rs_f2b_publish_borrowed_object,
-    sift_rs_f2b_reserve_publication, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks,
-    sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object,
-};
 use super::pack_open::CSiftManifestScopeRef;
 use super::pairs_probe::{
     CSiftScopePartMapEntry, sift_rs_f2b_build_pairs, sift_rs_f2b_fuse_par_cleanup,
@@ -27,6 +21,18 @@ use super::scan_storage::{
     sift_rs_f2b_scan, sift_rs_f2b_snapshot, sift_rs_f2b_storage_open, sift_rs_f2b_storage_publish,
     sift_rs_f2b_storage_ref, sift_rs_f2b_write_sections,
 };
+use crate::scope::store::cow::root::CScopeChunkExtent;
+use crate::scope::store::cow::root::sift_rs_f2b_move_chunk;
+use crate::scope::store::cow::root::sift_rs_f2b_obj_append;
+use crate::scope::store::cow::root::sift_rs_f2b_obj_close;
+use crate::scope::store::cow::root::sift_rs_f2b_obj_init;
+use crate::scope::store::cow::root::sift_rs_f2b_obj_read;
+use crate::scope::store::cow::root::sift_rs_f2b_publish_borrowed_object;
+use crate::scope::store::cow::root::sift_rs_f2b_reserve_publication;
+use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_open;
+use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
+use crate::scope::store::cow::root::sift_rs_f2b_scope_root_read;
+use crate::scope::store::cow::root::sift_rs_f2b_write_object;
 
 /// Direct C-ABI entrypoint `sift_f2s_object_pairs`.
 ///

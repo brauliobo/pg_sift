@@ -1,6 +1,6 @@
 //! PostgreSQL/Sift Format 2 page envelope, CRC32C, safe `PageReader`/`PageWriter`,
-//! and pre-commit `validate_f2_page()` invariants matching `src/core/page.h`,
-//! `src/core/xlog.h`, and `src/core/f2/meta.c`.
+//! and pre-commit `validate_f2_page()` invariants matching `core/page.h`,
+//! `core/xlog.h`, and `src/core/f2/meta.c`.
 
 use sift_host::SiftError;
 
@@ -103,7 +103,7 @@ pub fn crc32c(data: &[u8]) -> u32 {
     sift_simd::agg::crc32c(data)
 }
 
-/// On-disk page type enum mirroring `enum SiftPageType` in `src/core/page.h`.
+/// On-disk page type enum mirroring `enum SiftPageType` in `core/page.h`.
 #[repr(u16)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum SiftPageType {
@@ -244,7 +244,7 @@ impl PgPageHeader {
     }
 }
 
-/// 16-byte page special space mirroring `SiftPageOpaqueData` in `src/core/page.h`.
+/// 16-byte page special space mirroring `SiftPageOpaqueData` in `core/page.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftPageOpaque {
@@ -281,7 +281,7 @@ impl SiftPageOpaque {
     }
 }
 
-/// Pre-commit GenericXLog page validation violations matching `src/core/xlog.h`.
+/// Pre-commit GenericXLog page validation violations matching `core/xlog.h`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[allow(dead_code)]
 pub(crate) enum PageViolation {
@@ -320,7 +320,7 @@ impl From<PageViolation> for SiftError {
     }
 }
 
-/// Pure-Rust equivalent of `sift_page_layout_ok()` in `src/core/page.h`.
+/// Pure-Rust equivalent of `sift_page_layout_ok()` in `core/page.h`.
 pub fn page_layout_ok(page: &[u8; BLCKSZ]) -> bool {
     let hdr = PgPageHeader::decode(page);
     let special = SIFT_PAGE_SPECIAL_OFFSET as u16;
