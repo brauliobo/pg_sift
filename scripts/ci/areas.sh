@@ -3,11 +3,11 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 AREAS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$AREAS_DIR/../lib/fragments.sh"
-declare -A GROUP
+declare -A GROUP EXPAND_CACHE
 ROWS=() FAST_ROWS=()
 areas_load() {
 	local k v
-	GROUP=() ROWS=() FAST_ROWS=()
+	GROUP=() EXPAND_CACHE=() ROWS=() FAST_ROWS=()
 	while IFS=$'\t' read -r k v; do
 		[[ -z $k || $k == '#'* ]] && continue
 		if [[ $k == =* ]]; then GROUP[${k#=}]=$v
@@ -24,8 +24,15 @@ areas_match() {
 # Expand using the snapshot of the path match, before any other ERE is tested.
 # In owner mode, explicit owners are routed directly, leaving only residual jobs.
 areas_expand() {
-	local g n replacement
-	AREA_JOBS=$1
+	local g n replacement raw=$1 cacheable=0
+	if [[ ${AREA_OWNER_MODE:-0} == 0 && $raw != *\\[123]* ]]; then
+		if [[ -n ${EXPAND_CACHE[$raw]+x} ]]; then
+			AREA_JOBS=${EXPAND_CACHE[$raw]}
+			return 0
+		fi
+		cacheable=1
+	fi
+	AREA_JOBS=$raw
 	for g in "${!GROUP[@]}"; do
 		replacement="(${GROUP[$g]})"
 		if [[ ${AREA_OWNER_MODE:-} == 1 && " ${AREA_OWNERS[*]-} " == *" $g "* ]]; then replacement='(^$)'; fi
@@ -34,6 +41,8 @@ areas_expand() {
 	for n in 1 2 3; do AREA_JOBS=${AREA_JOBS//\\$n/${AREA_CAPTURES[$n]-}}; done
 	# Compile even when there are no candidate jobs.
 	areas_match '' "$AREA_JOBS" || :
+	(( cacheable )) && EXPAND_CACHE[$raw]=$AREA_JOBS
+	return 0
 }
 areas_sql_consumers() {
 	local root=${AREAS_ROOT:-${REPO:-$(cd "$AREAS_DIR/../.." && pwd)}}
@@ -49,20 +58,50 @@ areas_sql_consumers() {
 	[[ -z $consumers ]] || printf '^installcheck-(%s)$\n' "$(paste -sd'|' - <<<"$consumers")"
 }
 _areas_regex_into() {
-	local f row hit out=() AREA_JOBS AREA_OWNER_MODE=0 sql_rx
+	local f row hit out=() AREA_JOBS AREA_OWNER_MODE=0 sql_rx pat val files_nl
 	local -A seen=()   # a diff of hundreds of files would repeat each row hundreds of times: the workflow output limit is 1 MB
-	local -a AREA_CAPTURES
-	for f in "$@"; do
-		hit=
+	local -a AREA_CAPTURES=()
+	if (( $# > 20 )); then
+		files_nl=$(printf '%s\n' "$@")
+		while IFS= read -r f; do
+			[[ -n $f ]] || continue
+			echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2
+			[[ -n ${seen[.]:-} ]] || { seen[.]=1; out+=(.); }
+		done < <(areas_unmatched "$@")
 		for row in ${ROWS[@]+"${ROWS[@]}"}; do
-			areas_match "$f" "${row%%$'\t'*}" || continue
-			AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
-			hit=1
-			areas_expand "${row#*$'\t'}"
-			[[ $AREA_JOBS == - || -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
+			pat=${row%%$'\t'*}
+			val=${row#*$'\t'}
+			[[ $val == - ]] && continue
+			if [[ $val != *\\[123]* ]]; then
+				areas_expand "$val"
+				[[ -n ${seen[$AREA_JOBS]:-} ]] && continue
+				if LC_ALL=C grep -Eq -- "$pat" <<<"$files_nl"; then
+					seen[$AREA_JOBS]=1
+					out+=("$AREA_JOBS")
+				fi
+			else
+				while IFS= read -r f; do
+					[[ -n $f ]] || continue
+					areas_match "$f" "$pat" || continue
+					AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
+					areas_expand "$val"
+					[[ $AREA_JOBS == - || -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
+				done < <(LC_ALL=C grep -E -- "$pat" <<<"$files_nl" || :)
+			fi
 		done
-		[[ -n $hit ]] || { echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2; out+=(.); }
-	done
+	else
+		for f in "$@"; do
+			hit=
+			for row in ${ROWS[@]+"${ROWS[@]}"}; do
+				areas_match "$f" "${row%%$'\t'*}" || continue
+				AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
+				hit=1
+				areas_expand "${row#*$'\t'}"
+				[[ $AREA_JOBS == - || -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
+			done
+			[[ -n $hit ]] || { echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2; out+=(.); }
+		done
+	fi
 	sql_rx=$(areas_sql_consumers "$@") || return 1
 	[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
 	local IFS='|'
@@ -88,25 +127,47 @@ areas_invalid() {
 # areas_fast_regex FILE...: areas_regex, except that a file a `fast:` row matches runs only the jobs of that row (the tests of its own area, not of the
 # stack above it); the other files run what areas_regex gives them
 _areas_fast_regex_into() {
-	local f row hit out=() fast_sql=() AREA_JOBS AREA_OWNER_MODE=0 alt sql_rx
+	local f row hit out=() fast_sql=() rest_files=() AREA_JOBS AREA_OWNER_MODE=0 alt sql_rx fast_rx files_nl
 	local -A seen=()   # the same: a branch of hundreds of files made 134 KB, past the 128 KB limit of one argument of the jq call that builds the matrix
-	local -a AREA_CAPTURES
-	for f in "$@"; do
-		hit=
-		for row in ${FAST_ROWS[@]+"${FAST_ROWS[@]}"}; do
-			areas_match "$f" "${row%%$'\t'*}" || continue
-			AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
-			hit=1
-			areas_expand "${row#*$'\t'}"
-			[[ -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
-			[[ $f != test/*.sql ]] || fast_sql+=("$f")
-			break
+	local -a AREA_CAPTURES=()
+	if (( $# > 20 )) && (( ${#FAST_ROWS[@]} )); then
+		files_nl=$(printf '%s\n' "$@")
+		fast_rx=$(printf '(%s)|' "${FAST_ROWS[@]%%$'\t'*}"); fast_rx=${fast_rx%|}
+		while IFS= read -r f; do
+			[[ -n $f ]] || continue
+			for row in "${FAST_ROWS[@]}"; do
+				areas_match "$f" "${row%%$'\t'*}" || continue
+				AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
+				areas_expand "${row#*$'\t'}"
+				[[ -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
+				[[ $f != test/*.sql ]] || fast_sql+=("$f")
+				break
+			done
+		done < <(LC_ALL=C grep -E -- "$fast_rx" <<<"$files_nl" || :)
+		mapfile -t rest_files < <(LC_ALL=C grep -Ev -- "$fast_rx" <<<"$files_nl" || :)
+		if (( ${#rest_files[@]} )); then
+			_areas_regex_into "${rest_files[@]}" || return 1
+			alt=$_AREA_OUT
+			[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
+		fi
+	else
+		for f in "$@"; do
+			hit=
+			for row in ${FAST_ROWS[@]+"${FAST_ROWS[@]}"}; do
+				areas_match "$f" "${row%%$'\t'*}" || continue
+				AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
+				hit=1
+				areas_expand "${row#*$'\t'}"
+				[[ -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
+				[[ $f != test/*.sql ]] || fast_sql+=("$f")
+				break
+			done
+			[[ -n $hit ]] && continue
+			_areas_regex_into "$f" || return 1
+			alt=$_AREA_OUT
+			[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 		done
-		[[ -n $hit ]] && continue
-		_areas_regex_into "$f" || return 1
-		alt=$_AREA_OUT
-		[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
-	done
+	fi
 	if (( ${#fast_sql[@]} )); then
 		sql_rx=$(areas_sql_consumers ${fast_sql[@]+"${fast_sql[@]}"}) || return 1
 		[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
