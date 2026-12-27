@@ -618,8 +618,8 @@ unsafe extern "C" fn refresh_stale_for_test(
 pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBuilderFn) -> i32 {
     let mut store = ptr::null_mut();
     unsafe { pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb)) };
-    let nscope = unsafe { sift_f2s_nscopes(store) };
-    if nscope == 0 {
+    let nscope = unsafe { sift_f2s_nscopes(store) }.min(crate::abi::consts::SIFT_SCOPE_MAX as i32);
+    if nscope <= 0 {
         return 0;
     }
     let heap = if unsafe { sift_pg_store_is_table(store) } {
@@ -642,9 +642,12 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
     let mut attempt = 0;
     while attempt < 16 {
         let mut mr: CManifestRead = unsafe { core::mem::zeroed() };
-        let mut news = Vec::<CSiftManifestScopeRef>::new();
-        let mut expect = Vec::<CSiftManifestScopeRef>::new();
-        let mut needs_refresh = vec![false; nscope as usize];
+        let mut news: [CSiftManifestScopeRef; crate::abi::consts::SIFT_SCOPE_MAX] =
+            unsafe { core::mem::zeroed() };
+        let mut expect: [CSiftManifestScopeRef; crate::abi::consts::SIFT_SCOPE_MAX] =
+            unsafe { core::mem::zeroed() };
+        let mut n_built: usize = 0;
+        let mut needs_refresh = [false; crate::abi::consts::SIFT_SCOPE_MAX];
         let mut stale = 0i32;
         let mut no_snap = false;
         let mut snap: *mut sift_abi::HostSnap = ptr::null_mut();
@@ -704,8 +707,9 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                     };
                     unsafe { pg_rs_call(rel, |eb| sift_pg_w6b_pace_pay(eb)) };
                     if (built.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                        expect.push(unsafe { *expect_all.add(s as usize) });
-                        news.push(built);
+                        expect[n_built] = unsafe { *expect_all.add(s as usize) };
+                        news[n_built] = built;
+                        n_built += 1;
                     }
                 }
                 if !expect_all.is_null() {
@@ -737,7 +741,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             break;
         }
         #[cfg(feature = "testing")]
-        if !news.is_empty() {
+        if n_built > 0 {
             let cm =
                 unsafe { &mut *super::super::store_abi::SIFT_TEST_F2_SCOPE_CAS_MISSES.as_ptr() };
             if *cm > 0 {
@@ -746,14 +750,9 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                 *cm -= 1;
             }
         }
-        let applied = news.is_empty()
+        let applied = n_built == 0
             || unsafe {
-                sift_f2s_commit_scopes_cas(
-                    rel,
-                    news.as_mut_ptr(),
-                    expect.as_ptr(),
-                    news.len() as i32,
-                )
+                sift_f2s_commit_scopes_cas(rel, news.as_mut_ptr(), expect.as_ptr(), n_built as i32)
             };
         unsafe {
             sift_f2s_bridge_build_end(bridge_pin, false);
@@ -762,7 +761,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             }
         }
         if applied {
-            nnews = news.len() as i32;
+            nnews = n_built as i32;
             break;
         }
         attempt += 1;

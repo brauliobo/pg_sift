@@ -43,6 +43,52 @@ pub const F2_HIDDEN_OPTION_NAMES: [&str; SIFT_TBL_F2_HIDDEN_OPTIONS] = [
     "auto_defrag_indexes",
 ];
 
+/// Value kind for each `sift_table` option (read by `scripts/gen/options/sources.py`).
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum OptKind {
+    Text,
+    Bool,
+    Pct,
+    Kb,
+    Mb,
+    L0,
+    Scale,
+}
+
+/// Value kinds aligned with [`F2_OPTION_NAMES`].
+pub const DOCUMENTED_KINDS: [OptKind; SIFT_TBL_F2_OPTIONS] = [
+    OptKind::Text,
+    OptKind::Text,
+    OptKind::Text,
+    OptKind::Pct,
+    OptKind::Bool,
+    OptKind::Text,
+    OptKind::Text,
+    OptKind::Text,
+    OptKind::Text,
+    OptKind::Text,
+    OptKind::Text,
+    OptKind::L0,
+    OptKind::Scale,
+];
+
+/// Value kinds aligned with [`F2_HIDDEN_OPTION_NAMES`].
+pub const HIDDEN_KINDS: [OptKind; SIFT_TBL_F2_HIDDEN_OPTIONS] = [
+    OptKind::Kb,
+    OptKind::Bool,
+    OptKind::Bool,
+    OptKind::Bool,
+    OptKind::Bool,
+    OptKind::Bool,
+    OptKind::Bool,
+    OptKind::Bool,
+    OptKind::Bool,
+    OptKind::Pct,
+    OptKind::Mb,
+    OptKind::Bool,
+    OptKind::Bool,
+];
+
 /// Default setting metadata returned by [`option_default`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OptionDefault {
