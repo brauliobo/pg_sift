@@ -253,9 +253,10 @@ def scan_rust_safety(root):
                 continue
             tail_m = re.match(r"\s*->\s*([^{;]+)", clean[cp + 1:cp + 200])
             if tail_m and re.search(r"&\s*'static\s+mut\b", tail_m.group(1)):
+                ret_ty = re.sub(r"\s+", " ", tail_m.group(1).strip())
                 gates["static_mut_ret"].append({
                     "file": rel, "line": line_of(m.start()),
-                    "detail": f"fn {m.group(1)} -> {re.sub(r'\\s+', ' ', tail_m.group(1).strip())}",
+                    "detail": f"fn {m.group(1)} -> {ret_ty}",
                 })
 
         # (e1) opt_slice vs raw slice::from_raw_parts(_mut)

@@ -2,8 +2,7 @@
 
 use crate::shared::col_f2_gpu_plan::CSiftGpuDictView;
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
 use sift_gpu::SiftVkKey;
 use sift_gpu::SiftVkTabKey;
@@ -21,7 +20,7 @@ pub struct CSiftGpuOps {
         u64,
         *const u8,
         *mut u32,
-        *mut *const i8,
+        *mut *const c_char,
     ) -> bool,
     pub unload: unsafe extern "C" fn(*mut CSiftGpuPlan),
     pub keys: unsafe extern "C" fn(*const CSiftGpuPlan, *mut SiftVkKey),

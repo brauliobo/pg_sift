@@ -83,7 +83,7 @@ host_pg/agg_exec_pg_row.c	allocate	sift_row_regex
 host_pg/agg_exec_pg_scan.c	allocate	sift_scan_pg_attrs sift_scan_pg_open
 host_pg/agg_exec_pg_scan.c	loop	sift_scan_pg_detach
 host_pg/agg_exec_pg_sort_gpu.c	allocate loop	bsort_copy_row
-host_pg/agg_exec_pg_sort_gpu.c	allocate*4 loop*2	sift_bsort_tuple_init
+host_pg/agg_exec_pg_sort_gpu.c	allocate*5 loop*2	sift_bsort_tuple_init
 host_pg/agg_exec_pg_sort_gpu.c	loop	sift_fuse_derived sift_fuse_params tgv_ints_to_bms
 host_pg/agg_exec_pg_sort_gpu.c	loop*2	sift_tgv_bsort_tuple_cmp
 host_pg/agg_exec_pg_sql.c	allocate	sift_sql_pg_hash_init

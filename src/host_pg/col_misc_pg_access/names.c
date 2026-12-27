@@ -431,7 +431,7 @@ sift_cm_diagnostic_major(void *idx, uint16 *major, SiftErrBuf *eb)
 
 		   sift_errctx_push_diagnostic(&ctx, RelationGetRelid((Relation) idx));
 		   *major = sift_col_format_major(idx);
-		   sift_errctx_pop(&ctx););
+		   sift_errctx_pop(&ctx));
 }
 SiftStatus sift_cm_major(void *p0, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_meta_resolve_major(p0))); }
 SiftStatus sift_cm_not_null(uint64 u0, int64 key, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_att_notnull_validated((Oid) u0, (AttrNumber) key))); }

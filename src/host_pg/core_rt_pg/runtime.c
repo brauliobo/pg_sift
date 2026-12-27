@@ -21,7 +21,9 @@
 #include "postmaster/interrupt.h"
 #include "replication/slot.h"
 #include "replication/walsender_private.h"
+#if PG_VERSION_NUM >= 180000
 #include "storage/aio_internal.h"
+#endif
 #include "tcop/utility.h"
 #include "utils/fmgroids.h"
 #include "utils/formatting.h"
