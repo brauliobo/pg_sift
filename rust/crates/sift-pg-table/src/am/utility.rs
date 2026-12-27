@@ -19,8 +19,8 @@ use crate::am::util_leaf::{
 use crate::common::loc_eq;
 use crate::common::{XACT_EVENT_PRE_COMMIT, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::{
-    GetTopTransactionIdIfAny, Q_UTIL_REINDEX_CB, Q_UTIL_VAL_KEY, Q_UTIL_VAL_NOTE,
-    sift_db_has_extension, sift_maint_here_available, syscat, tbl_q,
+    GetTopTransactionIdIfAny, Q_UTIL_REINDEX_CB, Q_UTIL_VAL_NOTE, sift_db_has_extension,
+    sift_maint_here_available, tbl_q,
 };
 
 #[derive(Copy, Clone, Debug)]
@@ -264,7 +264,7 @@ pub fn refresh_deferred_derived(indexes: &[u32]) -> Result<(), SiftError> {
     if indexes.is_empty() {
         return Ok(());
     }
-    let _ = syscat(28, &[], &[], 0, 0)?;
+    crate::f2::pg::command_increment()?;
     for &oid in indexes {
         refresh_deferred_one_leaf(oid)?;
     }
@@ -359,30 +359,35 @@ type ValKey = (*mut c_void, u32, u32, RelFileLocator, RelFileLocator);
 /// # Safety
 /// `heap` and `index` must be valid PG `Relation`s.
 unsafe fn fetch_val_key(heap: *mut c_void, index: *mut c_void) -> Option<ValKey> {
-    let mut a = crate::f2::leaf::SiftTblLeafArgs::default();
-    a.p[0] = heap;
-    a.p[1] = index;
-    let ok = tbl_q(Q_UTIL_VAL_KEY, (&raw mut a).cast(), ptr::null(), 0) != 0;
-    if !ok {
-        return None;
+    let (key, valid) = unsafe { validation_key(heap, index) };
+    valid.then_some(key)
+}
+unsafe fn validation_key(heap: *mut c_void, index: *mut c_void) -> (ValKey, bool) {
+    use crate::types::rd_at;
+    use sift_pg_base::sys::pg_layout;
+    unsafe extern "C" {
+        static ActivePortal: *mut c_void;
+        fn GetHeapamTableAmRoutine() -> *const c_void;
     }
-    let hf = RelFileLocator {
-        spc_oid: (a.u[1] & 0xFFFF_FFFF) as u32,
-        db_oid: (a.u[1] >> 32) as u32,
-        rel_number: (a.u[2] & 0xFFFF_FFFF) as u32,
-    };
-    let ixf = RelFileLocator {
-        spc_oid: (a.u[2] >> 32) as u32,
-        db_oid: (a.u[3] & 0xFFFF_FFFF) as u32,
-        rel_number: (a.u[3] >> 32) as u32,
-    };
-    Some((
-        a.p[2],
-        (a.u[0] & 0xFFFF_FFFF) as u32,
-        (a.u[0] >> 32) as u32,
-        hf,
-        ixf,
-    ))
+    unsafe {
+        let l = pg_layout();
+        let locator = |r| RelFileLocator {
+            spc_oid: rd_at(r, l.relation_spc),
+            db_oid: rd_at(r, l.relation_db),
+            rel_number: rd_at(r, l.relation_number),
+        };
+        let am: *const c_void = rd_at(heap, l.relation_am);
+        (
+            (
+                ActivePortal,
+                rd_at(heap, l.relation_id),
+                rd_at(index, l.relation_id),
+                locator(heap),
+                locator(index),
+            ),
+            !ActivePortal.is_null() && am == GetHeapamTableAmRoutine(),
+        )
+    }
 }
 
 /// Direct C-ABI entrypoint `sift_concurrent_validation_remember`.
@@ -468,27 +473,8 @@ pub unsafe extern "C" fn sift_tbl_val_validate_scan(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(heap, || {
-            let mut a = crate::f2::leaf::SiftTblLeafArgs::default();
-            a.p[0] = heap;
-            a.p[1] = index;
-            let _ = tbl_q(Q_UTIL_VAL_KEY, (&raw mut a).cast(), ptr::null(), 0);
-            let hf = RelFileLocator {
-                spc_oid: (a.u[1] & 0xFFFF_FFFF) as u32,
-                db_oid: (a.u[1] >> 32) as u32,
-                rel_number: (a.u[2] & 0xFFFF_FFFF) as u32,
-            };
-            let ixf = RelFileLocator {
-                spc_oid: (a.u[2] >> 32) as u32,
-                db_oid: (a.u[3] & 0xFFFF_FFFF) as u32,
-                rel_number: (a.u[3] >> 32) as u32,
-            };
-            let handle = sift_rs_util_val_find(
-                a.p[2],
-                (a.u[0] & 0xFFFF_FFFF) as u32,
-                (a.u[0] >> 32) as u32,
-                &hf,
-                &ixf,
-            );
+            let ((portal, h_oid, i_oid, hf, ixf), _) = validation_key(heap, index);
+            let handle = sift_rs_util_val_find(portal, h_oid, i_oid, &hf, &ixf);
             val_run_scan_leaf(heap, index, info, snapshot, state, handle)
         })
     };

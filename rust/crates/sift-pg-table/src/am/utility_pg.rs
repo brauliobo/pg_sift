@@ -22,10 +22,9 @@ use crate::common::{
     raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{
-    OP_AST, OP_CHECK_REQ, OP_DERIVED, OP_OPS_CALL, OP_UTIL_CALL_NEXT, Q_REL_NAME, Q_REL_NS,
-    Q_UTIL_GET_VAC_WK, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG,
-    Q_UTIL_SET_VAC_WK, sift_cache_discard_all, sift_index_retirement_begin, sift_tbl_is_table,
-    syscat, syscat_ptr, tbl_call, tbl_q, tbl_q_cstr,
+    Q_REL_NAME, Q_REL_NS, Q_UTIL_GET_VAC_WK, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID,
+    Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, Q_UTIL_SET_VAC_WK, sift_cache_discard_all,
+    sift_index_retirement_begin, sift_tbl_is_table, tbl_q, tbl_q_cstr,
 };
 
 #[derive(Copy, Clone, Debug)]
@@ -83,8 +82,13 @@ pub fn rewrite_source_impl(rel: *mut c_void) -> Result<u32, SiftError> {
     let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
     let rel_ns = tbl_q(Q_REL_NS, rel, ptr::null(), 0) as u32;
     let Some(HostRelId(cand)) = resolve_rewrite_source(true, name, rel_ns, |HostRelId(id)| {
-        let nsp = syscat(0, &[], &[u64::from(id)], 0, 0).ok()? as u32;
-        let is_sift = syscat(6, &[], &[u64::from(id)], 0, 0).ok()? != 0;
+        let nsp = crate::f2::pg::rel_namespace(id)
+            .map(|value| value as u64)
+            .ok()? as u32;
+        let is_sift = crate::f2::pg::is_sift_table(id)
+            .map(|value| value as u64)
+            .ok()?
+            != 0;
         Some((nsp, is_sift))
     }) else {
         return Ok(INVALID_OID);
@@ -224,11 +228,15 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
                     s.prepared_drop = pre.drop_ptr;
                     s.vacuum_full_rewrite = prev_state.vacuum_full_rewrite || pre.is_vacuum_full;
                 });
-                let _ = tbl_call(
-                    OP_UTIL_CALL_NEXT,
-                    &[pstmt, query.cast_mut().cast(), params, env, dest, qc],
-                    &[u64::from(readonly)],
-                    &[i64::from(context)],
+                crate::f2::pg::utility_next(
+                    pstmt,
+                    query.cast_mut().cast(),
+                    params,
+                    env,
+                    dest,
+                    qc,
+                    readonly,
+                    context,
                 )?;
             }
 
@@ -269,16 +277,16 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
     if pre.named != INVALID_OID && !parse.is_null() {
         check_alter_deps_leaf(parse, pre.named, pre.lock)?;
     }
-    let _ = tbl_call(OP_DERIVED, &[parse], &[], &[12])?;
+    crate::f2::tuple_ops::prepare_connect(parse)?;
     let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids, ptr::null(), 0) as i64;
     for i in 0..n {
         let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids, ptr::null(), i) as u32;
         let ops = tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats, ptr::null(), i) as usize as *mut c_void;
         let s = if id == pre.named { parse } else { inh };
         if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
-            let r = syscat_ptr(35, &[], &[u64::from(id)], 0)?;
-            let res = tbl_call(OP_OPS_CALL, &[ops, r, s], &[], &[7]);
-            let _ = syscat(40, &[r], &[], 0, 0);
+            let r = crate::f2::pg::open_relation(id, 0)?;
+            let res = crate::f2::pg::ddl_before(ops, r, s);
+            let _ = crate::f2::pg::close_relation(r, 0);
             res?;
         }
     }
@@ -289,11 +297,11 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
 }
 
 fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
-    let cid = syscat(29, &[child_rv], &[], 0, 0)? as u32;
+    let cid = crate::f2::pg::range_oid(child_rv)?;
     if cid == INVALID_OID {
         return Ok(());
     }
-    let r = syscat_ptr(35, &[], &[u64::from(cid)], 0)?;
+    let r = crate::f2::pg::open_relation(cid, 0)?;
     let res = (|| -> Result<(), SiftError> {
         if unsafe { sift_tbl_is_table(r) } {
             if has_brin_idx(r)? {
@@ -305,11 +313,11 @@ fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
                     Some("Drop the BRIN index from the partitioned table or use a B-tree index."),
                 ));
             }
-            let _ = tbl_call(OP_CHECK_REQ, &[r], &[], &[3])?;
+            crate::f2::pg::check_publication(r)?;
         }
         Ok(())
     })();
-    let _ = syscat(40, &[r], &[], 0, 0);
+    let _ = crate::f2::pg::close_relation(r, 0);
     res
 }
 
@@ -321,19 +329,19 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
     };
     let tag = tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0);
     if tag == 3 {
-        let cr = tbl_call(OP_AST, &[parse], &[], &[12])?.u[0] as usize as *mut c_void;
+        let cr = crate::f2::ast::create_partition(parse)? as usize as *mut c_void;
         if !cr.is_null() {
             check_part_pub_leaf(cr)?;
         }
     } else if tag == 1 {
-        let info = tbl_call(OP_AST, &[parse], &[], &[5])?;
-        let nc = tbl_q(Q_UTIL_LIST_LEN, info.p[2], ptr::null(), 0) as i64;
+        let info = crate::f2::ast::alter_stmt(parse)?;
+        let nc = tbl_q(Q_UTIL_LIST_LEN, info.commands, ptr::null(), 0) as i64;
         for i in 0..nc {
             let item =
-                tbl_q(Q_UTIL_LIST_NTH_PTR, info.p[2], ptr::null(), i) as usize as *mut c_void;
-            let ci = tbl_call(OP_AST, &[item], &[], &[2])?;
-            if ci.u[0] == 9 && !ci.p[2].is_null() {
-                check_part_pub_leaf(ci.p[2])?;
+                tbl_q(Q_UTIL_LIST_NTH_PTR, info.commands, ptr::null(), i) as usize as *mut c_void;
+            let ci = crate::f2::ast::alter_command(item)?;
+            if ci.kind == 9 && !ci.partition.is_null() {
+                check_part_pub_leaf(ci.partition)?;
             }
         }
     }
@@ -346,14 +354,14 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
         let fallback_ops =
             tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats, ptr::null(), i) as usize as *mut c_void;
         let s = if id == pre.named { parse } else { inh };
-        let r = syscat_ptr(35, &[], &[u64::from(id)], 0)?;
+        let r = crate::f2::pg::open_relation(id, 0)?;
         let ops = if unsafe { sift_tbl_is_table(r) } {
-            syscat_ptr(22, &[r], &[], 0)?
+            crate::f2::pg::format_ops(r)?
         } else {
             fallback_ops
         };
-        let res = tbl_call(OP_OPS_CALL, &[ops, r, s], &[], &[8]);
-        let _ = syscat(40, &[r], &[], 0, 0);
+        let res = crate::f2::pg::ddl_after(ops, r, s);
+        let _ = crate::f2::pg::close_relation(r, 0);
         res?;
     }
     Ok(())

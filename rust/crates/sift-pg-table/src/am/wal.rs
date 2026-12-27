@@ -18,11 +18,7 @@ use crate::am::am_leaf::identity_tuple_rs;
 use crate::common::{
     R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-use crate::f2::leaf::{
-    OP_WAL_ANY_SLOT_DECODES, OP_WAL_DAMAGE, OP_WAL_DECODE_ENQUEUE, OP_WAL_INSERT, OP_WAL_PUB_CHECK,
-    Q_REL_NAME, Q_WAL_BUF_REC_INFO, Q_WAL_NEWLEN, Q_WAL_OLDLEN, Q_WAL_REC_INFO, heap_freetuple,
-    tbl_call, tbl_q, tbl_q_cstr,
-};
+use crate::f2::leaf::{Q_REL_NAME, Q_WAL_NEWLEN, Q_WAL_OLDLEN, heap_freetuple, tbl_q, tbl_q_cstr};
 use crate::ffi_guard;
 use crate::host_helpers::cstr_bytes;
 use sift_pg_base::c_host::sift_host_stringinfo_append;
@@ -169,10 +165,10 @@ pub unsafe fn sift_rs_tbl_wal_check_size(
 }
 
 fn decoded_impl(rel: *mut c_void) -> Result<bool, SiftError> {
-    let chk = tbl_call(OP_WAL_PUB_CHECK, &[rel], &[], &[])?;
-    let logical_perm = chk.u[0] != 0;
-    let published = chk.u[1] != 0;
-    let top = chk.u[2];
+    let chk = crate::f2::pg::publication(rel)?;
+    let logical_perm = chk.ok;
+    let published = chk.published;
+    let top = chk.xid;
     if published {
         return Ok(true);
     }
@@ -181,7 +177,7 @@ fn decoded_impl(rel: *mut c_void) -> Result<bool, SiftError> {
     }
     let need_refresh = top == 0 || DECODES_FOR.with(|c| c.get() != top);
     if need_refresh {
-        let found = tbl_call(OP_WAL_ANY_SLOT_DECODES, &[], &[], &[])?.u[0] != 0;
+        let found = crate::f2::pg::slot_decodes()?;
         DECODES.with(|c| c.set(found));
         DECODES_FOR.with(|c| c.set(top));
     }
@@ -200,7 +196,7 @@ fn log_key_impl(
     let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
     check_size_impl(name, newlen, oldlen)?;
     let info = sift_rs_tbl_wal_info_byte(op);
-    let _ = tbl_call(OP_WAL_INSERT, &[rel, newrow, key], &[u64::from(info)], &[])?;
+    crate::f2::pg::log_change(rel, newrow, key, info)?;
     Ok(())
 }
 
@@ -224,8 +220,8 @@ pub unsafe fn sift_tbl_published(rel: *mut c_void) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
-            let chk = tbl_call(OP_WAL_PUB_CHECK, &[rel], &[], &[])?;
-            Ok(chk.u[1] != 0)
+            let chk = crate::f2::pg::publication(rel)?;
+            Ok(chk.published)
         })
     }
 }
@@ -329,11 +325,7 @@ pub extern "C" fn sift_tbl_wal_rm_identify(info: u8) -> *const c_char {
 /// `buf` and `record` must be valid PostgreSQL `StringInfo` and `XLogReaderState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_wal_rm_desc(buf: *mut c_void, record: *mut c_void) {
-    let mut a = crate::f2::leaf::SiftTblLeafArgs::default();
-    let _ = tbl_q(Q_WAL_REC_INFO, record, (&raw mut a).cast(), 0);
-    let info = a.u[0] as u8;
-    let data: *const u8 = a.p[0].cast();
-    let len = a.u[1] as u32;
+    let (info, data, len) = unsafe { record_info(record) };
     let mut tmp: [c_char; 128] = [0; 128];
     // SAFETY: formats WAL record description into stack buffer and appends to `buf`.
     unsafe {
@@ -352,23 +344,31 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_decode(ctx: *mut c_void, buf: *mut c_vo
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let mut a = crate::f2::leaf::SiftTblLeafArgs::default();
-            let _ = tbl_q(Q_WAL_BUF_REC_INFO, buf, (&raw mut a).cast(), 0);
-            let info = a.u[0] as u8;
-            let data: *const u8 = a.p[0].cast();
-            let len = a.u[1] as u32;
+            let (info, data, len) = record_info(sift_table_pg_buffer_record(buf));
             if !sift_rs_tbl_wal_validate(info, data, len) {
-                let _ = tbl_call(OP_WAL_DAMAGE, &[buf], &[u64::from(len)], &[])?;
+                crate::f2::pg::damaged_change(buf, len)?;
                 return Ok(());
             }
             let action = sift_rs_tbl_wal_action(info);
-            let _ = tbl_call(
-                OP_WAL_DECODE_ENQUEUE,
-                &[ctx, buf],
-                &[],
-                &[i64::from(action)],
-            )?;
+            crate::f2::pg::enqueue_change(ctx, buf, action)?;
             Ok(())
         })
     };
+}
+
+unsafe extern "C" {
+    fn sift_table_pg_record(
+        record: *mut c_void,
+        info: *mut u8,
+        data: *mut *const u8,
+        len: *mut u32,
+    );
+    fn sift_table_pg_buffer_record(buf: *mut c_void) -> *mut c_void;
+}
+unsafe fn record_info(record: *mut c_void) -> (u8, *const u8, u32) {
+    let mut info = 0;
+    let mut data = ptr::null();
+    let mut len = 0;
+    unsafe { sift_table_pg_record(record, &mut info, &mut data, &mut len) };
+    (info, data, len)
 }

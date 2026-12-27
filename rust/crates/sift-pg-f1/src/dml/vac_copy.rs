@@ -12,7 +12,7 @@ use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::dml::aux_bulk::{
     bulk_begin_rs, bulk_copy_rs, bulk_finish_rs, bulk_tuple_rs, key_order_rs,
 };
-use crate::dml::c_prims::{f1_tup, f1_xact, ptr_at, rd_at, rel_off, wr_at};
+use crate::dml::c_prims::{ptr_at, rd_at, rel_off, wr_at};
 use crate::dml::core_ops::{ensure_init_rs, fetch_row_rs, free_row_rs, refresh_rs};
 use crate::dml::core_orch::{tbl_rel_impl, zero_row_ver};
 use crate::dml::leaf::{Q_F1_VAC_FIELDS, SIFT_TBL_KEY_MAX, key_tid};
@@ -78,36 +78,36 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     if nk > 0 { 3 + (nk as i64) * 16 } else { 0 }
                 };
                 if mode == 1 {
-                    let sort = f1_tup(53, &[old_table, old_index], &[], 0, 0)?.p[0];
-                    let scan = f1_tup(53, &[old_table, ptr::null_mut()], &[], 1, 0)?.p[0];
+                    let sort = crate::table::f2::pg::cluster_sort(old_table, old_index)?;
+                    let scan = crate::table::f2::pg::begin_scan(old_table, ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
-                        let _ = f1_xact(24, &[], &[], 0)?;
+                        crate::table::f2::leaf_fast::check_interrupts()?;
                         if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
-                            let _ = f1_tup(53, &[sort, rv.tuple], &[], 2, 0)?;
+                            crate::table::f2::pg::put_tuple(sort, rv.tuple)?;
                         }
                         free_row_rs(&mut rv);
                     }
-                    let _ = f1_tup(53, &[scan, sort], &[], 3, 0)?;
+                    crate::table::f2::pg::finish_scan(scan, sort)?;
                     loop {
-                        let tup = f1_tup(53, &[sort], &[], 4, 0)?.p[0];
+                        let tup = crate::table::f2::pg::get_tuple(sort)?;
                         if tup.is_null() {
                             break;
                         }
-                        let _ = f1_xact(24, &[], &[], 0)?;
+                        crate::table::f2::leaf_fast::check_interrupts()?;
                         bulk_tuple_rs(&mut bulk, tup)?;
                     }
-                    let _ = f1_tup(53, &[sort], &[], 5, 0)?;
+                    crate::table::f2::pg::end_sort(sort)?;
                 } else if mode == 2 {
-                    let iscan = f1_tup(53, &[old_table, old_index], &[], 6, 0)?.p[0];
+                    let iscan = crate::table::f2::pg::begin_index_scan(old_table, old_index)?;
                     loop {
-                        let tid_a = f1_tup(53, &[iscan], &[], 7, 0)?;
-                        if tid_a.u[0] == 0 {
+                        let tid_a = crate::table::f2::pg::next_tid(iscan)?;
+                        if !tid_a.ok {
                             break;
                         }
-                        let _ = f1_xact(24, &[], &[], 0)?;
+                        crate::table::f2::leaf_fast::check_interrupts()?;
                         let mut rv = zero_row_ver();
-                        if !fetch_row_rs(old_table, old_st, key_tid(tid_a.u[1]), &mut rv)? {
+                        if !fetch_row_rs(old_table, old_st, key_tid(tid_a.key), &mut rv)? {
                             continue;
                         }
                         if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
@@ -115,51 +115,56 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         }
                         free_row_rs(&mut rv);
                     }
-                    let _ = f1_tup(53, &[iscan], &[], 8, 0)?;
+                    crate::table::f2::pg::end_index_scan(iscan)?;
                 } else if (mode & 15) == 3 {
                     let nk = mode >> 4;
-                    let ks = f1_tup(53, &[old_table, att.as_mut_ptr().cast()], &[], 9, nk)?;
-                    let sort = ks.p[0];
-                    let in_slot = ks.p[1];
-                    let scan = f1_tup(53, &[old_table, ptr::null_mut()], &[], 1, 0)?.p[0];
+                    let ks = crate::table::f2::tuple_ops::sort_keys(
+                        nk,
+                        old_table,
+                        att.as_mut_ptr().cast(),
+                    )?;
+                    let sort = ks.sort;
+                    let in_slot = ks.slot;
+                    let scan = crate::table::f2::pg::begin_scan(old_table, ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
-                        let _ = f1_xact(24, &[], &[], 0)?;
+                        crate::table::f2::leaf_fast::check_interrupts()?;
                         if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
-                            let _ = f1_tup(53, &[sort, in_slot, rv.tuple], &[], 10, 0)?;
+                            crate::table::f2::pg::put_slot(sort, in_slot, rv.tuple)?;
                         }
                         free_row_rs(&mut rv);
                     }
-                    let out_slot = f1_tup(53, &[old_table, scan, sort, in_slot], &[], 11, 0)?.p[0];
+                    let out_slot =
+                        crate::table::f2::tuple_ops::sort_finish(old_table, scan, sort, in_slot)?;
                     loop {
-                        let gt = f1_tup(53, &[sort, out_slot], &[], 12, 0)?;
-                        if gt.u[0] == 0 {
+                        let gt = crate::table::f2::pg::get_slot(sort, out_slot)?;
+                        if !gt.ok {
                             break;
                         }
-                        let _ = f1_xact(24, &[], &[], 0)?;
-                        let r = bulk_tuple_rs(&mut bulk, gt.p[0]);
-                        if gt.u[1] != 0 {
-                            heap_freetuple(gt.p[0]);
+                        crate::table::f2::leaf_fast::check_interrupts()?;
+                        let r = bulk_tuple_rs(&mut bulk, gt.tuple);
+                        if gt.owned {
+                            heap_freetuple(gt.tuple);
                         }
                         r?;
                     }
-                    let _ = f1_tup(53, &[sort, out_slot], &[], 13, 0)?;
+                    crate::table::f2::tuple_ops::drop_sort(sort, out_slot)?;
                 } else if !bulk_copy_rs(&mut bulk, old_table, old_st, |rv| {
                     sift_rs_f1_copy_keep(
                         (rv as *const crate::dml::mvcc::CSiftTblRowVer).cast(),
                         cctx,
                     )
                 })? {
-                    let scan = f1_tup(53, &[old_table, ptr::null_mut()], &[], 1, 0)?.p[0];
+                    let scan = crate::table::f2::pg::begin_scan(old_table, ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan, &mut rv)? {
-                        let _ = f1_xact(24, &[], &[], 0)?;
+                        crate::table::f2::leaf_fast::check_interrupts()?;
                         if sift_rs_f1_copy_keep((&raw const rv).cast(), cctx) {
                             bulk_tuple_rs(&mut bulk, rv.tuple)?;
                         }
                         free_row_rs(&mut rv);
                     }
-                    let _ = f1_tup(53, &[scan, ptr::null_mut()], &[], 3, 0)?;
+                    crate::table::f2::pg::finish_scan(scan, ptr::null_mut())?;
                 }
                 bulk_finish_rs(bulk)
             })();
@@ -186,47 +191,46 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
         tbl_pg_void(table_rel, || {
             let st = tbl_rel_impl(table_rel)?;
             let tomb_ptr = ptr_at(st, rel_off::TOMB);
-            let init = f1_tup(51, &[table_rel, index_info], &[], 4, 0)?;
-            let estate = init.p[0];
-            let econtext = init.p[1];
-            let slot = init.p[2];
+            let init = crate::table::f2::pg::prepare_executor(table_rel, index_info)?;
+            let estate = init.estate;
+            let econtext = init.context;
+            let slot = init.slot;
             let cap = (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1)
                 / size_of::<CItemPointerData>())
             .max(1024);
             let have = sift_rs_f1_tidset_new(cap);
             let res: Result<(), SiftError> = (|| {
-                let mut more_a = f1_tup(53, &[state], &[], 14, 0)?;
-                while more_a.u[0] != 0 && !sift_rs_f1_tidset_full(have) {
-                    let _ = sift_rs_f1_tidset_push(have, more_a.u[1]);
+                let mut more_a = crate::table::f2::pg::validation_next(state)?;
+                while more_a.ok && !sift_rs_f1_tidset_full(have) {
+                    let _ = sift_rs_f1_tidset_push(have, more_a.key);
                     let itups: f64 = rd_at(state, 16);
                     wr_at(state, 16, itups + 1.0);
-                    more_a = f1_tup(53, &[state], &[], 14, 0)?;
+                    more_a = crate::table::f2::pg::validation_next(state)?;
                 }
-                if more_a.u[0] != 0 {
+                if more_a.ok {
                     let mut have_next = true;
-                    let mut next_val = more_a.u[1] as i64;
-                    let m = f1_tup(53, &[table_rel, snapshot], &[], 15, 0)?;
-                    let mine = m.p[0];
-                    let put = m.p[1];
-                    let rows = m.p[2];
-                    let scan = m.p[3];
+                    let mut next_val = more_a.key as i64;
+                    let m = crate::table::f2::pg::root_sort(table_rel, snapshot)?;
+                    let mine = m.sort;
+                    let put = m.input;
+                    let rows = m.output;
+                    let scan = m.scan;
                     loop {
-                        let s = f1_tup(53, &[scan, slot], &[], 16, 0)?;
-                        if s.u[0] == 0 {
+                        let s = crate::table::f2::tuple_ops::next_row(scan, slot)?;
+                        if s.found == 0 {
                             break;
                         }
-                        let rk = sift_rs_f1_validate_root(tomb_ptr, s.u[1]);
-                        let _ = f1_tup(
-                            53,
-                            &[mine, put],
-                            &[encode_tid_key(rk) as u64, encode_tid_key(s.u[1]) as u64],
-                            17,
-                            0,
+                        let rk = sift_rs_f1_validate_root(tomb_ptr, s.key);
+                        crate::table::f2::tuple_ops::put_root(
+                            mine,
+                            put,
+                            encode_tid_key(rk) as u64,
+                            encode_tid_key(s.key) as u64,
                         )?;
                         let htups: f64 = rd_at(state, 8);
                         wr_at(state, 8, htups + 1.0);
                     }
-                    let _ = f1_tup(53, &[scan, mine], &[], 3, 0)?;
+                    crate::table::f2::pg::finish_scan(scan, mine)?;
                     let mut addr = 0i64;
                     let mut has_addr = if sift_rs_f1_tidset_next(have, &mut addr) {
                         true
@@ -234,20 +238,20 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                         addr = next_val;
                         let itups: f64 = rd_at(state, 16);
                         wr_at(state, 16, itups + 1.0);
-                        let nxt = f1_tup(53, &[state], &[], 14, 0)?;
-                        have_next = nxt.u[0] != 0;
-                        next_val = nxt.u[1] as i64;
+                        let nxt = crate::table::f2::pg::validation_next(state)?;
+                        have_next = nxt.ok;
+                        next_val = nxt.key as i64;
                         true
                     } else {
                         false
                     };
                     loop {
-                        let r = f1_tup(53, &[mine, rows], &[], 18, 0)?;
-                        if r.u[0] == 0 {
+                        let r = crate::table::f2::pg::next_root(mine, rows)?;
+                        if !r.ok {
                             break;
                         }
-                        let root = r.i[0];
-                        let own = r.i[1];
+                        let root = r.root;
+                        let own = r.own;
                         while has_addr && addr < root {
                             if sift_rs_f1_tidset_next(have, &mut addr) {
                                 has_addr = true;
@@ -255,9 +259,9 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                                 addr = next_val;
                                 let itups: f64 = rd_at(state, 16);
                                 wr_at(state, 16, itups + 1.0);
-                                let nxt = f1_tup(53, &[state], &[], 14, 0)?;
-                                have_next = nxt.u[0] != 0;
-                                next_val = nxt.u[1] as i64;
+                                let nxt = crate::table::f2::pg::validation_next(state)?;
+                                have_next = nxt.ok;
+                                next_val = nxt.key as i64;
                                 has_addr = true;
                             } else {
                                 has_addr = false;
@@ -266,48 +270,42 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                         if has_addr && addr == root {
                             continue;
                         }
-                        let _ = f1_tup(
-                            51,
-                            &[
-                                table_rel, index_rel, index_info, estate, econtext, slot, snapshot,
-                                state,
-                            ],
-                            &[root as u64, own as u64],
-                            5,
-                            0,
+                        crate::table::f2::pg::validate_version(
+                            table_rel, index_rel, index_info, estate, econtext, slot, snapshot,
+                            state, root, own,
                         )?;
                     }
-                    let _ = f1_tup(53, &[put, rows, mine], &[], 19, 0)?;
+                    crate::table::f2::tuple_ops::drop_roots(put, rows, mine)?;
                 } else {
-                    let scan = f1_tup(53, &[table_rel, snapshot], &[], 1, 1)?.p[0];
+                    let scan = crate::table::f2::pg::begin_scan(table_rel, snapshot, true)?;
                     loop {
-                        let s = f1_tup(53, &[scan, slot], &[], 16, 0)?;
-                        if s.u[0] == 0 {
+                        let s = crate::table::f2::tuple_ops::next_row(scan, slot)?;
+                        if s.found == 0 {
                             break;
                         }
-                        let rk = sift_rs_f1_validate_root(tomb_ptr, s.u[1]);
+                        let rk = sift_rs_f1_validate_root(tomb_ptr, s.key);
                         let enc = encode_tid_key(rk) as u64;
                         let missing = !sift_rs_f1_tidset_has(have, enc);
                         let htups: f64 = rd_at(state, 8);
                         wr_at(state, 8, htups + 1.0);
                         if missing {
-                            let _ = f1_tup(
-                                51,
-                                &[
-                                    table_rel, index_rel, index_info, estate, econtext, slot, state,
-                                ],
-                                &[rk],
-                                6,
-                                0,
+                            crate::table::f2::pg::validate_tuple(
+                                table_rel, index_rel, index_info, estate, econtext, slot, state, rk,
                             )?;
                         }
                     }
-                    let _ = f1_tup(53, &[scan, ptr::null_mut()], &[], 3, 0)?;
+                    crate::table::f2::pg::finish_scan(scan, ptr::null_mut())?;
                 }
                 Ok(())
             })();
             sift_rs_f1_tidset_free(have);
-            let _ = f1_tup(51, &[ptr::null_mut(), slot, estate, index_info], &[0], 2, 0);
+            let _ = crate::table::f2::pg::end_executor(
+                ptr::null_mut(),
+                slot,
+                estate,
+                index_info,
+                false,
+            );
             res
         });
     }

@@ -1,7 +1,3 @@
-//! Fast-path Rust handling for non-throwing queries (`fast_q`) and pure/already-Rust
-//! host ops (`fast_op`), eliminating hundreds of lines of C switch boilerplate in
-//! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_slots.c`.
-
 use crate::host::sift_maint_busy;
 use crate::host::sift_rel_label;
 use crate::host::{sift_vacuum_rewrite_budget, sift_vacuum_rewrite_cap};
@@ -21,20 +17,17 @@ use crate::common::{
     sift_pg_xid_follows, sift_pg_xid_precedes,
 };
 use crate::f2::leaf::{
-    OP_AST, OP_CHECK_REQ, OP_CSTR_TO_TEXT_DATUM, OP_DERIVED, OP_OPT_ATT_INFO, OP_OPT_PARSE,
-    OP_OPT_SRF, OP_ROW_INDEX_DEL, OP_ROW_MISC, OP_SLOT_TUP, SiftTblLeafArgs, TransactionIdDidAbort,
-    TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, syscat,
-    tbl_call,
+    TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
+    TransactionIdIsInProgress,
 };
 use crate::host::sift_mem_budget_bytes;
 use crate::host::{IsolationUsesXactSnapshot, emit_pg_msg, ptr_at, sift_key_from_tid};
 use crate::host::{key_order_check_rs, key_order_notice_rs};
 use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
-use crate::types::{OP_F1_PG_BUF, OP_F1_PG_TUP, OP_F1_PG_XACT, rd_at, wr_at};
+use crate::types::{rd_at, wr_at};
 use sift_abi::pg::BLCKSZ;
 use sift_pg_base::c_host::sift_host_check_interrupts;
 use sift_pg_base::guard::host_try;
-use sift_pg_base::pg::externs::UnlockReleaseBuffer;
 
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
@@ -89,7 +82,7 @@ unsafe extern "C" {
     fn GlobalVisCheckRemovableXid(rel: *mut c_void, xid: u32) -> bool;
     static CacheMemoryContext: *mut c_void;
     static sift_tbl_f1_ops: c_void;
-    static default_table_access_method: *const c_char;
+
 }
 #[allow(unused_imports)]
 use sift_pg_base::pg::externs::GetCurrentTimestamp;
@@ -164,7 +157,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     wr_at::<u32>(tmfd, pg_layout().failure_cmax, (x >> 32) as u32);
                 }
                 if (fl & 2) != 0 {
-                    let ip = CItemPointerData::new(((i0 as u64) >> 16) as u32, (i0 as u64) as u16);
+                    let ip = CItemPointerData::new(((i0 as u64) >> 16) as u32, i0 as u16);
                     wr_at(tmfd, pg_layout().failure_ctid, ip);
                 }
                 0
@@ -344,639 +337,577 @@ fn parse_bool_pg(s: &str) -> Option<bool> {
     None
 }
 
-pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>> {
-    if let Some(res) = crate::host::direct_stor_op(op, a) {
-        return Some(res);
-    }
-    if let Some(res) = crate::f2::tuple_ops::fast_op_ext(op, a) {
-        return Some(res);
-    }
+pub fn external_attr(index: i64, desc: *mut c_void, datum: u64) -> Result<u64, SiftError> {
     unsafe {
-        match op {
-            OP_AST => match a.i[0] {
-                0 => {
-                    let n = a.p[0];
-                    let objects: *mut c_void = rd_at(n, pg_layout().drop_objects);
-                    let rtype: c_int = rd_at(n, pg_layout().drop_type);
-                    let behav: c_int = rd_at(n, pg_layout().drop_behavior);
-                    let conc: bool = rd_at(n, pg_layout().drop_concurrent);
-                    let len = if objects.is_null() {
-                        0
-                    } else {
-                        rd_at::<c_int>(objects, pg_layout().list_length)
-                    };
-                    a.u[1] = u64::from(conc);
-                    a.p[0] = objects;
-                    a.u[0] = u64::from(
-                        rtype == pg_layout().object_index
-                            && (!conc || (behav == pg_layout().drop_restrict && len == 1)),
-                    );
-                    Some(Ok(()))
-                }
-                1 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().alter_cmds) as u64;
-                    Some(Ok(()))
-                }
-                2 => {
-                    let n = a.p[0];
-                    let st: c_int = rd_at(n, pg_layout().cmd_type);
-                    let nm: *const c_char = rd_at(n, pg_layout().cmd_name);
-                    let def: *mut c_void = rd_at(n, pg_layout().cmd_def);
-                    let eff = if !nm.is_null() {
-                        nm
-                    } else {
-                        default_table_access_method
-                    };
-                    a.u[1] = u64::from(
-                        st == pg_layout().at_setaccessmethod && cstr_str(eff) == "sift_table",
-                    );
-                    a.p[0] = def;
-                    a.p[1] = nm.cast_mut().cast();
-                    a.p[2] = if st == pg_layout().at_attachpartition {
-                        rd_at(def, pg_layout().partition_name)
-                    } else {
-                        ptr::null_mut()
-                    };
-                    let layout = pg_layout();
-                    a.u[0] = [
-                        layout.at_addcolumn,
-                        layout.at_dropcolumn,
-                        layout.at_altercolumntype,
-                        layout.at_dropnotnull,
-                        layout.at_dropconstraint,
-                        layout.at_setreloptions,
-                        layout.at_resetreloptions,
-                        layout.at_setaccessmethod,
-                        layout.at_attachpartition,
-                    ]
-                    .iter()
-                    .position(|&kind| kind == st)
-                    .map_or(0, |i| i as u64 + 1);
-                    Some(Ok(()))
-                }
-                4 => {
-                    let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, pg_layout().index_relation);
-                    let am: *const c_char = rd_at(n, pg_layout().index_method);
-                    let brin = !am.is_null() && cstr_str(am) == "brin";
-                    a.p[0] = rel;
-                    a.p[1] = rd_at(rel, pg_layout().range_name);
-                    a.u[2] = u64::from(rd_at::<bool>(rel, pg_layout().range_inh));
-                    a.u[1] = if brin {
-                        match syscat(29, &[rel], &[], 0, 0) {
-                            Ok(v) => v,
-                            Err(e) => return Some(Err(e)),
-                        }
-                    } else {
-                        0
-                    };
-                    a.u[0] = u64::from(brin);
-                    Some(Ok(()))
-                }
-                5 => {
-                    let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, pg_layout().alter_relation);
-                    let cmds: *mut c_void = rd_at(n, pg_layout().alter_cmds);
-                    let is_tbl =
-                        rd_at::<c_int>(n, pg_layout().alter_type) == pg_layout().object_table;
-                    let lock = if is_tbl {
-                        match tbl_call(OP_AST, &[n], &[], &[17]) {
-                            Ok(r) => r.u[0] as i64,
-                            Err(e) => return Some(Err(e)),
-                        }
-                    } else {
-                        8
-                    };
-                    a.u[1] = u64::from(rd_at::<bool>(rel, pg_layout().range_inh));
-                    a.p[0] = rel;
-                    a.p[1] = rd_at(rel, pg_layout().range_name);
-                    a.p[2] = cmds;
-                    a.i[0] = lock;
-                    a.u[0] = u64::from(is_tbl);
-                    Some(Ok(()))
-                }
-                6 => {
-                    let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, pg_layout().schema_relation);
-                    a.u[1] = u64::from(!rel.is_null() && rd_at::<bool>(rel, pg_layout().range_inh));
-                    a.p[0] = rel;
-                    a.u[0] = u64::from(
-                        rd_at::<c_int>(n, pg_layout().schema_type) == pg_layout().object_table,
-                    );
-                    Some(Ok(()))
-                }
-                7 => {
-                    let n = a.p[0];
-                    a.p[0] = rd_at(n, pg_layout().reindex_params);
-                    a.u[1] = u64::from(
-                        rd_at::<c_int>(n, pg_layout().reindex_kind)
-                            != pg_layout().reindex_object_index,
-                    );
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                8 => {
-                    let n = a.p[0];
-                    let conc: bool = rd_at(n, pg_layout().drop_concurrent);
-                    a.u[1] = u64::from(!conc);
-                    a.u[0] = u64::from(
-                        conc && rd_at::<c_int>(n, pg_layout().drop_type)
-                            == pg_layout().object_index,
-                    );
-                    Some(Ok(()))
-                }
-                9 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().vacuum_options) as u64;
-                    Some(Ok(()))
-                }
-                10 => {
-                    a.u[0] = u64::from(
-                        rd_at::<c_int>(a.p[0], pg_layout().discard_target)
-                            == pg_layout().discard_all,
-                    );
-                    Some(Ok(()))
-                }
-                12 => {
-                    let pb: *mut c_void = rd_at(a.p[0], pg_layout().create_bound);
-                    a.u[0] = if pb.is_null() {
-                        0
-                    } else {
-                        rd_at::<usize>(a.p[0], pg_layout().create_relation) as u64
-                    };
-                    Some(Ok(()))
-                }
-                15 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().def_name) as u64;
-                    Some(Ok(()))
-                }
-                18 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().alter_relation) as u64;
-                    Some(Ok(()))
-                }
-                19 => {
-                    let n = a.p[0];
-                    if rd_at::<c_int>(n, pg_layout().rename_type) != pg_layout().object_index {
-                        a.u[0] = 0;
-                        return Some(Ok(()));
-                    }
-                    let rel: *mut c_void = rd_at(n, pg_layout().rename_relation);
-                    Some(syscat(29, &[rel], &[], 0, 0).map(|v| {
-                        a.u[0] = v;
-                    }))
-                }
-                20 => {
-                    let n = a.p[0];
-                    let rel: *mut c_void = rd_at(n, pg_layout().index_relation);
-                    let am: *mut c_void = rd_at(n, pg_layout().index_method);
-                    let conc = rd_at::<bool>(n, pg_layout().index_stmt_concurrent);
-                    let inh = rd_at::<bool>(rel, pg_layout().range_inh);
-                    Some(syscat(11, &[am], &[], 0, 0).map(|oid| {
-                        a.u[1] = oid;
-                        a.u[0] = (if conc { 4 } else { 0 }) | (if inh { 8 } else { 0 });
-                    }))
-                }
-                _ => None,
-            },
-            OP_SLOT_TUP => match a.i[0] {
-                2 => {
-                    let att_p = sys::pg_tupdesc_full_attr(a.p[0].cast(), a.i[1] as usize);
-                    let attlen: i16 = sys::pg_att_len(att_p);
-                    let p = a.u[0] as usize as *const u8;
-                    a.u[0] = u64::from(attlen == -1 && !p.is_null() && *p == 0x01);
-                    Some(Ok(()))
-                }
-                7 => {
-                    a.u[0] = u64::from(bms_is_member((a.i[1] as c_int) + 8, a.p[0]));
-                    Some(Ok(()))
-                }
-                8 => {
-                    bms_free(a.p[0]);
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                _ => None,
-            },
-            OP_DERIVED => match a.i[0] {
-                14 => Some(key_order_check_rs(a.p[0], a.p[1].cast()).map(|p| {
-                    a.u[0] = p as usize as u64;
-                })),
-                15 => Some(key_order_notice_rs(a.p[0], a.p[1].cast()).map(|()| {
-                    a.u[0] = 0;
-                })),
-                _ => None,
-            },
-            OP_CHECK_REQ => match a.i[0] {
-                5 => {
-                    let opt = cstr_str(a.p[1].cast());
-                    let rname = cstr_str(
-                        rd_at::<*const u8>(a.p[0], pg_layout().relation_class)
-                            .add(pg_layout().class_name)
-                            .cast(),
-                    );
-                    Some(emit_pg_msg(
-                        PG_NOTICE as i64,
-                        &format!(
-                            "option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"
-                        ),
-                        None,
-                        Some(
-                            "It is kept so that scripts written for pg_sift 5.1 run; take it out of them.",
-                        ),
-                    ))
-                }
-                6 => {
-                    let k = cstr_str(a.p[0].cast());
-                    let v = cstr_str(a.p[1].cast());
-                    let lbl = cstr_str(sift_rel_label(a.u[0] as u32));
-                    Some(emit_pg_msg(
-                        PG_LOG as i64,
-                        &format!(
-                            "ignoring the option \"{k}\" = \"{v}\" of table {lbl} in sift.table_option_values"
-                        ),
-                        None,
-                        None,
-                    ))
-                }
-                7 => Some(Err(raise_pg_err(
-                    R3_ERR_UNDEFINED_TABLE,
-                    "sift.table_option_values does not exist",
-                    None,
-                    Some("Run ALTER EXTENSION pg_sift UPDATE."),
-                ))),
-                _ => None,
-            },
-            OP_OPT_PARSE => match a.i[0] {
-                0 => {
-                    let s = cstr_str(a.p[0].cast());
-                    if let Some(b) = parse_bool_pg(s) {
-                        a.u[1] = u64::from(b);
-                        a.u[0] = 1;
-                    } else {
-                        a.u[0] = 0;
-                    }
-                    Some(Ok(()))
-                }
-                2 => {
-                    let s = cstr_str(a.p[0].cast()).trim();
-                    if let Ok(d) = s.parse::<f64>() {
-                        if d.is_finite() {
-                            a.u[1] = d.to_bits();
-                            a.u[0] = 1;
-                            return Some(Ok(()));
-                        }
-                    }
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                _ => None,
-            },
-            OP_OPT_ATT_INFO if a.i[0] <= 1 => {
-                let rel = a.p[0];
-                let d: *const c_void = rd_at(rel, pg_layout().relation_desc);
-                let relid = u64::from(rd_at::<u32>(rel, pg_layout().relation_id));
-                let mode = a.i[0];
-                let att = if mode == 0 {
-                    match syscat(16, &[a.p[1]], &[relid], 0, 0) {
-                        Ok(v) => v as i16,
-                        Err(e) => return Some(Err(e)),
-                    }
-                } else {
-                    a.i[1] as i16
-                };
-                if att > 0 {
-                    let fa = sys::pg_tupdesc_full_attr(d.cast(), (att - 1) as usize);
-                    let dropped = sys::pg_att_isdropped(fa);
-                    let gen_ch = rd_at::<u8>(fa.cast(), pg_layout().att_generated);
-                    let virt = gen_ch == b'v';
-                    let byval = sys::pg_att_byval(fa);
-                    let typid = sys::pg_att_type(fa);
-                    a.i[0] = i64::from(att);
-                    a.p[0] = fa.cast_mut().cast();
-                    a.u[1] = u64::from(!dropped && !virt);
-                    a.u[2] = u64::from(if mode == 0 { virt } else { byval });
-                    a.u[0] = u64::from(typid);
-                } else {
-                    a.i[0] = i64::from(att);
-                    a.p[0] = ptr::null_mut();
-                    a.u[1] = 0;
-                    a.u[2] = 0;
-                    a.u[0] = 0;
-                }
-                Some(Ok(()))
-            }
-            OP_OPT_SRF => match a.i[0] {
-                4 => {
-                    let st = a.p[0];
-                    a.p[0] = rd_at(st, crate::types::CXT);
-                    a.u[0] = u64::from(rd_at::<u32>(st, crate::types::RELID));
-                    Some(Ok(()))
-                }
-                5 => {
-                    wr_at(a.p[0], crate::types::OPTS, a.p[1]);
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                _ => None,
-            },
-            OP_ROW_MISC if a.i[0] == 2 => {
-                let rel = a.p[0];
-                a.u[0] = u64::from(rd_at::<u32>(rel, pg_layout().relation_spc));
-                a.u[1] = u64::from(rd_at::<u32>(rel, pg_layout().relation_db));
-                a.u[2] = u64::from(rd_at::<u32>(rel, pg_layout().relation_number));
-                Some(Ok(()))
-            }
-            OP_ROW_INDEX_DEL => match a.i[0] {
-                1 => {
-                    let deltids: *const u8 = rd_at(a.p[0], pg_layout().del_tids);
-                    let tid = rd_at::<CItemPointerData>(
-                        deltids
-                            .add((a.i[1] as usize) * pg_layout().size_tm_indexdelete)
-                            .cast(),
-                        pg_layout().del_tid,
-                    );
-                    a.u[0] = ((u64::from(tid.block())) << 16) | u64::from(tid.ip_posid);
-                    Some(Ok(()))
-                }
-                2 => {
-                    let ds = a.p[0];
-                    let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
-                    let id = rd_at::<u16>(
-                        deltids
-                            .add((a.i[1] as usize) * pg_layout().size_tm_indexdelete)
-                            .cast(),
-                        pg_layout().del_id,
-                    ) as usize;
-                    let status: *mut u8 = rd_at(ds, pg_layout().del_status);
-                    let kd_p =
-                        status.add(id * pg_layout().size_tm_indexstatus + pg_layout().status_known);
-                    let kd = (*kd_p != 0) || (a.u[0] != 0);
-                    *kd_p = u8::from(kd);
-                    let xmax = a.u[1] as u32;
-                    let cur = a.u[2] as u32;
-                    a.u[1] = u64::from(kd);
-                    a.u[0] = u64::from(cur == 0 || sift_pg_xid_follows(xmax, cur));
-                    Some(Ok(()))
-                }
-                3 => {
-                    wr_at::<c_int>(a.p[0], pg_layout().del_count, a.i[1] as c_int);
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                _ => None,
-            },
-            OP_F1_PG_BUF => match a.i[0] {
-                3 => {
-                    UnlockReleaseBuffer(a.i[1] as c_int);
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                6 => {
-                    let pg = a.p[0];
-                    let pd_upper: u16 = rd_at(pg, pg_layout().page_upper);
-                    let is_new = pd_upper == 0;
-                    if !is_new {
-                        let pd_lower: u16 = rd_at(pg, pg_layout().page_lower);
-                        a.u[1] = u64::from(rd_at::<u16>(pg, BLCKSZ - 16));
-                        a.u[2] = rd_at::<u64>(pg, BLCKSZ - 8);
-                        a.u[3] = u64::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
-                        a.p[0] = ptr_at(pg, SIFT_PAGE_DATA_OFFSET);
-                    }
-                    a.u[0] = u64::from(is_new);
-                    Some(Ok(()))
-                }
-                7 => {
-                    wr_at::<u16>(
-                        a.p[0],
-                        pg_layout().page_lower,
-                        (SIFT_PAGE_DATA_OFFSET as u16) + (a.u[0] as u16),
-                    );
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                16 => {
-                    let pd_lower: u16 = rd_at(a.p[0], pg_layout().page_lower);
-                    let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
-                    a.u[0] = u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used));
-                    Some(Ok(()))
-                }
-                17 => {
-                    let hp = a.p[0];
-                    a.u[0] = rd_at::<u64>(hp, TBL_WBUF_HDR_PAGE_OFF + 8);
-                    a.u[1] = u64::from(rd_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 16));
-                    a.u[2] = u64::from(rd_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 20));
-                    a.u[3] = u64::from(rd_at::<u32>(hp, 36));
-                    a.p[0] = ptr_at(hp, TBL_WBUF_HDR_PAGE_OFF + 24);
-                    Some(Ok(()))
-                }
-                _ => None,
-            },
-            OP_F1_PG_XACT => match a.i[0] {
-                15 => {
-                    SetCurrentStatementStartTimestamp();
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                24 => Some(host_try(|eb| sift_host_check_interrupts(eb))),
-                26 => {
-                    a.u[0] = GetCurrentTimestamp() as u64;
-                    Some(Ok(()))
-                }
-                30 => {
-                    a.u[0] = u64::from(GetCurrentSubTransactionId());
-                    Some(Ok(()))
-                }
-                43 => {
-                    sift_xact_touch();
-                    if a.i[1] != 0 {
-                        let cb1: unsafe extern "C" fn(c_int, *mut c_void) =
-                            *(&raw const a.p[0]).cast();
-                        let cb2: unsafe extern "C" fn(c_int, u32, u32, *mut c_void) =
-                            *(&raw const a.p[1]).cast();
-                        sift_xact_callback(Some(cb1), ptr::null_mut());
-                        sift_subxact_callback(Some(cb2), ptr::null_mut());
-                    }
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                47 => {
-                    a.u[0] = u64::from(sift_maint_busy(a.i[1] as c_int));
-                    Some(Ok(()))
-                }
-                48 => {
-                    a.u[0] = sift_vacuum_rewrite_budget(a.u[0] != 0);
-                    Some(Ok(()))
-                }
-                49 => {
-                    a.u[0] = sift_vacuum_rewrite_cap();
-                    Some(Ok(()))
-                }
-                _ => None,
-            },
-            OP_F1_PG_TUP => match a.i[0] {
-                13 => {
-                    let d = a.p[0];
-                    let natts = sys::pg_tupdesc_natts(d.cast());
-                    let att = sys::pg_tupdesc_full_attr(d.cast(), (a.i[1] - 1) as usize);
-                    let dropped = sys::pg_att_isdropped(att);
-                    let typid = sys::pg_att_type(att);
-                    let base = if dropped || typid == 0 {
-                        0
-                    } else {
-                        match tbl_call(OP_F1_PG_TUP, &[], &[u64::from(typid)], &[22, 1]) {
-                            Ok(r) => r.u[0],
-                            Err(e) => return Some(Err(e)),
-                        }
-                    };
-                    a.u[1] = u64::from(dropped);
-                    a.u[2] = u64::from(typid);
-                    a.u[3] = i64::from(sys::pg_att_len(att)) as u64;
-                    a.u[4] = u64::from(sys::pg_att_byval(att));
-                    a.p[0] = att.byte_add(pg_layout().att_name).cast_mut().cast();
-                    a.p[1] = att.cast_mut().cast();
-                    a.u[5] = base;
-                    a.u[0] = u64::from(natts as u32);
-                    Some(Ok(()))
-                }
-                19 => {
-                    a.u[0] = rd_at::<usize>(a.p[0], pg_layout().relation_desc) as u64;
-                    Some(Ok(()))
-                }
-                20 => {
-                    a.u[0] = u64::from(sys::pg_tupdesc_natts(a.p[0].cast()) as u32);
-                    Some(Ok(()))
-                }
-                21 => {
-                    a.u[0] = u64::from(bms_is_member((a.i[1] as c_int) + 7, a.p[0]));
-                    Some(Ok(()))
-                }
-                23 => {
-                    a.u[0] = u64::from(GetOuterUserId());
-                    Some(Ok(()))
-                }
-                29 => {
-                    let ev = match tbl_call(OP_AST, &[a.p[0]], &[], &[16]) {
-                        Ok(r) => r,
-                        Err(e) => return Some(Err(e)),
-                    };
-                    if ev.u[0] == 0 {
-                        return Some(Err(raise_pg_err(
-                            R3_ERR_EVENT_TRIGGER_PROTOCOL,
-                            "not fired by the event trigger manager",
-                            None,
-                            None,
-                        )));
-                    }
-                    let st = ev.p[0];
-                    a.p[0] = st;
-                    a.u[1] = u64::from(cstr_str(ev.p[1].cast()) == "ddl_command_end");
-                    let ntag: c_int = rd_at(st, pg_layout().node_tag);
-                    if ntag == pg_layout().t_altertablestmt {
-                        a.p[1] = rd_at(st, pg_layout().alter_relation);
-                        a.p[2] = rd_at(st, pg_layout().alter_cmds);
-                        a.u[0] = 1;
-                    } else if ntag == pg_layout().t_renamestmt
-                        && rd_at::<c_int>(st, pg_layout().rename_type) == pg_layout().object_column
-                    {
-                        a.p[1] = rd_at(st, pg_layout().rename_relation);
-                        a.u[0] = 2;
-                    } else if ntag == pg_layout().t_createtrigstmt {
-                        a.p[1] = rd_at(st, pg_layout().trigger_relation);
-                        let fnm: *const c_void = rd_at(st, pg_layout().trigger_func);
-                        let len = if fnm.is_null() {
-                            0
-                        } else {
-                            rd_at::<c_int>(fnm, pg_layout().list_length)
-                        };
-                        let mut rep = false;
-                        if len > 0 {
-                            let elems: *const *const c_void = rd_at(fnm, pg_layout().list_elements);
-                            let last = *elems.add((len - 1) as usize);
-                            let sval: *const c_char = rd_at(last, pg_layout().string_value);
-                            rep = !sval.is_null() && cstr_str(sval) == "repack_trigger";
-                        }
-                        a.u[0] = if rep { 3 } else { 0 };
-                    } else {
-                        a.u[0] = 0;
-                    }
-                    Some(Ok(()))
-                }
-                30 => {
-                    let st: c_int = rd_at(a.p[0], pg_layout().cmd_type);
-                    a.u[0] = if st == pg_layout().at_addcolumn
-                        || st == pg_layout().at_altercolumntype
-                    {
-                        1
-                    } else if st == pg_layout().at_attachpartition
-                        || st == pg_layout().at_detachpartition
-                        || st == pg_layout().at_detachpartitionfinalize
-                    {
-                        let def: *const c_void = rd_at(a.p[0], pg_layout().cmd_def);
-                        a.p[0] = rd_at(def, pg_layout().partition_name);
-                        2
-                    } else if st == pg_layout().at_addinherit || st == pg_layout().at_dropinherit {
-                        3
-                    } else {
-                        0
-                    };
-                    Some(Ok(()))
-                }
-                33 => {
-                    let r = a.p[0];
-                    if let Err(e) = tbl_call(OP_CHECK_REQ, &[r], &[], &[2]) {
-                        return Some(Err(e));
-                    }
-                    let ops = match syscat(22, &[r], &[], 0, 0) {
-                        Ok(v) => v as usize as *const c_void,
-                        Err(e) => return Some(Err(e)),
-                    };
-                    let f1_ops = &raw const sift_tbl_f1_ops;
-                    if ops != f1_ops {
-                        a.u[1] = u64::from(rd_at::<u16>(ops, 0));
-                        a.u[0] = 0;
-                        return Some(Ok(()));
-                    }
-                    a.u[1] = u64::from(rd_at::<u32>(r, pg_layout().relation_id));
-                    a.u[2] = u64::from(rd_at::<u32>(r, pg_layout().relation_number));
-                    let has_c = !rd_at::<*mut c_void>(r, pg_layout().relation_cache).is_null();
-                    a.u[3] = u64::from(has_c);
-                    if !has_c {
-                        let hdr = match pg_alloc_in(CacheMemoryContext.cast(), 8, false) {
-                            Ok(p) => p,
-                            Err(e) => return Some(Err(e)),
-                        };
-                        wr_at(hdr, 0, f1_ops);
-                        wr_at(r, pg_layout().relation_cache, hdr);
-                    }
-                    a.u[0] = 1;
-                    Some(Ok(()))
-                }
-                34 => {
-                    a.u[0] = MOVED_PARTITIONS_KEY;
-                    Some(Ok(()))
-                }
-                37 => {
-                    let ctid = rd_at::<CItemPointerData>(a.p[0], pg_layout().failure_ctid);
-                    if ctid.block() == MOVED_PARTITIONS_BLK && ctid.ip_posid == MOVED_PARTITIONS_OFF
-                    {
-                        a.i[0] = 1;
-                    } else if IsolationUsesXactSnapshot() {
-                        a.i[0] = 2;
-                    } else {
-                        wr_at(a.p[1], 0, ctid);
-                        wr_at::<bool>(a.p[0], pg_layout().failure_traversed, true);
-                        a.i[0] = 0;
-                    }
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                41 => Some(
-                    tbl_call(OP_CSTR_TO_TEXT_DATUM, &[a.p[0]], &[], &[]).map(|r| {
-                        a.u[0] = r.u[0];
-                    }),
-                ),
-                _ => None,
-            },
-            _ => None,
+        let att_p = sys::pg_tupdesc_full_attr(desc.cast(), index as usize);
+        let attlen: i16 = sys::pg_att_len(att_p);
+        let p = datum as usize as *const u8;
+        Ok(u64::from(attlen == -1 && !p.is_null() && *p == 0x01))
+    }
+}
+
+pub fn identity_member(index: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
+    unsafe { Ok(u64::from(bms_is_member((index as c_int) + 8, attrs))) }
+}
+
+pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        bms_free(attrs);
+
+        Ok(())
+    }
+}
+
+pub fn key_order_check(relation: *mut c_void, spec: *mut c_void) -> Result<u64, SiftError> {
+    let mut output: u64 = Default::default();
+    {
+        key_order_check_rs(relation, spec.cast()).map(|p| {
+            output = p as usize as u64;
+        })
+    }?;
+    Ok(output)
+}
+
+pub fn key_order_notice(relation: *mut c_void, spec: *mut c_void) -> Result<(), SiftError> {
+    key_order_notice_rs(relation, spec.cast()).map(|()| {})
+}
+
+pub fn ignored_option(relation: *mut c_void, input_option: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        let opt = cstr_str(input_option.cast());
+        let rname = cstr_str(
+            rd_at::<*const u8>(relation, pg_layout().relation_class)
+                .add(pg_layout().class_name)
+                .cast(),
+        );
+        emit_pg_msg(
+            PG_NOTICE as i64,
+            &format!(
+                "option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"
+            ),
+            None,
+            Some("It is kept so that scripts written for pg_sift 5.1 run; take it out of them."),
+        )
+    }
+}
+
+pub fn log_option(name: *mut c_void, value: *mut c_void, relid: u64) -> Result<(), SiftError> {
+    unsafe {
+        let k = cstr_str(name.cast());
+        let v = cstr_str(value.cast());
+        let lbl = cstr_str(sift_rel_label(relid as u32));
+        emit_pg_msg(
+            PG_LOG as i64,
+            &format!(
+                "ignoring the option \"{k}\" = \"{v}\" of table {lbl} in sift.table_option_values"
+            ),
+            None,
+            None,
+        )
+    }
+}
+
+pub fn missing_options() -> Result<(), SiftError> {
+    Err(raise_pg_err(
+        R3_ERR_UNDEFINED_TABLE,
+        "sift.table_option_values does not exist",
+        None,
+        Some("Run ALTER EXTENSION pg_sift UPDATE."),
+    ))
+}
+
+#[derive(Debug, Default)]
+pub struct ParseBool {
+    pub valid: u64,
+    pub value: u64,
+}
+pub fn parse_bool(input: *mut c_void) -> Result<ParseBool, SiftError> {
+    unsafe {
+        let mut output: ParseBool = Default::default();
+        let s = cstr_str(input.cast());
+        if let Some(b) = parse_bool_pg(s) {
+            output.value = u64::from(b);
+            output.valid = 1;
+        } else {
+            output.valid = 0;
         }
+
+        Ok(output)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ParseFloat {
+    pub valid: u64,
+    pub bits: u64,
+}
+pub fn parse_float(input: *mut c_void) -> Result<ParseFloat, SiftError> {
+    unsafe {
+        let mut output: ParseFloat = Default::default();
+        let s = cstr_str(input.cast()).trim();
+        if let Ok(d) = s.parse::<f64>() {
+            if d.is_finite() {
+                output.bits = d.to_bits();
+                output.valid = 1;
+                return Ok(output);
+            }
+        }
+        output.valid = 0;
+
+        Ok(output)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct TblAttribute {
+    pub number: i64,
+    pub attr: *mut c_void,
+    pub typid: u64,
+    pub usable: u64,
+    pub property: u64,
+}
+pub fn attribute(
+    input_number: i64,
+    relation: *mut c_void,
+    name: *mut c_void,
+    by_name: bool,
+) -> Result<TblAttribute, SiftError> {
+    unsafe {
+        let mut output: TblAttribute = Default::default();
+        let rel = relation;
+        let d: *const c_void = rd_at(rel, pg_layout().relation_desc);
+        let relid = u64::from(rd_at::<u32>(rel, pg_layout().relation_id));
+
+        let att = if by_name {
+            match crate::f2::pg::attnum(name, relid as u32).map(|value| value as u64) {
+                Ok(v) => v as i16,
+                Err(e) => return Err(e),
+            }
+        } else {
+            input_number as i16
+        };
+        if att > 0 {
+            let fa = sys::pg_tupdesc_full_attr(d.cast(), (att - 1) as usize);
+            let dropped = sys::pg_att_isdropped(fa);
+            let gen_ch = rd_at::<u8>(fa.cast(), pg_layout().att_generated);
+            let virt = gen_ch == b'v';
+            let byval = sys::pg_att_byval(fa);
+            let typid = sys::pg_att_type(fa);
+            output.number = i64::from(att);
+            output.attr = fa.cast_mut().cast();
+            output.usable = u64::from(!dropped && !virt);
+            output.property = u64::from(if by_name { virt } else { byval });
+            output.typid = u64::from(typid);
+        } else {
+            output.number = i64::from(att);
+            output.attr = ptr::null_mut();
+            output.usable = 0;
+            output.property = 0;
+            output.typid = 0;
+        }
+
+        Ok(output)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Locator {
+    pub tablespace: u64,
+    pub database: u64,
+    pub number: u64,
+}
+pub fn locator(relation: *mut c_void) -> Result<Locator, SiftError> {
+    unsafe {
+        let mut output: Locator = Default::default();
+        let rel = relation;
+        output.tablespace = u64::from(rd_at::<u32>(rel, pg_layout().relation_spc));
+        output.database = u64::from(rd_at::<u32>(rel, pg_layout().relation_db));
+        output.number = u64::from(rd_at::<u32>(rel, pg_layout().relation_number));
+
+        Ok(output)
+    }
+}
+
+pub fn delete_tid(index: i64, state: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let deltids: *const u8 = rd_at(state, pg_layout().del_tids);
+        let tid = rd_at::<CItemPointerData>(
+            deltids
+                .add((index as usize) * pg_layout().size_tm_indexdelete)
+                .cast(),
+            pg_layout().del_tid,
+        );
+        Ok(((u64::from(tid.block())) << 16) | u64::from(tid.ip_posid))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct MarkDeleted {
+    pub newer: u64,
+    pub known: u64,
+}
+pub fn mark_deleted(
+    index: i64,
+    state: *mut c_void,
+    dead: u64,
+    input_xmax: u64,
+    current: u64,
+) -> Result<MarkDeleted, SiftError> {
+    unsafe {
+        let mut output: MarkDeleted = Default::default();
+        let ds = state;
+        let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
+        let id = rd_at::<u16>(
+            deltids
+                .add((index as usize) * pg_layout().size_tm_indexdelete)
+                .cast(),
+            pg_layout().del_id,
+        ) as usize;
+        let status: *mut u8 = rd_at(ds, pg_layout().del_status);
+        let kd_p = status.add(id * pg_layout().size_tm_indexstatus + pg_layout().status_known);
+        let kd = (*kd_p != 0) || (dead != 0);
+        *kd_p = u8::from(kd);
+        let xmax = input_xmax as u32;
+        let cur = current as u32;
+        output.known = u64::from(kd);
+        output.newer = u64::from(cur == 0 || sift_pg_xid_follows(xmax, cur));
+
+        Ok(output)
+    }
+}
+
+pub fn set_delete_count(count: i64, state: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        wr_at::<c_int>(state, pg_layout().del_count, count as c_int);
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct PageMeta {
+    pub data: *mut c_void,
+    pub is_new: u64,
+    pub kind: u64,
+    pub generation: u64,
+    pub used: u64,
+}
+pub fn page_meta(page: *mut c_void) -> Result<PageMeta, SiftError> {
+    unsafe {
+        let mut output: PageMeta = Default::default();
+        let pg = page;
+        let pd_upper: u16 = rd_at(pg, pg_layout().page_upper);
+        let is_new = pd_upper == 0;
+        if !is_new {
+            let pd_lower: u16 = rd_at(pg, pg_layout().page_lower);
+            output.kind = u64::from(rd_at::<u16>(pg, BLCKSZ - 16));
+            output.generation = rd_at::<u64>(pg, BLCKSZ - 8);
+            output.used = u64::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
+            output.data = ptr_at(pg, SIFT_PAGE_DATA_OFFSET);
+        }
+        output.is_new = u64::from(is_new);
+
+        Ok(output)
+    }
+}
+
+pub fn set_page_used(page: *mut c_void, used: u64) -> Result<(), SiftError> {
+    unsafe {
+        wr_at::<u16>(
+            page,
+            pg_layout().page_lower,
+            (SIFT_PAGE_DATA_OFFSET as u16) + (used as u16),
+        );
+
+        Ok(())
+    }
+}
+
+pub fn page_space(page: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let pd_lower: u16 = rd_at(page, pg_layout().page_lower);
+        let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
+        Ok(u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used)))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct WbufHeader {
+    pub pages: *mut c_void,
+    pub base: u64,
+    pub capacity: u64,
+    pub count: u64,
+    pub tail: u64,
+}
+pub fn wbuf_header(page: *mut c_void) -> Result<WbufHeader, SiftError> {
+    unsafe {
+        let mut output: WbufHeader = Default::default();
+        let hp = page;
+        output.base = rd_at::<u64>(hp, TBL_WBUF_HDR_PAGE_OFF + 8);
+        output.capacity = u64::from(rd_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 16));
+        output.count = u64::from(rd_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 20));
+        output.tail = u64::from(rd_at::<u32>(hp, 36));
+        output.pages = ptr_at(hp, TBL_WBUF_HDR_PAGE_OFF + 24);
+
+        Ok(output)
+    }
+}
+
+pub fn statement_start() -> Result<(), SiftError> {
+    unsafe {
+        SetCurrentStatementStartTimestamp();
+
+        Ok(())
+    }
+}
+
+pub fn check_interrupts() -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_host_check_interrupts(eb)) }
+}
+
+pub fn timestamp() -> Result<u64, SiftError> {
+    unsafe { Ok(GetCurrentTimestamp() as u64) }
+}
+
+pub fn subtransaction() -> Result<u64, SiftError> {
+    unsafe { Ok(u64::from(GetCurrentSubTransactionId())) }
+}
+
+pub fn register_callbacks(
+    register: i64,
+    xact: *mut c_void,
+    subxact: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_xact_touch();
+        if register != 0 {
+            let cb1: unsafe extern "C" fn(c_int, *mut c_void) = *(&raw const xact).cast();
+            let cb2: unsafe extern "C" fn(c_int, u32, u32, *mut c_void) =
+                *(&raw const subxact).cast();
+            sift_xact_callback(Some(cb1), ptr::null_mut());
+            sift_subxact_callback(Some(cb2), ptr::null_mut());
+        }
+
+        Ok(())
+    }
+}
+
+pub fn maint_busy(worker: i64) -> Result<u64, SiftError> {
+    Ok(u64::from(sift_maint_busy(worker as c_int)))
+}
+
+pub fn rewrite_budget(requested: u64) -> Result<u64, SiftError> {
+    Ok(sift_vacuum_rewrite_budget(requested != 0))
+}
+
+pub fn rewrite_cap() -> Result<u64, SiftError> {
+    Ok(sift_vacuum_rewrite_cap())
+}
+
+#[derive(Debug, Default)]
+pub struct TupleAttr {
+    pub name: *mut c_void,
+    pub attr: *mut c_void,
+    pub natts: u64,
+    pub dropped: u64,
+    pub typid: u64,
+    pub length: u64,
+    pub byval: u64,
+    pub base: u64,
+}
+pub fn tuple_attr(number: i64, desc: *mut c_void) -> Result<TupleAttr, SiftError> {
+    unsafe {
+        let mut output: TupleAttr = Default::default();
+        let d = desc;
+        let natts = sys::pg_tupdesc_natts(d.cast());
+        let att = sys::pg_tupdesc_full_attr(d.cast(), (number - 1) as usize);
+        let dropped = sys::pg_att_isdropped(att);
+        let typid = sys::pg_att_type(att);
+        let base = if dropped || typid == 0 {
+            0
+        } else {
+            match crate::f2::pg::base_type(typid) {
+                Ok(r) => u64::from(r),
+                Err(e) => return Err(e),
+            }
+        };
+        output.dropped = u64::from(dropped);
+        output.typid = u64::from(typid);
+        output.length = i64::from(sys::pg_att_len(att)) as u64;
+        output.byval = u64::from(sys::pg_att_byval(att));
+        output.name = att.byte_add(pg_layout().att_name).cast_mut().cast();
+        output.attr = att.cast_mut().cast();
+        output.base = base;
+        output.natts = u64::from(natts as u32);
+
+        Ok(output)
+    }
+}
+
+pub fn relation_desc(relation: *mut c_void) -> *mut c_void {
+    unsafe { rd_at(relation, pg_layout().relation_desc) }
+}
+
+pub fn natts(desc: *mut c_void) -> Result<u64, SiftError> {
+    unsafe { Ok(u64::from(sys::pg_tupdesc_natts(desc.cast()) as u32)) }
+}
+
+pub fn attr_member(number: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
+    unsafe { Ok(u64::from(bms_is_member((number as c_int) + 7, attrs))) }
+}
+
+pub fn outer_user() -> Result<u64, SiftError> {
+    unsafe { Ok(u64::from(GetOuterUserId())) }
+}
+
+#[derive(Debug, Default)]
+pub struct DdlEvent {
+    pub statement: *mut c_void,
+    pub relation: *mut c_void,
+    pub commands: *mut c_void,
+    pub kind: u64,
+    pub at_end: u64,
+}
+pub fn ddl_event(fc: *mut c_void) -> Result<DdlEvent, SiftError> {
+    unsafe {
+        let mut output: DdlEvent = Default::default();
+        let ev = match crate::f2::pg::event_trigger(fc) {
+            Ok(r) => r,
+            Err(e) => return Err(e),
+        };
+        if !ev.ok {
+            return Err(raise_pg_err(
+                R3_ERR_EVENT_TRIGGER_PROTOCOL,
+                "not fired by the event trigger manager",
+                None,
+                None,
+            ));
+        }
+        let st = ev.tree;
+        output.statement = st;
+        output.at_end = u64::from(cstr_str(ev.event.cast()) == "ddl_command_end");
+        let ntag: c_int = rd_at(st, pg_layout().node_tag);
+        if ntag == pg_layout().t_altertablestmt {
+            output.relation = rd_at(st, pg_layout().alter_relation);
+            output.commands = rd_at(st, pg_layout().alter_cmds);
+            output.kind = 1;
+        } else if ntag == pg_layout().t_renamestmt
+            && rd_at::<c_int>(st, pg_layout().rename_type) == pg_layout().object_column
+        {
+            output.relation = rd_at(st, pg_layout().rename_relation);
+            output.kind = 2;
+        } else if ntag == pg_layout().t_createtrigstmt {
+            output.relation = rd_at(st, pg_layout().trigger_relation);
+            let fnm: *const c_void = rd_at(st, pg_layout().trigger_func);
+            let len = if fnm.is_null() {
+                0
+            } else {
+                rd_at::<c_int>(fnm, pg_layout().list_length)
+            };
+            let mut rep = false;
+            if len > 0 {
+                let elems: *const *const c_void = rd_at(fnm, pg_layout().list_elements);
+                let last = *elems.add((len - 1) as usize);
+                let sval: *const c_char = rd_at(last, pg_layout().string_value);
+                rep = !sval.is_null() && cstr_str(sval) == "repack_trigger";
+            }
+            output.kind = if rep { 3 } else { 0 };
+        } else {
+            output.kind = 0;
+        }
+
+        Ok(output)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct DdlCommand {
+    pub partition: *mut c_void,
+    pub kind: u64,
+}
+pub fn ddl_command(command: *mut c_void) -> Result<DdlCommand, SiftError> {
+    unsafe {
+        let mut output: DdlCommand = Default::default();
+        let st: c_int = rd_at(command, pg_layout().cmd_type);
+        output.kind = if st == pg_layout().at_addcolumn || st == pg_layout().at_altercolumntype {
+            1
+        } else if st == pg_layout().at_attachpartition
+            || st == pg_layout().at_detachpartition
+            || st == pg_layout().at_detachpartitionfinalize
+        {
+            let def: *const c_void = rd_at(command, pg_layout().cmd_def);
+            output.partition = rd_at(def, pg_layout().partition_name);
+            2
+        } else if st == pg_layout().at_addinherit || st == pg_layout().at_dropinherit {
+            3
+        } else {
+            0
+        };
+
+        Ok(output)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct TableCache {
+    pub is_f1: u64,
+    pub id: u64,
+    pub number: u64,
+    pub cached: u64,
+}
+pub fn table_cache(relation: *mut c_void) -> Result<TableCache, SiftError> {
+    unsafe {
+        let mut output: TableCache = Default::default();
+        let r = relation;
+        if let Err(e) = crate::f2::pg::require_table(r) {
+            return Err(e);
+        }
+        let ops = match crate::f2::pg::format_ops(r).map(|value| value as u64) {
+            Ok(v) => v as usize as *const c_void,
+            Err(e) => return Err(e),
+        };
+        let f1_ops = &raw const sift_tbl_f1_ops;
+        if ops != f1_ops {
+            output.id = u64::from(rd_at::<u16>(ops, 0));
+            output.is_f1 = 0;
+            return Ok(output);
+        }
+        output.id = u64::from(rd_at::<u32>(r, pg_layout().relation_id));
+        output.number = u64::from(rd_at::<u32>(r, pg_layout().relation_number));
+        let has_c = !rd_at::<*mut c_void>(r, pg_layout().relation_cache).is_null();
+        output.cached = u64::from(has_c);
+        if !has_c {
+            let hdr = match pg_alloc_in(CacheMemoryContext.cast(), 8, false) {
+                Ok(p) => p,
+                Err(e) => return Err(e),
+            };
+            wr_at(hdr, 0, f1_ops);
+            wr_at(r, pg_layout().relation_cache, hdr);
+        }
+        output.is_f1 = 1;
+
+        Ok(output)
+    }
+}
+
+pub fn moved_key() -> Result<u64, SiftError> {
+    Ok(MOVED_PARTITIONS_KEY)
+}
+
+pub fn follow_update(failure: *mut c_void, tid: *mut c_void) -> Result<i64, SiftError> {
+    unsafe {
+        let output;
+        let ctid = rd_at::<CItemPointerData>(failure, pg_layout().failure_ctid);
+        if ctid.block() == MOVED_PARTITIONS_BLK && ctid.ip_posid == MOVED_PARTITIONS_OFF {
+            output = 1;
+        } else if IsolationUsesXactSnapshot() {
+            output = 2;
+        } else {
+            wr_at(tid, 0, ctid);
+            wr_at::<bool>(failure, pg_layout().failure_traversed, true);
+            output = 0;
+        }
+
+        Ok(output)
     }
 }

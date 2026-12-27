@@ -72,15 +72,6 @@ pub use sift_pg_bm25::eval_abi::CSiftTidBridgeSB;
 pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
 
 #[cfg(feature = "host-pg")]
-pub const OP_F1_PG_BUF: u32 = 300;
-
-#[cfg(feature = "host-pg")]
-pub const OP_F1_PG_TUP: u32 = 302;
-
-#[cfg(feature = "host-pg")]
-pub const OP_F1_PG_XACT: u32 = 301;
-
-#[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn rd_at<T: Copy>(base: *const c_void, off: usize) -> T {
     // SAFETY: caller guarantees `base` is valid and `off` matches the C struct layout.

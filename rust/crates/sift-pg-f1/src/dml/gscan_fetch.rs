@@ -9,8 +9,8 @@ use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
 use crate::dml::c_prims::{
-    MemoryContextMemAllocated, MemoryContextSwitchTo, col_off, dir_off, f1_stor_b, f1_tup,
-    mcxt_create_small, mcxt_delete, rd_at, rel_off, sift_dir_version, sift_key_to_tid,
+    MemoryContextMemAllocated, MemoryContextSwitchTo, col_off, dir_off, mcxt_create_small,
+    mcxt_delete, rd_at, rel_off, sift_dir_version, sift_key_to_tid,
 };
 use crate::dml::gcache::{
     sift_rs_f1_fcache_drain_all, sift_rs_f1_fcache_find, sift_rs_f1_fcache_install,
@@ -56,8 +56,7 @@ pub(crate) fn schema_of_rs(
     }
     let cx = mcxt_create_small(ptr::null_mut(), c"sift_table segment layout")?;
     let res = (|| -> Result<*const c_void, SiftError> {
-        let seg = f1_stor_b(10, &[rel, seg_entry.cast_mut().cast(), cx], &[], 0)?.u[0] as usize
-            as *mut c_void;
+        let seg = crate::dml::stor_direct::cseg_open(rel, seg_entry.cast_mut().cast(), cx)?;
         let step = (|| -> Result<*const c_void, SiftError> {
             // SAFETY: reads `seg->schema` and its hash/cols/ncols at verified offsets.
             let seg_sc: *const c_void = unsafe { rd_at(seg, col_off::SEG_SCHEMA) };
@@ -67,13 +66,12 @@ pub(crate) fn schema_of_rs(
                 let ncols: c_int = unsafe { rd_at(seg_sc, col_off::SCHEMA_NCOLS) };
                 let cols: *mut c_void = unsafe { rd_at(seg_sc, col_off::SCHEMA_COLS) };
                 let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
-                sc = f1_stor_b(0, &[st_cxt, cols], &[], i64::from(ncols))?.u[0] as usize
-                    as *mut c_void;
+                sc = crate::table::f2::pg::schema_create(st_cxt, cols, ncols)?;
             }
             sift_rs_f1_gcache_schema_put(st, gen_id, hash, sc);
             Ok(sc)
         })();
-        let _ = f1_stor_b(11, &[seg], &[], 0);
+        let _ = crate::dml::stor_direct::cseg_close(seg);
         step
     })();
     let _ = mcxt_delete(cx);
@@ -147,7 +145,7 @@ fn fetch_scan_rs(rel: *mut c_void, st: *mut c_void, sb: u32) -> Result<*mut c_vo
     }
     let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
     let old_cx = unsafe { MemoryContextSwitchTo(st_cxt) };
-    let desc = f1_tup(19, &[rel], &[], 0, 0)?.u[0] as usize as *mut c_void;
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
     let res = gscan_begin_rs(rel, desc, st, dir, ptr::null_mut(), sb);
     unsafe { MemoryContextSwitchTo(old_cx) };
     let g = res?;

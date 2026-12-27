@@ -13,8 +13,7 @@ use sift_host::SiftError;
 use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT};
 use crate::dml::am_slot::{slot_store_group_rs, slot_store_tuple_rs};
 use crate::dml::c_prims::{
-    UnlockReleaseBuffer, dir_off, f1_buf, f1_stor_a, f1_tup, rd_at, rel_off, scan_off,
-    sift_key_to_tid, wr_at,
+    UnlockReleaseBuffer, dir_off, rd_at, rel_off, scan_off, sift_key_to_tid, wr_at,
 };
 use crate::dml::core_ops::{
     extend_wbuf_rs, find_open_wbuf, nvblocks_rs, refresh_full_rs, refresh_rs, set_wide_fmt_cb,
@@ -67,7 +66,7 @@ pub(crate) fn write_overflow_rs(
         let mut g = gen_id;
         let res = if need_fmt {
             let ch = CDirChange::new(set_wide_fmt_cb, (&raw mut g).cast(), 0);
-            f1_stor_a(2, &[rel, (&raw const ch).cast_mut().cast()], &[], 0).map(|_| ())
+            crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast()).map(|_| ())
         } else {
             Ok(())
         };
@@ -99,17 +98,11 @@ pub(crate) fn write_overflow_rs(
         } else {
             INVALID_BLOCK_NUMBER
         };
-        let b = f1_stor_a(
-            5,
-            &[rel],
-            &[u64::from(blks[i])],
-            i64::from(BUFFER_LOCK_EXCLUSIVE),
-        )?
-        .u[0] as c_int;
+        let b = crate::table::f2::pg::read_locked(rel, blks[i], BUFFER_LOCK_EXCLUSIVE)?;
         let res = (|| -> Result<(), SiftError> {
             let mut xs = [0u8; 80];
-            let _ = f1_buf(12, &[rel, xs.as_mut_ptr().cast()], &[], 0)?;
-            let p = f1_buf(13, &[xs.as_mut_ptr().cast()], &[0], i64::from(b))?.u[0] as usize
+            crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
+            let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)? as usize
                 as *mut c_void;
             unsafe {
                 ptr::copy_nonoverlapping(
@@ -120,8 +113,8 @@ pub(crate) fn write_overflow_rs(
                 );
                 wr_at::<u32>(p, SIFT_PAGE_DATA_OFFSET + 12, next_blk);
             }
-            let _ = f1_buf(7, &[p], &[u64::from(TBL_PAGE_INIT + n)], 0)?;
-            let _ = f1_buf(14, &[xs.as_mut_ptr().cast()], &[], 0)?;
+            crate::table::f2::leaf_fast::set_page_used(p, u64::from(TBL_PAGE_INIT + n))?;
+            crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
             Ok(())
         })();
         unsafe { UnlockReleaseBuffer(b) };
@@ -146,11 +139,10 @@ pub(crate) fn rec_tuple_rs(
     } else {
         let mut blk = r.aux;
         while blk != INVALID_BLOCK_NUMBER && got < r.len {
-            let b = f1_stor_a(5, &[rel], &[u64::from(blk)], i64::from(BUFFER_LOCK_SHARE))?.u[0]
-                as c_int;
+            let b = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_SHARE)?;
             let step = (|| -> Result<u32, SiftError> {
                 unsafe { sift_store_check_page(rel, b, u32::from(SIFT_PT_WBUFDATA), gen_id) };
-                let p = f1_buf(4, &[], &[], i64::from(b))?.u[0] as usize as *const c_void;
+                let p = crate::table::f2::pg::buffer_page(b)?.page as *const c_void;
                 let piece = unsafe { sift_tbl_ovf_piece(p.cast(), gen_id) };
                 let n = piece.min(r.len - got);
                 unsafe {
@@ -179,7 +171,7 @@ pub(crate) fn rec_tuple_rs(
             None,
         ));
     }
-    Ok(f1_tup(7, &[mt.as_mut_ptr().cast()], &[], 0, 0)?.u[0] as usize as *mut c_void)
+    Ok(crate::table::f2::pg::expand_tuple(mt.as_mut_ptr().cast())?)
 }
 
 pub(crate) fn rowver_init(rv: &mut CSiftTblRowVer, tid: CItemPointerData, rec: &CSiftTblRec) {
@@ -261,11 +253,10 @@ pub(crate) fn fetch_row_impl(
             if blk == INVALID_BLOCK_NUMBER {
                 return Ok(false);
             }
-            let buf = f1_stor_a(5, &[rel], &[u64::from(blk)], i64::from(BUFFER_LOCK_SHARE))?.u[0]
-                as c_int;
+            let buf = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_SHARE)?;
             let got = (|| -> Result<bool, SiftError> {
                 unsafe { sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFDATA), seg.gen_id) };
-                let pg = f1_buf(4, &[], &[], i64::from(buf))?.u[0] as usize as *const c_void;
+                let pg = crate::table::f2::pg::buffer_page(buf)?.page as *const c_void;
                 let rec =
                     unsafe { sift_tbl_page_rec(pg.cast(), seg.gen_id, off) }.cast::<CSiftTblRec>();
                 if rec.is_null() {
@@ -349,10 +340,10 @@ pub(crate) fn read_wbuf_page_copy_rs(
     gen_id: u64,
     dst: *mut u8,
 ) -> Result<bool, SiftError> {
-    let b = f1_stor_a(5, &[rel], &[u64::from(blk)], i64::from(BUFFER_LOCK_SHARE))?.u[0] as c_int;
+    let b = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_SHARE)?;
     let res = (|| -> Result<bool, SiftError> {
         unsafe { sift_store_check_page(rel, b, u32::from(SIFT_PT_WBUFDATA), gen_id) };
-        let pg = f1_buf(4, &[], &[], i64::from(b))?.u[0] as usize as *const u8;
+        let pg = crate::table::f2::pg::buffer_page(b)?.page as *const u8;
         unsafe { ptr::copy_nonoverlapping(pg, dst, BLCKSZ) };
         let fl: u16 = unsafe { rd_at(dst.cast(), SIFT_PAGE_DATA_OFFSET + 6) };
         Ok((fl & SIFT_TBL_PAGE_OVFDATA) == 0)

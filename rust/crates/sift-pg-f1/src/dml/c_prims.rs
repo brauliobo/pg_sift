@@ -1,6 +1,4 @@
-//! Shared flat Format 1 PG/C-storage leaf primitives (`op 300..304`),
-//! verified C-ABI field helpers, and direct Rust imports for all `f1_*_exec` modules.
-
+//! Format 1 PostgreSQL primitives.
 use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -15,14 +13,6 @@ pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
 use crate::guard::host_try;
 pub use crate::pg::externs::UnlockReleaseBuffer;
 pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
-use crate::table::f2::leaf::{SiftTblLeafArgs, tbl_call};
-
-pub(crate) use sift_pg_table::types::OP_F1_PG_BUF;
-pub(crate) use sift_pg_table::types::OP_F1_PG_TUP;
-pub(crate) use sift_pg_table::types::OP_F1_PG_XACT;
-pub(crate) const OP_F1_STOR_A: u32 = 303;
-pub(crate) const OP_F1_STOR_B: u32 = 304;
-
 pub(crate) use crate::pg::mcxt::mcxt_switch as MemoryContextSwitchTo;
 pub(crate) use crate::store::store_abi::sift_dir_version;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
@@ -90,7 +80,7 @@ pub(crate) fn mcxt_create_small(
 
 #[inline]
 pub(crate) fn mcxt_create_default(parent: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(f1_xact(22, &[parent], &[], 1)?.u[0] as usize as *mut c_void)
+    Ok(crate::table::f2::pg::alloc_context(parent, true)?)
 }
 
 #[inline]
@@ -131,68 +121,6 @@ pub(crate) fn box_in_mcxt<T>(cx: *mut c_void, val: T) -> Result<*mut T, SiftErro
 }
 
 #[inline]
-pub(crate) fn f1_buf(
-    sub: i64,
-    p: &[*mut c_void],
-    u: &[u64],
-    i1: i64,
-) -> Result<SiftTblLeafArgs, SiftError> {
-    tbl_call(OP_F1_PG_BUF, p, u, &[sub, i1])
-}
-
-#[inline]
-pub(crate) fn f1_xact(
-    sub: i64,
-    p: &[*mut c_void],
-    u: &[u64],
-    i1: i64,
-) -> Result<SiftTblLeafArgs, SiftError> {
-    tbl_call(OP_F1_PG_XACT, p, u, &[sub, i1])
-}
-
-#[inline]
-pub(crate) fn f1_tup(
-    sub: i64,
-    p: &[*mut c_void],
-    u: &[u64],
-    i1: i64,
-    i2: i64,
-) -> Result<SiftTblLeafArgs, SiftError> {
-    tbl_call(OP_F1_PG_TUP, p, u, &[sub, i1, i2])
-}
-
-#[inline]
-pub(crate) fn f1_stor_a(
-    sub: i64,
-    p: &[*mut c_void],
-    u: &[u64],
-    i1: i64,
-) -> Result<SiftTblLeafArgs, SiftError> {
-    tbl_call(OP_F1_STOR_A, p, u, &[sub, i1])
-}
-
-#[inline]
-pub(crate) fn f1_stor_b(
-    sub: i64,
-    p: &[*mut c_void],
-    u: &[u64],
-    i1: i64,
-) -> Result<SiftTblLeafArgs, SiftError> {
-    tbl_call(OP_F1_STOR_B, p, u, &[sub, i1])
-}
-
-#[inline]
-pub(crate) fn f1_stor_b2(
-    sub: i64,
-    p: &[*mut c_void],
-    u: &[u64],
-    i1: i64,
-    i2: i64,
-) -> Result<SiftTblLeafArgs, SiftError> {
-    tbl_call(OP_F1_STOR_B, p, u, &[sub, i1, i2])
-}
-
-#[inline]
 pub fn emit_pg_msg(
     elevel: i64,
     msg: &str,
@@ -208,7 +136,8 @@ pub fn emit_pg_msg(
     let hp = h
         .as_ref()
         .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    let _ = f1_xact(38, &[m.as_ptr().cast_mut().cast(), dp, hp], &[], elevel)?;
+    let _ =
+        crate::table::f2::pg::report_message(m.as_ptr().cast_mut().cast(), dp, hp, elevel as i32)?;
     Ok(())
 }
 

@@ -14,8 +14,7 @@ use sift_host::SiftError;
 use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, SIFT_TOMB_UPDATE};
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs};
 use crate::dml::c_prims::{
-    MemoryContextSwitchTo, dir_off, f1_buf, f1_stor_a, f1_tup, mcxt_reset, ptr_at, rd_at, rel_off,
-    scan_off, wr_at,
+    MemoryContextSwitchTo, dir_off, mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at,
 };
 use crate::dml::core_ops::{
     fetch_lazy_rs, fetch_row_rs, free_row_rs, nvblocks_rs, read_wbuf_page_copy_rs, refresh_rs,
@@ -253,7 +252,7 @@ pub(crate) fn scan_io_impl(
             scan_store_rs(rel, ctx, rv, io.p0)?;
         }
         11 => {
-            let _ = f1_tup(0, &[io.p0], &[], 0, 0)?;
+            crate::table::f2::pg::clear_slot(io.p0)?;
         }
         12 => {
             let cur_p = unsafe { ptr_at(ctx, scan_off::scan(scan_off::SCAN_CURSOR)) };
@@ -274,14 +273,15 @@ pub(crate) fn scan_io_impl(
                 };
                 let m = seg_map_rs(map, unsafe { &*segs.add(idx as usize) });
                 let copy: *mut c_void = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_COPY)) };
-                let ld = f1_stor_a(
-                    37,
-                    &[rel, (m as *mut CSiftTblSeg).cast(), copy],
-                    &[u64::from(io.u0)],
+                let ld = crate::table::f2::pg::load_vblock(
+                    rel,
+                    (m as *mut CSiftTblSeg).cast(),
+                    copy,
+                    io.u0,
                     1,
                 )?;
-                io.b0 = ld.u[0] != 0;
-                io.a = ld.u[1];
+                io.b0 = ld.ok;
+                io.a = ld.generation;
             } else {
                 io.b0 = false;
                 io.a = 0;
@@ -417,12 +417,11 @@ pub(crate) fn scan_io_impl(
         }
         27 => {
             let rel: *mut c_void = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
-            let chunk_cx = f1_tup(47, &[ctx], &[], 0, 0)?.u[0] as usize as *mut c_void;
+            let chunk_cx = crate::table::f2::pg::chunk_context(ctx)?;
             let prev = unsafe { MemoryContextSwitchTo(chunk_cx) };
             let res: Result<u32, SiftError> = (|| {
                 let nb = nvblocks_rs(rel)? as u32;
-                let nxt =
-                    f1_tup(54, &[io.p0], &[u64::from(nb), u64::from(io.u0)], 2, 0)?.u[0] as u32;
+                let nxt = crate::table::f2::pg::sample_block(io.p0, nb, io.u0)?;
                 Ok(if nxt >= nb { u32::MAX } else { nxt })
             })();
             unsafe { MemoryContextSwitchTo(prev) };
@@ -433,7 +432,7 @@ pub(crate) fn scan_io_impl(
             mcxt_reset(rowcxt)?;
         }
         29 => {
-            io.u2 = f1_tup(54, &[io.p0], &[u64::from(io.u0), u64::from(io.u1)], 3, 0)?.u[0] as u32;
+            io.u2 = crate::table::f2::pg::sample_tuple(io.p0, io.u0, io.u1 as u16)? as u32;
         }
         30 => slot_store_tuple_rs(io.p0, io.p1)?,
         31 => {
@@ -443,7 +442,7 @@ pub(crate) fn scan_io_impl(
                 unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_SEG)) };
             let nseg: c_int = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_NSEG)) };
             let dst = unsafe { default_statistics_target };
-            let an_p = f1_buf(5, &[rel], &[], 0)?.u[0];
+            let an_p = crate::table::f2::pg::blocks(rel)? as u64;
             let an_m = an_p.min(300 * (dst as u64));
             let ranges = pg_alloc_in(
                 ptr::null_mut(),

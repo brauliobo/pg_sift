@@ -1,13 +1,8 @@
-//! Direct Rust dispatch for Format 1 storage/column/reader/segment `sift_rs_*`
-//! functions already living inside `sift-ffi`, eliminating ~190 lines of C bounce
-//! wrappers in `src/host_pg/table_f1_pg_slots.c`.
-
 use crate::common::host_out;
 use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_live_impl;
 use crate::seg::seg_core::cseg_open_impl;
-use crate::seg::seg_core_exports::cseg_live_rows;
 use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -16,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::core::batch::sift_cbatch_reset;
 use crate::core::batch_copy::sift_cbatch_row;
-use crate::dml::c_prims::{OP_F1_STOR_A, OP_F1_STOR_B, ptr_at, rd_at, wr_at};
+use crate::dml::c_prims::ptr_at;
 use crate::dml::core_ops::wbuf_page_rs;
 use crate::dml::leaf::CSiftTblSeg;
 use crate::guard::host_try;
@@ -26,8 +21,7 @@ use crate::keycols::sift_rs_col_key_attr;
 use crate::pg::mcxt::mcxt_current;
 use crate::reader::meta::{sift_rs_src_def_leaf, sift_src_leaf_stats};
 use crate::reader::unit::{
-    sift_rs_f1_seg_hist, sift_rs_f1_unit_agg, sift_rs_f1_unit_head, sift_rs_f1_unit_hist,
-    sift_rs_f1_unit_presence, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
+    sift_rs_f1_unit_head, sift_rs_f1_unit_hist, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
 };
 use crate::root::cluster::sift_rs_col_zone_point;
 use crate::scan::read::ops::{
@@ -54,601 +48,802 @@ use crate::store_ops::sel::{
     sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit,
     sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
 };
-use crate::table::col_am::lock::sift_rs_col_prepare_connect;
+
 use crate::table::common::pg_alloc_in;
-use crate::table::f2::leaf::{OP_DERIVED, OP_SYSCAT, SiftTblLeafArgs};
+
 use crate::track::track::sift_rs_col_track_rechain;
 
-pub fn direct_stor_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>> {
+pub fn direct_stor_op(rel: *mut c_void) -> Result<u16, SiftError> {
+    host_out(0, |out, err| unsafe {
+        sift_rs_r3_meta_resolve_major(rel, out, err)
+    })
+}
+pub fn alloc_directory(count: i64) -> Result<*mut c_void, SiftError> {
+    let size = 736 + count.max(0) as usize * core::mem::size_of::<CSiftSegEntry>();
+    pg_alloc_in(ptr::null_mut(), size, true)
+}
+pub fn reset_segment(relation: *mut c_void, segment: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        match op {
-            OP_SYSCAT if a.i[0] == 19 => {
-                let mut m: u16 = 0;
-                let r = host_try(|eb| sift_rs_r3_meta_resolve_major(a.p[0], &mut m, eb));
-                a.u[0] = u64::from(m);
-                Some(r)
-            }
-            OP_DERIVED if a.i[0] == 12 => {
-                a.u[0] = 0;
-                Some(host_try(|eb| sift_rs_col_prepare_connect(a.p[0], eb)))
-            }
-            OP_F1_STOR_A => match a.i[0] {
-                0 => {
-                    let n = a.i[1].max(0) as usize;
-                    let sz = 736 + n * core::mem::size_of::<CSiftSegEntry>();
-                    Some(pg_alloc_in(ptr::null_mut(), sz, true).map(|p| {
-                        a.u[0] = p as usize as u64;
-                    }))
-                }
-                19 => {
-                    let seg = a.p[1].cast::<CSiftTblSeg>();
-                    (*seg).npages = 0;
-                    Some(wbuf_page_rs(a.p[0], seg, 0).map(|_| {
-                        a.u[0] = 0;
-                    }))
-                }
-                29 => {
-                    let mut ok = false;
-                    let step_fn: unsafe extern "C" fn(*mut c_void) = *(&raw const a.p[1]).cast();
-                    let r = host_try(|eb| {
-                        sift_rs_r3_check_step(a.p[0].cast(), a.u[0], step_fn, a.p[2], &mut ok, eb)
-                    });
-                    a.u[0] = u64::from(ok);
-                    Some(r)
-                }
-                31 => {
-                    a.u[0] = 0;
-                    Some(host_try(|eb| sift_rs_r3_extension_lock(a.p[0], eb)))
-                }
-                _ => None,
-            },
-            OP_F1_STOR_B => direct_stor_b(a),
-            _ => None,
-        }
+        let seg = segment.cast::<CSiftTblSeg>();
+        (*seg).npages = 0;
+        wbuf_page_rs(relation, seg, 0).map(|_| {})
     }
 }
 
-unsafe fn direct_stor_b(a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>> {
-    match a.i[0] {
-        3..=6 | 10..=44 | 46 | 47 | 51..=54 | 56 | 57 | 59..=67 | 69..=75 => {}
-        _ => return None,
+pub fn check_step(
+    check: *mut c_void,
+    callback: *mut c_void,
+    context: *mut c_void,
+    step: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let step_fn: unsafe extern "C" fn(*mut c_void) = *(&raw const callback).cast();
+        host_out(false, |out, err| {
+            sift_rs_r3_check_step(check.cast(), step, step_fn, context, out, err)
+        })
+        .map(u64::from)
     }
-    Some(unsafe {
-        (|| -> Result<(), SiftError> {
-            match a.i[0] {
-                3 => {
-                    let out = host_out(ptr::null_mut(), |output, err| {
-                        sift_rs_colw_begin(
-                            a.p[0],
-                            a.u[0],
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            a.i[1] as c_int,
-                            a.p[3].cast(),
-                            a.u[1] as usize,
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = out as usize as u64;
-                    Ok(())
-                }
-                4 => host_try(|eb| sift_rs_colw_add(a.p[0].cast(), a.p[1].cast(), eb)),
-                5 => host_try(|eb| sift_rs_colw_finish(a.p[0].cast(), a.p[1].cast(), eb)),
-                6 => host_try(|eb| sift_rs_colw_set_preagg(a.p[0].cast(), a.p[1].cast(), eb)),
-                10 => {
-                    let cx = if a.p[2].is_null() {
-                        mcxt_current()
-                    } else {
-                        a.p[2]
-                    };
-                    let out = cseg_open_impl(a.p[0], a.p[1].cast(), cx.cast())?;
-                    a.u[0] = out as usize as u64;
-                    Ok(())
-                }
-                11 => cseg_close_impl(a.p[0].cast()),
-                12 => host_try(|eb| {
-                    sift_rs_cseg_ver_sum(a.p[0].cast(), a.u[0] as u32, a.p[1].cast(), eb)
-                }),
-                13 => host_try(|eb| {
-                    sift_rs_cseg_ver_unit(
-                        a.p[0].cast(),
-                        a.u[0] as u32,
-                        a.p[1].cast(),
-                        a.p[2].cast(),
-                        eb,
-                    )
-                }),
-                14 => {
-                    let out = host_out(0u64, |output, err| {
-                        sift_rs_cseg_verify(a.p[0].cast(), output, err)
-                    })?;
-                    a.u[0] = out;
-                    Ok(())
-                }
-                15 => {
-                    let out = host_out(ptr::null_mut(), |output, err| {
-                        sift_rs_col_open_table(
-                            a.p[0],
-                            a.p[1].cast(),
-                            a.p[2],
-                            a.p[3].cast(),
-                            a.p[4].cast(),
-                            a.u[0] as u32,
-                            a.p[5].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = out as usize as u64;
-                    Ok(())
-                }
-                16 => host_try(|eb| sift_rs_col_close(a.p[0], eb)),
-                17 => host_try(|eb| {
-                    sift_rs_col_begin_zones(
-                        a.p[0],
-                        a.p[1].cast(),
-                        a.i[1] as c_int,
-                        ptr::null(),
-                        0,
-                        a.u[0] as u32,
-                        a.u[1] as u32,
-                        eb,
-                    )
-                }),
-                18 => {
-                    let ok = host_out(false, |output, err| {
-                        sift_rs_col_next(a.p[0], a.p[1].cast(), output, err)
-                    })?;
-                    a.u[0] = u64::from(ok);
-                    Ok(())
-                }
-                19 => host_try(|eb| sift_rs_col_sel_all(a.p[0].cast(), a.p[1].cast(), eb)),
-                20 => {
-                    host_try(|eb| sift_rs_col_tids(a.p[0].cast(), a.p[1].cast(), a.p[2].cast(), eb))
-                }
-                21 => {
-                    let out = host_out(ptr::null_mut(), |output, err| {
-                        sift_rs_col_unit_index(a.p[0].cast(), output, err)
-                    })?;
-                    a.u[0] = out as usize as u64;
-                    Ok(())
-                }
-                22 => {
-                    let mut out = u32::MAX;
-                    host_try(|eb| {
-                        sift_rs_col_unit_index_find(
-                            a.p[0].cast(),
-                            a.u[0] as u32,
-                            a.u[1],
-                            &mut out,
-                            eb,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                23 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_col_leaf_windowed(a.p[0].cast(), a.i[1] as c_int, output, err)
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                24 => host_try(|eb| {
-                    sift_rs_col_read(
-                        a.p[0].cast(),
-                        a.i[1] as c_int,
-                        a.p[1].cast(),
-                        a.p[2].cast(),
-                        eb,
-                    )
-                }),
-                25 => host_try(|eb| {
-                    sift_rs_col_read_rows(
-                        a.p[0].cast(),
-                        a.i[1] as c_int,
-                        a.u[0] as u32,
-                        a.u[1] as u32,
-                        a.p[1].cast(),
-                        a.p[2].cast(),
-                        eb,
-                    )
-                }),
-                26 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_col_unit_dict_match(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.u[0] as c_int,
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                27 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_col_unit_filter_inline_text(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.u[0] as c_int,
-                            a.p[1].cast(),
-                            a.u[1] != 0,
-                            a.p[2].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                28 => host_try(|eb| {
-                    sift_rs_col_begin_zones(
-                        a.p[0],
-                        a.p[1].cast(),
-                        a.i[1] as c_int,
-                        a.p[2].cast(),
-                        a.i[2] as c_int,
-                        a.u[0] as u32,
-                        a.u[1] as u32,
-                        eb,
-                    )
-                }),
-                29 => host_try(|eb| {
-                    sift_rs_col_add_batches(a.p[0], a.p[1].cast(), a.i[1] as c_int, eb)
-                }),
-                30 => host_try(|eb| {
-                    sift_rs_col_row_tids(
-                        a.p[0].cast(),
-                        a.p[1].cast(),
-                        a.i[1] as u32,
-                        a.p[2].cast(),
-                        eb,
-                    )
-                }),
-                31 => host_try(|eb| {
-                    sift_rs_srcsel_leaf_buf(a.p[0].cast(), a.p[1].cast(), a.u[0] as usize, eb)
-                }),
-                32 => host_try(|eb| {
-                    sift_rs_srcsel_live(a.p[0].cast(), a.p[1].cast(), a.p[2].cast(), eb)
-                }),
-                33 => host_try(|eb| {
-                    sift_rs_srcsel_vet(a.p[0].cast(), a.p[1], a.p[2].cast(), a.p[3].cast(), eb)
-                }),
-                34 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_srcsel_filter_types(
-                            a.p[0].cast(),
-                            a.p[1],
-                            a.p[2].cast(),
-                            a.i[1] as c_int,
-                            a.u[0] as u32,
-                            a.u[1] != 0,
-                            a.u[2] as u32,
-                            a.p[3].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                35 => host_try(|eb| {
-                    sift_rs_srcsel_read(
-                        a.p[0].cast(),
-                        a.p[1].cast(),
-                        a.i[1] as c_int,
-                        a.p[2].cast(),
-                        eb,
-                    )
-                }),
-                36 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_f1_unit_head(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.u[0] != 0,
-                            a.u[1] as u32,
-                            a.p[1].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                37 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_f1_unit_agg(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                38 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_f1_unit_hist(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            a.p[3].cast(),
-                            a.p[4].cast(),
-                            a.p[5].cast(),
-                            a.p[6].cast(),
-                            a.p[7].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                39 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_f1_unit_rollup(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            a.p[3].cast(),
-                            a.p[4].cast(),
-                            a.p[5].cast(),
-                            a.p[6].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                40 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_f1_unit_presence(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                41 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_f1_seg_hist(
-                            a.p[0].cast(),
-                            a.i[1] as c_int,
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                42 => {
-                    let out = cseg_live_rows(a.p[0].cast())?;
-                    a.u[0] = out;
-                    Ok(())
-                }
-                43 => {
-                    let out = host_out(0i64, |output, err| {
-                        sift_rs_cseg_bulkdelete(a.p[0].cast(), a.p[1], a.p[2], a.p[3], output, err)
-                    })?;
-                    a.u[0] = out as u64;
-                    Ok(())
-                }
-                44 => {
-                    let (mut lo, mut hi) = (0u32, 0u32);
-                    host_try(|eb| sift_rs_cseg_ver_range(a.p[0].cast(), &mut lo, &mut hi, eb))?;
-                    a.u[0] = u64::from(lo);
-                    a.u[1] = u64::from(hi);
-                    Ok(())
-                }
-                46 => cseg_live_impl(a.p[0].cast(), a.u[0] as u32, a.p[1].cast()),
-                47 => host_try(|eb| {
-                    sift_rs_cseg_unit_keys(a.p[0].cast(), a.u[0] as u32, a.p[1].cast(), eb)
-                }),
-                51 => host_try(|eb| sift_rs_col_track_rechain(a.u[0] as u32, eb)),
-                52 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_col_key_attr(
-                            a.p[0],
-                            a.i[1] as i16,
-                            a.p[1].cast(),
-                            a.p[2].cast(),
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                53 => {
-                    let mut len = 0u32;
-                    let out = cseg_cube_impl(a.p[0].cast(), a.u[0] as u32, &mut len)?;
-                    a.p[0] = out.cast_mut().cast();
-                    a.u[0] = u64::from(len);
-                    Ok(())
-                }
-                54 => {
-                    let out = host_out(0u64, |output, err| {
-                        sift_rs_cseg_preagg_bytes(a.p[0].cast(), output, err)
-                    })?;
-                    a.u[0] = out;
-                    Ok(())
-                }
-                56 => {
-                    let vp = a.p[1];
-                    let first_p = ptr_at(vp, 16).cast::<u32>();
-                    let om_p = ptr_at(vp, 24).cast::<u64>();
-                    let out = host_out(false, |output, err| {
-                        sift_rs_cseg_page_rows(
-                            a.p[0].cast(),
-                            a.u[0] as u32,
-                            a.u[1] as u32,
-                            first_p,
-                            om_p,
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                57 => {
-                    let out = cseg_kinds_exact_impl(a.p[0].cast())?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                61 => host_try(|eb| {
-                    sift_rs_cseg_decode_unit(
-                        a.p[0].cast(),
-                        a.u[0] as u32,
-                        a.p[1].cast(),
-                        ptr::null(),
-                        ptr::null(),
-                        ptr::null_mut(),
-                        eb,
-                    )
-                }),
-                62 => host_try(|eb| {
-                    sift_rs_cseg_leaf_stats(a.p[0].cast(), a.i[1] as c_int, a.p[1].cast(), eb)
-                }),
-                63 => {
-                    let (mut pt, mut ok) = (0.0f64, false);
-                    sift_rs_col_zone_point(
-                        a.p[0].cast(),
-                        a.i[1] as c_int,
-                        a.i[2] as c_int,
-                        a.u[0] as i64,
-                        &mut pt,
-                        &mut ok,
-                    )?;
-                    a.u[0] = u64::from(ok);
-                    a.u[1] = pt.to_bits();
-                    Ok(())
-                }
-                64 => host_try(|eb| {
-                    sift_rs_src_def_leaf(a.p[0].cast(), a.i[1] as c_int, a.p[1], a.p[2].cast(), eb)
-                }),
-                65 => {
-                    sift_src_leaf_stats(
-                        a.p[0].cast(),
-                        a.i[1] as c_int,
-                        a.p[1],
-                        a.p[2].cast(),
-                        a.p[3].cast(),
-                        a.p[4].cast(),
-                    );
-                    a.u[0] = 0;
-                    Ok(())
-                }
-                66 => {
-                    sift_srcsel_init(a.p[0].cast(), a.p[1].cast(), a.u[0] as u32);
-                    a.u[0] = 0;
-                    Ok(())
-                }
-                69 => {
-                    let (mut nrow, mut ok) = (0u32, false);
-                    host_try(|eb| {
-                        sift_rs_srcsel_unit(a.p[0].cast(), a.p[1].cast(), &mut nrow, &mut ok, eb)
-                    })?;
-                    a.u[0] = u64::from(ok);
-                    a.u[1] = u64::from(nrow);
-                    Ok(())
-                }
-                70 => host_try(|eb| {
-                    sift_rs_srcsel_read_lane(
-                        a.p[0].cast(),
-                        a.p[1].cast(),
-                        a.i[1] as c_int,
-                        a.p[2].cast(),
-                        a.p[3].cast(),
-                        a.p[4].cast(),
-                        a.p[5].cast(),
-                        eb,
-                    )
-                }),
-                71 => host_try(|eb| {
-                    sift_rs_srcsel_fill(
-                        a.p[0].cast(),
-                        a.p[1].cast(),
-                        a.p[2].cast(),
-                        a.p[3].cast(),
-                        a.p[4].cast(),
-                        a.p[5].cast(),
-                        eb,
-                    )
-                }),
-                72 => {
-                    let out = host_out(ptr::null_mut(), |output, err| {
-                        sift_rs_srcsel_ords(
-                            a.p[0].cast(),
-                            a.p[1].cast(),
-                            a.i[1] as c_int,
-                            output,
-                            err,
-                        )
-                    })?;
-                    a.u[0] = out as usize as u64;
-                    Ok(())
-                }
-                73 => {
-                    let out = host_out(0u32, |output, err| {
-                        sift_rs_col_lane_n(a.p[0].cast(), a.i[1] as c_int, output, err)
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                74 => {
-                    let out = host_out(false, |output, err| {
-                        sift_rs_srcsel_vet_needed(a.p[0].cast(), output, err)
-                    })?;
-                    a.u[0] = u64::from(out);
-                    Ok(())
-                }
-                59 => {
-                    sift_cbatch_reset(a.p[0].cast(), a.u[0] as u32);
-                    a.u[0] = 0;
-                    Ok(())
-                }
-                60 => {
-                    sift_cbatch_row(a.p[0].cast(), a.u[0] as u32, a.p[1].cast());
-                    a.u[0] = 0;
-                    Ok(())
-                }
-                67 => {
-                    sift_col_drop_batches(a.p[0].cast(), a.u[0] as u32, a.u[1] as u32);
-                    a.u[0] = 0;
-                    Ok(())
-                }
-                75 => {
-                    let out = host_out(-1i32, |output, err| {
-                        sift_rs_f1_unit_rows(a.p[0].cast(), output, err)
-                    })?;
-                    a.u[0] = i64::from(out) as u64;
-                    Ok(())
-                }
-                _ => {
-                    let _ = (rd_at::<u8>, wr_at::<u8>);
-                    Ok(())
-                }
-            }
-        })()
+}
+
+pub fn extension_lock(relation: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_r3_extension_lock(relation, eb)) }
+}
+
+pub fn colw_begin(
+    format: i64,
+    wt: *mut c_void,
+    schema: *mut c_void,
+    pol: *mut c_void,
+    parent: *mut c_void,
+    seg_gen: u64,
+    budget: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_colw_begin(
+                wt,
+                seg_gen,
+                schema.cast(),
+                pol.cast(),
+                format as c_int,
+                parent.cast(),
+                budget as usize,
+                output,
+                err,
+            )
+        })?;
+        Ok(out as usize as u64)
+    }
+}
+
+pub fn colw_add(w: *mut c_void, b: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_colw_add(w.cast(), b.cast(), eb)) }
+}
+
+pub fn colw_finish(w: *mut c_void, entry: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_colw_finish(w.cast(), entry.cast(), eb)) }
+}
+
+pub fn colw_set_preagg(w: *mut c_void, spec: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_colw_set_preagg(w.cast(), spec.cast(), eb)) }
+}
+
+pub fn cseg_open(
+    relation: *mut c_void,
+    entry: *mut c_void,
+    context: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        let cx = if context.is_null() {
+            mcxt_current()
+        } else {
+            context
+        };
+        cseg_open_impl(relation, entry.cast(), cx.cast()).map(|segment| segment.cast())
+    }
+}
+
+pub fn cseg_close(seg: *mut c_void) -> Result<(), SiftError> {
+    unsafe { cseg_close_impl(seg.cast()) }
+}
+
+pub fn cseg_ver_sum(seg: *mut c_void, sum: *mut c_void, u: u64) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_cseg_ver_sum(seg.cast(), u as u32, sum.cast(), eb)) }
+}
+
+pub fn cseg_ver_unit(
+    seg: *mut c_void,
+    xmin: *mut c_void,
+    cmin: *mut c_void,
+    u: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| sift_rs_cseg_ver_unit(seg.cast(), u as u32, xmin.cast(), cmin.cast(), eb))
+    }
+}
+
+pub fn cseg_verify(seg: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(0u64, |output, err| {
+            sift_rs_cseg_verify(seg.cast(), output, err)
+        })?;
+        Ok(out)
+    }
+}
+
+pub fn col_open_table(
+    rel: *mut c_void,
+    schema: *mut c_void,
+    dir: *mut c_void,
+    layouts: *mut c_void,
+    vis: *mut c_void,
+    mcxt: *mut c_void,
+    heap_sbs: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_col_open_table(
+                rel,
+                schema.cast(),
+                dir,
+                layouts.cast(),
+                vis.cast(),
+                heap_sbs as u32,
+                mcxt.cast(),
+                output,
+                err,
+            )
+        })?;
+        Ok(out as usize as u64)
+    }
+}
+
+pub fn col_close(src: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_col_close(src, eb)) }
+}
+
+pub fn col_begin_zones(
+    npreds: i64,
+    src: *mut c_void,
+    preds: *mut c_void,
+    sb_lo: u64,
+    sb_hi: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| {
+            sift_rs_col_begin_zones(
+                src,
+                preds.cast(),
+                npreds as c_int,
+                ptr::null(),
+                0,
+                sb_lo as u32,
+                sb_hi as u32,
+                eb,
+            )
+        })
+    }
+}
+
+pub fn col_next(src: *mut c_void, unit: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let ok = host_out(false, |output, err| {
+            sift_rs_col_next(src, unit.cast(), output, err)
+        })?;
+        Ok(u64::from(ok))
+    }
+}
+
+pub fn col_sel_all(unit: *mut c_void, sel: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_col_sel_all(unit.cast(), sel.cast(), eb)) }
+}
+
+pub fn col_tids(unit: *mut c_void, sel: *mut c_void, tids: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_col_tids(unit.cast(), sel.cast(), tids.cast(), eb)) }
+}
+
+pub fn col_unit_index(unit: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_col_unit_index(unit.cast(), output, err)
+        })?;
+        Ok(out as usize as u64)
+    }
+}
+
+pub fn col_unit_index_find(ix: *mut c_void, sb: u64, key: u64) -> Result<u64, SiftError> {
+    unsafe {
+        let mut out = u32::MAX;
+        host_try(|eb| sift_rs_col_unit_index_find(ix.cast(), sb as u32, key, &mut out, eb))?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn col_leaf_windowed(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(false, |output, err| {
+            sift_rs_col_leaf_windowed(unit.cast(), col as c_int, output, err)
+        })?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn col_read(
+    col: i64,
+    unit: *mut c_void,
+    sel: *mut c_void,
+    vec: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| sift_rs_col_read(unit.cast(), col as c_int, sel.cast(), vec.cast(), eb))
+    }
+}
+
+pub fn col_read_rows(
+    col: i64,
+    unit: *mut c_void,
+    vec: *mut c_void,
+    cx: *mut c_void,
+    lo: u64,
+    m: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| {
+            sift_rs_col_read_rows(
+                unit.cast(),
+                col as c_int,
+                lo as u32,
+                m as u32,
+                vec.cast(),
+                cx.cast(),
+                eb,
+            )
+        })
+    }
+}
+
+pub fn col_unit_dict_match(
+    col: i64,
+    unit: *mut c_void,
+    c: *mut c_void,
+    lut: *mut c_void,
+    op: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(false, |output, err| {
+            sift_rs_col_unit_dict_match(
+                unit.cast(),
+                col as c_int,
+                op as c_int,
+                c.cast(),
+                lut.cast(),
+                output,
+                err,
+            )
+        })?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn col_unit_filter_inline_text(
+    col: i64,
+    unit: *mut c_void,
+    c: *mut c_void,
+    bits: *mut c_void,
+    op: u64,
+    negate: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(false, |output, err| {
+            sift_rs_col_unit_filter_inline_text(
+                unit.cast(),
+                col as c_int,
+                op as c_int,
+                c.cast(),
+                negate != 0,
+                bits.cast(),
+                output,
+                err,
+            )
+        })?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn begin_filtered_zones(
+    npreds: i64,
+    nzones: i64,
+    src: *mut c_void,
+    preds: *mut c_void,
+    zones: *mut c_void,
+    sb_lo: u64,
+    sb_hi: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| {
+            sift_rs_col_begin_zones(
+                src,
+                preds.cast(),
+                npreds as c_int,
+                zones.cast(),
+                nzones as c_int,
+                sb_lo as u32,
+                sb_hi as u32,
+                eb,
+            )
+        })
+    }
+}
+
+pub fn col_add_batches(
+    nbatches: i64,
+    src: *mut c_void,
+    batches: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_col_add_batches(src, batches.cast(), nbatches as c_int, eb)) }
+}
+
+pub fn col_row_tids(
+    n: i64,
+    unit: *mut c_void,
+    ords: *mut c_void,
+    tids: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| sift_rs_col_row_tids(unit.cast(), ords.cast(), n as u32, tids.cast(), eb))
+    }
+}
+
+pub fn srcsel_leaf_buf(cxt: *mut c_void, b: *mut c_void, n: u64) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_srcsel_leaf_buf(cxt.cast(), b.cast(), n as usize, eb)) }
+}
+
+pub fn srcsel_live(a: *mut c_void, cu: *mut c_void, bits: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_srcsel_live(a.cast(), cu.cast(), bits.cast(), eb)) }
+}
+
+pub fn srcsel_vet(
+    a: *mut c_void,
+    src: *mut c_void,
+    cu: *mut c_void,
+    bits: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_srcsel_vet(a.cast(), src, cu.cast(), bits.cast(), eb)) }
+}
+
+pub fn srcsel_filter_types(
+    col: i64,
+    a: *mut c_void,
+    cs: *mut c_void,
+    cu: *mut c_void,
+    bits: *mut c_void,
+    typid: u64,
+    astext: u64,
+    types: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(false, |output, err| {
+            sift_rs_srcsel_filter_types(
+                a.cast(),
+                cs,
+                cu.cast(),
+                col as c_int,
+                typid as u32,
+                astext != 0,
+                types as u32,
+                bits.cast(),
+                output,
+                err,
+            )
+        })?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn srcsel_read(
+    col: i64,
+    a: *mut c_void,
+    cu: *mut c_void,
+    vec: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_srcsel_read(a.cast(), cu.cast(), col as c_int, vec.cast(), eb)) }
+}
+
+pub fn f1_unit_head(
+    col: i64,
+    unit: *mut c_void,
+    out_ent: *mut c_void,
+    desc: u64,
+    want: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(false, |output, err| {
+            sift_rs_f1_unit_head(
+                unit.cast(),
+                col as c_int,
+                desc != 0,
+                want as u32,
+                out_ent.cast(),
+                output,
+                err,
+            )
+        })?;
+        Ok(u64::from(out))
+    }
+}
+
+pub(crate) fn unit_hist(
+    part: &mut crate::dml::reader_exec::TblPartRs,
+    dim: c_int,
+    def: *const u8,
+    cx: *mut c_void,
+    need: *const c_void,
+    dict: *mut c_void,
+    hist: *mut c_void,
+) -> Result<bool, SiftError> {
+    host_out(false, |result, err| unsafe {
+        sift_rs_f1_unit_hist(
+            (&raw const part.unit).cast(),
+            dim,
+            def.cast(),
+            cx.cast(),
+            part.col.as_ptr(),
+            part.leaf_of_col.as_ptr(),
+            need.cast(),
+            dict.cast(),
+            hist.cast(),
+            result,
+            err,
+        )
     })
+}
+
+pub(crate) fn unit_rollup(
+    part: &mut crate::dml::reader_exec::TblPartRs,
+    col: c_int,
+    cx: *mut c_void,
+    need: *const c_void,
+    dict: *mut c_void,
+    rollup: *mut c_void,
+) -> Result<bool, SiftError> {
+    host_out(false, |result, err| unsafe {
+        sift_rs_f1_unit_rollup(
+            (&raw const part.unit).cast(),
+            col,
+            cx.cast(),
+            part.col.as_ptr(),
+            part.leaf_of_col.as_ptr(),
+            need.cast(),
+            dict.cast(),
+            rollup.cast(),
+            result,
+            err,
+        )
+    })
+}
+
+pub fn cseg_live_rows(input_seg: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = crate::seg::seg_core_exports::cseg_live_rows(input_seg.cast())?;
+        Ok(out)
+    }
+}
+
+pub fn cseg_bulkdelete(
+    seg: *mut c_void,
+    cb: *mut c_void,
+    cbstate: *mut c_void,
+    stats: *mut c_void,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(0i64, |output, err| {
+            sift_rs_cseg_bulkdelete(seg.cast(), cb, cbstate, stats, output, err)
+        })?;
+        Ok(out as u64)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct VersionRange {
+    pub low: u64,
+    pub high: u64,
+}
+pub fn version_range(seg: *mut c_void) -> Result<VersionRange, SiftError> {
+    unsafe {
+        let mut output: VersionRange = Default::default();
+        let (mut lo, mut hi) = (0u32, 0u32);
+        host_try(|eb| sift_rs_cseg_ver_range(seg.cast(), &mut lo, &mut hi, eb))?;
+        output.low = u64::from(lo);
+        output.high = u64::from(hi);
+
+        Ok(output)
+    }
+}
+
+pub fn cseg_live(seg: *mut c_void, bits: *mut c_void, u: u64) -> Result<(), SiftError> {
+    unsafe { cseg_live_impl(seg.cast(), u as u32, bits.cast()) }
+}
+
+pub fn cseg_unit_keys(seg: *mut c_void, keys: *mut c_void, u: u64) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_cseg_unit_keys(seg.cast(), u as u32, keys.cast(), eb)) }
+}
+
+pub fn col_track_rechain(relid: u64) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_col_track_rechain(relid as u32, eb)) }
+}
+
+pub fn col_key_attr(
+    heap: *mut c_void,
+    attno: i16,
+    schema: *const c_void,
+    column: *const c_void,
+) -> Result<bool, SiftError> {
+    host_out(false, |output, err| unsafe {
+        sift_rs_col_key_attr(heap, attno, schema.cast(), column.cast(), output, err)
+    })
+}
+
+#[derive(Debug, Default)]
+pub struct Cube {
+    pub data: *mut c_void,
+    pub length: u64,
+}
+pub fn cube(seg: *mut c_void, u: u64) -> Result<Cube, SiftError> {
+    unsafe {
+        let mut output: Cube = Default::default();
+        let mut len = 0u32;
+        let out = cseg_cube_impl(seg.cast(), u as u32, &mut len)?;
+        output.data = out.cast_mut().cast();
+        output.length = u64::from(len);
+
+        Ok(output)
+    }
+}
+
+pub fn cseg_preagg_bytes(seg: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(0u64, |output, err| {
+            sift_rs_cseg_preagg_bytes(seg.cast(), output, err)
+        })?;
+        Ok(out)
+    }
+}
+
+pub fn cseg_page_rows(
+    seg: *mut c_void,
+    page: *mut c_void,
+    unit: u32,
+    block: u32,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let first = ptr_at(page, 16).cast::<u32>();
+        let offset = ptr_at(page, 24).cast::<u64>();
+        host_out(false, |output, err| {
+            sift_rs_cseg_page_rows(seg.cast(), unit, block, first, offset, output, err)
+        })
+    }
+}
+
+pub fn cseg_kinds_exact(seg: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = cseg_kinds_exact_impl(seg.cast())?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn cseg_decode_unit(seg: *mut c_void, dst: *mut c_void, u: u64) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| {
+            sift_rs_cseg_decode_unit(
+                seg.cast(),
+                u as u32,
+                dst.cast(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null_mut(),
+                eb,
+            )
+        })
+    }
+}
+
+pub fn cseg_leaf_stats(col: i64, seg: *mut c_void, acc: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_cseg_leaf_stats(seg.cast(), col as c_int, acc.cast(), eb)) }
+}
+
+#[derive(Debug, Default)]
+pub struct ZonePoint {
+    pub found: u64,
+    pub bits: u64,
+}
+pub fn zone_point(
+    nseg: i64,
+    c: i64,
+    segs_ptr: *mut c_void,
+    units: u64,
+) -> Result<ZonePoint, SiftError> {
+    unsafe {
+        let mut output: ZonePoint = Default::default();
+        let (mut pt, mut ok) = (0.0f64, false);
+        sift_rs_col_zone_point(
+            segs_ptr.cast(),
+            nseg as c_int,
+            c as c_int,
+            units as i64,
+            &mut pt,
+            &mut ok,
+        )?;
+        output.found = u64::from(ok);
+        output.bits = pt.to_bits();
+
+        Ok(output)
+    }
+}
+
+pub fn src_def_leaf(
+    i: i64,
+    cols: *mut c_void,
+    desc: *mut c_void,
+    l: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| sift_rs_src_def_leaf(cols.cast(), i as c_int, desc, l.cast(), eb)) }
+}
+
+pub fn leaf_stats(
+    count: i64,
+    columns: *mut c_void,
+    stats: *mut c_void,
+    overflow: *mut c_void,
+    nulls: *mut c_void,
+    result: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_src_leaf_stats(
+            columns.cast(),
+            count as c_int,
+            stats,
+            overflow.cast(),
+            nulls.cast(),
+            result.cast(),
+        );
+
+        Ok(())
+    }
+}
+
+pub fn init_selection(
+    selection: *mut c_void,
+    context: *mut c_void,
+    relid: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_srcsel_init(selection.cast(), context.cast(), relid as u32);
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct SelectionUnit {
+    pub found: u64,
+    pub rows: u64,
+}
+pub fn selection_unit(a: *mut c_void, cu: *mut c_void) -> Result<SelectionUnit, SiftError> {
+    unsafe {
+        let mut output: SelectionUnit = Default::default();
+        let (mut nrow, mut ok) = (0u32, false);
+        host_try(|eb| sift_rs_srcsel_unit(a.cast(), cu.cast(), &mut nrow, &mut ok, eb))?;
+        output.found = u64::from(ok);
+        output.rows = u64::from(nrow);
+
+        Ok(output)
+    }
+}
+
+pub fn srcsel_read_lane(
+    col: i64,
+    a: *mut c_void,
+    cu: *mut c_void,
+    l: *mut c_void,
+    buf: *mut c_void,
+    dict: *mut c_void,
+    vec: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| {
+            sift_rs_srcsel_read_lane(
+                a.cast(),
+                cu.cast(),
+                col as c_int,
+                l.cast(),
+                buf.cast(),
+                dict.cast(),
+                vec.cast(),
+                eb,
+            )
+        })
+    }
+}
+
+pub fn srcsel_fill(
+    a: *mut c_void,
+    l: *mut c_void,
+    v: *mut c_void,
+    buf: *mut c_void,
+    dict: *mut c_void,
+    vec: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_try(|eb| {
+            sift_rs_srcsel_fill(
+                a.cast(),
+                l.cast(),
+                v.cast(),
+                buf.cast(),
+                dict.cast(),
+                vec.cast(),
+                eb,
+            )
+        })
+    }
+}
+
+pub fn srcsel_ords(n: i64, a: *mut c_void, rows: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_srcsel_ords(a.cast(), rows.cast(), n as c_int, output, err)
+        })?;
+        Ok(out as usize as u64)
+    }
+}
+
+pub fn col_lane_n(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(0u32, |output, err| {
+            sift_rs_col_lane_n(unit.cast(), col as c_int, output, err)
+        })?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn srcsel_vet_needed(cu: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(false, |output, err| {
+            sift_rs_srcsel_vet_needed(cu.cast(), output, err)
+        })?;
+        Ok(u64::from(out))
+    }
+}
+
+pub fn cbatch_reset(b: *mut c_void, sb: u64) -> Result<(), SiftError> {
+    unsafe {
+        sift_cbatch_reset(b.cast(), sb as u32);
+
+        Ok(())
+    }
+}
+
+pub fn cbatch_row(b: *mut c_void, row: *mut c_void, r: u64) -> Result<(), SiftError> {
+    unsafe {
+        sift_cbatch_row(b.cast(), r as u32, row.cast());
+
+        Ok(())
+    }
+}
+
+pub fn col_drop_batches(src: *mut c_void, sb_lo: u64, sb_hi: u64) -> Result<(), SiftError> {
+    unsafe {
+        sift_col_drop_batches(src.cast(), sb_lo as u32, sb_hi as u32);
+
+        Ok(())
+    }
+}
+
+pub fn f1_unit_rows(unit: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let out = host_out(-1i32, |output, err| {
+            sift_rs_f1_unit_rows(unit.cast(), output, err)
+        })?;
+        Ok(i64::from(out) as u64)
+    }
 }

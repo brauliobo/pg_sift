@@ -15,7 +15,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{BPCHAROID, NUMERICOID, UUIDOID};
 use sift_host::SiftError;
 
-use crate::dml::c_prims::{col_off, f1_stor_b, f1_tup, rd_at, wr_at};
+use crate::dml::c_prims::{col_off, rd_at, wr_at};
 use crate::dml::leaf::CSiftTblLayout;
 use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
 use crate::table::common::pg_alloc_in;
@@ -127,13 +127,7 @@ pub(crate) fn image_datum_rs(
     })
 }
 
-fn image_of_rs(
-    desc: *mut c_void,
-    attno: c_int,
-    attbyval: bool,
-    attlen: i16,
-    d: u64,
-) -> Result<(*const u8, u32), SiftError> {
+fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), SiftError> {
     if attbyval {
         let b = pg_alloc_in(ptr::null_mut(), size_of::<usize>(), false)?.cast::<u8>();
         let bytes = d.to_ne_bytes();
@@ -144,8 +138,8 @@ fn image_of_rs(
     if attlen > 0 {
         return Ok((d as usize as *const u8, attlen as u32));
     }
-    let det = f1_tup(48, &[desc], &[d], i64::from(attno), 4)?;
-    Ok((det.u[0] as usize as *const u8, det.u[1] as u32))
+    let det = crate::table::f2::pg::packed_value(d as usize)?;
+    Ok((det.data as *const u8, (det.length as u32)))
 }
 
 pub(crate) fn value_out_rs(
@@ -155,10 +149,10 @@ pub(crate) fn value_out_rs(
     vec: *const c_void,
     idx: u32,
 ) -> Result<u64, SiftError> {
-    let ai = f1_tup(13, &[desc], &[], i64::from(attno), 0)?;
-    let attlen = ai.u[3] as i16;
-    let attbyval = ai.u[4] != 0;
-    let base_oid = ai.u[5] as u32;
+    let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
+    let attlen = ai.length as i16;
+    let attbyval = ai.byval != 0;
+    let base_oid = ai.base as u32;
     let store: u8 = unsafe { rd_at(def, col_off::DEF_STORE) };
     let dtype: u8 = unsafe { rd_at(def, col_off::DEF_TYPE) };
     let scale: u8 = unsafe { rd_at(def, col_off::DEF_SCALE) };
@@ -264,20 +258,20 @@ pub(crate) fn row_in_rs(
         let store: u8 = unsafe { rd_at(def, col_off::DEF_STORE) };
         let dtype: u8 = unsafe { rd_at(def, col_off::DEF_TYPE) };
         let scale: u8 = unsafe { rd_at(def, col_off::DEF_SCALE) };
-        let ai = f1_tup(13, &[desc], &[], i64::from(a), 0)?;
-        let attlen = ai.u[3] as i16;
-        let attbyval = ai.u[4] != 0;
-        let base_oid = ai.u[5] as u32;
+        let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc)?;
+        let attlen = ai.length as i16;
+        let attbyval = ai.byval != 0;
+        let base_oid = ai.base as u32;
         let d = unsafe { *values.add((a - 1) as usize) } as u64;
         let mut fits = true;
         match store {
             SIFT_COLS_INT => {
                 if dtype == SIFT_COLT_NUMERIC {
-                    let nk = f1_tup(48, &[], &[d], i64::from(scale), 5)?;
-                    if nk.u[0] == 0 {
+                    let nk = crate::table::f2::pg::finite_key(d as usize, scale as i32)?;
+                    if !nk.ok {
                         fits = false;
                     } else {
-                        unsafe { wr_at::<i64>(v_p, col_off::VAL_V, nk.u[1] as i64) };
+                        unsafe { wr_at::<i64>(v_p, col_off::VAL_V, nk.key) };
                     }
                 } else {
                     let iv: i64 = match attlen {
@@ -306,15 +300,15 @@ pub(crate) fn row_in_rs(
                         wr_at::<u32>(v_p, VAL_LEN_OFF, UUID_LEN as u32);
                     }
                 } else {
-                    let td = f1_tup(48, &[], &[d], 0, 3)?;
+                    let td = crate::table::f2::pg::packed_data(d as usize)?;
                     unsafe {
-                        wr_at::<u64>(v_p, col_off::VAL_V, td.u[0]);
-                        wr_at::<u32>(v_p, VAL_LEN_OFF, td.u[1] as u32);
+                        wr_at::<u64>(v_p, col_off::VAL_V, td.data as usize as u64);
+                        wr_at::<u32>(v_p, VAL_LEN_OFF, td.length as u32);
                     }
                 }
             }
             _ => {
-                let (sp, slen) = image_of_rs(desc, a, attbyval, attlen, d)?;
+                let (sp, slen) = image_of_rs(attbyval, attlen, d)?;
                 unsafe {
                     wr_at::<*const u8>(v_p, col_off::VAL_V, sp);
                     wr_at::<u32>(v_p, VAL_LEN_OFF, slen);
@@ -322,7 +316,7 @@ pub(crate) fn row_in_rs(
             }
         }
         if !fits {
-            let (sp, slen) = image_of_rs(desc, a, attbyval, attlen, d)?;
+            let (sp, slen) = image_of_rs(attbyval, attlen, d)?;
             unsafe {
                 wr_at::<bool>(v_p, col_off::VAL_ISNULL, true);
                 wr_at::<bool>(v_p, col_off::VAL_OVERFLOW, true);
@@ -337,17 +331,12 @@ pub(crate) fn row_in_rs(
         }
     }
     if !lr.shred.is_null() {
-        let _ = f1_stor_b(
-            76,
-            &[
-                lr.shred,
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
-                row,
-                lr.first.cast(),
-            ],
-            &[],
-            0,
+        crate::table::f2::pg::shred_row(
+            lr.shred,
+            values.cast_mut().cast(),
+            isnull.cast_mut().cast(),
+            row,
+            lr.first.cast(),
         )?;
     }
     let exc_v = unsafe {

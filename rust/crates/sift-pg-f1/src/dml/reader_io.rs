@@ -12,8 +12,8 @@ use crate::abi::consts::{
 use crate::abi::ws::SiftSrcVecC;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::{
-    CSiftColVecRaw, MemoryContextSwitchTo, col_off, dir_off, f1_buf, f1_stor_b, f1_tup, f1_xact,
-    mcxt_create_default, mcxt_reset, ptr_at, rd_at, rel_off, sift_col_bit_test, src_off, wr_at,
+    CSiftColVecRaw, MemoryContextSwitchTo, col_off, dir_off, mcxt_create_default, mcxt_reset,
+    ptr_at, rd_at, rel_off, sift_col_bit_test, src_off, wr_at,
 };
 use crate::dml::core_ops::{refresh_rs, wbuf_page_rs};
 use crate::dml::core_orch::{sift_tbl_vers_sb, tbl_rel_impl};
@@ -81,11 +81,11 @@ fn rdr_wide_read_rs(
     let leaves: *const u8 = unsafe { rd_at(t.lay, src_off::LAYOUT_LEAF) };
     let lf = unsafe { leaves.add(leaf * src_off::LEAF_SIZE).cast::<c_void>() };
     let attno: c_int = unsafe { rd_at(lf, src_off::LEAF_ATTNO) };
-    let desc = f1_tup(19, &[t.rel], &[], 0, 0)?.u[0] as usize as *mut c_void;
-    let att_info = f1_tup(13, &[desc], &[], i64::from(attno), 0)?;
-    let attname: *const c_char = att_info.p[0].cast();
+    let desc = crate::table::f2::leaf_fast::relation_desc(t.rel);
+    let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
+    let attname: *const c_char = att_info.name.cast();
     let b_ptr = t.buf[leaf].as_mut_ptr().cast::<c_void>();
-    let _ = f1_stor_b(31, &[t.cxt, b_ptr], &[n as u64], 0)?;
+    crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr, n as u64)?;
     if t.wcxt[leaf].is_null() {
         t.wcxt[leaf] = mcxt_create_default(t.cxt)?;
     }
@@ -132,9 +132,9 @@ fn rdr_wide_read_rs(
             } else {
                 dflt
             };
-            let det = f1_tup(15, &[desc], &[d], i64::from(attno), 0)?;
-            let img = det.u[0] as usize as *const u8;
-            let len = det.u[1] as u32;
+            let det = crate::table::f2::pg::datum_bytes(desc, d as usize, attno)?;
+            let img = det.data as *const u8;
+            let len = det.length as u32;
             let code = host_out(0u32, |output, err| unsafe {
                 sift_rs_f1_wide_dict_intern(wd.0, img, len, attname, output, err)
             })?;
@@ -190,7 +190,7 @@ fn rdr_wide_read_rs(
 }
 
 fn prep_src_buf(cxt: *mut c_void, b_ptr: *mut c_void, n: u64) -> Result<CSiftSrcBuf, SiftError> {
-    let _ = f1_stor_b(31, &[cxt, b_ptr], &[n], 0)?;
+    crate::dml::stor_direct::srcsel_leaf_buf(cxt, b_ptr, n)?;
     unsafe {
         Ok(CSiftSrcBuf {
             data: rd_at(b_ptr, src_off::LBUF_DATA),
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 let b_ptr = t.buf[lf_i].as_mut_ptr().cast::<c_void>();
                 if !path.is_null() || parent >= 0 {
                     let nw = (n + 63) / 64;
-                    let _ = f1_stor_b(31, &[t.cxt, b_ptr], &[n as u64], 0)?;
+                    crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr, n as u64)?;
                     let b_data: *mut u8 = rd_at(b_ptr, src_off::LBUF_DATA);
                     let b_isn: *mut u8 = rd_at(b_ptr, src_off::LBUF_ISNULL);
                     let b_ovf: *mut u64 = rd_at(b_ptr, src_off::LBUF_OVF);
@@ -269,14 +269,14 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                     return Ok(());
                 }
                 let attno: c_int = rd_at(lf, src_off::LEAF_ATTNO);
-                let desc = f1_tup(19, &[t.rel], &[], 0, 0)?.u[0] as usize as *mut c_void;
-                let ma = f1_tup(10, &[desc], &[], i64::from(attno), 0)?;
-                let d = ma.u[0];
-                let isn = ma.u[1] != 0;
+                let desc = crate::table::f2::leaf_fast::relation_desc(t.rel);
+                let ma = crate::table::f2::pg::missing_attr(desc, attno)?;
+                let d = ma.datum as u64;
+                let isn = ma.is_null;
                 if rd_at::<bool>(lf, src_off::LEAF_WIDE) {
                     return rdr_wide_read_rs(t, lf_i, None, None, n, d, isn, vec);
                 }
-                let _ = f1_stor_b(31, &[t.cxt, b_ptr], &[n as u64], 0)?;
+                crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr, n as u64)?;
                 let b_data: *mut u8 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut u8 = rd_at(b_ptr, src_off::LBUF_ISNULL);
                 ptr::write_bytes(b_data, 0, (n + SIFT_SRC_PAD) * esz);
@@ -313,8 +313,8 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                         let (len, src_p) = if isn {
                             (0usize, ptr::null())
                         } else {
-                            let td = f1_tup(48, &[], &[d], 0, 3)?;
-                            (td.u[1] as usize, td.u[0] as usize as *const u8)
+                            let td = crate::table::f2::pg::packed_data(d as usize)?;
+                            (td.length, td.data as *const u8)
                         };
                         let bytes = pg_alloc_in(t.cxt.cast(), len + 1, false)?.cast::<u8>();
                         if len > 0 {
@@ -337,11 +337,11 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 col: c_int,
             ) -> Result<CSiftColVecRaw, SiftError> {
                 let mut v = CSiftColVecRaw::default();
-                let _ = f1_stor_b(
-                    35,
-                    &[sel.as_mut_ptr().cast(), unit, (&raw mut v).cast()],
-                    &[],
+                crate::dml::stor_direct::srcsel_read(
                     i64::from(col),
+                    sel.as_mut_ptr().cast(),
+                    unit,
+                    (&raw mut v).cast(),
                 )?;
                 Ok(v)
             }
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
             if nm == "#present" {
                 let v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
                 let vn = v.n as usize;
-                let _ = f1_stor_b(31, &[t.cxt, b_ptr], &[vn as u64], 0)?;
+                crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr, vn as u64)?;
                 let b_data: *mut i64 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut bool = rd_at(b_ptr, src_off::LBUF_ISNULL);
                 let v_nulls: *const u64 = rd_at((&raw const v).cast(), col_off::VEC_NULLS);
@@ -377,20 +377,17 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
             let wide: bool = rd_at(lf, src_off::LEAF_WIDE);
             let compact: bool = rd_at(t.sel.as_ptr().cast(), src_off::SEL_COMPACT);
             if !wide && !compact {
-                let lane_n = f1_stor_b(73, &[(&raw mut p.unit).cast()], &[], i64::from(col))?.u[0];
+                let lane_n =
+                    crate::dml::stor_direct::col_lane_n(i64::from(col), (&raw mut p.unit).cast())?;
                 let mut sbuf = prep_src_buf(t.cxt, b_ptr, lane_n)?;
-                let _ = f1_stor_b(
-                    70,
-                    &[
-                        t.sel.as_mut_ptr().cast(),
-                        (&raw mut p.unit).cast(),
-                        lf.cast_mut(),
-                        (&raw mut sbuf).cast(),
-                        t.dict[lf_i].as_mut_ptr().cast(),
-                        vec,
-                    ],
-                    &[],
+                crate::dml::stor_direct::srcsel_read_lane(
                     i64::from(col),
+                    t.sel.as_mut_ptr().cast(),
+                    (&raw mut p.unit).cast(),
+                    lf.cast_mut(),
+                    (&raw mut sbuf).cast(),
+                    t.dict[lf_i].as_mut_ptr().cast(),
+                    vec,
                 )?;
                 return Ok(());
             }
@@ -402,18 +399,13 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 return rdr_wide_read_rs(t, lf_i, Some(p), Some(&v), v.n as usize, 0, false, vec);
             }
             let mut sbuf = prep_src_buf(t.cxt, b_ptr, u64::from(v.n))?;
-            let _ = f1_stor_b(
-                71,
-                &[
-                    t.sel.as_mut_ptr().cast(),
-                    lf.cast_mut(),
-                    (&raw mut v).cast(),
-                    (&raw mut sbuf).cast(),
-                    t.dict[lf_i].as_mut_ptr().cast(),
-                    vec,
-                ],
-                &[],
-                0,
+            crate::dml::stor_direct::srcsel_fill(
+                t.sel.as_mut_ptr().cast(),
+                lf.cast_mut(),
+                (&raw mut v).cast(),
+                (&raw mut sbuf).cast(),
+                t.dict[lf_i].as_mut_ptr().cast(),
+                vec,
             )?;
             Ok(())
         });
@@ -443,19 +435,16 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
                     .cast::<c_void>();
                 let typid: u32 = rd_at(lf, src_off::LEAF_TYPID);
                 let astext: bool = rd_at(lf, src_off::LEAF_ASTEXT);
-                *known = f1_stor_b(
-                    34,
-                    &[
-                        t.sel.as_mut_ptr().cast(),
-                        p.src,
-                        (&raw mut p.unit).cast(),
-                        bits.cast(),
-                    ],
-                    &[u64::from(typid), u64::from(astext), u64::from(types)],
+                *known = crate::dml::stor_direct::srcsel_filter_types(
                     i64::from(col),
-                )?
-                .u[0]
-                    != 0;
+                    t.sel.as_mut_ptr().cast(),
+                    p.src,
+                    (&raw mut p.unit).cast(),
+                    bits.cast(),
+                    u64::from(typid),
+                    u64::from(astext),
+                    u64::from(types),
+                )? != 0;
             }
             let nrow: u32 = rd_at(unit, src_off::UNIT_NROW);
             Ok(sift_srcsel_rows_left(bits, nrow))
@@ -475,7 +464,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rows(
         }
         tbl_pg_val(ptr::null_mut(), || {
             let p = &mut *rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
-            Ok(f1_stor_b(75, &[(&raw mut p.unit).cast()], &[], 0)?.u[0] as c_int)
+            Ok(crate::dml::stor_direct::f1_unit_rows((&raw mut p.unit).cast())? as c_int)
         })
     }
 }
@@ -498,14 +487,13 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
             if compact || col < 0 {
                 return Ok(false);
             }
-            Ok(f1_stor_b(
-                36,
-                &[(&raw mut p.unit).cast(), out],
-                &[u64::from(desc), u64::from(want)],
+            Ok(crate::dml::stor_direct::f1_unit_head(
                 i64::from(col),
-            )?
-            .u[0]
-                != 0)
+                (&raw mut p.unit).cast(),
+                out,
+                u64::from(desc),
+                u64::from(want),
+            )? != 0)
         })
     }
 }
@@ -524,21 +512,19 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
             };
             let cols: *const u8 = rd_at(p.schema, col_off::SCHEMA_COLS);
             let def = cols.add((col as usize) * col_off::DEF_SIZE);
-            Ok(f1_stor_b(
-                37,
-                &[(&raw mut p.unit).cast(), def.cast_mut().cast(), agg],
-                &[],
-                i64::from(col),
-            )?
-            .u[0]
-                != 0)
+            crate::reader::unit::f1_unit_agg_impl(
+                (&raw const p.unit).cast(),
+                col,
+                &*def.cast(),
+                &mut *agg.cast(),
+            )
         })
     }
 }
 
 fn ensure_hcx(t: &mut SiftF1TblRs) -> Result<*mut c_void, SiftError> {
     if t.hcx.is_null() {
-        t.hcx = f1_xact(23, &[t.cxt], &[], 0)?.u[0] as usize as *mut c_void;
+        t.hcx = crate::table::f2::pg::window_context(t.cxt)?;
     }
     mcxt_reset(t.hcx)?;
     Ok(t.hcx)
@@ -562,23 +548,15 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
             };
             let cols: *const u8 = rd_at(p.schema, col_off::SCHEMA_COLS);
             let def = cols.add((col as usize) * col_off::DEF_SIZE);
-            Ok(f1_stor_b(
-                38,
-                &[
-                    (&raw mut p.unit).cast(),
-                    def.cast_mut().cast(),
-                    hcx,
-                    p.col.as_mut_ptr().cast(),
-                    p.leaf_of_col.as_mut_ptr().cast(),
-                    need.cast_mut(),
-                    t.hdict.as_mut_ptr().cast(),
-                    h,
-                ],
-                &[],
-                i64::from(dim - lf + col),
-            )?
-            .u[0]
-                != 0)
+            crate::dml::stor_direct::unit_hist(
+                p,
+                dim - lf + col,
+                def,
+                hcx,
+                need,
+                t.hdict.as_mut_ptr().cast(),
+                h,
+            )
         })
     }
 }
@@ -600,22 +578,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rollup(
             if list >= 0 && col < 0 {
                 return Ok(false);
             }
-            Ok(f1_stor_b(
-                39,
-                &[
-                    (&raw mut p.unit).cast(),
-                    hcx,
-                    p.col.as_mut_ptr().cast(),
-                    p.leaf_of_col.as_mut_ptr().cast(),
-                    need.cast_mut(),
-                    t.rdict.as_mut_ptr().cast(),
-                    r,
-                ],
-                &[],
-                i64::from(col),
-            )?
-            .u[0]
-                != 0)
+            crate::dml::stor_direct::unit_rollup(p, col, hcx, need, t.rdict.as_mut_ptr().cast(), r)
         })
     }
 }
@@ -634,14 +597,12 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
             let Some((p, col)) = unit_part_col(unit, leaf) else {
                 return Ok(false);
             };
-            Ok(f1_stor_b(
-                40,
-                &[(&raw mut p.unit).cast(), hcx, pr],
-                &[],
-                i64::from(col),
-            )?
-            .u[0]
-                != 0)
+            crate::reader::unit::f1_unit_presence_impl(
+                (&raw const p.unit).cast(),
+                col,
+                hcx.cast(),
+                pr.cast(),
+            )
         })
     }
 }
@@ -675,18 +636,12 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
             let Some((p, col)) = unit_part_col(unit, dim) else {
                 return Ok(false);
             };
-            Ok(f1_stor_b(
-                41,
-                &[
-                    (&raw mut p.unit).cast(),
-                    p.leaf_of_col.as_mut_ptr().cast(),
-                    h,
-                ],
-                &[],
-                i64::from(col),
-            )?
-            .u[0]
-                != 0)
+            crate::reader::unit::f1_seg_hist_impl(
+                (&raw const p.unit).cast(),
+                col,
+                p.leaf_of_col.as_ptr(),
+                &mut *h.cast(),
+            )
         })
     }
 }
@@ -725,9 +680,9 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut c_void, out_st: *mut c_void
             let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
             let nunits = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as f64;
             let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0);
-            let tab = f1_xact(45, &[rel], &[relid], 0)?;
-            let dead = f64::from_bits(tab.u[1]);
-            let nrows = f64::from_bits(tab.u[2]).max(0.0);
+            let tab = crate::table::f2::pg::tuple_stats(rel, relid as u32)?;
+            let dead = f64::from_bits(tab.dead.to_bits());
+            let nrows = f64::from_bits(tab.tuples.to_bits()).max(0.0);
             ptr::write_bytes(out_st.cast::<u8>(), 0, src_off::STATS_SIZE);
             wr_at::<f64>(out_st, src_off::STATS_NROWS, nrows);
             wr_at::<f64>(out_st, src_off::STATS_NUNITS, nunits);
@@ -753,7 +708,7 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut c_void, out_st: *mut c_void
                 let _ = wbuf_page_rs(rel, seg, 0)?;
                 pages += f64::from((*seg).npages);
             }
-            let nblks = f1_buf(5, &[rel], &[], 0)?.u[0].max(1) as f64;
+            let nblks = (crate::table::f2::pg::blocks(rel)? as u64).max(1) as f64;
             wr_at::<f64>(out_st, src_off::STATS_EXACT_FRAC, exact_frac);
             wr_at::<f64>(out_st, src_off::STATS_ROW_FRAC, (pages / nblks).min(1.0));
             let mut ls_buf = vec![0u8; SIFT_COL_MAX_COLS * col_off::LEAF_STATS_SIZE];
@@ -769,17 +724,13 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut c_void, out_st: *mut c_void
             let ncols = rd_at::<c_int>(cur, col_off::SCHEMA_NCOLS);
             let nleaves = (ncols - 1).max(0) as usize;
             let cols: *mut c_void = rd_at(cur, col_off::SCHEMA_COLS);
-            let _ = f1_stor_b(
-                65,
-                &[
-                    cols,
-                    ls_buf.as_mut_ptr().cast(),
-                    wovf.as_mut_ptr().cast(),
-                    wjnull.as_mut_ptr().cast(),
-                    out_st,
-                ],
-                &[],
+            crate::dml::stor_direct::leaf_stats(
                 nleaves as i64,
+                cols,
+                ls_buf.as_mut_ptr().cast(),
+                wovf.as_mut_ptr().cast(),
+                wjnull.as_mut_ptr().cast(),
+                out_st,
             )?;
             let nd_base = out_st
                 .cast::<u8>()
@@ -792,9 +743,9 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut c_void, out_st: *mut c_void
                 if attno > 0 && !path.is_null() && *path != 0 {
                     continue;
                 }
-                let st_a = f1_tup(49, &[], &[relid], i64::from(attno), 0)?;
-                if st_a.u[0] != 0 {
-                    let mut nd = f64::from_bits(st_a.u[1]);
+                let st_a = crate::table::f2::pg::distinct_stats(relid as u32, attno)?;
+                if st_a.ok {
+                    let mut nd = f64::from_bits(st_a.distinct.to_bits());
                     if nd < 0.0 {
                         nd *= -nrows;
                     }

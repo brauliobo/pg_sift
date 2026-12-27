@@ -12,10 +12,7 @@ use crate::common::{
     INVALID_OID, R3_ERR_WRONG_OBJECT_TYPE, cstr_str, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr,
     tbl_pg_val, tbl_pg_void,
 };
-use crate::f2::leaf::{
-    F2_OWNER_SQL, OP_CHECK_REQ, OP_OPS_CALL, Q_REL_NAME, sift_tbl_is_table, syscat, syscat_ptr,
-    tbl_call, tbl_q_cstr,
-};
+use crate::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q_cstr};
 
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 #[allow(unused_imports)]
@@ -52,14 +49,10 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
             CatalogForgetTarget::TtlPolicies => (c"ttl_policies", c"relid"),
             CatalogForgetTarget::TierPolicies => (c"tier_policies", c"relid"),
         };
-        let _ = tbl_call(
-            F2_OWNER_SQL,
-            &[
-                cat.as_ptr().cast_mut().cast(),
-                key.as_ptr().cast_mut().cast(),
-            ],
-            &[u64::from(relid)],
-            &[0],
+        crate::f2::pg::delete_policy(
+            cat.as_ptr().cast_mut().cast(),
+            key.as_ptr().cast_mut().cast(),
+            relid,
         )?;
     }
     Ok(())
@@ -108,7 +101,7 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             for ops in [&raw const sift_tbl_f1_ops, &raw const sift_tbl_v2_ops] {
-                let _ = tbl_call(OP_OPS_CALL, &[ops.cast_mut()], &[u64::from(relid)], &[5])?;
+                crate::f2::pg::dropping(ops.cast_mut(), relid)?;
             }
             if temp {
                 forget_catalogs_impl(relid, false)?;
@@ -132,10 +125,10 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut c_void) -> *const c_voi
             let eff_major = if from == INVALID_OID {
                 req_raw
             } else {
-                let old_rel = syscat_ptr(35, &[], &[u64::from(from)], 0)?;
-                let ops = syscat_ptr(22, &[old_rel], &[], 0)?;
-                let major = syscat(19, &[old_rel], &[], 0, 0)? as u16;
-                let _ = syscat(40, &[old_rel], &[], 0, 0);
+                let old_rel = crate::f2::pg::open_relation(from, 0)?;
+                let ops = crate::f2::pg::format_ops(old_rel)?;
+                let major = crate::f2::tuple_ops::resolve_major(old_rel)? as u16;
+                let _ = crate::f2::pg::close_relation(old_rel, 0);
                 let _ = ops;
                 let old_raw = major;
                 match (
@@ -183,11 +176,11 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
-            let id = syscat(18, &[], &[u64::from(relid)], 0, 0)?;
-            let _ = tbl_call(OP_CHECK_REQ, &[], &[id, ACL_MAINTAIN], &[0])?;
-            let r = syscat_ptr(36, &[], &[u64::from(relid)], ACCESS_SHARE_LOCK as i64)?;
-            let _ = tbl_call(OP_CHECK_REQ, &[r], &[], &[2])?;
-            let _ = tbl_call(OP_CHECK_REQ, &[], &[u64::from(relid), ACL_MAINTAIN], &[0])?;
+            let id = u64::from(crate::f2::pg::require_relation(relid)?);
+            crate::f2::pg::require_acl(id as u32, ACL_MAINTAIN as u32)?;
+            let r = crate::f2::pg::open_table(relid, ACCESS_SHARE_LOCK)?;
+            crate::f2::pg::require_table(r)?;
+            crate::f2::pg::require_acl(relid, ACL_MAINTAIN as u32)?;
             Ok(r)
         })
     }
@@ -202,15 +195,15 @@ pub unsafe extern "C" fn sift_tbl_check(ck: *mut c_void, relid: u32) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let r = syscat_ptr(34, &[], &[u64::from(relid)], 0)?;
-            let st = syscat(20, &[r], &[], 0, 0)?;
-            let res = if st != SIFT_FMT_EMPTY as u64 {
-                let ops = syscat_ptr(22, &[r], &[], 0)?;
-                tbl_call(OP_OPS_CALL, &[ops, ck, r], &[], &[6]).map(|_| ())
+            let r = crate::f2::pg::open_verifiable(relid)?;
+            let st = crate::f2::pg::meta_status(r)?;
+            let res = if st != SIFT_FMT_EMPTY as i32 {
+                let ops = crate::f2::pg::format_ops(r)?;
+                crate::f2::pg::check(ops, ck, r).map(|_| ())
             } else {
                 Ok(())
             };
-            let _ = syscat(41, &[r], &[], ACCESS_SHARE_LOCK as i64, 0);
+            let _ = crate::f2::pg::close_table(r, ACCESS_SHARE_LOCK);
             res
         })
     };
@@ -227,21 +220,21 @@ pub unsafe fn sift_tbl_is_f2(rel: *mut c_void) -> bool {
             if !sift_tbl_is_table(rel) {
                 return Ok(false);
             }
-            let major = syscat(19, &[rel], &[], 0, 0)? as u16;
+            let major = crate::f2::tuple_ops::resolve_major(rel)? as u16;
             Ok(major == SIFT_FORMAT2_MAJOR)
         })
     }
 }
 
 fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
-    let is_s = syscat(6, &[], &[u64::from(relid)], 0, 0)? != 0;
+    let is_s = crate::f2::pg::is_sift_table(relid)?;
     let mut f2 = false;
     if is_s {
-        let r = syscat_ptr(36, &[], &[u64::from(relid)], 0)?;
+        let r = crate::f2::pg::open_table(relid, 0)?;
         // SAFETY: `r` is a valid open PG `Relation`.
         f2 = unsafe { sift_tbl_is_table(r) }
-            && syscat(19, &[r], &[], 0, 0)? == u64::from(SIFT_FORMAT2_MAJOR);
-        let _ = syscat(41, &[r], &[], 0, 0);
+            && crate::f2::tuple_ops::resolve_major(r)? == u64::from(SIFT_FORMAT2_MAJOR);
+        let _ = crate::f2::pg::close_table(r, 0);
     }
     Ok((f2, is_s))
 }
@@ -265,16 +258,16 @@ pub unsafe extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {
 
 pub unsafe fn sift_tbl_paths_trg_notify(old_relid: u32, has_new: bool, new_relid: u32) {
     let notify = |id: u32| -> Result<(), SiftError> {
-        if id == INVALID_OID || syscat(12, &[], &[u64::from(id)], 0, 0)? == 0 {
+        if id == INVALID_OID || !crate::f2::pg::relation_exists(id)? {
             return Ok(());
         }
-        let tbl_am = syscat(10, &[c"sift_table".as_ptr().cast_mut().cast()], &[], 0, 0)? as u32;
-        let rel_am = syscat(2, &[], &[u64::from(id)], 0, 0)? as u32;
+        let tbl_am = crate::f2::pg::table_am_oid(c"sift_table".as_ptr().cast_mut().cast())?;
+        let rel_am = crate::f2::pg::rel_am(id)?;
         if tbl_am != INVALID_OID && rel_am == tbl_am {
-            let rel = syscat_ptr(35, &[], &[u64::from(id)], ACCESS_EXCL_LOCK)?;
-            let ops = syscat_ptr(22, &[rel], &[], 0)?;
-            let res = tbl_call(OP_OPS_CALL, &[ops, rel], &[], &[4]).map(|_| ());
-            let _ = syscat(40, &[rel], &[], 0, 0);
+            let rel = crate::f2::pg::open_relation(id, ACCESS_EXCL_LOCK as i32)?;
+            let ops = crate::f2::pg::format_ops(rel)?;
+            let res = crate::f2::pg::paths_changed(ops, rel).map(|_| ());
+            let _ = crate::f2::pg::close_relation(rel, 0);
             res?;
         }
         Ok(())

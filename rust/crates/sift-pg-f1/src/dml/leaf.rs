@@ -379,13 +379,7 @@ pub(crate) fn t1_xact_wait_try(
     xid: u32,
     err: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    let mut a = crate::table::f2::leaf::SiftTblLeafArgs::default();
-    a.p[0] = rel;
-    a.u[0] = u64::from(xid);
-    a.i[0] = 5;
-    a.i[1] = 0;
-    // SAFETY: `sift_tbl_leaf_op` wraps `XactLockTableWait` in `SIFT_HOST_TRY`.
     unsafe {
-        crate::table::f2::leaf::sift_tbl_leaf_op(crate::dml::c_prims::OP_F1_PG_XACT, &mut a, err)
+        crate::table::f2::pg::sift_table_pg_wait_xact(rel, core::ptr::null_mut(), xid, 0, err)
     }
 }

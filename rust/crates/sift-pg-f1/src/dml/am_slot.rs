@@ -10,11 +10,9 @@ use sift_abi::pg::FROZEN_XID;
 use sift_host::SiftError;
 
 use crate::dml::c_prims::{
-    MemoryContextSwitchTo, f1_buf, f1_tup, f1_xact, ptr_at, rd_at, rel_off, scan_off,
-    sift_key_from_tid, sift_key_to_tid, wr_at,
+    MemoryContextSwitchTo, ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, sift_key_to_tid,
+    wr_at,
 };
-#[cfg(feature = "testing")]
-use crate::dml::c_prims::{f1_stor_a, f1_stor_b};
 #[cfg(feature = "testing")]
 use crate::dml::core_ops::close_wbuf_rs;
 use crate::dml::core_ops::{
@@ -39,8 +37,6 @@ use crate::table::common::{
     R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in,
     raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
-#[cfg(feature = "testing")]
-use crate::table::f2::leaf::{OP_CHECK_REQ, syscat, syscat_ptr, tbl_call};
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
 use crate::tomb::entry::{sift_tomb_find, sift_tomb_sync};
 
@@ -149,7 +145,11 @@ pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: *mut c_void) {
         ss.nowned -= 1;
         unsafe { pfree(*ss.owned.add(ss.nowned as usize)) };
     }
-    unsafe { tbl_pg_void(ptr::null_mut(), || f1_tup(45, &[sl], &[], 5, 0).map(|_| ())) };
+    unsafe {
+        tbl_pg_void(ptr::null_mut(), || {
+            crate::table::f2::pg::virtual_clear(sl).map(|_| ())
+        })
+    };
 }
 
 fn slot_getsomeattrs_impl(sl: *mut c_void, natts_req: c_int) -> Result<(), SiftError> {
@@ -213,7 +213,8 @@ fn slot_getsomeattrs_impl(sl: *mut c_void, natts_req: c_int) -> Result<(), SiftE
         }
         for k in nvalid..natts {
             if !unsafe { *isn.add(k as usize) } {
-                let byval = f1_tup(13, &[desc], &[], i64::from(k + 1), 0)?.u[4] != 0;
+                let byval =
+                    crate::table::f2::leaf_fast::tuple_attr(i64::from(k + 1), desc)?.byval != 0;
                 if !byval {
                     slot_own_rs(sl, unsafe { *vals.add(k as usize) } as *mut c_void)?;
                 }
@@ -237,7 +238,11 @@ fn slot_getsysattr_impl(
     isnull: *mut bool,
 ) -> Result<usize, SiftError> {
     if attnum > MIN_XID_ATTNUM || attnum < MAX_CID_ATTNUM {
-        return Ok(f1_tup(45, &[sl, isnull.cast()], &[], 0, i64::from(attnum))?.u[0] as usize);
+        return Ok(crate::table::f2::pg::virtual_sysattr(
+            sl,
+            isnull.cast(),
+            attnum,
+        )?);
     }
     unsafe { *isnull = false };
     let tid_p = unsafe { ptr_at(sl, scan_off::slot_tid()).cast::<CItemPointerData>() };
@@ -246,7 +251,7 @@ fn slot_getsysattr_impl(
         return Ok(0);
     }
     let table_oid: u32 = unsafe { rd_at(sl, scan_off::slot_table_oid()) };
-    let rel = f1_tup(46, &[], &[u64::from(table_oid)], 0, 0)?.u[0] as usize as *mut c_void;
+    let rel = crate::table::f2::pg::relation_get(table_oid)?;
     let res: Result<usize, SiftError> = (|| {
         let st = tbl_rel_impl(rel)?;
         refresh_rs(rel, st)?;
@@ -291,7 +296,7 @@ fn slot_getsysattr_impl(
         };
         Ok(v as usize)
     })();
-    let _ = f1_tup(46, &[rel], &[], 1, 0);
+    let _ = crate::table::f2::pg::relation_release(rel);
     res
 }
 
@@ -333,7 +338,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: *mut c_void) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             slot_realize_impl(sl)?;
-            let _ = f1_tup(45, &[sl], &[], 1, 0)?;
+            crate::table::f2::pg::virtual_materialize(sl)?;
             Ok(())
         });
     }
@@ -344,7 +349,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: *mut c_void, src: *mut c_void)
     unsafe {
         sift_rs_f1_slot_clear(dst);
         tbl_pg_void(ptr::null_mut(), || {
-            let _ = f1_tup(45, &[dst, src], &[], 2, 0)?;
+            crate::table::f2::pg::virtual_copy(dst, src)?;
             let tid: CItemPointerData = rd_at(src, scan_off::slot_tid());
             let oid: u32 = rd_at(src, scan_off::slot_table_oid());
             wr_at(dst, scan_off::slot_tid(), tid);
@@ -359,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: *mut c_void) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             slot_realize_impl(sl)?;
-            let t = f1_tup(45, &[sl], &[], 3, 0)?.u[0] as usize as *mut c_void;
+            let t = crate::table::f2::pg::virtual_heap(sl)?;
             let tid: CItemPointerData = rd_at(sl, scan_off::slot_tid());
             let oid: u32 = rd_at(sl, scan_off::slot_table_oid());
             wr_at(t, scan_off::HTUP_SELF, tid);
@@ -374,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_mtup(sl: *mut c_void, extra: u32) -> *m
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             slot_realize_impl(sl)?;
-            Ok(f1_tup(45, &[sl], &[u64::from(extra)], 4, 0)?.u[0] as usize as *mut c_void)
+            Ok(crate::table::f2::pg::virtual_minimal(sl, extra)?)
         })
     }
 }
@@ -387,7 +392,7 @@ pub(crate) fn slot_store_group_rs(
     token: u32,
     pos: u32,
 ) -> Result<(), SiftError> {
-    let _ = f1_tup(0, &[sl], &[], 0, 0)?;
+    crate::table::f2::pg::clear_slot(sl)?;
     let ss = unsafe { slot_tail(sl) };
     ss.g = g;
     ss.rel = rel;
@@ -408,18 +413,18 @@ pub(crate) fn slot_store_group_rs(
 }
 
 pub(crate) fn slot_store_tuple_rs(sl: *mut c_void, tup: *mut c_void) -> Result<(), SiftError> {
-    let _ = f1_tup(0, &[sl], &[], 0, 0)?;
+    crate::table::f2::pg::clear_slot(sl)?;
     let mcxt: *mut c_void = unsafe { rd_at(sl, scan_off::slot_mcxt()) };
     let old = unsafe { MemoryContextSwitchTo(mcxt) };
-    let copy_res = f1_tup(6, &[tup], &[], 0, 0);
+    let copy_res = crate::table::f2::pg::copy_tuple(tup);
     unsafe { MemoryContextSwitchTo(old) };
-    let copy = copy_res?.u[0] as usize as *mut c_void;
+    let copy = copy_res?;
     let desc: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_DESC) };
     let vals: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_VALUES) };
     let isn: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_ISNULL) };
-    let _ = f1_tup(9, &[copy, desc, vals, isn], &[], 0, 0)?;
+    crate::table::f2::tuple_ops::deform_heap(copy, desc, vals, isn)?;
     slot_own_rs(sl, copy)?;
-    let _ = f1_tup(1, &[sl], &[], 0, 0)?;
+    crate::table::f2::pg::store_virtual(sl)?;
     unsafe {
         let t_self: CItemPointerData = rd_at(tup, scan_off::HTUP_SELF);
         let t_oid: u32 = rd_at(tup, scan_off::HTUP_TABLE_OID);
@@ -442,12 +447,12 @@ fn insert_one_rs(
     ensure_init_rs(rel)?;
     layout_ready_rs(rel, st)?;
     let logical = unsafe { sift_tbl_check_publication(rel) };
-    let _ = f1_xact(8, &[rel, ptr::null_mut()], &[u64::from(u32::MAX)], 0)?;
+    crate::table::f2::pg::check_conflict(rel, ptr::null_mut(), u32::MAX)?;
     let (mt, free_mt) = detoast_slot_tuple_rs(rel, sl)?;
     let xmin = if (opt & TABLE_INSERT_FROZEN) != 0 {
         FROZEN_XID
     } else {
-        f1_xact(9, &[], &[], 0)?.u[0] as u32
+        crate::table::f2::pg::current_xid()?
     };
     let mut tid = CItemPointerData::default();
     let app_res = append_rs(rel, st, mt, xmin, cid, tok, &mut tid, ptr::null_mut());
@@ -468,7 +473,7 @@ fn insert_one_rs(
     if free_mt {
         unsafe { heap_free_minimal_tuple(mt) };
     }
-    let _ = f1_xact(16, &[rel], &[1], 0)?;
+    crate::table::f2::pg::count_insert(rel, 1)?;
     Ok(())
 }
 
@@ -493,8 +498,8 @@ fn insert_bulk_rs(
     if !load_wanted_rs(rel, st, (opt & TABLE_INSERT_FROZEN) != 0)? {
         return Ok(false);
     }
-    let _ = f1_xact(8, &[rel, ptr::null_mut()], &[u64::from(u32::MAX)], 0)?;
-    let desc = f1_tup(19, &[rel], &[], 0, 0)?.u[0] as usize as *mut c_void;
+    crate::table::f2::pg::check_conflict(rel, ptr::null_mut(), u32::MAX)?;
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
     let vals = slot_values_rs(desc, sl)?;
     let isn: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_ISNULL) };
     let mut tid = CItemPointerData::default();
@@ -506,7 +511,7 @@ fn insert_bulk_rs(
         wr_at(sl, scan_off::slot_tid(), tid);
         wr_at(sl, scan_off::slot_table_oid(), relid);
     }
-    let _ = f1_xact(16, &[rel], &[1], 0)?;
+    crate::table::f2::pg::count_insert(rel, 1)?;
     Ok(true)
 }
 
@@ -592,9 +597,9 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
                 ));
             }
             layout_check_rs(rel)?;
-            let a = f1_buf(18, &[rel, nl.cast_mut()], &[pers as u8 as u64], 0)?;
-            *fx = a.u[0] as u32;
-            *mm = a.u[1] as u32;
+            let a = crate::table::f2::pg::create_storage(nl.cast_mut(), (pers as u8) as i8)?;
+            *fx = a.xmin;
+            *mm = a.oldest;
             Ok(())
         });
     }
@@ -603,7 +608,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: *mut c_void) {
     unsafe {
-        tbl_pg_void(rel, || f1_buf(19, &[rel], &[], 0).map(|_| ()));
+        tbl_pg_void(rel, || crate::table::f2::pg::truncate(rel).map(|_| ()));
         sift_tbl_rel_invalidate(rel);
     }
 }
@@ -612,7 +617,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: *mut c_void) {
 pub unsafe extern "C" fn sift_rs_f1_tbl_copy_data(rel: *mut c_void, nl: *const c_void) {
     unsafe {
         tbl_pg_void(rel, || {
-            f1_buf(20, &[rel, nl.cast_mut()], &[], 0).map(|_| ())
+            crate::table::f2::pg::copy_storage(rel, nl.cast_mut()).map(|_| ())
         })
     };
 }
@@ -627,7 +632,8 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_est_size(
 ) {
     unsafe {
         tbl_pg_void(rel, || {
-            let _ = f1_buf(21, &[rel, aw.cast(), p.cast(), t.cast(), av.cast()], &[], 0)?;
+            let _ =
+                crate::table::f2::pg::estimate_size(rel, aw.cast(), p.cast(), t.cast(), av.cast())?;
             *av = 0.0;
             Ok(())
         });
@@ -658,44 +664,44 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
         tbl_pg_void(ptr::null_mut(), || {
             match which {
                 0 => {
-                    let id = syscat(18, &[], &[u64::from(oid)], 0, 0)?;
-                    let rel = syscat_ptr(36, &[], &[id], 1)?;
+                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
                     let r = (|| -> Result<*const c_char, SiftError> {
-                        let _ = tbl_call(OP_CHECK_REQ, &[rel], &[], &[2])?;
+                        crate::table::f2::pg::require_table(rel)?;
                         bulk_refusal_rs(rel)
                     })();
-                    let _ = syscat(41, &[rel], &[], 1, 0);
+                    let _ = crate::table::f2::pg::close_table(rel, 1);
                     if !out_ptr.is_null() {
                         *out_ptr = r?.cast_mut().cast();
                     }
                 }
                 1 => {
-                    let id = syscat(18, &[], &[u64::from(oid)], 0, 0)?;
-                    let rel = syscat_ptr(36, &[], &[id], 1)?;
+                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
                     let r = (|| -> Result<(), SiftError> {
-                        let _ = tbl_call(OP_CHECK_REQ, &[rel], &[], &[2])?;
-                        let _ = f1_stor_a(12, &[rel], &[], 1)?;
+                        crate::table::f2::pg::require_table(rel)?;
+                        crate::table::f2::pg::maint_lock(rel, true)?;
                         Ok(())
                     })();
-                    let _ = syscat(41, &[rel], &[], 0, 0);
+                    let _ = crate::table::f2::pg::close_table(rel, 0);
                     r?;
                 }
                 2 => {
-                    let id = syscat(18, &[], &[u64::from(oid)], 0, 0)?;
-                    let rel = syscat_ptr(36, &[], &[id], 1)?;
+                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
                     let r = (|| -> Result<(), SiftError> {
                         let st = tbl_rel_impl(rel)?;
                         close_wbuf_rs(rel, st, 1)?;
-                        let oldest = f1_xact(10, &[rel], &[], 0)?.u[0] as u32;
+                        let oldest = crate::table::f2::pg::oldest_xid(rel)?;
                         let _ = sift_tbl_promote(rel, st, oldest, true);
                         Ok(())
                     })();
-                    let _ = syscat(41, &[rel], &[], 1, 0);
+                    let _ = crate::table::f2::pg::close_table(rel, 1);
                     r?;
                 }
                 3..=6 => {
-                    let id = syscat(18, &[], &[u64::from(oid)], 0, 0)?;
-                    let rel = syscat_ptr(36, &[], &[id], 1)?;
+                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
                     let r = (|| -> Result<i64, SiftError> {
                         let st = tbl_rel_impl(rel)?;
                         refresh_rs(rel, st)?;
@@ -717,28 +723,20 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                     if e.kind != SIFT_SEG_IMMUTABLE {
                                         continue;
                                     }
-                                    let seg = f1_stor_b(
-                                        10,
-                                        &[
-                                            rel,
-                                            (e as *const CSiftSegEntry).cast_mut().cast(),
-                                            ptr::null_mut(),
-                                        ],
-                                        &[],
-                                        0,
-                                    )?
-                                    .u[0] as usize
-                                        as *mut c_void;
+                                    let seg = crate::dml::stor_direct::cseg_open(
+                                        rel,
+                                        (e as *const CSiftSegEntry).cast_mut().cast(),
+                                        ptr::null_mut(),
+                                    )?;
                                     let step = f(seg);
-                                    let _ = f1_stor_b(11, &[seg], &[], 0);
+                                    let _ = crate::dml::stor_direct::cseg_close(seg);
                                     step?;
                                 }
                             }
                             Ok(())
                         }
                         if which == 3 || which == 4 {
-                            let cx = f1_xact(22, &[ptr::null_mut()], &[], 1)?.u[0] as usize
-                                as *mut c_void;
+                            let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
                             let mut vals = [0i64; 8];
                             let nout = if which == 3 { 8 } else { 4 };
                             let wr = walk_imm_segs(rel, segs, nsegs, |seg| {
@@ -749,25 +747,26 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                         if vals[0] >= i64::from(iarg0) {
                                             break;
                                         }
-                                        let cb = f1_stor_b(53, &[seg], &[u64::from(u)], 0)?;
-                                        if !cb.p[0].is_null() {
-                                            let _ = f1_stor_b(
-                                                55,
-                                                &[sc, cb.p[0], cx, vals.as_mut_ptr().cast()],
-                                                &[cb.u[0]],
-                                                0,
+                                        let cb = crate::dml::stor_direct::cube(seg, u64::from(u))?;
+                                        if !cb.data.is_null() {
+                                            crate::table::f2::pg::cube_damage(
+                                                sc,
+                                                cb.data,
+                                                cx,
+                                                vals.as_mut_ptr().cast(),
+                                                cb.length as u32,
                                             )?;
                                         }
                                         continue;
                                     }
                                     let _ = mcxt_reset(cx);
-                                    let cb = f1_stor_b(53, &[seg], &[u64::from(u)], 0)?;
+                                    let cb = crate::dml::stor_direct::cube(seg, u64::from(u))?;
                                     let mut h = vec![0u8; 5896];
-                                    if cb.p[0].is_null()
+                                    if cb.data.is_null()
                                         || !sift_cpagg_decode(
                                             sc.cast(),
-                                            cb.p[0].cast(),
-                                            cb.u[0] as u32,
+                                            cb.data.cast(),
+                                            cb.length as u32,
                                             cx.cast(),
                                             h.as_mut_ptr().cast(),
                                         )
@@ -791,14 +790,15 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             });
                             let _ = mcxt_delete(cx);
                             wr?;
-                            Ok(
-                                f1_tup(32, &[fcinfo, vals.as_mut_ptr().cast()], &[], nout, 0)?.u[0]
-                                    as i64,
-                            )
+                            Ok(crate::table::f2::tuple_ops::integer_row(
+                                nout,
+                                fcinfo,
+                                vals.as_mut_ptr().cast(),
+                            )? as i64)
                         } else if which == 5 {
                             let mut bytes = 0i64;
                             walk_imm_segs(rel, segs, nsegs, |seg| {
-                                bytes += f1_stor_b(54, &[seg], &[], 0)?.u[0] as i64;
+                                bytes += crate::dml::stor_direct::cseg_preagg_bytes(seg)? as i64;
                                 Ok(())
                             })?;
                             Ok(bytes)
@@ -818,21 +818,23 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             Ok(n)
                         }
                     })();
-                    let _ = syscat(41, &[rel], &[], 1, 0);
+                    let _ = crate::table::f2::pg::close_table(rel, 1);
                     if !out_i64.is_null() {
                         *out_i64 = r?;
                     }
                 }
                 7 => {
                     let mut page = vec![0u8; BLCKSZ];
-                    let _ = f1_buf(
-                        8,
-                        &[page.as_mut_ptr().cast()],
-                        &[u64::from(SIFT_PT_WBUFDATA), 7],
-                        0,
-                    )?;
+                    crate::table::f2::pg::sift_table_pg_page_init(
+                        page.as_mut_ptr().cast(),
+                        SIFT_PT_WBUFDATA,
+                        7,
+                    );
                     wr_at::<u16>(page.as_mut_ptr().cast(), 24 + 6, iarg1 as u16);
-                    let _ = f1_buf(7, &[page.as_mut_ptr().cast()], &[(600 + iarg0) as u64], 0)?;
+                    crate::table::f2::leaf_fast::set_page_used(
+                        page.as_mut_ptr().cast(),
+                        (600 + iarg0) as u64,
+                    )?;
                     let r = sift_tbl_ovf_piece(page.as_ptr().cast(), 7);
                     if !out_i64.is_null() {
                         *out_i64 = i64::from(r);

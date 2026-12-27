@@ -400,7 +400,7 @@ unsafe extern "C" fn f1_vers_drop_cb(arg: *mut c_void) {
         // SAFETY: `arg` was allocated via `Box::into_raw` in `sift_tbl_vers_build`.
         let v = unsafe { Box::from_raw(arg.cast::<F1TblVersRs>()) };
         if !v.seg.is_null() {
-            let _ = crate::dml::c_prims::f1_stor_b(11, &[v.seg], &[], 0);
+            let _ = crate::dml::stor_direct::cseg_close(v.seg);
         }
         drop(v);
     }

@@ -8,9 +8,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
 
-use crate::dml::c_prims::{
-    f1_buf, f1_tup, f1_xact, ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, wr_at,
-};
+use crate::dml::c_prims::{ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, wr_at};
 use crate::dml::core_ops::{
     fetch_lazy_rs, fetch_tuple_rs, free_row_rs, nvblocks_rs, refresh_rs, store_tuple_free_rs,
 };
@@ -50,7 +48,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
             let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
             sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
             let res: Result<bool, SiftError> = (|| {
-                let _ = f1_xact(7, &[rel, snap], &[], 0)?;
+                crate::table::f2::pg::predicate_lock(rel, snap)?;
                 refresh_rs(rel, st)?;
                 let tomb_ptr = ptr_at(st, rel_off::TOMB);
                 sift_tomb_sync(rel, tomb_ptr.cast());
@@ -129,14 +127,14 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                     return Ok(true);
                 }
                 let mut offsets = [0u16; 292];
-                let it = f1_tup(50, &[scan, offsets.as_mut_ptr().cast()], &[], 0, 0)?;
-                if it.u[0] == 0 {
+                let it = crate::table::f2::pg::bitmap_next(scan, offsets.as_mut_ptr().cast())?;
+                if !it.ok {
                     return Ok(false);
                 }
-                let blk = it.u[1] as u32;
-                let lossy = it.u[2] != 0;
-                let rc = it.u[3] != 0;
-                let n = it.i[0] as c_int;
+                let blk = it.block;
+                let lossy = it.lossy;
+                let rc = it.recheck;
+                let n = it.count;
                 sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
                 let pg = host_try(|eb| {
                     if lossy {
@@ -196,13 +194,14 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
                 slot: ptr::null_mut(),
                 sync: false,
             };
-            let prep = f1_tup(51, &[delstate], &[], 10, 0)?;
-            let n = prep.i[0] as usize;
-            let bottomup = prep.u[0] != 0;
-            let bfree = prep.i[1] as c_int;
+            let prep = crate::table::f2::tuple_ops::delete_state(delstate)?;
+            let n = prep.count as usize;
+            let bottomup = prep.bottomup != 0;
+            let bfree = prep.space as c_int;
             let mut items = vec![CF1IndexDelItem::default(); n];
             if n > 0 {
-                let _ = f1_tup(51, &[delstate, items.as_mut_ptr().cast()], &[], 11, 0)?;
+                let _ =
+                    crate::table::f2::tuple_ops::delete_items(delstate, items.as_mut_ptr().cast())?;
             }
             let mut final_n: c_int = 0;
             let mut horizon: u32 = 0;
@@ -219,19 +218,15 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
                 &mut final_n,
                 &mut horizon,
             )?;
-            let _ = f1_tup(
-                51,
-                &[
-                    delstate,
-                    if n > 0 {
-                        items.as_mut_ptr().cast()
-                    } else {
-                        ptr::null_mut()
-                    },
-                ],
-                &[n as u64],
-                12,
+            crate::table::f2::tuple_ops::apply_delete(
                 i64::from(final_n),
+                delstate,
+                if n > 0 {
+                    items.as_mut_ptr().cast()
+                } else {
+                    ptr::null_mut()
+                },
+                n as u64,
             )?;
             Ok(horizon)
         })
@@ -247,7 +242,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
         let rel: *mut c_void = rd_at(scan, scan_off::BASE_RS_RD);
         let rs: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_RS));
         tbl_pg_val(rel, || {
-            if f1_buf(23, &[stream], &[], 0)?.u[0] == 0 {
+            if !crate::table::f2::pg::read_next(stream)? {
                 return Ok(false);
             }
             sift_rs_f1_scan_analyze_blk(rs, scan)?;
@@ -278,15 +273,15 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             } else {
                 start_blockno.wrapping_add(numblocks)
             };
-            let init = f1_tup(51, &[table_rel, index_info, scan_in], &[], 0, 0)?;
-            let estate = init.p[0];
-            let econtext = init.p[1];
-            let slot = init.p[2];
-            let snapshot = init.p[3];
-            let index_attrs = init.p[4];
-            let temp_snap = init.u[0] != 0;
-            let mvcc = init.u[1] != 0;
-            let oldest = init.u[2] as u32;
+            let init = crate::table::f2::tuple_ops::index_build(table_rel, index_info, scan_in)?;
+            let estate = init.estate;
+            let econtext = init.context;
+            let slot = init.slot;
+            let snapshot = init.snapshot;
+            let index_attrs = init.attrs;
+            let temp_snap = init.temporary != 0;
+            let mvcc = init.mvcc != 0;
+            let oldest = init.oldest as u32;
             let scan = if scan_in.is_null() {
                 sift_tbl_scan_begin(
                     table_rel,
@@ -319,7 +314,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                     if blk < start_blockno || blk >= end {
                         continue;
                     }
-                    let _ = f1_xact(24, &[], &[], 0)?;
+                    crate::table::f2::leaf_fast::check_interrupts()?;
                     let mut bc = F1BuildCtxRs {
                         rel: table_rel,
                         st,
@@ -341,7 +336,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         &mut broken,
                     )?;
                     if broken {
-                        let _ = f1_tup(51, &[index_info], &[], 3, 0)?;
+                        crate::table::f2::tuple_ops::broken_chain(index_info)?;
                     }
                     if chain == 1 {
                         continue;
@@ -372,32 +367,23 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         root = rv.key;
                     }
                     reltuples += 1.0;
-                    let _ = f1_tup(
-                        51,
-                        &[
-                            index_rel,
-                            index_info,
-                            estate,
-                            econtext,
-                            slot,
-                            callback,
-                            callback_state,
-                        ],
-                        &[root, u64::from(v == 1)],
-                        1,
-                        0,
+                    crate::table::f2::pg::build_callback(
+                        index_rel,
+                        index_info,
+                        estate,
+                        econtext,
+                        slot,
+                        callback,
+                        callback_state,
+                        root,
+                        v == 1,
                     )?;
                 }
                 Ok(())
             })();
             sift_tbl_scan_end(scan);
-            let _ = f1_tup(
-                51,
-                &[snapshot, slot, estate, index_info],
-                &[u64::from(temp_snap)],
-                2,
-                0,
-            );
+            let _ =
+                crate::table::f2::pg::end_executor(snapshot, slot, estate, index_info, temp_snap);
             loop_res?;
             Ok(reltuples)
         })

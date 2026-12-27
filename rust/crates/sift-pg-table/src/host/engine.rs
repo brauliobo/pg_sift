@@ -7,10 +7,7 @@ host_table! {
 engine EngineHost;
 #[allow(non_snake_case)]
 rs_unsafe fn IsolationUsesXactSnapshot() -> bool;
-rs_safe fn direct_stor_op(
-    op: u32,
-    a: &mut crate::f2::leaf::SiftTblLeafArgs,
-) -> Option<Result<(), sift_host::SiftError>>;
+rs_safe fn direct_stor_op(rel: *mut c_void) -> Result<u16, sift_host::SiftError>;
 rs_safe fn emit_pg_msg(
     elevel: i64,
     msg: &str,

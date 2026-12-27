@@ -27,16 +27,11 @@ pub(crate) fn active_lock_reload_dir(
     st: *mut c_void,
 ) -> Result<*const c_void, sift_host::SiftError> {
     use crate::abi::consts::EXCLUSIVE_LOCK;
-    use crate::dml::c_prims::{f1_xact, ptr_at, rd_at, rel_off};
+    use crate::dml::c_prims::{ptr_at, rd_at, rel_off};
     use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
     use crate::store::store_entry::sift_dir_reload;
 
-    let _ = f1_xact(
-        0,
-        &[rel],
-        &[SIFT_ACTIVE_LOCK_BLKNO],
-        i64::from(EXCLUSIVE_LOCK),
-    )?;
+    let _ = crate::table::f2::pg::lock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
     // SAFETY: `st` is a valid `SiftTblRel` whose `cxt` and `dir` fields are readable/writable.
     unsafe {
         let st_cxt: *mut c_void = rd_at(st, rel_off::CXT);
@@ -50,15 +45,9 @@ pub(crate) fn active_lock_reload_dir(
 #[cfg(feature = "host-pg")]
 pub(crate) fn active_unlock(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
     use crate::abi::consts::EXCLUSIVE_LOCK;
-    use crate::dml::c_prims::f1_xact;
     use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
 
-    let _ = f1_xact(
-        1,
-        &[rel],
-        &[SIFT_ACTIVE_LOCK_BLKNO],
-        i64::from(EXCLUSIVE_LOCK),
-    )?;
+    crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
     Ok(())
 }
 

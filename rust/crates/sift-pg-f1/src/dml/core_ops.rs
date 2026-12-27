@@ -13,8 +13,8 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
 use crate::dml::c_prims::{
-    UnlockReleaseBuffer, dir_off, f1_buf, f1_stor_a, f1_stor_b, f1_xact, ptr_at, rd_at, rel_off,
-    sift_dir_version, sift_key_from_tid, wr_at,
+    UnlockReleaseBuffer, dir_off, ptr_at, rd_at, rel_off, sift_dir_version, sift_key_from_tid,
+    wr_at,
 };
 use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
 #[cfg(feature = "testing")]
@@ -214,23 +214,19 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
     if init && !unsafe { sift_tomb_find_seg(dir) }.is_null() {
         return Ok(());
     }
-    if f1_buf(5, &[rel], &[], 0)?.u[0] <= u64::from(SIFT_DIRECTORY_BLKNO) {
-        let _ = f1_stor_a(31, &[rel], &[], 0)?;
+    if (crate::table::f2::pg::blocks(rel)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
+        crate::dml::stor_direct::extension_lock(rel)?;
         let init_res = (|| -> Result<(), SiftError> {
-            if f1_buf(5, &[rel], &[], 0)?.u[0] == 0 {
-                let wt = f1_stor_b(7, &[rel], &[], 3)?.u[0] as usize as *mut c_void;
+            if (crate::table::f2::pg::blocks(rel)? as u64) == 0 {
+                let wt = crate::table::f2::pg::write_begin(rel, 3)?;
                 let none = [0u8; 256];
-                let _ = f1_stor_a(
-                    18,
-                    &[
-                        wt,
-                        none.as_ptr().cast_mut().cast(),
-                        c"".as_ptr().cast_mut().cast(),
-                    ],
-                    &[0],
+                crate::table::f2::pg::init_meta(
+                    wt,
+                    none.as_ptr().cast_mut().cast(),
+                    c"".as_ptr().cast_mut().cast(),
                     0,
                 )?;
-                let _ = f1_stor_b(9, &[wt], &[], 0)?;
+                crate::table::f2::pg::write_finish(wt)?;
             }
             Ok(())
         })();
@@ -241,13 +237,8 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
     let dir2: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     if unsafe { sift_tomb_find_seg(dir2) }.is_null() {
         #[cfg(feature = "testing")]
-        let _ = f1_xact(31, &[], &[], i64::from(unsafe { sift_tbl_init_gate }))?;
-        let _ = f1_xact(
-            0,
-            &[rel],
-            &[SIFT_ACTIVE_LOCK_BLKNO],
-            i64::from(EXCLUSIVE_LOCK),
-        )?;
+        crate::table::f2::pg::test_gate(unsafe { sift_tbl_init_gate })?;
+        crate::table::f2::pg::lock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
         let res = (|| -> Result<(), SiftError> {
             let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
             let dir_slot = unsafe { ptr_at(st, rel_off::DIR) };
@@ -255,23 +246,19 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
             let dnow: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
             if unsafe { sift_tomb_find_seg(dnow) }.is_null() {
                 let mut tb = CSiftSegEntry::default();
-                let _ = f1_stor_a(
-                    9,
-                    &[rel, (&raw mut tb).cast()],
-                    &[0],
-                    i64::from(SIFT_SEG_WBUF_OPEN),
+                crate::table::f2::pg::tomb_segment(
+                    rel,
+                    (&raw mut tb).cast(),
+                    0,
+                    SIFT_SEG_WBUF_OPEN as i32,
                 )?;
                 let ch = CDirChange::new(tbl_init_dir_cb, (&raw mut tb).cast(), 1);
-                let _ = f1_stor_a(2, &[rel, (&raw const ch).cast_mut().cast()], &[], 0)?;
+                crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast())?;
             }
             Ok(())
         })();
-        let _ = f1_xact(
-            1,
-            &[rel],
-            &[SIFT_ACTIVE_LOCK_BLKNO],
-            i64::from(EXCLUSIVE_LOCK),
-        );
+        let _ =
+            crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
         res?;
         refresh_rs(rel, st)?;
     }
@@ -279,7 +266,7 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(crate) fn refresh_full_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), SiftError> {
-    if f1_buf(5, &[rel], &[], 0)?.u[0] <= u64::from(SIFT_DIRECTORY_BLKNO) {
+    if (crate::table::f2::pg::blocks(rel)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
         unsafe {
             wr_at::<bool>(st, rel_off::INITIALIZED, false);
             let dir: *mut c_void = rd_at(st, rel_off::DIR);
@@ -382,12 +369,12 @@ pub(crate) fn maint_lock_rs(
     wait: bool,
     oldest: u32,
 ) -> Result<bool, SiftError> {
-    let a = f1_xact(32, &[rel], &[u64::from(wait), u64::from(oldest)], 0)?;
-    if a.u[0] == 0 {
+    let a = crate::table::f2::pg::maintenance_lock(rel, wait, oldest)?;
+    if !a.ok {
         return Ok(false);
     }
     refresh_rs(rel, st)?;
-    let _ = f1_xact(33, &[rel], &[a.u[1]], 0)?;
+    crate::table::f2::pg::snapshot_conflict(rel, a.horizon)?;
     Ok(true)
 }
 
@@ -409,13 +396,12 @@ pub(crate) fn wbuf_page_rs(
     let np = unsafe { (*seg).npages };
     if idx >= np {
         let (hdr, gen_id) = unsafe { ((*seg).hdr, (*seg).gen_id) };
-        let buf =
-            f1_stor_a(5, &[rel], &[u64::from(hdr)], i64::from(BUFFER_LOCK_SHARE))?.u[0] as c_int;
+        let buf = crate::table::f2::pg::read_locked(rel, hdr, BUFFER_LOCK_SHARE)?;
         let res = (|| -> Result<(), SiftError> {
             unsafe { sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
-            let pg = f1_buf(4, &[], &[], i64::from(buf))?.u[0] as usize as *mut c_void;
-            let info = f1_buf(17, &[pg], &[], 0)?;
-            let h_npages = info.u[2] as u32;
+            let pg = crate::table::f2::pg::buffer_page(buf)?.page;
+            let info = crate::table::f2::leaf_fast::wbuf_header(pg)?;
+            let h_npages = info.count as u32;
             if h_npages as usize > SIFT_TBL_MAX_WBUF_PAGES {
                 return Err(raise_pg_err(
                     R3_ERR_DATA_CORRUPTED,
@@ -430,7 +416,7 @@ pub(crate) fn wbuf_page_rs(
                 (*seg).npages = h_npages;
                 if h_npages > 0 {
                     ptr::copy_nonoverlapping(
-                        info.p[0].cast::<u32>(),
+                        info.pages.cast::<u32>(),
                         (*seg).page.as_mut_ptr(),
                         h_npages as usize,
                     );
@@ -470,21 +456,14 @@ pub(crate) fn rec_flag_rs(
         if blk == INVALID_BLOCK_NUMBER {
             break;
         }
-        let buf = f1_stor_a(
-            5,
-            &[rel],
-            &[u64::from(blk)],
-            i64::from(BUFFER_LOCK_EXCLUSIVE),
-        )?
-        .u[0] as c_int;
+        let buf = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_EXCLUSIVE)?;
         let res = (|| -> Result<(), SiftError> {
             unsafe { sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFDATA), gen_id) };
-            let pg = f1_buf(4, &[], &[], i64::from(buf))?.u[0] as usize as *const c_void;
+            let pg = crate::table::f2::pg::buffer_page(buf)?.page as *const c_void;
             if !unsafe { sift_tbl_page_rec(pg.cast(), gen_id, u32::from(tid.ip_posid)) }.is_null() {
                 let mut xs = [0u8; 80];
-                let _ = f1_buf(12, &[rel, xs.as_mut_ptr().cast()], &[], 0)?;
-                let p = f1_buf(13, &[xs.as_mut_ptr().cast()], &[0], i64::from(buf))?.u[0] as usize
-                    as *mut c_void;
+                crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
+                let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, buf)?;
                 let off_slot: u16 = unsafe {
                     rd_at(
                         p,
@@ -495,7 +474,7 @@ pub(crate) fn rec_flag_rs(
                     ptr_at(p, SIFT_PAGE_DATA_OFFSET + usize::from(off_slot)).cast::<CSiftTblRec>()
                 };
                 unsafe { (*rec).flags = ((*rec).flags | set) & !clear };
-                let _ = f1_buf(14, &[xs.as_mut_ptr().cast()], &[], 0)?;
+                crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
             }
             Ok(())
         })();
@@ -525,7 +504,7 @@ fn create_wbuf_rs(
             if (nsegs >= max_segs - 2 || dir_backpressure_rs(st)) && !waited {
                 active_unlock(rel)?;
                 waited = true;
-                let oldest = f1_xact(10, &[rel], &[], 0)?.u[0] as u32;
+                let oldest = crate::table::f2::pg::oldest_xid(rel)?;
                 let steps = if f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_BACKPRESSURE) != 0 {
                     SIFT_TBL_ROOM_STEPS
                 } else {
@@ -535,11 +514,10 @@ fn create_wbuf_rs(
                 continue;
             }
             if nsegs >= max_segs - 2 {
-                let _ = f1_xact(
-                    1,
-                    &[rel],
-                    &[SIFT_ACTIVE_LOCK_BLKNO],
-                    i64::from(EXCLUSIVE_LOCK),
+                crate::table::f2::pg::unlock_page(
+                    rel,
+                    SIFT_ACTIVE_LOCK_BLKNO as u32,
+                    EXCLUSIVE_LOCK,
                 )?;
                 let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
                 let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
@@ -588,14 +566,12 @@ fn create_wbuf_rs(
                 let gen_id = unsafe { sift_store_new_gen(rel) };
                 let hb = unsafe { sift_alloc_page(rel, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
                 let db = unsafe { sift_alloc_page(rel, u32::from(SIFT_PT_WBUFDATA), gen_id) };
-                let hb_blk = f1_buf(4, &[], &[], i64::from(hb))?.u[1] as u32;
-                let db_blk = f1_buf(4, &[], &[], i64::from(db))?.u[1] as u32;
+                let hb_blk = crate::table::f2::pg::buffer_page(hb)?.block;
+                let db_blk = crate::table::f2::pg::buffer_page(db)?.block;
                 let mut xs = [0u8; 80];
-                let _ = f1_buf(12, &[rel, xs.as_mut_ptr().cast()], &[], 0)?;
-                let hp = f1_buf(13, &[xs.as_mut_ptr().cast()], &[0], i64::from(hb))?.u[0] as usize
-                    as *mut c_void;
-                let dp = f1_buf(13, &[xs.as_mut_ptr().cast()], &[0], i64::from(db))?.u[0] as usize
-                    as *mut c_void;
+                crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
+                let hp = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, hb)?;
+                let dp = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, db)?;
                 #[allow(unused_mut)]
                 let mut hdr_vcap = vcap;
                 #[cfg(feature = "testing")]
@@ -610,9 +586,10 @@ fn create_wbuf_rs(
                     wr_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 20, 1);
                     wr_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 24, db_blk);
                 }
-                let _ = f1_buf(7, &[hp], &[u64::from(TBL_WBUF_HDR_USED)], 0)?;
+                let _ =
+                    crate::table::f2::leaf_fast::set_page_used(hp, u64::from(TBL_WBUF_HDR_USED))?;
                 unsafe { init_data_page_rs(dp, vbase as u32, flags) };
-                let _ = f1_buf(14, &[xs.as_mut_ptr().cast()], &[], 0)?;
+                crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
                 unsafe {
                     UnlockReleaseBuffer(hb);
                     UnlockReleaseBuffer(db);
@@ -630,14 +607,13 @@ fn create_wbuf_rs(
                     next_vblock: vbase + u64::from(vcap),
                 };
                 let ch = CDirChange::new(swap_wbuf_cb, (&raw mut arg).cast(), 1);
-                let _ = f1_stor_a(2, &[rel, (&raw const ch).cast_mut().cast()], &[], 0)?;
+                crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast())?;
                 Ok((db_blk, vbase as u32, gen_id))
             })();
-            let _ = f1_xact(
-                1,
-                &[rel],
-                &[SIFT_ACTIVE_LOCK_BLKNO],
-                i64::from(EXCLUSIVE_LOCK),
+            let _ = crate::table::f2::pg::unlock_page(
+                rel,
+                SIFT_ACTIVE_LOCK_BLKNO as u32,
+                EXCLUSIVE_LOCK,
             );
             let (f, vb, ng) = step?;
             first = f;
@@ -645,17 +621,12 @@ fn create_wbuf_rs(
             newgen = ng;
             break;
         }
-        let _ = f1_xact(
-            1,
-            &[rel],
-            &[SIFT_ACTIVE_LOCK_BLKNO],
-            i64::from(EXCLUSIVE_LOCK),
-        )?;
+        crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
         break;
     }
     if had_old {
         #[cfg(feature = "testing")]
-        let _ = f1_xact(31, &[], &[], i64::from(unsafe { sift_tbl_seal_gate }))?;
+        crate::table::f2::pg::test_gate(unsafe { sift_tbl_seal_gate })?;
         unsafe { sift_lane_flag_sealed_pages(rel, (&raw const old_seg).cast()) };
     }
     refresh_rs(rel, st)?;
@@ -663,7 +634,7 @@ fn create_wbuf_rs(
         && f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_INLINE_PROMOTE)
         && !settle_async_rs(rel, st)?
     {
-        let oldest = f1_xact(10, &[rel], &[], 0)?.u[0] as u32;
+        let oldest = crate::table::f2::pg::oldest_xid(rel)?;
         let _ = settle_rs(rel, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
     }
     if had_old {
@@ -708,14 +679,14 @@ fn lock_buf_page_meta(
 ) -> Result<
     (
         c_int,
-        Result<(*mut c_void, crate::table::f2::leaf::SiftTblLeafArgs), SiftError>,
+        Result<(*mut c_void, crate::table::f2::leaf_fast::PageMeta), SiftError>,
     ),
     SiftError,
 > {
-    let buf = f1_stor_a(5, &[rel], &[u64::from(blk)], i64::from(lock_mode))?.u[0] as c_int;
-    let res = (|| -> Result<(*mut c_void, crate::table::f2::leaf::SiftTblLeafArgs), SiftError> {
-        let page = f1_buf(4, &[], &[], i64::from(buf))?.u[0] as usize as *mut c_void;
-        let meta = f1_buf(6, &[page], &[], 0)?;
+    let buf = crate::table::f2::pg::read_locked(rel, blk, lock_mode)?;
+    let res = (|| -> Result<(*mut c_void, crate::table::f2::leaf_fast::PageMeta), SiftError> {
+        let page = crate::table::f2::pg::buffer_page(buf)?.page;
+        let meta = crate::table::f2::leaf_fast::page_meta(page)?;
         Ok((page, meta))
     })();
     Ok((buf, res))
@@ -731,25 +702,28 @@ pub(super) fn extend_wbuf_rs(
     let (hb, page_res) = lock_buf_page_meta(rel, hdr_blk, BUFFER_LOCK_SHARE)?;
     let open_res = (|| -> Result<Option<u32>, SiftError> {
         let (hp, meta) = page_res?;
-        if meta.u[0] != 0 || meta.u[1] != u64::from(SIFT_PT_WBUFHEADER) || meta.u[2] != act_gen {
+        if meta.is_new != 0
+            || meta.kind != u64::from(SIFT_PT_WBUFHEADER)
+            || meta.generation != act_gen
+        {
             return Ok(None);
         }
-        let wh = f1_buf(17, &[hp], &[], 0)?;
-        if want_vblock && wh.u[2] >= wh.u[1] {
+        let wh = crate::table::f2::leaf_fast::wbuf_header(hp)?;
+        if want_vblock && wh.count >= wh.capacity {
             return Ok(None);
         }
-        Ok(Some(wh.u[3] as u32))
+        Ok(Some(wh.tail as u32))
     })();
     unsafe { UnlockReleaseBuffer(hb) };
     let Some(tail) = open_res? else {
         return Ok((INVALID_BLOCK_NUMBER, 0));
     };
-    let lock_res = f1_stor_a(4, &[rel], &[u64::from(tail), act_gen], 0)?;
-    let cur = lock_res.u[0] as c_int;
+    let lock_res = crate::table::f2::pg::lane_tail(rel, tail, act_gen)?;
+    let cur = lock_res.buffer;
     if cur == 0 {
         return Ok((INVALID_BLOCK_NUMBER, 0));
     }
-    let lane = lock_res.i[1];
+    let lane = lock_res.lane as i64;
     let mut lk = WbLink {
         flags,
         _pad: 0,
@@ -765,14 +739,10 @@ pub(super) fn extend_wbuf_rs(
     } else {
         ptr::null_mut()
     };
-    let next_buf = crate::table::f2::leaf::tbl_call(
-        crate::dml::c_prims::OP_F1_STOR_A,
-        &[rel, cb, cb_arg],
-        &[u64::from(hdr_blk), act_gen],
-        &[3, lane, i64::from(cur)],
-    )?
-    .u[0] as c_int;
-    let blk = f1_buf(4, &[], &[], i64::from(next_buf))?.u[1] as u32;
+    let next_buf =
+        crate::table::f2::pg::lane_grow(rel, cb, cb_arg, hdr_blk, act_gen, lane as i32, cur)?
+            .buffer;
+    let blk = crate::table::f2::pg::buffer_page(next_buf)?.block;
     unsafe { UnlockReleaseBuffer(next_buf) };
     Ok((blk, lk.vblock))
 }
@@ -848,20 +818,15 @@ pub(crate) fn append_rs(
         let mut tomb = [0u8; 12];
         if !update.is_null() {
             let tomb_log = unsafe { ptr_at(st, rel_off::TOMB) };
-            let _ = f1_stor_a(
-                10,
-                &[rel, tomb_log, tomb.as_mut_ptr().cast(), update],
-                &[],
-                0,
-            )?;
+            crate::table::f2::pg::tomb_prepare(rel, tomb_log, tomb.as_mut_ptr().cast(), update)?;
         }
         let (buf, page_res) = lock_buf_page_meta(rel, cur_blk, BUFFER_LOCK_EXCLUSIVE)?;
         let put_res = (|| -> Result<Option<u64>, SiftError> {
             let (page, pm) = page_res?;
-            let is_new = pm.u[0] != 0;
-            let ptype = pm.u[1] as u16;
-            let pgen = pm.u[2];
-            let pused = pm.u[3] as u32;
+            let is_new = pm.is_new != 0;
+            let ptype = pm.kind as u16;
+            let pgen = pm.generation;
+            let pused = pm.used as u32;
             let pflags: u16 = if !is_new {
                 unsafe { rd_at(page, SIFT_PAGE_DATA_OFFSET + 6) }
             } else {
@@ -880,20 +845,15 @@ pub(crate) fn append_rs(
                 && pgen == tgt_gen
             {
                 let mut ed = [0u8; 232 * 3];
-                let _ = f1_buf(
-                    9,
-                    &[ed.as_mut_ptr().cast()],
-                    &[(SIFT_PAGE_DATA_OFFSET + 16) as u64],
-                    i64::from(buf),
+                crate::table::f2::pg::edit_begin(
+                    ed.as_mut_ptr().cast(),
+                    SIFT_PAGE_DATA_OFFSET + 16,
+                    buf,
                 )?;
-                let _ = f1_buf(
-                    11,
-                    &[ed.as_mut_ptr().cast()],
-                    &[
-                        (SIFT_PAGE_DATA_OFFSET + 16 + usize::from(nrows) * 2) as u64,
-                        2,
-                    ],
-                    0,
+                crate::table::f2::pg::edit_extra(
+                    ed.as_mut_ptr().cast(),
+                    SIFT_PAGE_DATA_OFFSET + 16 + usize::from(nrows) * 2,
+                    2,
                 )?;
                 let at = unsafe {
                     page.cast::<u8>()
@@ -917,11 +877,11 @@ pub(crate) fn append_rs(
                     wr_at::<u16>(page, SIFT_PAGE_DATA_OFFSET + 4, nrows + 1);
                 }
                 let off = u32::from(nrows) + 1;
-                let _ = f1_buf(7, &[page], &[u64::from(pused + need as u32)], 0)?;
+                crate::table::f2::leaf_fast::set_page_used(page, u64::from(pused + need as u32))?;
                 let room = if off == SIFT_TBL_MAX_OFF {
                     0
                 } else {
-                    f1_buf(16, &[page], &[], 0)?.u[0] as usize
+                    crate::table::f2::leaf_fast::page_space(page)? as usize
                 };
                 unsafe { wr_at::<usize>(st, REL_TGT_ROOM, room) };
                 let vb: u32 = unsafe { rd_at(page, SIFT_PAGE_DATA_OFFSET + 8) };
@@ -929,19 +889,13 @@ pub(crate) fn append_rs(
                 let key = unsafe { sift_key_from_tid(&tid) };
                 if !update.is_null() {
                     unsafe { wr_at::<u64>(update, 16, key) };
-                    let _ = f1_stor_a(
-                        7,
-                        &[tomb.as_mut_ptr().cast(), update, unsafe {
-                            ed.as_mut_ptr().add(232).cast()
-                        }],
-                        &[],
-                        0,
-                    )?;
+                    crate::table::f2::pg::tomb_edit(tomb.as_mut_ptr().cast(), update, unsafe {
+                        ed.as_mut_ptr().add(232).cast()
+                    })?;
                 }
-                let _ = f1_buf(
-                    10,
-                    &[rel, ed.as_mut_ptr().cast()],
-                    &[],
+                crate::table::f2::pg::edit_end(
+                    rel,
+                    ed.as_mut_ptr().cast(),
                     if update.is_null() { 1 } else { 3 },
                 )?;
                 return Ok(Some(key));
@@ -956,7 +910,7 @@ pub(crate) fn append_rs(
                     wr_at(st, REL_TOMB_WRITTEN, w + 1);
                 }
             }
-            let _ = f1_stor_a(11, &[rel, tomb.as_mut_ptr().cast()], &[], 0);
+            let _ = crate::table::f2::pg::tomb_release(rel, tomb.as_mut_ptr().cast());
         }
         if let Some(key) = put_res? {
             *tid_out = key_tid(key);

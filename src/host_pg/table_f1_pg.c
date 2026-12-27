@@ -58,11 +58,6 @@
 #include "nodes/pg_list.h"
 #include "table/wal.h"
 
-typedef struct SiftTblLeafArgs {
-	void *p[8];
-	uint64 u[6];
-	int64 i[4];
-} SiftTblLeafArgs;
 typedef struct SiftTblChange {
 	RelFileLocator rlocator;
 	uint32 newlen;
@@ -92,7 +87,6 @@ typedef struct RebindEmitArg {
 	void *arg;
 } RebindEmitArg;
 extern int sift_vacuum_parallel_workers;
-extern SiftStatus sift_tbl_leaf_f1_op(uint32 op, SiftTblLeafArgs *a, SiftErrBuf *err);
 extern const SiftTableFormatOps *sift_tbl_new_file_ops(Relation rel);
 extern void sift_tbl_wal_set_active(bool active);
 extern const char *sift_tbl_wal_rm_identify(uint8 info);
@@ -118,7 +112,6 @@ extern void sift_tbl_val_validate_scan(Relation heap, Relation index, IndexInfo 
 #ifdef SIFT_TESTING
 extern char *sift_test_f2_row_pack_parts_rs(Oid relid);
 #endif
-extern SiftStatus sift_tbl_leaf_op(uint32 op, SiftTblLeafArgs *a, SiftErrBuf *err);
 extern uint64 sift_tbl_leaf_q(uint32 op, const void *p0, const void *p1, int64 i0);
 extern const char *sift_pg_tbl_rel_name(Relation rel);
 extern Datum *sift_rs_tbl_slot_values(TupleDesc desc, TupleTableSlot *slot);
@@ -406,13 +399,7 @@ static void restore_heapam(Datum arg) { ((Relation) DatumGetPointer(arg))->rd_ta
 static const ResourceOwnerDesc validation_resource = {.name = "sift validation heap AM", .release_phase = RESOURCE_RELEASE_BEFORE_LOCKS, .release_priority = RELEASE_PRIO_RELCACHE_REFS - 1, .ReleaseResource = restore_heapam};
 
 uint64 sift_tbl_leaf_q(uint32 op, const void *p0, const void *p1, int64 i0) {
-	if (op == 7 || op == 8) {
-		XLogReaderState *r = op == 7 ? (XLogReaderState *) p0 : ((XLogRecordBuffer *) p0)->record;
-		SiftTblLeafArgs *a = (SiftTblLeafArgs *) p1;
-		a->u[0] = XLogRecGetInfo(r);
-		a->p[0] = (void *) XLogRecGetData(r);
-		a->u[1] = XLogRecGetDataLen(r);
-	} else if (op == 24) {
+	if (op == 24) {
 		if (i0 != 0)
 			RegisterXactCallback(wake_reindexed_tramp, NULL);
 		else
@@ -438,473 +425,6 @@ uint64 sift_tbl_leaf_q(uint32 op, const void *p0, const void *p1, int64 i0) {
 	} else if (op == 216)
 		SIFT_INVARIANT(false, "%s", (const char *) p0);
 	return 0;
-}
-
-static uint64 leaf_pg_syscat(SiftTblLeafArgs *a) {
-	Oid u0 = (Oid) a->u[0];
-	switch (a->i[0]) {
-		case 0: return (uint64) get_rel_namespace(u0);
-		case 1: return (uint64) (uint8) get_rel_relkind(u0);
-		case 2: return (uint64) get_rel_relam(u0);
-		case 3: return (uint64) IndexGetRelation(u0, true);
-		case 4: return (uint64) IndexGetRelation(u0, false);
-		case 5: return (uint64) has_subclass(u0);
-		case 6: return (uint64) sift_relid_is_sift_table(u0);
-		case 7: return (uint64) sift_relid_relam(u0);
-		case 8: return (uint64) get_namespace_oid((const char *) a->p[0], true);
-		case 9: return (uint64) get_relname_relid((const char *) a->p[0], u0);
-		case 10: return (uint64) get_table_am_oid((const char *) a->p[0], true);
-		case 11: return (uint64) get_index_am_oid((const char *) a->p[0], true);
-		case 12: return (uint64) SearchSysCacheExists1(RELOID, ObjectIdGetDatum(u0));
-		case 13: return (uint64) sift_catalog()->col_am;
-		case 14: return (uint64) sift_catalog()->scope_am;
-		case 15: return (uint64) object_ownercheck((Oid) a->u[1], u0, a->u[2] ? (Oid) a->u[2] : GetUserId());
-		case 16: return (uint64) (int64) get_attnum(u0, (const char *) a->p[0]);
-		case 17: return (uint64) (uintptr_t) RelationGetIndexList((Relation) a->p[0]);
-		case 18: return (uint64) sift_rel_must_exist(u0);
-		case 20: return (uint64) sift_meta_peek_format((Relation) a->p[0]).status;
-		case 21: return (uint64) pg_class_aclmask(u0, GetUserId(), (AclMode) a->u[1], ACLMASK_ANY);
-		case 22: return (uint64) (uintptr_t) sift_tbl_ops((Relation) a->p[0]);
-		case 24: return (uint64) (uintptr_t) find_all_inheritors(u0, (LOCKMODE) a->i[1], NULL);
-		case 25: return (uint64) (uintptr_t) find_inheritance_children(u0, (LOCKMODE) a->i[1]);
-		case 26: return (uint64) (uintptr_t) lappend((List *) a->p[0], a->p[1]);
-		case 27: return (uint64) (uintptr_t) lappend_oid((List *) a->p[0], u0);
-		case 29: return (uint64) RangeVarGetRelid((RangeVar *) a->p[0], NoLock, true);
-		case 30: return (uint64) RangeVarGetRelidExtended((RangeVar *) a->p[0], (LOCKMODE) a->i[1], RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
-		case 31: {
-			IndexHeapLock hl = {.lock = (LOCKMODE) a->i[1]};
-			return (uint64) RangeVarGetRelidExtended((RangeVar *) a->p[0], (LOCKMODE) a->i[2], RVR_MISSING_OK, lock_idx_heap_cb, &hl);
-		}
-		case 32: return (uint64) (uintptr_t) makeRangeVarFromNameList((List *) a->p[0]);
-		case 33: return (uint64) (uintptr_t) stringToQualifiedNameList((const char *) a->p[0], (Node *) a->p[1]);
-		case 34: return (uint64) (uintptr_t) sift_tbl_open_verifiable(u0);
-		case 35: return (uint64) (uintptr_t) relation_open(u0, (LOCKMODE) a->i[1]);
-		case 36: return (uint64) (uintptr_t) table_open(u0, (LOCKMODE) a->i[1]);
-		case 37: return (uint64) (uintptr_t) index_open(u0, (LOCKMODE) a->i[1]);
-		case 38: return (uint64) (uintptr_t) try_table_open(u0, (LOCKMODE) a->i[1]);
-		case 39: return (uint64) (uintptr_t) try_index_open(u0, (LOCKMODE) a->i[1]);
-		default:
-			if (a->i[0] == 23)
-				LockRelationOid(u0, (LOCKMODE) a->i[1]);
-			else if (a->i[0] == 28)
-				CommandCounterIncrement();
-			else if (a->i[0] == 40)
-				relation_close((Relation) a->p[0], (LOCKMODE) a->i[1]);
-			else if (a->i[0] == 41)
-				table_close((Relation) a->p[0], (LOCKMODE) a->i[1]);
-			else if (a->i[0] == 42)
-				index_close((Relation) a->p[0], (LOCKMODE) a->i[1]);
-			else if (a->i[0] == 43)
-				return (uint64) sift_db_has_extension();
-			return 0;
-	}
-}
-
-static uint64 leaf_pg_derived(SiftTblLeafArgs *a) {
-	int64 s = a->i[0];
-	if (s == 0)
-		return (uint64) (uintptr_t) sift_derived_drop_bases((Relation) a->p[0], (List *) a->p[1], a->u[0] != 0 && ((Relation) a->p[0])->rd_rel->relpersistence != RELPERSISTENCE_TEMP);
-	if (s == 1)
-		sift_derived_request_for_base_part((Relation) a->p[0], SIFT_BASE_COMPRESSED | SIFT_BASE_REBUILT, 0);
-	else if (s == 2)
-		return (uint64) (((Relation) a->p[0])->rd_index->indisvalid && sift_derived_wants_restart((Relation) a->p[0]));
-	else if (s == 3)
-		sift_derived_request((Relation) a->p[0]);
-	else if (s == 4 && ((Relation) a->p[0])->rd_index->indisvalid && sift_am_oid_is_derived(((Relation) a->p[0])->rd_rel->relam))
-		sift_derived_refresh_now((Relation) a->p[1], (Relation) a->p[0]);
-	else if (s == 5)
-		sift_derived_alter_options((Relation) a->p[0], (Relation) a->p[1], (a->u[0] & 1) != 0, (a->u[0] & 2) != 0);
-	else if (s == 6)
-		sift_derived_localize_base((Relation) a->p[0]);
-	else if (s == 7) {
-		check_stack_depth();
-		EventTriggerAlterTableStart((Node *) a->p[0]);
-		EventTriggerAlterTableRelid((Oid) a->u[0]);
-		sift_derived_set_options((Relation) a->p[1], (List *) a->p[2]);
-		foreach_node(AlterTableCmd, c, (List *) a->p[2])
-			EventTriggerCollectAlterTableSubcmd((Node *) c, InvalidObjectAddress);
-		EventTriggerAlterTableEnd();
-		return (uint64) (((Relation) a->p[1])->rd_rel->relkind == RELKIND_PARTITIONED_INDEX);
-	} else if (s == 8)
-		sift_derived_sync_parent_depend((Relation) a->p[0]);
-	else if (s == 9)
-		sift_derived_renamed_base((Relation) a->p[0], (Oid) a->u[0]);
-	else if (s == 10)
-		sift_derived_sync_index_partitions((Oid) a->u[0]);
-	else if (s == 11)
-		sift_derived_partition_ddl((Node *) a->p[0]);
-	else if (s == 13)
-		sift_list_lookup_check_type((Oid) a->u[0], (const char *) a->p[0]);
-	else if (s == 18) {
-		sift_col_validate_compression((const char *) a->p[0]);
-		return 1;
-	}
-	return 0;
-}
-
-static uint64 leaf_pg_ast(SiftTblLeafArgs *a) {
-	Node *n = (Node *) a->p[0];
-	int64 s = a->i[0];
-	if (s == 3) {
-		DefElem *o = (DefElem *) n;
-		a->p[0] = o->defname;
-		a->p[1] = o->arg ? defGetString(o) : NULL;
-		return sift_maintenance_option(o->defname);
-	}
-	if (s == 11) {
-		AlterTableStmt *as = makeNode(AlterTableStmt);
-		*as = *castNode(AlterTableStmt, n);
-		as->cmds = (List *) a->p[1];
-		return (uint64) (uintptr_t) as;
-	}
-	if (s == 13)
-		return (uint64) defGetBoolean((DefElem *) n);
-	if (s == 14)
-		return (uint64) (int64) defGetInt32((DefElem *) n);
-	if (s == 16) {
-		EventTriggerData *ev = CALLED_AS_EVENT_TRIGGER((FunctionCallInfo) a->p[0]) ? (EventTriggerData *) ((FunctionCallInfo) a->p[0])->context : NULL;
-		a->p[0] = ev ? ev->parsetree : NULL;
-		a->p[1] = ev ? (void *) ev->event : NULL;
-		return ev != NULL;
-	}
-	if (s == 17)
-		return (uint64) AlterTableGetLockLevel(((AlterTableStmt *) n)->cmds);
-	return 0;
-}
-
-static uint64 leaf_op_common(uint32 op, SiftTblLeafArgs *a) {
-	if (op == 4)
-		return leaf_pg_syscat(a);
-	if (op == 5)
-		return leaf_pg_derived(a);
-	if (op == 6)
-		return leaf_pg_ast(a);
-	if (op == 1) {
-		Oid nsp = get_namespace_oid("sift", true), c = OidIsValid(nsp) ? get_relname_relid((const char *) a->p[0], nsp) : InvalidOid;
-		if (!OidIsValid(c))
-			return 0;
-		if (a->i[0] == 1) {
-			RebindEmitArg ea = {(RebindPushCb) a->p[1], a->p[2]};
-			sift_owner_sql(c, &(SiftOwnerSql) {.sql = "SELECT relid::pg_catalog.oid FROM sift.tier_policies", .read_only = true, .expect = SPI_OK_SELECT, .rows = read_rebuilt_spi, .out = &ea});
-		} else {
-			Oid tp[] = {OIDOID, OIDOID};
-			Datum vl[] = {ObjectIdGetDatum((Oid) a->u[0]), ObjectIdGetDatum((Oid) a->u[1])};
-			sift_owner_sql(c, &(SiftOwnerSql) {.sql = a->i[0] == 0 ? psprintf("DELETE FROM sift.%s WHERE %s::pg_catalog.oid = $1", (const char *) a->p[0], (const char *) a->p[1]) : "UPDATE sift.tier_policies SET relid = $2 WHERE relid::pg_catalog.oid = $1", .nargs = a->i[0] == 0 ? 1 : 2, .types = tp, .values = vl, .expect = a->i[0] == 0 ? SPI_OK_DELETE : SPI_OK_UPDATE});
-		}
-	} else if (op == 7) {
-		const SiftTableFormatOps *ops = (const SiftTableFormatOps *) a->p[0];
-		int64 s = a->i[0];
-		if (s == 0)
-			return ops->option_check_set((Relation) a->p[1], (const char *) a->p[2], (const char *) a->p[3], (const char **) a->p[4]);
-		if (s == 1)
-			return ops->option_known((const char *) a->p[1]);
-		if (s == 2)
-			return (uint64) (uintptr_t) ops->option_default((const char *) a->p[1], (const char **) a->p[2]);
-		if (s == 3)
-			return (uint64) ops->option_names();
-		if (s == 4 && ops->paths_changed)
-			ops->paths_changed((Relation) a->p[1]);
-		else if (s == 5 && ops->dropping)
-			ops->dropping((Oid) a->u[0]);
-		else if (s == 6)
-			ops->check((SiftCheck *) a->p[1], (Relation) a->p[2]);
-		else if (s == 7 && ops->ddl_before)
-			ops->ddl_before((Relation) a->p[1], castNode(AlterTableStmt, (Node *) a->p[2]));
-		else if (s == 8 && ops->ddl_after)
-			ops->ddl_after((Relation) a->p[1], (Node *) a->p[2]);
-		else if (s == 9)
-			return (uint64) (ops->option_known != NULL) | ((uint64) (ops->option_check_set != NULL) << 1);
-	} else if (op == 8) {
-		if (a->i[0] == 0)
-			sift_require_acl((Oid) a->u[0], (AclMode) a->u[1]);
-		else if (a->i[0] == 1)
-			sift_require_writable((const char *) a->p[0]);
-		else if (a->i[0] == 2)
-			sift_tbl_require((Relation) a->p[0]);
-		else if (a->i[0] == 3)
-			sift_tbl_check_publication((Relation) a->p[0]);
-		else if (a->i[0] == 4)
-			aclcheck_error((AclResult) a->i[1], get_relkind_objtype((char) a->u[1]), a->p[0] ? (const char *) a->p[0] : sift_rel_name((Oid) a->u[0]));
-		else if (a->i[0] == 8) {
-			Relation cr = table_open(RelationRelationId, AccessShareLock);
-			HeapTuple t = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) a->u[0]));
-			if (HeapTupleIsValid(t)) {
-				CacheInvalidateHeapTuple(cr, t, NULL);
-				ReleaseSysCache(t);
-			}
-			table_close(cr, AccessShareLock);
-		}
-	} else if (op == 9) {
-		Relation cfg = (Relation) a->p[0];
-		List *ix = RelationGetIndexList(cfg);
-		Oid idx = ix != NIL ? linitial_oid(ix) : InvalidOid;
-		ScanKeyData k;
-		list_free(ix);
-		SIFT_INVARIANT(a->u[1] != 0 || OidIsValid(idx), "sift.table_option_values has no index");
-		ScanKeyInit(&k, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum((Oid) a->u[0]));
-		return (uint64) (uintptr_t) systable_beginscan(cfg, idx, OidIsValid(idx), NULL, 1, &k);
-	} else if (op == 10) {
-		HeapTuple tup = systable_getnext((SysScanDesc) a->p[1]);
-		TupleDesc d = RelationGetDescr((Relation) a->p[0]);
-		a->p[0] = tup;
-		if (HeapTupleIsValid(tup)) {
-			bool nl;
-			a->p[1] = TextDatumGetCString(heap_getattr(tup, 2, d, &nl));
-			a->p[2] = TextDatumGetCString(heap_getattr(tup, 3, d, &nl));
-		}
-	} else if (op == 11)
-		systable_endscan((SysScanDesc) a->p[0]);
-	else if (op == 13)
-		sift_cat_delete((Relation) a->p[0], &((HeapTuple) a->p[1])->t_self);
-	else if (op == 14) {
-		Datum v[3] = {ObjectIdGetDatum((Oid) a->u[0]), CStringGetTextDatum((const char *) a->p[1]), CStringGetTextDatum((const char *) a->p[2])};
-		bool nl[3] = {false, false, false};
-		sift_cat_insert((Relation) a->p[0], heap_form_tuple(RelationGetDescr((Relation) a->p[0]), v, nl));
-	} else if (op == 15) {
-		if (a->i[0] == 0) {
-			TupleTableSlot *sl = (TupleTableSlot *) a->p[0];
-			slot_getallattrs(sl);
-			a->p[0] = sl->tts_values;
-			a->p[1] = sl->tts_isnull;
-			a->p[2] = sl->tts_tupleDescriptor;
-			return sl->tts_tupleDescriptor->natts;
-		}
-		if (a->i[0] == 1)
-			return (uint64) PointerGetDatum(detoast_external_attr((struct varlena *) DatumGetPointer((Datum) a->u[0])));
-		if (a->i[0] == 3) {
-			bool sf = false;
-			TupleTableSlot *sl = (TupleTableSlot *) a->p[1];
-			if (a->p[2] != NULL) {
-				TupleDesc d = RelationGetDescr((Relation) a->p[0]);
-				TupleTableSlot *ex = MakeSingleTupleTableSlot(d, &TTSOpsVirtual);
-				memcpy(ex->tts_values, a->p[2], d->natts * sizeof(Datum));
-				memcpy(ex->tts_isnull, sl->tts_isnull, d->natts * sizeof(bool));
-				ExecStoreVirtualTuple(ex);
-				a->p[0] = ExecFetchSlotMinimalTuple(ex, &sf);
-				ExecDropSingleTupleTableSlot(ex);
-			} else
-				a->p[0] = ExecFetchSlotMinimalTuple(sl, &sf);
-			return sf;
-		}
-		if (a->i[0] == 4)
-			return (uint64) (uintptr_t) heap_form_tuple(a->i[1] ? (TupleDesc) a->p[0] : RelationGetDescr((Relation) a->p[0]), (Datum *) a->p[1], (bool *) a->p[2]);
-		if (a->i[0] == 5)
-			heap_deform_tuple((HeapTuple) a->p[1], a->i[1] ? (TupleDesc) a->p[0] : RelationGetDescr((Relation) a->p[0]), (Datum *) a->p[2], (bool *) a->p[3]);
-		else if (a->i[0] == 9)
-			a->p[0] = RelationGetIndexAttrBitmap((Relation) a->p[0], INDEX_ATTR_BITMAP_IDENTITY_KEY);
-	} else if (op == 18) {
-		TriggerData *td = (TriggerData *) ((FunctionCallInfo) a->p[0])->context;
-		TupleDesc d = td->tg_relation->rd_att;
-		bool nl, is_upd = TRIGGER_FIRED_BY_UPDATE(td->tg_event);
-		Oid old_id, new_id = InvalidOid;
-		sift_check_catalog_trigger((FunctionCallInfo) a->p[0], a->i[0] == 0 ? "sift.table_paths_trg" : "sift.table_option_values_trg", a->i[0] == 0 ? "sift.table_paths" : "sift.table_option_values");
-		old_id = DatumGetObjectId(heap_getattr(td->tg_trigtuple, 1, d, &nl));
-		if (nl)
-			old_id = InvalidOid;
-		if (is_upd) {
-			new_id = DatumGetObjectId(heap_getattr(td->tg_newtuple, 1, d, &nl));
-			if (nl)
-				new_id = InvalidOid;
-		}
-		a->u[1] = new_id;
-		a->u[2] = is_upd;
-		a->p[0] = is_upd ? td->tg_newtuple : td->tg_trigtuple;
-		return old_id;
-	} else if (op == 19) {
-		Relation rel = (Relation) a->p[0];
-		bool lp = XLogLogicalInfoActive() && RelationIsPermanent(rel), pub = false;
-		if (lp) {
-			PublicationDesc pd;
-			RelationBuildPublicationDesc(rel, &pd);
-			pub = pd.pubactions.pubinsert || pd.pubactions.pubupdate || pd.pubactions.pubdelete;
-		}
-		a->u[1] = pub;
-		a->u[2] = U64FromFullTransactionId(GetTopFullTransactionIdIfAny());
-		return lp;
-	} else if (op == 20) {
-		bool found = false;
-		ReplicationSlot *slots = (ReplicationSlot *) ((char *) ReplicationSlotCtl + offsetof(ReplicationSlotCtlData, replication_slots));
-		LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
-		for (int i = 0; i < max_replication_slots && !found; i++) {
-			SpinLockAcquire(&slots[i].mutex);
-			found = slots[i].in_use && SlotIsLogical(&slots[i]) && slots[i].data.database == MyDatabaseId && strcmp(NameStr(slots[i].data.plugin), "pgoutput") != 0;
-			SpinLockRelease(&slots[i].mutex);
-		}
-		LWLockRelease(ReplicationSlotControlLock);
-		return found;
-	} else if (op == 21) {
-		HeapTuple nt = a->p[1] != NULL ? heap_tuple_from_minimal_tuple((MinimalTuple) a->p[1]) : NULL, key = (HeapTuple) a->p[2];
-		SiftTblChange hdr = {.rlocator = ((Relation) a->p[0])->rd_locator, .newlen = nt ? nt->t_len : 0, .oldlen = key ? key->t_len : 0};
-		XLogBeginInsert();
-		XLogRegisterData((char *) &hdr, sizeof(hdr));
-		if (nt)
-			XLogRegisterData((char *) nt->t_data, nt->t_len);
-		if (key)
-			XLogRegisterData((char *) key->t_data, key->t_len);
-		XLogSetRecordFlags(XLOG_INCLUDE_ORIGIN);
-		XLogInsert(SIFT_TBL_RMGR_ID, (uint8) a->u[0]);
-		if (nt)
-			heap_freetuple(nt);
-	} else if (op == 22) {
-		LogicalDecodingContext *ctx = (LogicalDecodingContext *) a->p[0];
-		XLogRecordBuffer *buf = (XLogRecordBuffer *) a->p[1];
-		XLogReaderState *r = buf->record;
-		TransactionId xid = XLogRecGetXid(r);
-		const SiftTblChange *hdr = (const SiftTblChange *) XLogRecGetData(r);
-		const char *rows = (const char *) (hdr + 1);
-		ReorderBufferProcessXid(ctx->reorder, xid, buf->origptr);
-		if (SnapBuildCurrentState(ctx->snapshot_builder) >= SNAPBUILD_FULL_SNAPSHOT && SnapBuildProcessChange(ctx->snapshot_builder, xid, buf->origptr) && !ctx->fast_forward && hdr->rlocator.dbOid == ctx->slot->data.database && !filter_by_origin_cb_wrapper(ctx, XLogRecGetOrigin(r))) {
-			ReorderBufferChange *ch = ReorderBufferAllocChange(ctx->reorder);
-			ch->action = a->i[0] == 0 ? REORDER_BUFFER_CHANGE_INSERT : a->i[0] == 1 ? REORDER_BUFFER_CHANGE_UPDATE : REORDER_BUFFER_CHANGE_DELETE;
-			ch->origin_id = XLogRecGetOrigin(r);
-			ch->data.tp.rlocator = hdr->rlocator;
-			ch->data.tp.clear_toast_afterwards = true;
-			for (int w = 0; w < 2; w++) {
-				uint32 l = w == 0 ? hdr->newlen : hdr->oldlen;
-				if (l > 0) {
-					HeapTuple t = ReorderBufferAllocTupleBuf(ctx->reorder, l);
-					t->t_len = l;
-					t->t_tableOid = InvalidOid;
-					ItemPointerSetInvalid(&t->t_self);
-					memcpy(t->t_data, w == 0 ? rows : rows + hdr->newlen, l);
-					*(w == 0 ? &ch->data.tp.newtuple : &ch->data.tp.oldtuple) = t;
-				}
-			}
-			ReorderBufferQueueChange(ctx->reorder, xid, buf->origptr, ch, false);
-		}
-	} else if (op == 23)
-		SIFT_DAMAGE_OTHER_DATA(errmsg("the sift_table change at %X/%X holds %u bytes, fewer than the rows it names", LSN_FORMAT_ARGS(((XLogRecordBuffer *) a->p[0])->origptr), (uint32) a->u[0]));
-	else if (op == 30) {
-		int x = 0;
-		const char *hm = NULL;
-		int fl = a->i[1] == 1 ? GUC_UNIT_KB : a->i[1] == 2 ? GUC_UNIT_MB : 0;
-		bool ok = parse_int((const char *) a->p[0], &x, fl, &hm);
-		a->i[0] = x;
-		a->p[1] = (void *) hm;
-		return ok;
-	} else if (op == 31)
-		return (uint64) PointerGetDatum(construct_array_builtin((Datum *) a->p[0], (int) a->i[0], TEXTOID));
-	else if (op == 32)
-		return (uint64) CStringGetTextDatum((const char *) a->p[0]);
-	else if (op == 33) {
-		Relation rel = (Relation) a->p[0];
-		list_free(RelationGetIndexList(rel));
-		a->i[0] = 0;
-		if (OidIsValid(rel->rd_pkindex)) {
-			Relation idx = index_open(rel->rd_pkindex, AccessShareLock);
-			a->i[0] = idx->rd_index->indkey.values[0];
-			index_close(idx, AccessShareLock);
-		}
-		a->i[1] = RelationGetDescr(rel)->natts;
-	} else if (op == 36) {
-		if (a->i[0] == 0) {
-			Datum *ns;
-			int n;
-			InitMaterializedSRF((FunctionCallInfo) a->p[0], 0);
-			deconstruct_array_builtin(DatumGetArrayTypeP(sift_tbl_ops((Relation) a->p[1])->option_names()), TEXTOID, &ns, NULL, &n);
-			a->p[0] = ns;
-			a->i[0] = n;
-		} else if (a->i[0] == 1) {
-			Datum d = ((Datum *) a->p[0])[a->i[1]];
-			a->p[0] = TextDatumGetCString(d);
-			return (uint64) d;
-		} else
-			return (uint64) (uintptr_t) cstring_to_text((const char *) a->p[0]);
-	} else if (op == 57) {
-		if (a->i[0] == 0) {
-			TransactionId xm = (TransactionId) a->u[0];
-			return !TransactionIdIsInProgress(xm) && (!TransactionIdIsNormal(xm) || TransactionIdDidCommit(xm)) && sift_vis_removable_xid((GlobalVisState *) a->p[0], xm);
-		}
-		return (uint64) (uintptr_t) sift_mem_allocset_create(CurrentMemoryContext, "sift row pack parts");
-	} else if (op == 58) {
-		a->p[2] = GlobalVisTestFor((Relation) a->p[0]);
-		a->i[0] = ((TM_IndexDeleteOp *) a->p[1])->ndeltids;
-	} else if (op == 72) {
-		HeapTuple t = SearchSysCache1(INDEXRELID, ObjectIdGetDatum((Oid) a->u[0]));
-		bool ok = HeapTupleIsValid(t) && ((Form_pg_index) GETSTRUCT(t))->indisvalid && ((Form_pg_index) GETSTRUCT(t))->indisready && TransactionIdEquals(HeapTupleHeaderGetXmin(t->t_data), (TransactionId) a->u[1]);
-		if (HeapTupleIsValid(t))
-			ReleaseSysCache(t);
-		return ok;
-	} else if (op == 77) {
-		if (a->i[0] == 0) {
-			MemoryContext cx;
-			BuildSnapshot *b;
-			if (val_builds_cx == NULL || MemoryContextGetParent(val_builds_cx) != ActivePortal->portalContext) {
-				MemoryContextCallback *cl;
-				val_builds_cx = AllocSetContextCreate(ActivePortal->portalContext, "sift validation builds", ALLOCSET_SMALL_SIZES);
-				cl = MemoryContextAlloc(val_builds_cx, sizeof(*cl));
-				*cl = (MemoryContextCallback) {.func = val_forget_cx, .arg = val_builds_cx};
-				MemoryContextRegisterResetCallback(val_builds_cx, cl);
-			}
-			cx = AllocSetContextCreate(val_builds_cx, "sift validation build", ALLOCSET_SMALL_SIZES);
-			b = MemoryContextAllocZero(cx, sizeof(*b));
-			b->cx = cx;
-			b->cleanup = (MemoryContextCallback) {.func = sift_tbl_val_forget_cb, .arg = b};
-			MemoryContextRegisterResetCallback(cx, &b->cleanup);
-			a->p[0] = b;
-			a->p[1] = cx;
-		} else if (a->i[0] == 1) {
-			Relation heap = (Relation) a->p[0];
-			RelationIncrementReferenceCount(heap);
-			ResourceOwnerEnlarge(CurrentResourceOwner);
-			ResourceOwnerRemember(CurrentResourceOwner, PointerGetDatum(heap), &validation_resource);
-			validation_am = *heap->rd_tableam;
-			validation_am.index_validate_scan = sift_tbl_val_validate_scan;
-			heap->rd_tableam = &validation_am;
-		} else {
-			Relation heap = (Relation) a->p[0];
-			restore_heapam(PointerGetDatum(heap));
-			ResourceOwnerForget(CurrentResourceOwner, PointerGetDatum(heap), &validation_resource);
-			RelationDecrementReferenceCount(heap);
-			a->p[0] = ((BuildSnapshot *) a->p[1])->snapshot;
-		}
-	} else if (op == 81) {
-		DropIndexSession *sess = (DropIndexSession *) a->p[1];
-		MemoryContext old = MemoryContextSwitchTo(MessageContext);
-		sess->changed = copyObject((List *) a->p[2]);
-		MemoryContextSwitchTo(old);
-		sess->heap = ((Relation) a->p[0])->rd_lockInfo.lockRelId;
-		sess->index = (LockRelId) {.dbId = sess->heap.dbId, .relId = (Oid) a->u[0]};
-	} else if (op == 82) {
-		Oid tp = TEXTOID;
-		Datum val = CStringGetTextDatum((const char *) a->p[0]);
-		OidPushCb cb = (OidPushCb) a->p[1];
-		SPI_connect();
-		SIFT_INVARIANT(SPI_execute_with_args("SELECT objid FROM pg_catalog.pg_event_trigger_ddl_commands() WHERE classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND command_tag = $1", 1, &tp, &val, NULL, true, 0) == SPI_OK_SELECT, "collect index DDL addresses");
-		for (uint64 i = 0; i < SPI_processed; i++) {
-			bool nl;
-			cb(a->p[2], DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &nl)));
-		}
-		SPI_finish();
-	} else if (op == 83)
-		tbl_utility_next((PlannedStmt *) a->p[0], (const char *) a->p[1], a->u[0] != 0, (ProcessUtilityContext) a->i[0], (ParamListInfo) a->p[2], (QueryEnvironment *) a->p[3], (DestReceiver *) a->p[4], (QueryCompletion *) a->p[5]);
-	else if (op == 84) {
-		AttrNumber att = InvalidAttrNumber;
-#ifdef CONSTRAINT_NOTNULL
-		Oid co = get_relation_constraint_oid((Oid) a->u[0], (const char *) a->p[0], true);
-		HeapTuple tp = OidIsValid(co) ? SearchSysCache1(CONSTROID, ObjectIdGetDatum(co)) : NULL;
-		if (HeapTupleIsValid(tp)) {
-			if (((Form_pg_constraint) GETSTRUCT(tp))->contype == CONSTRAINT_NOTNULL) {
-				bool nl;
-				Datum v = SysCacheGetAttr(CONSTROID, tp, Anum_pg_constraint_conkey, &nl);
-				if (!nl && ARR_NDIM(DatumGetArrayTypeP(v)) == 1 && ARR_DIMS(DatumGetArrayTypeP(v))[0] == 1)
-					att = ((int16 *) ARR_DATA_PTR(DatumGetArrayTypeP(v)))[0];
-			}
-			ReleaseSysCache(tp);
-		}
-#endif
-		return (uint64) (int64) att;
-	}
-	return 0;
-}
-
-SiftStatus sift_tbl_leaf_op(uint32 op, SiftTblLeafArgs *a, SiftErrBuf *err) {
-	SiftStatus st;
-	if (op >= 200)
-		return sift_tbl_leaf_f1_op(op, a, err);
-	SIFT_HOST_TRY(err, st) { a->u[0] = leaf_op_common(op, a); }
-	SIFT_HOST_CATCH();
-	return st;
 }
 
 extern int64 sift_table_verify_rs(Oid relid);
@@ -992,3 +512,423 @@ Datum sift_test_tbl_hot_probes(PG_FUNCTION_ARGS) {
 }
 Datum sift_test_tbl_ovf_piece(PG_FUNCTION_ARGS) { PG_RETURN_INT32((int32) test_sql_i64(7, fcinfo, InvalidOid, PG_GETARG_INT32(0), PG_GETARG_INT32(1))); }
 #endif
+
+extern void sift_table_pg_record(XLogReaderState *record, uint8 *info, const char **data, uint32 *len);
+extern XLogReaderState *sift_table_pg_buffer_record(XLogRecordBuffer *buf);
+void
+sift_table_pg_record(XLogReaderState *record, uint8 *info, const char **data, uint32 *len)
+{
+	*info = XLogRecGetInfo(record);
+	*data = XLogRecGetData(record);
+	*len = XLogRecGetDataLen(record);
+}
+XLogReaderState *
+sift_table_pg_buffer_record(XLogRecordBuffer *buf)
+{
+	return buf->record;
+}
+
+extern SiftStatus sift_table_pg_lock_index_heap(RangeVar *rangevar, LOCKMODE in_mode, LOCKMODE in_mode2,
+                                                Oid *out_value, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_lock_index_heap(RangeVar *rangevar, LOCKMODE in_mode, LOCKMODE in_mode2, Oid *out_value,
+                              SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		IndexHeapLock hl = {.lock = in_mode};
+		*out_value = RangeVarGetRelidExtended(rangevar, in_mode2, RVR_MISSING_OK, lock_idx_heap_cb, &hl);
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_delete_policy(const char *in_str, const char *in_str2, Oid in_oid,
+                                              SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_delete_policy(const char *in_str, const char *in_str2, Oid in_oid, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		Oid nsp = get_namespace_oid("sift", true),
+		    c = OidIsValid(nsp) ? get_relname_relid(in_str, nsp) : InvalidOid;
+		if (OidIsValid(c))
+		{
+			Oid tp = OIDOID;
+			Datum vl = ObjectIdGetDatum(in_oid);
+			sift_owner_sql(
+			    c, &(SiftOwnerSql){
+			           .sql = psprintf("DELETE FROM sift.%s WHERE %s::pg_catalog.oid = $1", in_str, in_str2),
+			           .nargs = 1,
+			           .types = &tp,
+			           .values = &vl,
+			           .expect = SPI_OK_DELETE});
+		}
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_read_policies(const char *in_str, RebindPushCb rebindpushcb, void *in_arg,
+                                              SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_read_policies(const char *in_str, RebindPushCb rebindpushcb, void *in_arg, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		Oid nsp = get_namespace_oid("sift", true),
+		    c = OidIsValid(nsp) ? get_relname_relid(in_str, nsp) : InvalidOid;
+		if (OidIsValid(c))
+		{
+			RebindEmitArg ea = {rebindpushcb, in_arg};
+			sift_owner_sql(c, &(SiftOwnerSql){.sql = "SELECT relid::pg_catalog.oid FROM sift.tier_policies",
+			                                  .read_only = true,
+			                                  .expect = SPI_OK_SELECT,
+			                                  .rows = read_rebuilt_spi,
+			                                  .out = &ea});
+		}
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_rebind_policy(const char *in_str, Oid in_oid, Oid in_oid2, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_rebind_policy(const char *in_str, Oid in_oid, Oid in_oid2, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		Oid nsp = get_namespace_oid("sift", true),
+		    c = OidIsValid(nsp) ? get_relname_relid(in_str, nsp) : InvalidOid;
+		if (OidIsValid(c))
+		{
+			Oid tp[] = {OIDOID, OIDOID};
+			Datum vl[] = {ObjectIdGetDatum(in_oid), ObjectIdGetDatum(in_oid2)};
+			sift_owner_sql(
+			    c, &(SiftOwnerSql){
+			           .sql = "UPDATE sift.tier_policies SET relid = $2 WHERE relid::pg_catalog.oid = $1",
+			           .nargs = 2,
+			           .types = tp,
+			           .values = vl,
+			           .expect = SPI_OK_UPDATE});
+		}
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_publication(Relation in_relation, bool *out_ok, bool *out_published,
+                                            uint64 *out_xid, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_publication(Relation in_relation, bool *out_ok, bool *out_published, uint64 *out_xid,
+                          SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		Relation rel = in_relation;
+		bool lp = XLogLogicalInfoActive() && RelationIsPermanent(rel), pub = false;
+		if (lp)
+		{
+			PublicationDesc pd;
+			RelationBuildPublicationDesc(rel, &pd);
+			pub = pd.pubactions.pubinsert || pd.pubactions.pubupdate || pd.pubactions.pubdelete;
+		}
+		*out_published = pub;
+		*out_xid = U64FromFullTransactionId(GetTopFullTransactionIdIfAny());
+		*out_ok = lp;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_slot_decodes(bool *out_value, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_slot_decodes(bool *out_value, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		bool found = false;
+		ReplicationSlot *slots = (ReplicationSlot *)((char *)ReplicationSlotCtl +
+		                                             offsetof(ReplicationSlotCtlData, replication_slots));
+		LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
+		for (int i = 0; i < max_replication_slots && !found; i++)
+		{
+			SpinLockAcquire(&slots[i].mutex);
+			found = slots[i].in_use && SlotIsLogical(&slots[i]) && slots[i].data.database == MyDatabaseId &&
+			        strcmp(NameStr(slots[i].data.plugin), "pgoutput") != 0;
+			SpinLockRelease(&slots[i].mutex);
+		}
+		LWLockRelease(ReplicationSlotControlLock);
+		*out_value = found;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_log_change(Relation in_relation, MinimalTuple minimaltuple,
+                                           HeapTuple in_tuple, uint8 in_flags, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_log_change(Relation in_relation, MinimalTuple minimaltuple, HeapTuple in_tuple, uint8 in_flags,
+                         SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		HeapTuple nt = minimaltuple != NULL ? heap_tuple_from_minimal_tuple(minimaltuple) : NULL,
+		          key = in_tuple;
+		SiftTblChange hdr = {.rlocator = (in_relation)->rd_locator,
+		                     .newlen = nt ? nt->t_len : 0,
+		                     .oldlen = key ? key->t_len : 0};
+		XLogBeginInsert();
+		XLogRegisterData((char *)&hdr, sizeof(hdr));
+		if (nt)
+			XLogRegisterData((char *)nt->t_data, nt->t_len);
+		if (key)
+			XLogRegisterData((char *)key->t_data, key->t_len);
+		XLogSetRecordFlags(XLOG_INCLUDE_ORIGIN);
+		XLogInsert(SIFT_TBL_RMGR_ID, in_flags);
+		if (nt)
+			heap_freetuple(nt);
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_enqueue_change(LogicalDecodingContext *logicaldecodingcontext,
+                                               XLogRecordBuffer *xlogrecordbuffer, int in_number,
+                                               SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_enqueue_change(LogicalDecodingContext *logicaldecodingcontext,
+                             XLogRecordBuffer *xlogrecordbuffer, int in_number, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		LogicalDecodingContext *ctx = logicaldecodingcontext;
+		XLogRecordBuffer *buf = xlogrecordbuffer;
+		XLogReaderState *r = buf->record;
+		TransactionId xid = XLogRecGetXid(r);
+		const SiftTblChange *hdr = (const SiftTblChange *)XLogRecGetData(r);
+		const char *rows = (const char *)(hdr + 1);
+		ReorderBufferProcessXid(ctx->reorder, xid, buf->origptr);
+		if (SnapBuildCurrentState(ctx->snapshot_builder) >= SNAPBUILD_FULL_SNAPSHOT &&
+		    SnapBuildProcessChange(ctx->snapshot_builder, xid, buf->origptr) && !ctx->fast_forward &&
+		    hdr->rlocator.dbOid == ctx->slot->data.database &&
+		    !filter_by_origin_cb_wrapper(ctx, XLogRecGetOrigin(r)))
+		{
+			ReorderBufferChange *ch = ReorderBufferAllocChange(ctx->reorder);
+			ch->action = in_number == 0   ? REORDER_BUFFER_CHANGE_INSERT
+			             : in_number == 1 ? REORDER_BUFFER_CHANGE_UPDATE
+			                              : REORDER_BUFFER_CHANGE_DELETE;
+			ch->origin_id = XLogRecGetOrigin(r);
+			ch->data.tp.rlocator = hdr->rlocator;
+			ch->data.tp.clear_toast_afterwards = true;
+			for (int w = 0; w < 2; w++)
+			{
+				uint32 l = w == 0 ? hdr->newlen : hdr->oldlen;
+				if (l > 0)
+				{
+					HeapTuple t = ReorderBufferAllocTupleBuf(ctx->reorder, l);
+					t->t_len = l;
+					t->t_tableOid = InvalidOid;
+					ItemPointerSetInvalid(&t->t_self);
+					memcpy(t->t_data, w == 0 ? rows : rows + hdr->newlen, l);
+					*(w == 0 ? &ch->data.tp.newtuple : &ch->data.tp.oldtuple) = t;
+				}
+			}
+			ReorderBufferQueueChange(ctx->reorder, xid, buf->origptr, ch, false);
+		}
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_damaged_change(XLogRecordBuffer *xlogrecordbuffer, uint32 in_number,
+                                               SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_damaged_change(XLogRecordBuffer *xlogrecordbuffer, uint32 in_number, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		SIFT_DAMAGE_OTHER_DATA(
+		    errmsg("the sift_table change at %X/%X holds %u bytes, fewer than the rows it names",
+			       LSN_FORMAT_ARGS((xlogrecordbuffer)->origptr), in_number));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_validation_build(BuildSnapshot **out_build, MemoryContext *out_context,
+                                                 SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_validation_build(BuildSnapshot **out_build, MemoryContext *out_context, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		MemoryContext cx;
+		BuildSnapshot *b;
+		if (val_builds_cx == NULL || MemoryContextGetParent(val_builds_cx) != ActivePortal->portalContext)
+		{
+			MemoryContextCallback *cl;
+			val_builds_cx = AllocSetContextCreate(ActivePortal->portalContext, "sift validation builds",
+			                                      ALLOCSET_SMALL_SIZES);
+			cl = MemoryContextAlloc(val_builds_cx, sizeof(*cl));
+			*cl = (MemoryContextCallback){.func = val_forget_cx, .arg = val_builds_cx};
+			MemoryContextRegisterResetCallback(val_builds_cx, cl);
+		}
+		cx = AllocSetContextCreate(val_builds_cx, "sift validation build", ALLOCSET_SMALL_SIZES);
+		b = MemoryContextAllocZero(cx, sizeof(*b));
+		b->cx = cx;
+		b->cleanup = (MemoryContextCallback){.func = sift_tbl_val_forget_cb, .arg = b};
+		MemoryContextRegisterResetCallback(cx, &b->cleanup);
+		*out_build = b;
+		*out_context = cx;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_validation_begin(Relation in_relation, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_validation_begin(Relation in_relation, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		Relation heap = in_relation;
+		RelationIncrementReferenceCount(heap);
+		ResourceOwnerEnlarge(CurrentResourceOwner);
+		ResourceOwnerRemember(CurrentResourceOwner, PointerGetDatum(heap), &validation_resource);
+		validation_am = *heap->rd_tableam;
+		validation_am.index_validate_scan = sift_tbl_val_validate_scan;
+		heap->rd_tableam = &validation_am;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_validation_end(Relation in_relation, BuildSnapshot *buildsnapshot,
+                                               Snapshot *out_snapshot, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_validation_end(Relation in_relation, BuildSnapshot *buildsnapshot, Snapshot *out_snapshot,
+                             SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		Relation heap = in_relation;
+		restore_heapam(PointerGetDatum(heap));
+		ResourceOwnerForget(CurrentResourceOwner, PointerGetDatum(heap), &validation_resource);
+		RelationDecrementReferenceCount(heap);
+		*out_snapshot = (buildsnapshot)->snapshot;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_drop_session(Relation in_relation, DropIndexSession *dropindexsession,
+                                             List *in_list, Oid in_oid, SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_drop_session(Relation in_relation, DropIndexSession *dropindexsession, List *in_list,
+                           Oid in_oid, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		DropIndexSession *sess = dropindexsession;
+		MemoryContext old = MemoryContextSwitchTo(MessageContext);
+		sess->changed = copyObject(in_list);
+		MemoryContextSwitchTo(old);
+		sess->heap = (in_relation)->rd_lockInfo.lockRelId;
+		sess->index = (LockRelId){.dbId = sess->heap.dbId, .relId = in_oid};
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_collect_addresses(const char *in_str, OidPushCb oidpushcb, void *in_arg,
+                                                  SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_collect_addresses(const char *in_str, OidPushCb oidpushcb, void *in_arg, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		Oid tp = TEXTOID;
+		Datum val = CStringGetTextDatum(in_str);
+		OidPushCb cb = oidpushcb;
+		SPI_connect();
+		SIFT_INVARIANT(
+		    SPI_execute_with_args("SELECT objid FROM pg_catalog.pg_event_trigger_ddl_commands() WHERE "
+			                      "classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND command_tag = $1",
+			                      1, &tp, &val, NULL, true, 0) == SPI_OK_SELECT,
+		    "collect index DDL addresses");
+		for (uint64 i = 0; i < SPI_processed; i++)
+		{
+			bool nl;
+			cb(in_arg, DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &nl)));
+		}
+		SPI_finish();
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_table_pg_utility_next(PlannedStmt *plannedstmt, const char *in_str,
+                                             ParamListInfo paramlistinfo, QueryEnvironment *queryenvironment,
+                                             DestReceiver *destreceiver, QueryCompletion *querycompletion,
+                                             bool in_bool, ProcessUtilityContext processutilitycontext,
+                                             SiftErrBuf *err);
+
+SiftStatus
+sift_table_pg_utility_next(PlannedStmt *plannedstmt, const char *in_str, ParamListInfo paramlistinfo,
+                           QueryEnvironment *queryenvironment, DestReceiver *destreceiver,
+                           QueryCompletion *querycompletion, bool in_bool,
+                           ProcessUtilityContext processutilitycontext, SiftErrBuf *err)
+{
+	SiftStatus status;
+
+	SIFT_HOST_TRY(err, status)
+	{
+		tbl_utility_next(plannedstmt, in_str, in_bool != 0, processutilitycontext, paramlistinfo,
+		                 queryenvironment, destreceiver, querycompletion);
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}

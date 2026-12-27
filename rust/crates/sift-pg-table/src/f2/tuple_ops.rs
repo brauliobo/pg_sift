@@ -1,7 +1,3 @@
-//! Extended fast-path Rust handlers for shared slot/tuple/SRF/validation/index-build/
-//! tuplesort/truncate ops, eliminating duplicate and boilerplate C switch cases from
-//! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_slots.c`.
-
 use crate::host::MemoryContextGetParent;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -13,20 +9,17 @@ use sift_host::SiftError;
 
 use crate::am::col_opts::sift_rs_key_order_parse;
 use crate::common::cstr_str;
-use crate::f2::leaf::{
-    OP_AST, OP_CSTR_TO_TEXT_DATUM, OP_DERIVED, OP_OPT_SRF, OP_SLOT_TUP, OP_UTIL_VAL_OP,
-    SiftTblLeafArgs, syscat, tbl_call,
-};
+
 use crate::host::{mcxt_delete, sift_key_from_tid, sift_key_to_tid};
 use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use crate::types::CF1IndexDelItem;
-use crate::types::{OP_F1_PG_TUP, OP_F1_PG_XACT, rd_at, wr_at};
+use crate::types::{rd_at, wr_at};
 use sift_pg_base::guard::host_try;
 
 unsafe extern "C" {
-    static ActivePortal: *mut c_void;
+
     static SnapshotAnyData: c_void;
-    fn GetHeapamTableAmRoutine() -> *const c_void;
+
 }
 
 #[repr(C)]
@@ -41,28 +34,6 @@ struct BuildSnapshotRs {
 pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
     unsafe {
         match op {
-            25 => {
-                let a = &mut *p0.cast_mut().cast::<SiftTblLeafArgs>();
-                let h = a.p[0];
-                let ix = a.p[1];
-                let h_id = rd_at::<u32>(h, pg_layout().relation_id);
-                let ix_id = rd_at::<u32>(ix, pg_layout().relation_id);
-                let h_spc = rd_at::<u32>(h, pg_layout().relation_spc);
-                let h_db = rd_at::<u32>(h, pg_layout().relation_db);
-                let h_rn = rd_at::<u32>(h, pg_layout().relation_number);
-                let ix_spc = rd_at::<u32>(ix, pg_layout().relation_spc);
-                let ix_db = rd_at::<u32>(ix, pg_layout().relation_db);
-                let ix_rn = rd_at::<u32>(ix, pg_layout().relation_number);
-                a.p[2] = ActivePortal;
-                a.u[0] = u64::from(h_id) | (u64::from(ix_id) << 32);
-                a.u[1] = u64::from(h_spc) | (u64::from(h_db) << 32);
-                a.u[2] = u64::from(h_rn) | (u64::from(ix_spc) << 32);
-                a.u[3] = u64::from(ix_db) | (u64::from(ix_rn) << 32);
-                let tam: *const c_void = rd_at(h, pg_layout().relation_am);
-                Some(u64::from(
-                    !ActivePortal.is_null() && tam == GetHeapamTableAmRoutine(),
-                ))
-            }
             26 => {
                 let b = &mut *p1.cast_mut().cast::<BuildSnapshotRs>();
                 b.blocks = i0 as u64;
@@ -79,484 +50,584 @@ pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Opt
     }
 }
 
-pub fn fast_op_ext(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>> {
+pub fn resolve_major(rel: *mut c_void) -> Result<u64, SiftError> {
+    crate::host::direct_stor_op(rel).map(u64::from)
+}
+#[derive(Debug, Default)]
+pub struct ParseOrder {
+    pub count: i64,
+    pub syntax: *mut c_void,
+}
+pub fn parse_order(spec: *mut c_void, items: *mut c_void) -> Result<ParseOrder, SiftError> {
     unsafe {
-        match op {
-            OP_DERIVED if a.i[0] == 16 => {
-                let mut n: c_int = 0;
-                let mut syn: *const c_char = ptr::null();
-                let r = host_try(|eb| {
-                    sift_rs_key_order_parse(
-                        a.p[0].cast(),
-                        a.p[2].cast(),
-                        &mut n,
-                        true,
-                        &mut syn,
-                        eb,
-                    )
-                });
-                a.p[1] = syn.cast_mut().cast();
-                a.i[0] = i64::from(n);
-                a.u[0] = 0;
-                Some(r)
-            }
-            OP_SLOT_TUP if a.i[0] == 6 => {
-                let rel = a.p[0];
-                let rd_rel: *const c_void = rd_at(rel, pg_layout().relation_class);
-                let desc: *const c_void = rd_at(rel, pg_layout().relation_desc);
-                let ri = rd_at::<u8>(rd_rel, pg_layout().class_replident);
-                a.u[1] = u64::from(sys::pg_tupdesc_natts(desc.cast()) as u32);
-                let res = if ri == b'd' || ri == b'i' {
-                    tbl_call(OP_SLOT_TUP, &[rel], &[], &[9]).map(|r| {
-                        a.p[0] = r.p[0];
-                    })
-                } else {
-                    a.p[0] = ptr::null_mut();
-                    Ok(())
-                };
-                a.u[0] = u64::from(ri);
-                Some(res)
-            }
-            OP_OPT_SRF if a.i[0] == 2 => {
-                let mut v = [a.u[0] as usize, 0, 0, 0];
-                let nl = [false, a.p[1].is_null(), false, a.p[3].is_null()];
-                let res: Result<(), SiftError> = (|| {
-                    if !a.p[1].is_null() {
-                        v[1] = tbl_call(OP_CSTR_TO_TEXT_DATUM, &[a.p[1]], &[], &[])?.u[0] as usize;
-                    }
-                    v[2] = tbl_call(OP_CSTR_TO_TEXT_DATUM, &[a.p[2]], &[], &[])?.u[0] as usize;
-                    if !a.p[3].is_null() {
-                        v[3] = tbl_call(OP_CSTR_TO_TEXT_DATUM, &[a.p[3]], &[], &[])?.u[0] as usize;
-                    }
-                    let _ = tbl_call(
-                        OP_F1_PG_TUP,
-                        &[a.p[0], v.as_mut_ptr().cast(), nl.as_ptr().cast_mut().cast()],
-                        &[],
-                        &[39],
-                    )?;
-                    Ok(())
-                })();
-                a.u[0] = 0;
-                Some(res)
-            }
-            OP_UTIL_VAL_OP if a.i[0] == 3 => {
-                let b = &mut *a.p[0].cast::<BuildSnapshotRs>();
-                b.snapshot = a.p[1];
-                a.u[0] = 0;
-                Some(Ok(()))
-            }
-            OP_UTIL_VAL_OP if a.i[0] == 4 => {
-                let b = &*a.p[1].cast::<BuildSnapshotRs>();
-                let parent = MemoryContextGetParent(b.cx);
-                let mut held = [0u8; 160];
-                let r = host_try(|eb| {
-                    sift_rs_r3_mem_init(
-                        held.as_mut_ptr().cast(),
-                        c"concurrent validation".as_ptr(),
-                        parent,
-                        false,
-                        1,
-                        1,
-                        1,
-                        eb,
-                    )
-                });
-                if r.is_ok() {
-                    let _ = sift_mem_used(held.as_mut_ptr().cast());
-                    sift_mem_end(held.as_mut_ptr().cast());
-                }
-                let d = mcxt_delete(b.cx);
-                a.u[0] = 0;
-                Some(r.and(d))
-            }
-            OP_F1_PG_TUP => match a.i[0] {
-                8 => {
-                    let r = tbl_call(OP_SLOT_TUP, &[a.p[0], a.p[1], a.p[2]], &[], &[4, 1]);
-                    match r {
-                        Ok(res) => {
-                            let t = res.u[0] as usize as *mut c_void;
-                            if a.i[1] != 0 {
-                                let ip = rd_at::<CItemPointerData>(a.p[3], 0);
-                                wr_at(t, pg_layout().heap_self, ip);
-                                wr_at::<u32>(t, pg_layout().heap_table, a.u[0] as u32);
-                            }
-                            a.u[0] = t as usize as u64;
-                            Some(Ok(()))
-                        }
-                        Err(e) => Some(Err(e)),
-                    }
-                }
-                9 => {
-                    let r = tbl_call(OP_SLOT_TUP, &[a.p[1], a.p[0], a.p[2], a.p[3]], &[], &[5, 1]);
-                    a.u[0] = 0;
-                    Some(r.map(|_| ()))
-                }
-                32 => {
-                    let n = (a.i[1] as usize).min(8);
-                    let vals = a.p[1].cast::<i64>();
-                    let mut v = [0usize; 8];
-                    let nl = [false; 8];
-                    for k in 0..n {
-                        v[k] = (*vals.add(k)) as usize;
-                    }
-                    Some(
-                        tbl_call(
-                            OP_F1_PG_TUP,
-                            &[a.p[0], v.as_mut_ptr().cast(), nl.as_ptr().cast_mut().cast()],
-                            &[],
-                            &[40],
-                        )
-                        .map(|r| {
-                            a.u[0] = r.u[0];
-                        }),
-                    )
-                }
-                36 if a.i[1] == 0 => {
-                    let rel = a.p[0];
-                    let bms = a.p[1];
-                    let oldt = a.p[2];
-                    let mt = a.p[3];
-                    let mut attr = -1i32;
-                    let mut hot = true;
-                    while hot {
-                        attr = bms_next_member(bms, attr);
-                        if attr < 0 {
-                            break;
-                        }
-                        let an = attr - 7;
-                        if an <= 0 {
-                            hot = false;
-                            break;
-                        }
-                        match tbl_call(OP_F1_PG_TUP, &[rel, oldt, mt], &[], &[36, i64::from(an)]) {
-                            Ok(r) => hot = r.u[0] != 0,
-                            Err(e) => return Some(Err(e)),
-                        }
-                    }
-                    a.u[0] = u64::from(hot);
-                    Some(Ok(()))
-                }
-                51 if a.i[1] == 0 => {
-                    let tbl = a.p[0];
-                    let ii = a.p[1];
-                    let sc = a.p[2];
-                    let res: Result<(), SiftError> = (|| {
-                        let base = tbl_call(OP_F1_PG_TUP, &[tbl, ii], &[], &[51, 4])?;
-                        let mut attrs = tbl_call(OP_F1_PG_TUP, &[ii], &[], &[51, 7])?.p[0];
-                        if !attrs.is_null() && bms_is_member(7, attrs) {
-                            bms_free(attrs);
-                            attrs = ptr::null_mut();
-                        }
-                        let conc = rd_at::<bool>(ii, pg_layout().index_concurrent);
-                        let (sn, temp) = if !sc.is_null() {
-                            (rd_at::<*mut c_void>(sc, pg_layout().scan_snapshot), false)
-                        } else if conc {
-                            let ts = tbl_call(OP_F1_PG_XACT, &[], &[], &[17])?.u[0] as usize
-                                as *mut c_void;
-                            let reg = tbl_call(OP_F1_PG_XACT, &[ts], &[], &[18])?.u[0] as usize
-                                as *mut c_void;
-                            (reg, true)
-                        } else {
-                            ((&raw const SnapshotAnyData).cast_mut(), false)
-                        };
-                        let mvcc =
-                            rd_at::<c_int>(sn, pg_layout().snap_type) == pg_layout().snapshot_mvcc;
-                        let oldest = if sn == (&raw const SnapshotAnyData).cast_mut() {
-                            tbl_call(OP_F1_PG_XACT, &[tbl], &[], &[10])?.u[0]
-                        } else {
-                            0
-                        };
-                        a.p[0] = base.p[0];
-                        a.p[1] = base.p[1];
-                        a.p[2] = base.p[2];
-                        a.p[3] = sn;
-                        a.p[4] = attrs;
-                        a.u[0] = u64::from(temp);
-                        a.u[1] = u64::from(mvcc);
-                        a.u[2] = oldest;
-                        Ok(())
-                    })();
-                    Some(res)
-                }
-                52 if a.i[1] == 4 => {
-                    let relid = u64::from(rd_at::<u32>(a.p[0], pg_layout().relation_id));
-                    let res = (|| -> Result<bool, SiftError> {
-                        let lst = tbl_call(OP_F1_PG_TUP, &[], &[relid], &[52, 6])?.p[0];
-                        let mut trunc = true;
-                        let len = if lst.is_null() {
-                            0
-                        } else {
-                            rd_at::<c_int>(lst, pg_layout().list_length).max(0) as usize
-                        };
-                        let elems: *const *mut c_void = if len > 0 {
-                            rd_at(lst, pg_layout().list_elements)
-                        } else {
-                            ptr::null()
-                        };
-                        for i in 0..len {
-                            let de = *elems.add(i);
-                            let nsp: *const c_void = rd_at(de, pg_layout().def_namespace);
-                            let nm: *const c_char = rd_at(de, pg_layout().def_name);
-                            if nsp.is_null() && !nm.is_null() && cstr_str(nm) == "vacuum_truncate" {
-                                trunc = tbl_call(OP_AST, &[de], &[], &[13])?.u[0] != 0;
-                            }
-                        }
-                        Ok(trunc)
-                    })();
-                    Some(res.map(|v| {
-                        a.u[0] = u64::from(v);
-                    }))
-                }
-                53 if a.i[1] == 9 => {
-                    let desc: *mut c_void = rd_at(a.p[0], pg_layout().relation_desc);
-                    let att = a.p[1].cast::<i16>();
-                    let nk = a.i[2] as usize;
-                    let mut ops = [0u32; 8];
-                    let mut colls = [0u32; 8];
-                    let res: Result<(), SiftError> = (|| {
-                        for i in 0..nk {
-                            let an = (*att.add(i) - 1) as usize;
-                            let at = sys::pg_tupdesc_full_attr(desc.cast(), an);
-                            let tid = sys::pg_att_type(at);
-                            ops[i] =
-                                tbl_call(OP_F1_PG_TUP, &[], &[u64::from(tid)], &[43])?.u[0] as u32;
-                            colls[i] = sys::pg_att_collation(at);
-                        }
-                        let r = tbl_call(
-                            OP_F1_PG_TUP,
-                            &[
-                                desc,
-                                att.cast(),
-                                ops.as_mut_ptr().cast(),
-                                colls.as_mut_ptr().cast(),
-                            ],
-                            &[],
-                            &[53, 20, nk as i64],
-                        )?;
-                        a.p[0] = r.p[0];
-                        a.p[1] = r.p[1];
-                        Ok(())
-                    })();
-                    a.u[0] = 0;
-                    Some(res)
-                }
-                53 if a.i[1] == 11 => {
-                    let desc: *mut c_void = rd_at(a.p[0], pg_layout().relation_desc);
-                    let res = (|| -> Result<(), SiftError> {
-                        let _ = tbl_call(OP_F1_PG_TUP, &[a.p[1], a.p[2]], &[], &[53, 3])?;
-                        let _ = tbl_call(OP_F1_PG_TUP, &[a.p[3]], &[], &[5])?;
-                        let sl = tbl_call(OP_F1_PG_TUP, &[desc], &[], &[53, 21])?.p[0];
-                        a.p[0] = sl;
-                        Ok(())
-                    })();
-                    a.u[0] = 0;
-                    Some(res)
-                }
-                53 if a.i[1] == 16 => {
-                    let sl = a.p[1];
-                    Some(
-                        tbl_call(OP_F1_PG_TUP, &[a.p[0], sl], &[], &[53, 22]).map(|r| {
-                            a.u[0] = r.u[0];
-                            a.u[1] = if r.u[0] != 0 {
-                                sift_key_from_tid(sl.cast::<u8>().add(pg_layout().slot_tid).cast())
-                            } else {
-                                0
-                            };
-                        }),
-                    )
-                }
-                51 if a.i[1] == 3 => {
-                    wr_at::<bool>(a.p[0], pg_layout().index_broken, true);
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                51 if a.i[1] == 10 => {
-                    let ds = a.p[0];
-                    a.i[0] = i64::from(rd_at::<c_int>(ds, pg_layout().del_count));
-                    a.i[1] = i64::from(rd_at::<c_int>(ds, pg_layout().del_space));
-                    a.u[0] = u64::from(rd_at::<bool>(ds, pg_layout().del_bottomup));
-                    Some(Ok(()))
-                }
-                51 if a.i[1] == 11 => {
-                    let ds = a.p[0];
-                    let it = a.p[1].cast::<CF1IndexDelItem>();
-                    let n = rd_at::<c_int>(ds, pg_layout().del_count).max(0) as usize;
-                    let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
-                    let status: *const u8 = rd_at(ds, pg_layout().del_status);
-                    for i in 0..n {
-                        let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
-                        let id = rd_at::<u16>(d_p.cast(), pg_layout().del_id);
-                        let st_p = status.add(usize::from(id) * pg_layout().size_tm_indexstatus);
-                        *it.add(i) = CF1IndexDelItem {
-                            key: sift_key_from_tid(d_p.add(pg_layout().del_tid).cast()),
-                            id: i32::from(id),
-                            freespace: i32::from(rd_at::<u16>(
-                                st_p.cast(),
-                                pg_layout().status_space,
-                            )),
-                            knowndeletable: rd_at::<bool>(st_p.cast(), pg_layout().status_known),
-                            _pad: [0; 7],
-                        };
-                    }
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                51 if a.i[1] == 12 => {
-                    let ds = a.p[0];
-                    let it = a.p[1].cast::<CF1IndexDelItem>();
-                    let deltids: *mut u8 = rd_at(ds, pg_layout().del_tids);
-                    let status: *mut u8 = rd_at(ds, pg_layout().del_status);
-                    for i in 0..(a.u[0] as usize) {
-                        let item = *it.add(i);
-                        let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
-                        sift_key_to_tid(item.key, d_p.add(pg_layout().del_tid).cast());
-                        wr_at::<u16>(d_p.cast(), pg_layout().del_id, item.id as u16);
-                        wr_at::<bool>(
-                            status
-                                .add((item.id as usize) * pg_layout().size_tm_indexstatus)
-                                .cast(),
-                            pg_layout().status_known,
-                            item.knowndeletable,
-                        );
-                    }
-                    wr_at::<c_int>(ds, pg_layout().del_count, a.i[2] as c_int);
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                53 if a.i[1] == 13 => {
-                    let r1 = tbl_call(OP_F1_PG_TUP, &[a.p[1]], &[], &[5]);
-                    let r2 = tbl_call(OP_F1_PG_TUP, &[a.p[0]], &[], &[53, 5]);
-                    a.u[0] = 0;
-                    Some(r1.and(r2).map(|_| ()))
-                }
-                53 if a.i[1] == 17 => {
-                    let put = a.p[1];
-                    let res = tbl_call(OP_F1_PG_TUP, &[put], &[], &[0]).and_then(|_| {
-                        let vals: *mut u64 = rd_at(put, pg_layout().slot_values);
-                        let isn: *mut bool = rd_at(put, pg_layout().slot_isnull);
-                        *vals.add(0) = a.u[0];
-                        *vals.add(1) = a.u[1];
-                        *isn.add(0) = false;
-                        *isn.add(1) = false;
-                        tbl_call(OP_F1_PG_TUP, &[put], &[], &[1])?;
-                        tbl_call(
-                            OP_F1_PG_TUP,
-                            &[a.p[0], put, ptr::null_mut()],
-                            &[],
-                            &[53, 10],
-                        )
-                    });
-                    a.u[0] = 0;
-                    Some(res.map(|_| ()))
-                }
-                53 if a.i[1] == 19 => {
-                    let r1 = tbl_call(OP_F1_PG_TUP, &[a.p[0]], &[], &[5]);
-                    let r2 = tbl_call(OP_F1_PG_TUP, &[a.p[1]], &[], &[5]);
-                    let r3 = tbl_call(OP_F1_PG_TUP, &[a.p[2]], &[], &[53, 5]);
-                    a.u[0] = 0;
-                    Some(r1.and(r2).and(r3).map(|_| ()))
-                }
-                55 if a.i[1] == 1 => {
-                    a.u[0] = u64::from(
-                        !rd_at::<*mut c_void>(a.p[0], pg_layout().relation_triggers).is_null(),
-                    );
-                    Some(Ok(()))
-                }
-                55 if a.i[1] == 0 || a.i[1] == 2 => {
-                    let rel = a.p[0];
-                    let par = a.i[1] == 0;
-                    let rd_rel: *const c_void = rd_at(rel, pg_layout().relation_class);
-                    if par && rd_at::<bool>(rd_rel, pg_layout().class_hastriggers) {
-                        a.u[0] = 1;
-                        return Some(Ok(()));
-                    }
-                    let desc: *const c_void = rd_at(rel, pg_layout().relation_desc);
-                    let natts = sys::pg_tupdesc_natts(desc.cast()).max(0) as usize;
-                    for i in 0..natts {
-                        let at = sys::pg_tupdesc_full_attr(desc.cast(), i);
-                        if par {
-                            if rd_at::<u8>(at.cast(), pg_layout().att_identity) != 0 {
-                                a.u[0] = 1;
-                                return Some(Ok(()));
-                            }
-                        } else if !sys::pg_att_isdropped(at) {
-                            let tid = sys::pg_att_type(at);
-                            match tbl_call(OP_F1_PG_TUP, &[], &[u64::from(tid)], &[22, 2]) {
-                                Ok(r) if r.u[0] != 0 => {
-                                    a.u[0] = 1;
-                                    return Some(Ok(()));
-                                }
-                                Ok(_) => {}
-                                Err(e) => return Some(Err(e)),
-                            }
-                        }
-                    }
-                    let constr: *const c_void = rd_at(desc, pg_layout().desc_constr);
-                    if !constr.is_null() {
-                        let ndef = rd_at::<u16>(constr, pg_layout().constr_ndef) as usize;
-                        let defval: *const u8 = rd_at(constr, pg_layout().constr_defs);
-                        for i in 0..ndef {
-                            let adbin: *mut c_void = rd_at(
-                                defval.add(i * pg_layout().size_attrdefault).cast(),
-                                pg_layout().default_expr,
-                            );
-                            match tbl_call(OP_F1_PG_TUP, &[adbin], &[u64::from(par)], &[55, 10]) {
-                                Ok(r) if r.u[0] != 0 => {
-                                    a.u[0] = 1;
-                                    return Some(Ok(()));
-                                }
-                                Ok(_) => {}
-                                Err(e) => return Some(Err(e)),
-                            }
-                        }
-                        let nchk = rd_at::<u16>(constr, pg_layout().constr_ncheck) as usize;
-                        let chk: *const u8 = rd_at(constr, pg_layout().constr_checks);
-                        for i in 0..nchk {
-                            let ccbin: *mut c_void = rd_at(
-                                chk.add(i * pg_layout().size_constrcheck).cast(),
-                                pg_layout().check_expr,
-                            );
-                            match tbl_call(OP_F1_PG_TUP, &[ccbin], &[u64::from(par)], &[55, 10]) {
-                                Ok(r) if r.u[0] != 0 => {
-                                    a.u[0] = 1;
-                                    return Some(Ok(()));
-                                }
-                                Ok(_) => {}
-                                Err(e) => return Some(Err(e)),
-                            }
-                        }
-                    }
-                    let ixs = match syscat(17, &[rel], &[], 0, 0) {
-                        Ok(v) => v as usize as *const c_void,
-                        Err(e) => return Some(Err(e)),
-                    };
-                    let nix = if ixs.is_null() {
-                        0
-                    } else {
-                        rd_at::<c_int>(ixs, pg_layout().list_length).max(0) as usize
-                    };
-                    let elems: *const u64 = if nix > 0 {
-                        rd_at(ixs, pg_layout().list_elements)
-                    } else {
-                        ptr::null()
-                    };
-                    for i in 0..nix {
-                        let ixoid = (*elems.add(i)) & 0xFFFF_FFFF;
-                        match tbl_call(OP_F1_PG_TUP, &[], &[ixoid, u64::from(par)], &[55, 11]) {
-                            Ok(r) if r.u[0] != 0 => {
-                                a.u[0] = r.u[0];
-                                return Some(Ok(()));
-                            }
-                            Ok(_) => {}
-                            Err(e) => return Some(Err(e)),
-                        }
-                    }
-                    a.u[0] = 0;
-                    Some(Ok(()))
-                }
-                _ => None,
-            },
-            _ => None,
-        }
+        let mut output: ParseOrder = Default::default();
+        {
+            let mut n: c_int = 0;
+            let mut syn: *const c_char = ptr::null();
+            let r = host_try(|eb| {
+                sift_rs_key_order_parse(spec.cast(), items.cast(), &mut n, true, &mut syn, eb)
+            });
+            output.syntax = syn.cast_mut().cast();
+            output.count = i64::from(n);
+
+            r
+        }?;
+        Ok(output)
     }
+}
+
+#[derive(Debug, Default)]
+pub struct ReplicaIdentity {
+    pub attrs: *mut c_void,
+    pub identity: u64,
+    pub natts: u64,
+}
+pub fn replica_identity(relation: *mut c_void) -> Result<ReplicaIdentity, SiftError> {
+    unsafe {
+        let mut output: ReplicaIdentity = Default::default();
+        {
+            let rel = relation;
+            let rd_rel: *const c_void = rd_at(rel, pg_layout().relation_class);
+            let desc: *const c_void = rd_at(rel, pg_layout().relation_desc);
+            let ri = rd_at::<u8>(rd_rel, pg_layout().class_replident);
+            output.natts = u64::from(sys::pg_tupdesc_natts(desc.cast()) as u32);
+            let res = if ri == b'd' || ri == b'i' {
+                crate::f2::pg::identity_attrs(rel).map(|r| {
+                    output.attrs = r;
+                })
+            } else {
+                output.attrs = ptr::null_mut();
+                Ok(())
+            };
+            output.identity = u64::from(ri);
+            res
+        }?;
+        Ok(output)
+    }
+}
+
+pub fn put_option(
+    fc: *mut c_void,
+    setting: *mut c_void,
+    value: *mut c_void,
+    source: *mut c_void,
+    datum: u64,
+) -> Result<(), SiftError> {
+    let mut v = [datum as usize, 0, 0, 0];
+    let nl = [false, setting.is_null(), false, source.is_null()];
+    let res: Result<(), SiftError> = (|| {
+        if !setting.is_null() {
+            v[1] = crate::f2::pg::text_datum(setting)?;
+        }
+        v[2] = crate::f2::pg::text_datum(value)?;
+        if !source.is_null() {
+            v[3] = crate::f2::pg::text_datum(source)?;
+        }
+        crate::f2::pg::put_values(fc, v.as_mut_ptr().cast(), nl.as_ptr().cast_mut().cast())?;
+        Ok(())
+    })();
+
+    res
+}
+
+pub fn set_snapshot(build: *mut c_void, input_snapshot: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        let b = &mut *build.cast::<BuildSnapshotRs>();
+        b.snapshot = input_snapshot;
+
+        Ok(())
+    }
+}
+
+pub fn delete_build(build: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        let b = &*build.cast::<BuildSnapshotRs>();
+        let parent = MemoryContextGetParent(b.cx);
+        let mut held = [0u8; 160];
+        let r = host_try(|eb| {
+            sift_rs_r3_mem_init(
+                held.as_mut_ptr().cast(),
+                c"concurrent validation".as_ptr(),
+                parent,
+                false,
+                1,
+                1,
+                1,
+                eb,
+            )
+        });
+        if r.is_ok() {
+            let _ = sift_mem_used(held.as_mut_ptr().cast());
+            sift_mem_end(held.as_mut_ptr().cast());
+        }
+        let d = mcxt_delete(b.cx);
+
+        r.and(d)
+    }
+}
+
+pub fn form_index_tuple(
+    desc: *mut c_void,
+    values: *mut c_void,
+    nulls: *mut c_void,
+    tid: CItemPointerData,
+    relid: u32,
+) -> Result<*mut c_void, SiftError> {
+    let tuple = crate::f2::pg::form_tuple(desc, values, nulls)?;
+    unsafe {
+        wr_at(tuple, pg_layout().heap_self, tid);
+        wr_at(tuple, pg_layout().heap_table, relid);
+    }
+    Ok(tuple)
+}
+
+pub fn deform_heap(
+    tuple: *mut c_void,
+    desc: *mut c_void,
+    values: *mut c_void,
+    nulls: *mut c_void,
+) -> Result<(), SiftError> {
+    let r = crate::f2::pg::deform_tuple(desc, tuple, values, nulls);
+
+    r.map(|_| ())
+}
+
+pub fn integer_row(count: i64, fc: *mut c_void, data: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let mut output: u64 = Default::default();
+        {
+            let n = (count as usize).min(8);
+            let vals = data.cast::<i64>();
+            let mut v = [0usize; 8];
+            let nl = [false; 8];
+            for k in 0..n {
+                v[k] = (*vals.add(k)) as usize;
+            }
+            crate::f2::pg::result_row(fc, v.as_mut_ptr().cast(), nl.as_ptr().cast_mut().cast()).map(
+                |r| {
+                    output = r as u64;
+                },
+            )
+        }?;
+        Ok(output)
+    }
+}
+
+pub fn hot_unchanged(
+    relation: *mut c_void,
+    attrs: *mut c_void,
+    old_tuple: *mut c_void,
+    new_tuple: *mut c_void,
+) -> Result<u64, SiftError> {
+    unsafe {
+        let rel = relation;
+        let bms = attrs;
+        let oldt = old_tuple;
+        let mt = new_tuple;
+        let mut attr = -1i32;
+        let mut hot = true;
+        while hot {
+            attr = bms_next_member(bms, attr);
+            if attr < 0 {
+                break;
+            }
+            let an = attr - 7;
+            if an <= 0 {
+                hot = false;
+                break;
+            }
+            match crate::f2::pg::attr_equal(rel, oldt, mt, an as i16) {
+                Ok(r) => hot = r,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(u64::from(hot))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct IndexBuild {
+    pub estate: *mut c_void,
+    pub context: *mut c_void,
+    pub slot: *mut c_void,
+    pub snapshot: *mut c_void,
+    pub attrs: *mut c_void,
+    pub temporary: u64,
+    pub mvcc: u64,
+    pub oldest: u64,
+}
+pub fn index_build(
+    relation: *mut c_void,
+    info: *mut c_void,
+    scan: *mut c_void,
+) -> Result<IndexBuild, SiftError> {
+    unsafe {
+        let mut output: IndexBuild = Default::default();
+        {
+            let tbl = relation;
+            let ii = info;
+            let sc = scan;
+            let res: Result<(), SiftError> = (|| {
+                let base = crate::f2::pg::prepare_executor(tbl, ii)?;
+                let mut attrs = crate::f2::pg::index_attrs(ii)?;
+                if !attrs.is_null() && bms_is_member(7, attrs) {
+                    bms_free(attrs);
+                    attrs = ptr::null_mut();
+                }
+                let conc = rd_at::<bool>(ii, pg_layout().index_concurrent);
+                let (sn, temp) = if !sc.is_null() {
+                    (rd_at::<*mut c_void>(sc, pg_layout().scan_snapshot), false)
+                } else if conc {
+                    let ts = crate::f2::pg::transaction_snapshot()?;
+                    let reg = crate::f2::pg::register_snapshot(ts)?;
+                    (reg, true)
+                } else {
+                    ((&raw const SnapshotAnyData).cast_mut(), false)
+                };
+                let mvcc = rd_at::<c_int>(sn, pg_layout().snap_type) == pg_layout().snapshot_mvcc;
+                let oldest = if sn == (&raw const SnapshotAnyData).cast_mut() {
+                    crate::f2::pg::oldest_xid(tbl)? as u64
+                } else {
+                    0
+                };
+                output.estate = base.estate;
+                output.context = base.context;
+                output.slot = base.slot;
+                output.snapshot = sn;
+                output.attrs = attrs;
+                output.temporary = u64::from(temp);
+                output.mvcc = u64::from(mvcc);
+                output.oldest = oldest;
+                Ok(())
+            })();
+            res
+        }?;
+        Ok(output)
+    }
+}
+
+pub fn vacuum_truncate(relation: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        let mut output: u64 = Default::default();
+        {
+            let relid = u64::from(rd_at::<u32>(relation, pg_layout().relation_id));
+            let res = (|| -> Result<bool, SiftError> {
+                let lst = crate::f2::pg::reloptions(relid as u32)?;
+                let mut trunc = true;
+                let len = if lst.is_null() {
+                    0
+                } else {
+                    rd_at::<c_int>(lst, pg_layout().list_length).max(0) as usize
+                };
+                let elems: *const *mut c_void = if len > 0 {
+                    rd_at(lst, pg_layout().list_elements)
+                } else {
+                    ptr::null()
+                };
+                for i in 0..len {
+                    let de = *elems.add(i);
+                    let nsp: *const c_void = rd_at(de, pg_layout().def_namespace);
+                    let nm: *const c_char = rd_at(de, pg_layout().def_name);
+                    if nsp.is_null() && !nm.is_null() && cstr_str(nm) == "vacuum_truncate" {
+                        trunc = crate::f2::pg::def_bool(de)?;
+                    }
+                }
+                Ok(trunc)
+            })();
+            res.map(|v| {
+                output = u64::from(v);
+            })
+        }?;
+        Ok(output)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct SortKeys {
+    pub sort: *mut c_void,
+    pub slot: *mut c_void,
+}
+pub fn sort_keys(
+    count: i64,
+    relation: *mut c_void,
+    keys: *mut c_void,
+) -> Result<SortKeys, SiftError> {
+    unsafe {
+        let mut output: SortKeys = Default::default();
+        {
+            let desc: *mut c_void = rd_at(relation, pg_layout().relation_desc);
+            let att = keys.cast::<i16>();
+            let nk = count as usize;
+            let mut ops = [0u32; 8];
+            let mut colls = [0u32; 8];
+            let res: Result<(), SiftError> = (|| {
+                for i in 0..nk {
+                    let an = (*att.add(i) - 1) as usize;
+                    let at = sys::pg_tupdesc_full_attr(desc.cast(), an);
+                    let tid = sys::pg_att_type(at);
+                    ops[i] = crate::f2::pg::less_operator(tid)?;
+                    colls[i] = sys::pg_att_collation(at);
+                }
+                let r = crate::f2::pg::heap_sort(
+                    desc,
+                    att.cast(),
+                    ops.as_mut_ptr().cast(),
+                    colls.as_mut_ptr().cast(),
+                    nk as i32,
+                )?;
+                output.sort = r.sort;
+                output.slot = r.slot;
+                Ok(())
+            })();
+
+            res
+        }?;
+        Ok(output)
+    }
+}
+
+pub fn sort_finish(
+    relation: *mut c_void,
+    scan: *mut c_void,
+    sort: *mut c_void,
+    slot: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        let mut output: *mut c_void = Default::default();
+        {
+            let desc: *mut c_void = rd_at(relation, pg_layout().relation_desc);
+            let res = (|| -> Result<(), SiftError> {
+                crate::f2::pg::finish_scan(scan, sort)?;
+                crate::f2::pg::drop_slot(slot)?;
+                let sl = crate::f2::pg::minimal_slot(desc)?;
+                output = sl;
+                Ok(())
+            })();
+
+            res
+        }?;
+        Ok(output)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct NextRow {
+    pub found: u64,
+    pub key: u64,
+}
+pub fn next_row(scan: *mut c_void, slot: *mut c_void) -> Result<NextRow, SiftError> {
+    unsafe {
+        let mut output: NextRow = Default::default();
+        {
+            let sl = slot;
+            crate::f2::pg::next_slot(scan, sl).map(|r| {
+                output.found = r as u64;
+                output.key = if (r as u64) != 0 {
+                    sift_key_from_tid(sl.cast::<u8>().add(pg_layout().slot_tid).cast())
+                } else {
+                    0
+                };
+            })
+        }?;
+        Ok(output)
+    }
+}
+
+pub fn broken_chain(info: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        wr_at::<bool>(info, pg_layout().index_broken, true);
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct DeleteState {
+    pub count: i64,
+    pub space: i64,
+    pub bottomup: u64,
+}
+pub fn delete_state(state: *mut c_void) -> Result<DeleteState, SiftError> {
+    unsafe {
+        let mut output: DeleteState = Default::default();
+        let ds = state;
+        output.count = i64::from(rd_at::<c_int>(ds, pg_layout().del_count));
+        output.space = i64::from(rd_at::<c_int>(ds, pg_layout().del_space));
+        output.bottomup = u64::from(rd_at::<bool>(ds, pg_layout().del_bottomup));
+
+        Ok(output)
+    }
+}
+
+pub fn delete_items(state: *mut c_void, items: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        let ds = state;
+        let it = items.cast::<CF1IndexDelItem>();
+        let n = rd_at::<c_int>(ds, pg_layout().del_count).max(0) as usize;
+        let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
+        let status: *const u8 = rd_at(ds, pg_layout().del_status);
+        for i in 0..n {
+            let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
+            let id = rd_at::<u16>(d_p.cast(), pg_layout().del_id);
+            let st_p = status.add(usize::from(id) * pg_layout().size_tm_indexstatus);
+            *it.add(i) = CF1IndexDelItem {
+                key: sift_key_from_tid(d_p.add(pg_layout().del_tid).cast()),
+                id: i32::from(id),
+                freespace: i32::from(rd_at::<u16>(st_p.cast(), pg_layout().status_space)),
+                knowndeletable: rd_at::<bool>(st_p.cast(), pg_layout().status_known),
+                _pad: [0; 7],
+            };
+        }
+
+        Ok(())
+    }
+}
+
+pub fn apply_delete(
+    count: i64,
+    state: *mut c_void,
+    items: *mut c_void,
+    len: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        let ds = state;
+        let it = items.cast::<CF1IndexDelItem>();
+        let deltids: *mut u8 = rd_at(ds, pg_layout().del_tids);
+        let status: *mut u8 = rd_at(ds, pg_layout().del_status);
+        for i in 0..(len as usize) {
+            let item = *it.add(i);
+            let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
+            sift_key_to_tid(item.key, d_p.add(pg_layout().del_tid).cast());
+            wr_at::<u16>(d_p.cast(), pg_layout().del_id, item.id as u16);
+            wr_at::<bool>(
+                status
+                    .add((item.id as usize) * pg_layout().size_tm_indexstatus)
+                    .cast(),
+                pg_layout().status_known,
+                item.knowndeletable,
+            );
+        }
+        wr_at::<c_int>(ds, pg_layout().del_count, count as c_int);
+
+        Ok(())
+    }
+}
+
+pub fn drop_sort(sort: *mut c_void, slot: *mut c_void) -> Result<(), SiftError> {
+    let r1 = crate::f2::pg::drop_slot(slot);
+    let r2 = crate::f2::pg::end_sort(sort);
+
+    r1.and(r2).map(|_| ())
+}
+
+pub fn put_root(
+    sort: *mut c_void,
+    slot: *mut c_void,
+    root: u64,
+    own: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        let put = slot;
+        let res = crate::f2::pg::clear_slot(put).and_then(|_| {
+            let vals: *mut u64 = rd_at(put, pg_layout().slot_values);
+            let isn: *mut bool = rd_at(put, pg_layout().slot_isnull);
+            *vals.add(0) = root;
+            *vals.add(1) = own;
+            *isn.add(0) = false;
+            *isn.add(1) = false;
+            crate::f2::pg::store_virtual(put)?;
+            crate::f2::pg::put_slot(sort, put, ptr::null_mut())
+        });
+
+        res.map(|_| ())
+    }
+}
+
+pub fn drop_roots(
+    input: *mut c_void,
+    output: *mut c_void,
+    sort: *mut c_void,
+) -> Result<(), SiftError> {
+    let r1 = crate::f2::pg::drop_slot(input);
+    let r2 = crate::f2::pg::drop_slot(output);
+    let r3 = crate::f2::pg::end_sort(sort);
+
+    r1.and(r2).and(r3).map(|_| ())
+}
+
+pub fn has_triggers(relation: *mut c_void) -> Result<u64, SiftError> {
+    unsafe {
+        Ok(u64::from(
+            !rd_at::<*mut c_void>(relation, pg_layout().relation_triggers).is_null(),
+        ))
+    }
+}
+
+pub fn load_restrictions(relation: *mut c_void, parallel: bool) -> Result<u64, SiftError> {
+    unsafe {
+        let rel = relation;
+        let par = parallel;
+        let rd_rel: *const c_void = rd_at(rel, pg_layout().relation_class);
+        if par && rd_at::<bool>(rd_rel, pg_layout().class_hastriggers) {
+            return Ok(1);
+        }
+        let desc: *const c_void = rd_at(rel, pg_layout().relation_desc);
+        let natts = sys::pg_tupdesc_natts(desc.cast()).max(0) as usize;
+        for i in 0..natts {
+            let at = sys::pg_tupdesc_full_attr(desc.cast(), i);
+            if par {
+                if rd_at::<u8>(at.cast(), pg_layout().att_identity) != 0 {
+                    return Ok(1);
+                }
+            } else if !sys::pg_att_isdropped(at) {
+                let tid = sys::pg_att_type(at);
+                if crate::f2::pg::is_domain(tid)? {
+                    return Ok(1);
+                }
+            }
+        }
+        let constr: *const c_void = rd_at(desc, pg_layout().desc_constr);
+        if !constr.is_null() {
+            let ndef = rd_at::<u16>(constr, pg_layout().constr_ndef) as usize;
+            let defval: *const u8 = rd_at(constr, pg_layout().constr_defs);
+            for i in 0..ndef {
+                let adbin: *mut c_void = rd_at(
+                    defval.add(i * pg_layout().size_attrdefault).cast(),
+                    pg_layout().default_expr,
+                );
+                if crate::f2::pg::calls_function(adbin, par)? {
+                    return Ok(1);
+                }
+            }
+            let nchk = rd_at::<u16>(constr, pg_layout().constr_ncheck) as usize;
+            let chk: *const u8 = rd_at(constr, pg_layout().constr_checks);
+            for i in 0..nchk {
+                let ccbin: *mut c_void = rd_at(
+                    chk.add(i * pg_layout().size_constrcheck).cast(),
+                    pg_layout().check_expr,
+                );
+                if crate::f2::pg::calls_function(ccbin, par)? {
+                    return Ok(1);
+                }
+            }
+        }
+        let ixs = crate::f2::pg::index_list(rel)?;
+        let len = crate::f2::leaf::tbl_q(crate::f2::leaf::Q_UTIL_LIST_LEN, ixs, ptr::null(), 0);
+        for i in 0..len {
+            let oid = crate::f2::leaf::tbl_q(
+                crate::f2::leaf::Q_UTIL_LIST_NTH_OID,
+                ixs,
+                ptr::null(),
+                i as i64,
+            );
+            let code = crate::f2::pg::index_restrictions(oid as u32, par)?;
+            if code != 0 {
+                return Ok(code as u64);
+            }
+        }
+        Ok(0)
+    }
+}
+pub fn prepare_connect(parse: *mut c_void) -> Result<(), SiftError> {
+    unsafe { host_try(|eb| crate::col_am::lock::sift_rs_col_prepare_connect(parse, eb)) }
 }

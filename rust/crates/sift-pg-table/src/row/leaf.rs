@@ -33,11 +33,7 @@ use crate::common::{SIFT_PD_TID_MASK, TM_DELETED, TM_OK};
 use crate::common::{pg_strdup_in, tbl_pg_ptr};
 use crate::f2::api_cache::{sift_tbl_f2_delta_visible, sift_tbl_f2_vis_begin};
 use crate::f2::chain_cache::sift_rs_pend_del_log;
-use crate::f2::leaf::{
-    OP_ROW_INDEX_DEL, OP_ROW_MISC, Q_ROW_TMFD_APPLY, TransactionIdDidAbort, tbl_call, tbl_q,
-};
-#[cfg(feature = "testing")]
-use crate::f2::leaf::{syscat, syscat_ptr};
+use crate::f2::leaf::{Q_ROW_TMFD_APPLY, TransactionIdDidAbort, tbl_q};
 use crate::host::sift_dv_find;
 use crate::host::sift_f2_gbuf_unref;
 use crate::host::sift_f2_locate_checked;
@@ -111,11 +107,11 @@ fn err_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
 
 #[inline]
 fn rel_locator(rel: *mut c_void) -> Result<RelFileLocator, SiftError> {
-    let a = tbl_call(OP_ROW_MISC, &[rel], &[], &[2])?;
+    let a = crate::f2::leaf_fast::locator(rel)?;
     Ok(RelFileLocator {
-        spc_oid: a.u[0] as u32,
-        db_oid: a.u[1] as u32,
-        rel_number: a.u[2] as u32,
+        spc_oid: a.tablespace as u32,
+        db_oid: a.database as u32,
+        rel_number: a.number as u32,
     })
 }
 
@@ -557,16 +553,16 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             io.u32_0 = unsafe { sift_f2_manifest_meta(io.p0).npartitions };
         }
         12 => {
-            io.b0 = tbl_call(OP_ROW_MISC, &[io.p0], &[u64::from(io.u32_0)], &[0])?.u[0] != 0;
+            io.b0 = crate::f2::pg::removable(io.p0, io.u32_0)?;
         }
         13 => {
-            let a = tbl_call(OP_ROW_INDEX_DEL, &[io.p0, io.p1], &[], &[0])?;
-            io.p2 = a.p[2];
-            io.i0 = a.i[0] as c_int;
+            let a = crate::f2::pg::index_delete_info(io.p0, io.p1)?;
+            io.p2 = a.visibility;
+            io.i0 = a.count;
         }
         14 => {
-            let step = tbl_call(OP_ROW_INDEX_DEL, &[io.p1], &[], &[1, i64::from(io.i0)])?;
-            let tid = step.u[0];
+            let step = crate::f2::leaf_fast::delete_tid(i64::from(io.i0), io.p1)?;
+            let tid = step;
             let mut held = false;
             let mut eb = SiftErrBuf::zeroed();
             err_st(
@@ -575,19 +571,20 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             )?;
             let mut xmax = 0u32;
             let del = !held && unsafe { sift_row_dead_to_all(io.p0, io.p2, tid, &mut xmax) };
-            let fin = tbl_call(
-                OP_ROW_INDEX_DEL,
-                &[io.p1],
-                &[u64::from(del), u64::from(xmax), u64::from(io.u32_0)],
-                &[2, i64::from(io.i0)],
+            let fin = crate::f2::leaf_fast::mark_deleted(
+                i64::from(io.i0),
+                io.p1,
+                u64::from(del),
+                u64::from(xmax),
+                u64::from(io.u32_0),
             )?;
             io.b0 = del;
             io.u32_1 = xmax;
-            io.b1 = fin.u[0] != 0;
-            io.b2 = fin.u[1] != 0;
+            io.b1 = fin.newer != 0;
+            io.b2 = fin.known != 0;
         }
         15 => {
-            let _ = tbl_call(OP_ROW_INDEX_DEL, &[io.p0], &[], &[3, i64::from(io.i0)])?;
+            crate::f2::leaf_fast::set_delete_count(i64::from(io.i0), io.p0)?;
         }
         _ => {}
     }
@@ -601,9 +598,9 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
     // SAFETY: inspects `SiftPlanSnapshot` directly in Rust without F2 C hooks.
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
-            let id = syscat(18, &[], &[u64::from(relid)], 0, 0)?;
-            let rel = syscat_ptr(35, &[], &[id], 1)?;
-            let cx = tbl_call(OP_ROW_MISC, &[], &[], &[1])?.u[0] as usize as *mut c_void;
+            let id = u64::from(crate::f2::pg::require_relation(relid)?);
+            let rel = crate::f2::pg::open_relation(id as u32, 1)?;
+            let cx = crate::f2::pg::pack_context()?;
             let mut out = String::new();
             let res: Result<(), SiftError> = (|| {
                 let v = &*sift_plan_cache_get(rel, cx);
@@ -644,7 +641,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
             })();
             let mut eb = SiftErrBuf::zeroed();
             let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb);
-            let _ = syscat(40, &[rel], &[], 1, 0);
+            let _ = crate::f2::pg::close_relation(rel, 1);
             res?;
             pg_strdup_in(ptr::null_mut(), out.as_bytes())
         })
