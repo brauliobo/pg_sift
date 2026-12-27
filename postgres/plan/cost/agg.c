@@ -81,6 +81,13 @@ SiftStatus sift_pg_f2agg_cstring_to_text(void *p_0, uint64 *u_0, int32 s_0, bool
 													  : cstring_to_text_with_len((const char *) p_0, s_0))));
 }
 SiftStatus sift_pg_f2agg_pg_detoast_datum_packed(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) {
+	struct varlena *plain = sift_varlena_packed(*u_0);
+	if (likely(plain != NULL)) {
+		(*p_0) = VARDATA_ANY(plain);
+		(*w_0) = (uint32) VARSIZE_ANY_EXHDR(plain);
+		(*u_0) = 0;
+		return SIFT_STATUS_OK;
+	}
 	SIFT_LEAF_TRY(struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer((Datum) (*u_0)));
 				  ({
 					  void *result_p0 = VARDATA_ANY(t);

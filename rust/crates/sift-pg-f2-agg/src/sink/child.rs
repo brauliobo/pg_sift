@@ -164,7 +164,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         let n = gr.n_elems as usize;
         let vwords = n.div_ceil(64) + 1;
         let tmp_data = host_alloc_in(ptr::null_mut(), VEC_LEN * es + VEC_PAD, VEC_ALIGN, false);
-        let out_data = host_alloc_in(ptr::null_mut(), (n * es).max(1) + VEC_PAD, VEC_ALIGN, true);
+        let out_data = host_alloc_in(ptr::null_mut(), n * es + VEC_PAD, VEC_ALIGN, false);
         let out_valid =
             host_alloc_in(ptr::null_mut(), vwords * size_of::<u64>(), 8, true).cast::<u64>();
         if tmp_data.is_null() || out_data.is_null() || out_valid.is_null() {
@@ -173,6 +173,13 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         gr.child_data[cu] = out_data;
         gr.child_valid[cu] = out_valid;
         gr.child_type[cu] = vtype;
+        let zero_cells = |from: usize, to: usize, pad: usize| {
+            out_data
+                .cast::<u8>()
+                .add(from * es)
+                .write_bytes(0, to.saturating_sub(from) * es + pad);
+        };
+        let mut filled = 0usize;
         let mut tv = [0u64; VEC_WORDS];
         let mut tmp = CSiftVec {
             data: tmp_data,
@@ -215,6 +222,8 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 .enumerate()
             {
                 let mut at = run[0];
+                zero_cells(filled, at as usize, 0);
+                filled = filled.max(run[1] as usize);
                 while at < run[1] {
                     let cnt = (run[1] - at).min(VEC_LEN as u32) as u16;
                     let mut exc_mask = ptr::null();
@@ -252,6 +261,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 }
             }
         }
+        zero_cells(filled, n, VEC_PAD);
         sift_f2_pull_child_ints(p, g, c);
     }
 }

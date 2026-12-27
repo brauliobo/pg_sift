@@ -6,6 +6,7 @@
 #include "storage/bufmgr.h"
 #include "utils/memutils.h"
 #include "utils/resowner.h"
+#include "varatt.h"
 #include "core/sift.h"
 #include "core/pg.h"
 #include "core/span.h"
@@ -101,6 +102,11 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 		}																\
 		SIFT_PG_END_TRY_QUIET();										\
 	} while (0)
+/* The varlena itself when pg_detoast_datum_packed would return it unchanged, which cannot throw; else NULL. */
+static inline struct varlena *sift_varlena_packed(uint64 d) {
+	struct varlena *t = (struct varlena *) DatumGetPointer((Datum) d);
+	return VARATT_IS_COMPRESSED(t) || VARATT_IS_EXTERNAL(t) ? NULL : t;
+}
 #define SIFT_PG_ACCESSOR(name, args) extern void name args; void name args
 #define SIFT_PG_LEAF(name, args) \
 	extern SiftStatus name args; \

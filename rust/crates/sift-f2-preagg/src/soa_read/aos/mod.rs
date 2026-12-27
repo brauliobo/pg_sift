@@ -929,7 +929,6 @@ where
     if aos_buf.len() < total_bytes {
         return Err(corrupt("aos buffer shorter than requested"));
     }
-    aos_buf[..total_bytes].fill(0);
 
     const MAX_RETAIN_SCRATCH_ELEMS: usize = 4096;
     thread_local! {
@@ -956,6 +955,7 @@ where
             let b_end = b_start + bm.block_len as usize;
             let dst_start = out_pos * csize;
             let dst_end = dst_start + n * csize;
+            aos_buf[dst_start..dst_end].fill(0);
             decode_block_aos(
                 cd,
                 &layout,

@@ -343,7 +343,15 @@ SiftStatus sift_pg_plan_pg_detoast_datum(void **p_1, uint64 u_0, uint64 *u_1, Si
 			(*u_1) = VARSIZE(t);
 		}
 	); }
-SiftStatus sift_pg_plan_pg_detoast_datum_packed(void **p_1, void **p_2, uint64 u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_pg_plan_pg_detoast_datum_packed(void **p_1, void **p_2, uint64 u_0, uint64 *u_1, SiftErrBuf *err) {
+	struct varlena *plain = sift_varlena_packed(u_0);
+	if (likely(plain != NULL)) {
+		(*p_1) = VARDATA_ANY(plain);
+		(*u_1) = VARSIZE_ANY_EXHDR(plain);
+		(*p_2) = NULL;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_LEAF_TRY(
 		Datum		v = (Datum) u_0;
 		{
 			struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(v));
@@ -360,7 +368,14 @@ SiftStatus sift_pg_plan_datum_get_uuidp(void **p_1, uint64 u_0, SiftErrBuf *err)
 		Datum		v = (Datum) u_0;
 		(*p_1) = DatumGetUUIDP(v)->data;
 	); }
-SiftStatus sift_pg_plan_slot_getattr(void *p_0, int64 i_1, uint64 *u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_pg_plan_slot_getattr(void *p_0, int64 i_1, uint64 *u_0, uint64 *u_1, SiftErrBuf *err) {
+	const TupleTableSlot *slot = p_0;
+	if (likely(i_1 > 0 && i_1 <= slot->tts_nvalid)) {
+		(*u_0) = (uint64) slot->tts_values[i_1 - 1];
+		(*u_1) = slot->tts_isnull[i_1 - 1];
+		return SIFT_STATUS_OK;
+	}
+	SIFT_LEAF_TRY(
 		bool		isnull = false;
 		{
 			(*u_0) = (uint64) slot_getattr(p_0, (int) i_1, &isnull);

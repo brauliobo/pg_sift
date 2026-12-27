@@ -568,7 +568,14 @@ SiftStatus sift_ca_image_hash(bool flag0, int32 index0, uint64 *value0, uint32 o
 										 datum_image_hash((Datum)(*value0), flag0, (int16)index0));
 	); }
 SiftStatus sift_ca_image_eq(bool flag0, int32 index0, uint64 *value0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY((*value0) = (uint64)datum_image_eq((Datum)(*value0), (Datum)value1, flag0, (int16)index0)); }
-SiftStatus sift_ca_text(void **arg0, uint64 value0, uint32 *oid0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ca_text(void **arg0, uint64 value0, uint32 *oid0, SiftErrBuf *err) {
+	struct varlena *plain = sift_varlena_packed(value0);
+	if (likely(plain != NULL)) {
+		(*arg0) = VARDATA_ANY(plain);
+		(*oid0) = VARSIZE_ANY_EXHDR(plain);
+		return SIFT_STATUS_OK;
+	}
+	SIFT_LEAF_TRY(
 		const text *t = pg_detoast_datum_packed((struct varlena *)DatumGetPointer((Datum)value0));
 		((*arg0) = VARDATA_ANY(t), (*oid0) = VARSIZE_ANY_EXHDR(t));
 	); }
