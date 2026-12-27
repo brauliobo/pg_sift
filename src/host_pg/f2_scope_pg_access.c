@@ -34,7 +34,6 @@
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/f2b_hooks_int.h"
-#include "col/f2/scope/f2b_rs_ffi.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/probe.h"

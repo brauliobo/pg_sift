@@ -53,9 +53,8 @@ pub struct CTwoSlabArmMap {
 pub use sift_pg_f2_storage::host::CSiftF2ExtBatch;
 
 /// Extracted metadata of `SiftDerivedListPart` for MVCC cache lookup (`two_preagg_derived_mvcc.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct CDlpMvccInfo {
+struct DlpMvccInfo {
     flags: u16,
     entity_relid: u32,
     entity_jrnl_oid: u32,
@@ -134,10 +133,10 @@ unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHe
 }
 
 #[inline]
-unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const c_void) -> CDlpMvccInfo {
+unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const c_void) -> DlpMvccInfo {
     let h = unsafe { dlp.cast::<u8>().add(OFF_DLP_HDR).cast::<c_void>() };
     unsafe {
-        CDlpMvccInfo {
+        DlpMvccInfo {
             flags: rd_off(h, 6),
             entity_relid: rd_off(h, 8),
             entity_jrnl_oid: rd_off(h, 12),
@@ -497,7 +496,7 @@ unsafe fn cstr_opt_eq(a: *const c_char, b: *const c_char) -> bool {
 
 unsafe fn mvcc_entry_matches(
     e: &CTwoMvccCacheEntry,
-    info: &CDlpMvccInfo,
+    info: &DlpMvccInfo,
     snap: *mut c_void,
 ) -> bool {
     let bypass_only = (info.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;

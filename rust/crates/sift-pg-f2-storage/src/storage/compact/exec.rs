@@ -24,24 +24,6 @@ pub struct CSiftCompactDeletes {
 
 pub use sift_pg_table::types::CSiftCompactResult;
 
-/// C-ABI summary of `plan_write_outputs` (`compact.c`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CW14WritePlanOut {
-    pub input_bytes: u64,
-    pub total_rows: u64,
-    pub dominant: c_int,
-    pub max_level: u16,
-    pub out_level: u16,
-    pub all_l2: bool,
-    pub mapped: bool,
-    pub drop_dead: bool,
-    pub any_dead: bool,
-    pub any_unsettled: bool,
-    pub defer_preagg: bool,
-    pub _pad: [u8; 2],
-}
-
 /// Full C-ABI mirror of `SiftDvGran` (`src/col/f2/del/delvec.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

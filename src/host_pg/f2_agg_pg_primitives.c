@@ -29,7 +29,7 @@
 #include "col/dict_stats.h"
 #include "col/f2/agg/late_stats.h"
 #include "col/f2/agg/preagg_plan_stats.h"
-#include "col/f2/agg/scope/acc.h"
+#include "col/f2/scope/int.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/stats_test.h"

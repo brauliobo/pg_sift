@@ -54,11 +54,12 @@
 #include "core/shm/dsmreg.h"
 #include "core/shm/lease.h"
 #include "core/sql/sql.h"
-#include "table/f2/col_delta/cd_int.h"
+#include "host_pg/ffi_pg.h"
+#include "core/f2/vm_xlog.h"
+#include "table/f2/vm/vm.h"
 #include "table/f2/scan_window.h"
 #include "table/f2/slot.h"
 #include "table/f2/vacuum_index.h"
-#include "table/f2/vm/int.h"
 #include "table/options_int.h"
 #define F2_LEAF(ret, name, params) extern ret name params; ret name params
 
@@ -78,7 +79,6 @@ typedef struct F2ScanShell {
 StaticAssertDecl(offsetof(F2ScanShell, ops) == offsetof(SiftTblScanHeader, ops), "scan shell header");
 
 extern void sift_tbl_vm_clear_release_cb(bool is_top);
-extern bool sift_tbl_vm_orphan_prep_reaped(ItemPointer ip, const SiftVmOrphanPrep *prep);
 extern bool sift_tbl_vacuum_orphan_batch_take(SiftVacOrphanBatch *b, ItemPointer ip);
 extern void sift_rs_f2_vac_batch_drain(void *b, int max_off, void (*emit) (void *, BlockNumber, const OffsetNumber *, int), void *ctx);
 extern bool sift_rs_f2_vac_relstats_dirty(int32 cp, float4 ct, int32 cv, int32 cf, TransactionId cx, BlockNumber np, double nt, BlockNumber nv, BlockNumber nf, bool h18, TransactionId nx, MultiXactId nm, bool mp);

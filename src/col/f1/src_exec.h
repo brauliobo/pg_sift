@@ -61,18 +61,6 @@ typedef struct SiftSrcVec
 	const uint32 *eoff;
 } SiftSrcVec;
 
-/*
- * Storage the caller owns for one leaf read (sift_colsrc_read_into): the leaf is decoded into it, with no copy between the decoder and the
- * caller's vector. Both have room for sift_colsrc_leaf_n() + SIFT_SRC_PAD values (data: of the leaf's vtype, SIFT_SIMD_ALIGN aligned;
- * isnull: bytes); the SIFT_SRC_PAD values after the last one are zero when the read returns.
- */
-typedef struct SiftSrcBuf
-{
-	void	   *data;
-	uint8	   *isnull;
-	uint64	   *ovf;			/* optional, bits for the values of the leaf the index cannot hold (SiftSrcVec.ovf): NULL, such a value is an error */
-} SiftSrcBuf;
-
 typedef struct SiftSrcUnit
 {
 	uint32		sb;

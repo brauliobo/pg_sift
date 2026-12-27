@@ -55,9 +55,8 @@ pub struct CColstatAggInfo {
 }
 
 /// Extracted `SiftPartDesc` summary for `colstat.rs`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct CColstatPartInfo {
+pub struct ColstatPartInfo {
     pub part_gen: u64,
     pub nrows: u64,
     pub header_blk: u32,
@@ -413,7 +412,7 @@ unsafe fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut S
 }
 
 #[inline]
-fn stat_is(e: &StatEnt, rel: &CRelFileLocator, pi: &CColstatPartInfo, leaf: c_int) -> bool {
+fn stat_is(e: &StatEnt, rel: &CRelFileLocator, pi: &ColstatPartInfo, leaf: c_int) -> bool {
     e.used != 0
         && e.part_gen == pi.part_gen
         && e.leaf == leaf
@@ -608,7 +607,7 @@ pub(crate) unsafe fn colstat_offer_impl(
     let pi = unsafe {
         let pd = &*d.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc>();
         keep_part(cs);
-        CColstatPartInfo {
+        ColstatPartInfo {
             part_gen: pd.part_gen,
             nrows: pd.nrows,
             header_blk: pd.header_blk,

@@ -11,7 +11,6 @@
 #include "core/host.h"
 
 #include "col/f2/cube/int.h"
-#include "col/f2/cube/wire.h"
 
 #ifdef SIFT_TESTING
 typedef struct SiftScopeOptStreamStats

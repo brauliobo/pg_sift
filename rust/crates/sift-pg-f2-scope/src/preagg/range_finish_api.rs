@@ -120,14 +120,11 @@ struct SiftPreaggDvStateC {
     deltas: *mut c_void,
 }
 
-/// Compact metadata extracted from `SiftPreaggIndexSpec` by `sift_f2c_preagg_spec_info`.
-#[repr(C)]
 #[derive(Default)]
 struct PreaggSpecInfo {
     granularity: c_int,
     ncols: c_int,
     has_lookup: bool,
-    _pad0: [u8; 3],
     summary_flags: u32,
     plan: *const SiftPreaggPlan,
     input_leaves_ptr: *mut *mut c_void,
@@ -167,7 +164,6 @@ unsafe fn read_spec_info(spec: *const c_void) -> PreaggSpecInfo {
             granularity: (*s).granularity,
             ncols: (*s).plan.ncols,
             has_lookup: !(*s).lookup.decl.is_null(),
-            _pad0: [0; 3],
             summary_flags: (*s).stream_caps.summary_flags,
             plan: &raw const (*s).plan,
             input_leaves_ptr: (&raw const (*s).input_leaves).cast_mut(),

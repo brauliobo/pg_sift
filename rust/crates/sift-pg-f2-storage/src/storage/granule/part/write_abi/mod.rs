@@ -240,16 +240,6 @@ pub struct CGranuleSource {
     pub rows: *const u16,
 }
 
-/// C-ABI mirror of `SiftF2KllCols` (2052 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2KllCols {
-    pub n: c_int,
-    pub col: [u16; 256],
-    pub k: [u16; 256],
-    pub _rest: [u8; 2052 - 4 - 512 - 512],
-}
-
 const _: () = assert!(core::mem::size_of::<CZone>() == 24);
 const _: () = assert!(core::mem::size_of::<CTidIndexEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CVariantExcSummary>() == 16);

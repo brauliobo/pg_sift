@@ -49,8 +49,6 @@
 #include "col/f1/conn/conn.h"
 #include "col/f1/reader.h"
 #include "col/f1/store_ops.h"
-#include "col/f1_engine/gorder_walk.h"
-#include "col/f1_engine/store_ops_preagg_pred.h"
 #include "col/f1_engine/store_ops_unnest.h"
 #include "col/source_fold.h"
 #include "core/depend.h"

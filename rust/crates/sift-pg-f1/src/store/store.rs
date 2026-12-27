@@ -42,7 +42,6 @@ pub struct CSiftSbRange {
     pub hi: u32,
 }
 
-#[repr(C)]
 struct DirMemoSlot {
     index_oid: u32,
     rel_file: u32,

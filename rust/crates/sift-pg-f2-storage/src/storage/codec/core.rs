@@ -47,18 +47,6 @@ impl From<CcInfo> for CSiftCcInfo {
     }
 }
 
-/// C-ABI mirror of `SiftCcScanTerms` in `src/col/codec/codec.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCcScanTerms {
-    pub zipb: f64,
-    pub lipb: f64,
-    pub speedup: f64,
-    pub growth: f64,
-    pub benefit: f64,
-    pub cost: f64,
-}
-
 #[inline]
 pub(crate) const fn col_nwords(n: u32) -> usize {
     ((n as usize).div_ceil(512)) * 8

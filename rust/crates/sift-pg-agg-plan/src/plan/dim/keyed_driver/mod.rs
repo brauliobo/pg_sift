@@ -169,21 +169,6 @@ impl Default for CShmKeyedProbeVal {
     }
 }
 
-/// C-ABI transfer struct for per-attribute descriptor fields.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeAttrDesc {
-    pub atttypid: u32,
-    pub atttypmod: i32,
-    pub attcollation: u32,
-    pub attnotnull: bool,
-    pub attisdropped: bool,
-    pub atthasdef: bool,
-    pub atthasmissing: bool,
-    pub attgenerated: u8,
-    pub attidentity: u8,
-}
-
 /// C-ABI argument/result block exchanged between Rust and the C host switch (`SIFT_HOST_TRY`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

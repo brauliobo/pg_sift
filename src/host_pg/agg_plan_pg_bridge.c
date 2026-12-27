@@ -17,7 +17,7 @@
 #include "utils/fmgroids.h"
 #include "utils/typcache.h"
 
-#include "agg/exists_plan.h"
+#include "agg/join/shape.h"
 #include "agg/expr/pg.h"
 #include "agg/first/node.h"
 #include "agg/par/pg.h"

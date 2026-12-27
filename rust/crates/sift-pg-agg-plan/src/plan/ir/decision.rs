@@ -8,46 +8,7 @@ use sift_scope_plan::{ScopePlanChoice, plan_scope};
 
 use crate::ffi_guard;
 
-use crate::plan::abi::ir::{
-    SiftRsCatalog, SiftRsPathCost, SiftRsPlanDecision, SiftRsPlannerConfig, SiftRsQueryIr,
-};
-
-/// C-ABI summary of a [`PlanDecision`].
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SiftRsDecisionSummary {
-    pub action_count: u32,
-    pub refusal_count: u32,
-    pub card_estimates: u32,
-    pub scope_checks: u32,
-    pub cte_variants_tried: u32,
-    pub paths_emitted: u32,
-}
-
-/// C-ABI flattened action view for `host_pg/plan_emit.c`.
-///
-/// `action_kind`:
-/// - `0` = TryQueryVariant (`sub_kind` = RewriteVariantKind)
-/// - `1` = AddCustomPath (`sub_kind` = CustomPathSpec discriminant 0..=11)
-/// - `2` = AddOrderedAggPath
-/// - `3` = SetRelRows
-/// - `4` = PriceDistinctSorts
-/// - `5` = AddUnionSemiProbe
-/// - `6` = ApplyRankSorts
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SiftRsPlanActionView {
-    pub action_kind: u8,
-    pub sub_kind: u8,
-    pub bool_flag0: bool,
-    pub bool_flag1: bool,
-    pub rel_id: u32,
-    pub index_id: u32,
-    pub aux_u32: u32,
-    pub workers: i32,
-    pub cost: SiftRsPathCost,
-    pub rows: f64,
-}
+use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPlanDecision, SiftRsPlannerConfig, SiftRsQueryIr};
 
 /// Runs `sift_planner::plan_query(ir, catalog, cfg)` and returns an owned decision handle.
 ///

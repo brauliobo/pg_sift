@@ -65,7 +65,6 @@
 #include "table/f1/cost.h"
 #include "table/f1/scan_int.h"
 #include "table/f1/table.h"
-#include "table/f1/vacuum/int.h"
 #include "table/fetch_price.h"
 
 #define EDIT_FRAGS 11

@@ -45,21 +45,6 @@ pub struct SiftRsPlannedStmtSummary {
     pub full_join_order_needed: bool,
 }
 
-/// C-ABI CTE eligibility summary.
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SiftRsCteEligibility {
-    pub has_cte: bool,
-    pub scannable: bool,
-    pub lateral_share_eligible: bool,
-    pub union_buckets_eligible: bool,
-    pub pin_join_origins: bool,
-    pub n_dim_ctes: u32,
-    pub n_scope_ctes: u32,
-    pub n_inline_ctes: u32,
-    pub n_raising_ctes: u32,
-}
-
 fn variant_to_u8(v: CteVariantId) -> u8 {
     match v {
         CteVariantId::Original => 0,

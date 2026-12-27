@@ -45,9 +45,8 @@ const SIFT_CHUNK_REF_SIZE: usize = 16;
 pub use crate::host::types::CGranuleDesc;
 
 /// Extracted metadata of `SiftPart` needed by prefetch planning.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CR3PfPartInfo {
+pub struct PrefetchPartInfo {
     pub is_wide: bool,
     pub is_remote: bool,
     pub is_inline_stream: bool,
@@ -99,7 +98,7 @@ fn issue_pages(rel: *mut c_void, part: *const c_void, pages: &[u64]) -> Result<u
     Ok(n as u64)
 }
 
-fn load_pf_part_info(part: *const c_void) -> CR3PfPartInfo {
+fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
     // SAFETY: `part` is a valid `SiftPart` (`CSiftPart` layout verified by `rust-abi.py`).
     let p = unsafe { &*part.cast::<CSiftPart>() };
     // SAFETY: `part` is a valid `SiftPart`.
@@ -111,7 +110,7 @@ fn load_pf_part_info(part: *const c_void) -> CR3PfPartInfo {
         let se = unsafe { &*gs };
         (true, se.off, se.len)
     };
-    CR3PfPartInfo {
+    PrefetchPartInfo {
         is_wide: !p.wide.is_null(),
         is_remote: !p.remote.is_null(),
         is_inline_stream: (p.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0,
@@ -127,7 +126,7 @@ fn load_pf_part_info(part: *const c_void) -> CR3PfPartInfo {
 fn prefetch_wide_if_applicable(
     rel: *mut c_void,
     part: *const c_void,
-    info: &CR3PfPartInfo,
+    info: &PrefetchPartInfo,
     spans: *const [u32; 2],
     nspans: c_int,
     want: *const bool,

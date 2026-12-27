@@ -18,19 +18,6 @@ thread_local! {
     static ROLLUP_MISS_TABLE: RefCell<RollupMissTable> = RefCell::new(RollupMissTable::new());
 }
 
-/// C-ABI transfer struct for cached `pg_proc` raising classification (`src/agg/call_raises_cache.c`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CBuiltinProcCacheEntry {
-    pub fid: u32,
-    pub epoch: u64,
-    pub prorettype: u32,
-    pub cls: u8,
-    pub provolatile: c_char,
-    pub proretset: bool,
-    pub vol_quiet_noargs: bool,
-}
-
 #[inline]
 pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {

@@ -40,16 +40,6 @@ pub struct CHybFillStep {
     pub zero_len: usize,
 }
 
-/// C-ABI input for `sift_rs_hyb_remap_layout` per-chunk head/codes slices.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CHybRemapSlice {
-    pub head: *const u8,
-    pub head_len: u64,
-    pub codes: *const u8,
-    pub codes_len: u64,
-}
-
 /// C-ABI mirror of `SiftDerivedListHdr` (prefix + full 64 bytes? Wait — check via opaque bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

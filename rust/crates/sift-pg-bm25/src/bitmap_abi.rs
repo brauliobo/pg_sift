@@ -102,14 +102,6 @@ pub struct SiftEncOpts {
     pub poff64: c_int,
 }
 
-/// C-ABI mirror of `sift_list_enc` in `src/bm25/bitmap/bitmap.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftListEnc {
-    pub ob: u32,
-    pub prev: u64,
-}
-
 /// C-ABI mirror of `ef_blk` in `src/bm25/bitmap/bitmap.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

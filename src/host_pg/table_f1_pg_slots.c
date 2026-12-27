@@ -47,7 +47,6 @@
 #include "utils/varlena.h"
 #include "col/api/rel.h"
 #include "col/f1/am.h"
-#include "col/f1/src_wide.h"
 #include "col/pg.h"
 #include "core/cachebudget.h"
 #include "core/catname.h"
@@ -68,6 +67,14 @@
 #include "table/f1/cost.h"
 #include "table/f1/reader.h"
 #include "table/f1/scan_int.h"
+
+static bool
+sift_srcwide_type(Oid typid)
+{
+	return typid == NUMERICOID || typid == INTERVALOID || typid == UUIDOID || typid == BYTEAOID || typid == INETOID || typid == CIDROID ||
+		typid == MACADDROID || typid == MACADDR8OID || typid == TIMETZOID || typid == BITOID || typid == VARBITOID || type_is_array(typid) ||
+		type_is_range(typid) || type_is_multirange(typid);
+}
 
 typedef struct SiftTblLeafArgs {
 	void *p[8];

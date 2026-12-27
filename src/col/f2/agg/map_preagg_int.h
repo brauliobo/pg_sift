@@ -12,7 +12,6 @@
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_scope.h"
 #include "col/f2/agg/preagg_source.h"
-#include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/unnest/int.h"

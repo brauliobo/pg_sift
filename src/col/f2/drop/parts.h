@@ -13,7 +13,6 @@
 
 #include "utils/relcache.h"
 
-#include "col/f2/ttl.h"
 #include "core/f2/col_delta_anchor.h"
 #include "core/f2/manifest/manifest.h"
 

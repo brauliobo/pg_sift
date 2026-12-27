@@ -31,7 +31,6 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/f2b_hooks_int.h"
-#include "col/f2/scope/f2b_rs_ffi.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/xstats.h"
 #include "col/f2/tier/host.h"

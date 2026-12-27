@@ -3,7 +3,6 @@
 
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/cd_stamp.h"
-#include "col/f2/preagg/image.h"
 
 typedef struct SiftPreaggPartInput
 {

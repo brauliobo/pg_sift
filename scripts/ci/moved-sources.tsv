@@ -78,9 +78,7 @@ src/agg/hybrid/exec.c	src/agg/hybrid_exec.c
 src/agg/hybrid/int.h	src/agg/hybrid_int.h	
 src/agg/hybrid/plan.c	src/agg/hybrid_plan.c	
 src/agg/hybrid/quals.c	src/agg/hybrid_quals.c	
-src/agg/hybrid/quals.h	src/agg/hybrid_quals.h	
 src/agg/hybrid/semi_plan.c	src/agg/hybrid_semi_plan.c	
-src/agg/hybrid/state.h	src/agg/hybrid_state.h	
 src/agg/hybrid/store.c	src/agg/hybrid_store.c	
 src/agg/kern/kern.c	src/agg/kern6.c	
 src/agg/kern/kern.h	src/agg/kern6.h	
@@ -180,7 +178,6 @@ src/agg/distinct/u64.c	src/agg/v6/v6_distinct_u64.c
 src/agg/distinct/u64.h	src/agg/v6/v6_distinct_u64.h	
 src/agg/distinct/u64_test.c	src/agg/v6/v6_distinct_u64_test.c	
 src/agg/exists_plan.c	src/agg/v6/v6_exists_plan.c	
-src/agg/exists_plan.h	src/agg/v6/v6_exists_plan.h	
 src/agg/explain.c	src/agg/v6/v6_explain.c	
 src/agg/explain.h	src/agg/v6/v6_explain.h	
 src/agg/explain_test.c	src/agg/v6/v6_explain_test.c	
@@ -344,7 +341,6 @@ src/agg/vexpr.h	src/agg/v6/v6_vexpr.h
 src/agg/win/carry.c	src/agg/v6/v6_win_carry.c	
 src/agg/win/carry.h	src/agg/v6/v6_win_carry.h	
 src/agg/win/func.c	src/agg/v6/v6_win_func.c	
-src/agg/win/func.h	src/agg/v6/v6_win_func.h	
 src/agg/win/par.c	src/agg/v6/v6_win_par.c	
 src/agg/win/par.h	src/agg/v6/v6_win_par.h	
 src/agg/win/partsort.c	src/agg/v6/v6_win_partsort.c	
@@ -454,7 +450,6 @@ src/bm25/segment/segment.c	src/bm25/segment.c
 src/bm25/segment/segment.h	src/bm25/segment.h	
 src/bm25/segment/int.h	src/bm25/segment_int.h	
 src/bm25/segment/sql.c	src/bm25/segment_sql.c	
-src/bm25/segment/sql.h	src/bm25/segment_sql.h	
 src/bm25/segment/test.c	src/bm25/segment_test.c	
 src/col/am/int.h	src/col/am/am_int.h	
 src/col/codec/codec.h	src/col/codec.h	
@@ -648,7 +643,6 @@ src/col/f2/tier/s3.c	src/col/f2/f2_tier_s3.c
 src/col/f2/tier/sigv4.c	src/col/f2/f2_tier_sigv4.c	
 src/col/f2/tier/sql.c	src/col/f2/f2_tier_sql.c	
 src/col/f2/ttl.c	src/col/f2/f2_ttl.c	
-src/col/f2/ttl.h	src/col/f2/f2_ttl.h	
 src/col/f2/uniq/parts.c	src/col/f2/f2_uniq_parts.c	
 src/col/f2/uniq/parts.h	src/col/f2/f2_uniq_parts.h	
 src/col/f2/uniq/shm.c	src/col/f2/f2_uniq_shm.c	
@@ -689,7 +683,6 @@ src/col/f2/agg/proj/seek.h	src/col/f2/f2_v6_proj_seek.h
 src/col/f2/agg/proj/sort_exec.c	src/col/f2/f2_v6_proj_sort_exec.c	
 src/col/f2/agg/proj/sort_exec.h	src/col/f2/f2_v6_proj_sort_exec.h	
 src/col/f2/agg/proj/sort_ios.c	src/col/f2/f2_v6_proj_sort_ios.c	
-src/col/f2/agg/proj/sort_ios.h	src/col/f2/f2_v6_proj_sort_ios.h	
 src/col/f2/agg/proj/sort_plan.c	src/col/f2/f2_v6_proj_sort_plan.c	
 src/col/f2/agg/proj/sort_plan.h	src/col/f2/f2_v6_proj_sort_plan.h	
 src/col/f2/agg/read.c	src/col/f2/f2_v6_read.c	
@@ -886,7 +879,6 @@ src/col/f1/track/rows.c	src/col/v1/track_rows.c
 src/col/f1/ops.c	src/col/v1/v1_ops.c	
 src/col/f1/reader.c	src/col/v1/v1_reader.c	
 src/col/f1/reader.h	src/col/v1/v1_reader.h	
-src/col/f1/reader_int.h	src/col/v1/v1_reader_int.h	
 src/col/f1/reader_meta.c	src/col/v1/v1_reader_meta.c	
 src/col/f1/reader_preagg.c	src/col/v1/v1_reader_preagg.c	
 src/col/f1/reader_unit.c	src/col/v1/v1_reader_unit.c	
@@ -1094,7 +1086,6 @@ src/table/f1/reader_meta.c	src/table/v1/v1_tbl_reader_meta.c
 src/table/f1/reader_read.c	src/table/v1/v1_tbl_reader_read.c	
 src/table/f1/vacuum/vacuum.c	src/table/v1/vacuum.c	
 src/table/f1/vacuum/copy.c	src/table/v1/vacuum_copy.c	
-src/table/f1/vacuum/int.h	src/table/v1/vacuum_int.h	
 src/table/f1/vacuum/maint.c	src/table/v1/vacuum_maint.c	
 src/agg/topn/test.c	src/agg/v6/topn/test.c	
 src/agg/cost/card_est_test.c	src/agg/v6/cost/card_est_test.c	

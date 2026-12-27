@@ -69,14 +69,6 @@ impl Default for CSiftRetire {
     }
 }
 
-/// Exact C-ABI mirror of `ReclaimArg` (`core/f2/fsm/int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CReclaimArg {
-    pub new_hw: *mut u32,
-    pub freed: u64,
-}
-
 /// Exact C-ABI mirror of `SiftXlog` (`core/xlog.h`, 72 bytes).
 pub use crate::f2::storage::l0::ops::pg_href_io::CSiftXlog;
 

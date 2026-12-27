@@ -458,16 +458,6 @@ pub unsafe fn sift_rs_f1_fcache_sweep_dropped(
 // 5. Promotion fate memo & Bulk planner (`aux_pg.c`)
 // ============================================================================
 
-/// C-ABI `F1FateMemo` state.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1FateMemo {
-    pub xmin: u32,
-    pub fate: c_int,
-    pub valid: bool,
-    pub pad: [u8; 3],
-}
-
 /// C-ABI `F1BulkPlan` state.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

@@ -21,7 +21,6 @@
 #define SIFT_AGG_PAR_RADIX_H
 
 #include "access/parallel.h"
-#include "agg/ht/dist.h"
 #include "agg/ht/rec.h"
 #include "core/par/morsel.h"
 #include "agg/ht/ht.h"

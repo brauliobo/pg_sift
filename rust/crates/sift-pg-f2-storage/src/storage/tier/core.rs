@@ -65,16 +65,6 @@ pub(crate) unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str
     code
 }
 
-/// C-ABI mirror of `SiftSha256` in `src/col/f2/tier/tier.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSha256C {
-    pub h: [u32; 8],
-    pub len: u64,
-    pub buf: [u8; 64],
-    pub nbuf: u32,
-}
-
 /// # Safety
 /// `data` must be readable for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
@@ -85,44 +75,6 @@ pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const c_void, 
     // SAFETY: `data` is readable for `len` bytes.
     let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len) };
     crc32c_extend(crc, bytes)
-}
-
-/* ---- SigV4 (src/col/f2/tier/sigv4.c) ---- */
-
-/// C-ABI mirror of `SiftSigHdr` in `src/col/f2/tier/tier.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSigHdrC {
-    pub name: *const c_char,
-    pub value: *const c_char,
-}
-
-/// C-ABI mirror of `SiftSigV4In` in `src/col/f2/tier/tier.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSigV4InC {
-    pub method: *const c_char,
-    pub canon_uri: *const c_char,
-    pub canon_query: *const c_char,
-    pub hdrs: *const SiftSigHdrC,
-    pub nhdrs: i32,
-    pub payload_hash: *const c_char,
-    pub amz_date: *const c_char,
-    pub region: *const c_char,
-    pub service: *const c_char,
-    pub access_key: *const c_char,
-    pub secret_key: *const c_char,
-}
-
-/// C-ABI mirror of `SiftSigV4Out` in `src/col/f2/tier/tier.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSigV4OutC {
-    pub canonical_request: *mut c_char,
-    pub signed_headers: [c_char; 256],
-    pub string_to_sign: [c_char; 512],
-    pub signature: [c_char; 65],
-    pub authorization: [c_char; 768],
 }
 
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */

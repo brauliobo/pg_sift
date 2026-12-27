@@ -11,7 +11,6 @@
 #ifndef SIFT_AGG_GROUP_REC_H
 #define SIFT_AGG_GROUP_REC_H
 
-#include "agg/ht/dist.h"
 #include "agg/ht/ht.h"
 
 /* The buffer a record is built in: it grows */

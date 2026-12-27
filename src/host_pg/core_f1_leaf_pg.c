@@ -65,7 +65,7 @@
 #include "host_pg/ffi_pg.h"
 #include "table/dispatch.h"
 #include "table/f1/table.h"
-#include "table/f1/vacuum/int.h"
+#include "storage/lmgr.h"
 
 typedef struct SiftF1PgArgs
 {

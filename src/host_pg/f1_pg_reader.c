@@ -12,7 +12,7 @@
 #include "utils/tuplesort.h"
 #include "agg/star/run.h"
 #include "col/am/preds.h"
-#include "col/f1/reader_int.h"
+#include "col/f1/src_zone.h"
 #include "col/f1/scan/int.h"
 #include "col/f1/store_src.h"
 #include "col/f1/wbuf/int.h"

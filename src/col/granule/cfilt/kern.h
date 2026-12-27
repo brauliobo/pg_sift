@@ -109,17 +109,6 @@ typedef struct SiftCfDeltaVert
 	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDeltaVert;
 
-/* The codes of a dictionary in the vertical layout of the codec (bits 1 .. 32) */
-typedef struct SiftCfDictVert
-{
-	uint32		dict_n;
-	uint8		bits;
-	uint32		n;
-	const uint8 *words;
-	const uint64 *match;
-	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
-} SiftCfDictVert;
-
 extern SiftCfResult sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_dict(const SiftCfDict *c, uint64 *out);

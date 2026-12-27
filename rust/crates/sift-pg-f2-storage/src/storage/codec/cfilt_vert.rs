@@ -41,18 +41,6 @@ pub struct SiftCfDeltaVert {
     pub live: *const u64,
 }
 
-/// C-ABI mirror of `SiftCfDictVert` in `src/col/granule/cfilt/kern.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCfDictVert {
-    pub dict_n: u32,
-    pub bits: u8,
-    pub n: u32,
-    pub words: *const u8,
-    pub match_bits: *const u64,
-    pub live: *const u64,
-}
-
 unsafe fn cf_unpack_rows(src: *const u8, w: u32, rows: u32, dst: &mut [u32; VBLOCK as usize]) {
     let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
     for r in 0..rows {

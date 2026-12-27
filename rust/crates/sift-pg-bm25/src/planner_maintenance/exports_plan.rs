@@ -10,16 +10,6 @@ use super::{plan, plan_build, plan_match, plan_path, seg_sql};
 use crate::SiftSegEntry;
 use crate::guard::opt_slice;
 
-/// C-ABI mirror of `SiftFilterEst` (`src/bm25/pushdown.h`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftFilterEst {
-    pub cost: f64,
-    pub sel: f64,
-    pub start: f64,
-    pub span: f64,
-}
-
 /// C-ABI mirror of `ScoreRefs` (`src/bm25/planner/int.h`).
 #[repr(C)]
 #[derive(Debug)]

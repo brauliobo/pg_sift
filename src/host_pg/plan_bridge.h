@@ -118,30 +118,6 @@ typedef struct SiftRsRelDesc
 	uint32		func_expr_id;
 } SiftRsRelDesc;
 
-typedef struct SiftRsDecisionSummary
-{
-	uint32		action_count;
-	uint32		refusal_count;
-	uint32		card_estimates;
-	uint32		scope_checks;
-	uint32		cte_variants_tried;
-	uint32		paths_emitted;
-} SiftRsDecisionSummary;
-
-typedef struct SiftRsPlanActionView
-{
-	uint8		action_kind;
-	uint8		sub_kind;
-	bool		bool_flag0;
-	bool		bool_flag1;
-	uint32		rel_id;
-	uint32		index_id;
-	uint32		aux_u32;
-	int32		workers;
-	SiftRsPathCost cost;
-	double		rows;
-} SiftRsPlanActionView;
-
 typedef struct SiftRsCteStep
 {
 	bool		done;
@@ -168,19 +144,6 @@ typedef struct SiftRsPlannedStmtSummary
 	bool		union_scans_safe;
 	bool		full_join_order_needed;
 } SiftRsPlannedStmtSummary;
-
-typedef struct SiftRsCteEligibility
-{
-	bool		has_cte;
-	bool		scannable;
-	bool		lateral_share_eligible;
-	bool		union_buckets_eligible;
-	bool		pin_join_origins;
-	uint32		n_dim_ctes;
-	uint32		n_scope_ctes;
-	uint32		n_inline_ctes;
-	uint32		n_raising_ctes;
-} SiftRsCteEligibility;
 
 typedef struct SiftRsFuseArmDesc
 {

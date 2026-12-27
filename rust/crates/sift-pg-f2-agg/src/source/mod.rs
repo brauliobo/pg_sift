@@ -4,7 +4,6 @@ pub mod check_aux;
 pub mod check_aux_api;
 pub mod col_delta;
 pub mod datum_sink;
-pub mod derived_keys_bind;
 pub mod plan_injective;
 pub mod pred;
 pub mod predicate_sets;

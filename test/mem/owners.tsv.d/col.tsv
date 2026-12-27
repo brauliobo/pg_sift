@@ -14,7 +14,6 @@ col/f2/agg/unnest/two_stream.h	loop	sift_two_stream_words_eq
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
 col/f2/cube/list_meas.h	loop	sift_scope_list_meas_slots
 col/f2/cube/pair_ckpt.h	allocate loop*3	sift_pck2_walk_touched
-col/f2/cube/wire.h	loop	wire_get_var
 col/f2/del/pend.h	allocate	sift_pdel_lookup
 col/f2/del/pend.h	loop*2	sift_pdel_idx_has
 col/f2/derived/derived.h	loop*3	sift_derived_part_repack_payloads

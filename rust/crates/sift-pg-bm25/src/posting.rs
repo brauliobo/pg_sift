@@ -23,16 +23,6 @@ const SIFT_TERM_BMW128: u8 = 0x20;
 const SIFT_TERM_POS64: u8 = 0x40;
 const SIFT_GS_BLKBOUND: u8 = 0x02;
 
-/// C-ABI mirror of `SiftScoreRef` in `src/bm25/posting/posting.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScoreRef {
-    pub k1: f32,
-    pub b: f32,
-    pub avgdl: f32,
-    pub avgdl_ref: [f32; 14],
-}
-
 /// Parsed sidecar layout pointers for an in-memory posting blob (`post_attach`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -19,28 +19,6 @@ use crate::guard::opt_slice;
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::compact::lineage::{CSiftTransformPart, CSiftTransformRun, to_xrun_c};
 
-/// C-ABI descriptor for one input part's skip-index blob.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSkipInPart {
-    pub skip_blob: *const u8,
-    pub skip_len: u64,
-    pub ngranules: u32,
-    pub _pad: u32,
-}
-
-/// C-ABI descriptor for one output granule's skip-index source.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSkipOutGran {
-    pub rew_skip_sec: *const u8,
-    pub rew_skip_len: u64,
-    pub src_g: u32,
-    pub src_part: u16,
-    pub is_pass: bool,
-    pub _pad: u8,
-}
-
 /// C-ABI descriptor for one source in `sift_rs_lineage_build_section`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -54,16 +32,6 @@ pub struct CLineageSrcIn {
     pub dv_settled: bool,
     pub folded: bool,
     pub _pad: u8,
-}
-
-/// C-ABI descriptor for one non-identity dict remap in `sift_rs_lineage_build_section`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CLineageDictIn {
-    pub codes: *const u32,
-    pub ncodes: u32,
-    pub src_idx: u16,
-    pub leaf: u16,
 }
 
 impl From<&CLineageSrcIn> for LineageSrcInput {

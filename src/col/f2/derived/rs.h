@@ -4,7 +4,6 @@
 #ifndef SIFT_F2_DERIVED_RS_H
 #define SIFT_F2_DERIVED_RS_H
 
-#include "col/f2/derived/dirty_plan.h"
 #include "col/f2/drop/parts.h"
 #include "table/f2/vm/vm.h"
 

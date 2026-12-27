@@ -31,8 +31,7 @@ use crate::plan::cte::leaf::{
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client::read;
 
-/// Pointers extracted from a PostgreSQL `Query` node (`SiftPgQueryPtrs` in `ir_rs.h`).
-#[repr(C)]
+/// Pointers extracted from a PostgreSQL `Query` node.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgQueryPtrs {
     pub rtable: *mut c_void,
@@ -45,13 +44,11 @@ pub struct SiftPgQueryPtrs {
     pub having: *mut c_void,
 }
 
-/// Fields extracted from a PostgreSQL `RangeTblEntry` (`SiftPgRteInfo` in `ir_rs.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+/// Fields extracted from a PostgreSQL `RangeTblEntry`.
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgRteInfo {
     pub kind: u8,
     pub jtype: u8,
-    pub _pad: [u8; 2],
     pub flags: u32,
     pub relid: u32,
     pub ctelevelsup: u32,
@@ -60,76 +57,28 @@ pub struct SiftPgRteInfo {
     pub ctename: *const c_char,
 }
 
-impl Default for SiftPgRteInfo {
-    fn default() -> Self {
-        Self {
-            kind: 0,
-            jtype: 0,
-            _pad: [0; 2],
-            flags: 0,
-            relid: 0,
-            ctelevelsup: 0,
-            subquery: core::ptr::null_mut(),
-            aux: core::ptr::null_mut(),
-            ctename: core::ptr::null(),
-        }
-    }
-}
-
 /// Fields extracted from a PostgreSQL `RangeTblRef` / `FromExpr` / `JoinExpr` / `SetOperationStmt`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgJoinInfo {
     pub kind: u8,
     pub jtype: u8,
-    pub _pad: [u8; 2],
     pub rti: i32,
     pub a: *mut c_void,
     pub b: *mut c_void,
     pub quals: *mut c_void,
 }
 
-impl Default for SiftPgJoinInfo {
-    fn default() -> Self {
-        Self {
-            kind: 0,
-            jtype: 0,
-            _pad: [0; 2],
-            rti: 0,
-            a: core::ptr::null_mut(),
-            b: core::ptr::null_mut(),
-            quals: core::ptr::null_mut(),
-        }
-    }
-}
-
 /// Fields extracted from a PostgreSQL `CommonTableExpr`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgCteInfo {
     pub mat: u8,
     pub recursive: bool,
-    pub _pad: [u8; 2],
     pub refcount: i32,
     pub ctequery: *mut c_void,
     pub name: *const c_char,
 }
 
-impl Default for SiftPgCteInfo {
-    fn default() -> Self {
-        Self {
-            mat: 0,
-            recursive: false,
-            _pad: [0; 2],
-            refcount: 0,
-            ctequery: core::ptr::null_mut(),
-            name: core::ptr::null(),
-        }
-    }
-}
-
 /// Fields extracted from a PostgreSQL `Var`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgVarInfo {
     pub varno: u32,
@@ -137,7 +86,6 @@ pub struct SiftPgVarInfo {
     pub vartype: u32,
     pub varcollid: u32,
     pub varattno: i16,
-    pub _pad: i16,
 }
 
 #[inline]
@@ -349,7 +297,6 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
     SiftPgRteInfo {
         kind: enc_rte_kind_u8(rk),
         jtype: enc_jtype_u8(fd_get(p, FD_RTE_JTYPE)),
-        _pad: [0; 2],
         flags,
         relid: read::rte_relid(p) as u32,
         ctelevelsup: fd_get(p, FD_RTE_CTE_LVL) as u32,
@@ -374,7 +321,6 @@ pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
             0
         },
         recursive: fd_get(p, FD_CTE_REC) != 0,
-        _pad: [0; 2],
         refcount: fd_get(p, FD_CTE_REFCOUNT) as i32,
         ctequery: fd_get(p, FD_CTE_QUERY) as usize as *mut c_void,
         name: fd_get(p, FD_CTE_NAME) as usize as *const c_char,
@@ -392,7 +338,6 @@ pub fn var_fields(var: PgPtr) -> SiftPgVarInfo {
         vartype: read::var_type(p) as u32,
         varcollid: read::var_collid(p) as u32,
         varattno: read::var_attno(p) as i16,
-        _pad: 0,
     }
 }
 

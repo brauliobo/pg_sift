@@ -36,12 +36,6 @@ pub struct SiftScopeL2RootOpaque {
     _private: [u8; 0],
 }
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftScopeL1NodeOpaque {
-    _private: [u8; 0],
-}
-
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     fn sift_scope_meta_fit(m: *const SiftScopeMetaOpaque, a: *mut SiftScopeCubeAccC);

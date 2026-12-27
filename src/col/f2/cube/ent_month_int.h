@@ -6,7 +6,6 @@
 #define SIFT_COL_SCOPE_ENT_MONTH_INT_H
 
 #include "col/f2/cube/int.h"
-#include "col/f2/cube/wire.h"
 
 typedef struct EmKey
 {

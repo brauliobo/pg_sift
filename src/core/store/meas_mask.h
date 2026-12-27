@@ -18,8 +18,6 @@ typedef struct SiftMeasMask
 	uint64_t	w[SIFT_SCOPE_MEAS_WORDS];
 } SiftMeasMask;
 
-#define SIFT_MM_ZERO	((SiftMeasMask) {{0, 0}})
-
 static inline bool
 sift_mm_test(SiftMeasMask m, uint32_t i)
 {

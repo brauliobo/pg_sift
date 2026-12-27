@@ -9,7 +9,6 @@
 
 #include "col/f2/store/store.h"
 #include "col/f2/tier/tier.h"
-#include "col/f2/ttl.h"
 
 #define SIFT_TIER_CACHE_CHUNK	(1U << 16)
 #define SIFT_TIER_BATCH_MIN		8		/* floor: parts one maintenance step moves for small backlogs */

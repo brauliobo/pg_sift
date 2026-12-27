@@ -9,7 +9,6 @@
 #include "storage/buffile.h"
 #include "core/cmp.h"
 #include "col/f2/cube/meta.h"
-#include "col/f2/cube/extrema.h"
 
 /* dim.c: the group tables of a cube; every reader in key order calls sift_sdim_sort first */
 typedef void (*SiftGroupFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);

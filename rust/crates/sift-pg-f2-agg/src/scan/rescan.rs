@@ -108,9 +108,8 @@ pub struct SiftRescanScan {
     last: RescanBound,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct CRescanBeginView {
+struct RescanBeginView {
     eligible: bool,
     nkey: c_int,
     key0: c_int,
@@ -124,9 +123,8 @@ struct CRescanBeginView {
     nrowcmp: c_int,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct CRowCmpVal {
+struct RowCmpVal {
     op: u8,
     isnull: bool,
     v0: i64,
@@ -150,7 +148,7 @@ unsafe fn rescan_part_drop(pin: *mut c_void, err: *mut SiftErrBuf) {
     }
 }
 
-unsafe fn read_rescan_begin_view(s: *const c_void, f_raw: *const c_void) -> CRescanBeginView {
+unsafe fn read_rescan_begin_view(s: *const c_void, f_raw: *const c_void) -> RescanBeginView {
     let f = unsafe { &*f_raw.cast::<CSiftF2Rel>() };
     let eligible = unsafe {
         rd_off::<u32>(s, OFF_S_RESCANS) >= RC_MIN_RESCANS
@@ -165,7 +163,7 @@ unsafe fn read_rescan_begin_view(s: *const c_void, f_raw: *const c_void) -> CRes
             && rd_off::<*const c_void>(s, OFF_S_PINNED_PLAN).is_null()
     };
     let sort_flag0 = u32::from(f.spec.sort_flags[0]);
-    CRescanBeginView {
+    RescanBeginView {
         eligible,
         nkey: f.nkey,
         key0: if f.nkey > 0 {
@@ -460,7 +458,7 @@ pub(crate) unsafe fn rescan_begin_impl(
                     .add(OFF_S_ROWCMP + j * ROW_BOUND_SIZE)
                     .cast::<c_void>()
             };
-            let rcv = CRowCmpVal {
+            let rcv = RowCmpVal {
                 op: unsafe { rd_off::<u32>(rb, 0) as u8 },
                 isnull: unsafe { rd_off::<bool>(rb, 8) },
                 v0: unsafe { rd_off::<i64>(rb, 16) },

@@ -16,24 +16,6 @@ use crate::f2::storage::abi::consts::{
     SEC_GRANULE_TSTRIDE, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG,
 };
 
-/// One row emitted for `sift.col_granules(rel)`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColGranuleRow {
-    pub part_id: i64,
-    pub part_gen: i64,
-    pub granule: i32,
-    pub nrows: i32,
-    pub dead_rows: i32,
-    pub bytes: i32,
-    pub all_frozen: bool,
-    pub has_preagg: bool,
-    pub has_tstride: bool,
-    pub _pad0: u8,
-    pub min_xid: u32,
-    pub max_xid: u32,
-}
-
 unsafe fn sift_part_open_desc(
     rel: *mut c_void,
     d: *const SiftPartDesc,

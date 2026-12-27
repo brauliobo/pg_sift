@@ -3,7 +3,6 @@
 
 #include "col/f2/tier/int.h"
 #ifndef SIFT_S49_STANDALONE
-#include "col/f2/tier/filecache.h"
 #endif
 
 typedef struct TierCacheCleanup

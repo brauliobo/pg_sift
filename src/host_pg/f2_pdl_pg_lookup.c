@@ -86,7 +86,6 @@
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/cost_synopsis.h"
 #include "col/f2/preagg/elem.h"
-#include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/overlay_rs.h"
 #include "col/f2/preagg/v2_int.h"
 #include "core/compat.h"

@@ -3,14 +3,6 @@
 use sift_agg_group::osa::{pct_cont_positions, pct_disc_position};
 use sift_pg_core::sys::crt::osa_order::{osa_lerp, osa_prop};
 
-/// C-ABI mirror of `OsaRound` (`src/agg/osa/round.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct COsaRound {
-    pub prop: bool,
-    pub lerp: bool,
-}
-
 use crate::vexpr::ordered_set_scan::osa_round_pair;
 
 /// Computes the lower and upper 0-based ranks for `percentile_cont`.

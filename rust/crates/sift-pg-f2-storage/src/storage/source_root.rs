@@ -14,7 +14,6 @@ use sift_f2_agg::f2_root::order_choices::{
     AutoCandSummary, ends_in_id, pick_auto_order_summary, sample_range_blocks, tier_of_level,
     top_k_encodings,
 };
-use sift_f2_agg::f2_root::pack_plan::SIFT_PACKED_MAX_SLOTS;
 use sift_f2_agg::f2_root::par_pin_state::{
     PinWinZoneState, par_part_flags, pin_win_next_slab_cap, plan_window_bytes,
 };
@@ -148,22 +147,6 @@ pub struct F2RsPlanPartStatsOutC {
     pub nparts: u64,
     pub uncompacted: u64,
     pub tails: u64,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct F2RsPackGroupC {
-    pub part_id: u64,
-    pub slots: [i32; SIFT_PACKED_MAX_SLOTS],
-    pub n: i32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct F2RsPackSwapMatchC {
-    pub slot_idx: i32,
-    pub live_part_idx: i32,
-    pub release_blk: u32,
 }
 
 #[repr(C)]

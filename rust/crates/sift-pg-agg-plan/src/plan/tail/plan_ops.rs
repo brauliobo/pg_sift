@@ -17,29 +17,6 @@ use sift_pg_agg_abi::agg::{
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-/// C-ABI mirror of `SiftAvgOuterPlan` (`src/agg/plan/tail_ops_rs.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAvgOuterPlan {
-    pub num_cast: u8,
-    pub den_to_float8: bool,
-    pub zero_is_float8: bool,
-}
-
-/// C-ABI mirror of `SiftBoundsRangePlan` (`src/agg/plan/tail_ops_rs.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftBoundsRangePlan {
-    pub date_last_finite_day: i32,
-    pub cmp_strategy: i32,
-    pub flags: [c_char; 3],
-    pub int_max_nullif_width: u8,
-    pub date_hi_flags: [c_char; 3],
-    pub need_date_lo_arm: bool,
-    pub date_lo_unbounded: bool,
-    pub need_date_hi_arm: bool,
-}
-
 #[inline]
 fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
     a.attno == b.attno

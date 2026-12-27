@@ -36,7 +36,6 @@
 #include "col/f2/cache.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/del/delvec.h"
-#include "col/f2/derived/coverage.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"

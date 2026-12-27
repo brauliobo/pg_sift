@@ -95,17 +95,6 @@ pub struct SiftF1PredC {
     pub cal: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftSrcDict` (`src/col/f1/src_exec.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSrcDictHeadC {
-    pub id: *const c_void,
-    pub n: u32,
-    pub _pad: u32,
-    pub off: *const u32,
-    pub bytes: *const u8,
-}
-
 pub use crate::abi::ws::SiftSrcUnitAggC;
 
 #[inline]

@@ -14,14 +14,6 @@ use sift_pg_base::c_host::{sift_host_check_interrupts, sift_host_free};
 use sift_pg_base::guard::host_try;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSampleSpan {
-    pub lo: u32,
-    pub hi: u32,
-    pub prefix: u64,
-}
-
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSamplePartInfo {
     pub part_id: u32,

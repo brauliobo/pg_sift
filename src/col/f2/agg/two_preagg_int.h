@@ -15,7 +15,6 @@
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/preagg_source.h"
-#include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/pred/pred.h"
