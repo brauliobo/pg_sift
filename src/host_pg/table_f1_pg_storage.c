@@ -810,19 +810,20 @@ sift_table_pg_shred_create(MemoryContext in_parent, TupleDesc in_descriptor, con
 }
 
 extern SiftStatus sift_table_pg_cube_damage(const SiftColSchema *siftcolschema, const uint8 *in_uint8,
-                                            MemoryContext in_parent, SiftTestDamage *testdamage,
+                                            MemoryContext in_parent, void *testdamage,
                                             uint32 in_number, SiftErrBuf *err);
 
 SiftStatus
 sift_table_pg_cube_damage(const SiftColSchema *siftcolschema, const uint8 *in_uint8, MemoryContext in_parent,
-                          SiftTestDamage *testdamage, uint32 in_number, SiftErrBuf *err)
+                          void *testdamage, uint32 in_number, SiftErrBuf *err)
 {
 	SiftStatus status;
 
 	SIFT_HOST_TRY(err, status)
 	{
 #ifdef SIFT_TESTING
-		sift_test_cube_damage(siftcolschema, NULL, in_uint8, in_number, NULL, 0, in_parent, testdamage);
+		sift_test_cube_damage(siftcolschema, NULL, in_uint8, in_number, NULL, 0, in_parent,
+							  (SiftTestDamage *) testdamage);
 #endif
 	}
 	SIFT_HOST_CATCH();
