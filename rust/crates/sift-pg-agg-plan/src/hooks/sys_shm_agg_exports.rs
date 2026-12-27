@@ -13,6 +13,7 @@ crate::agg_plan_hooks! {
     [] safe fn join_dim_rel_passes(root: u64, rel: u64, nd: i32, mode: u32, on_pairs: bool) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_dim_rel_readable(root: u64, rel: u64) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_ec_equates(ec: u64) -> Result<bool, sift_host::SiftError>;
+    [] safe fn join_fact_empty_reads(root: u64, out_rel: u64, cut: u64, fact: u64, sh: u64) -> Result<(u32, u64, bool), sift_host::SiftError>;
     [] safe fn join_fact_needs_elem(root: u64, lns: u64, f: i32) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_for_clauses_rs(root: u64, base: u64, fn_ptr: fn(u64, *mut core::ffi::c_void) -> Result<bool, sift_host::SiftError>, arg: *mut core::ffi::c_void) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_key_op(ri: u64) -> Result<(u64, bool), sift_host::SiftError>;
@@ -37,7 +38,6 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_agg_join_charge_and_lift(fact: *const core::ffi::c_void, out_rel: *mut core::ffi::c_void, guess: f64, skew: f64, input_rows: f64, charge: *mut f64) -> f64;
     [extern "C" ] safe fn sift_agg_join_cut_rels(r: *mut core::ffi::c_void, o: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn sift_agg_join_dim_guards(root: *mut core::ffi::c_void, out_rel: *mut core::ffi::c_void, dim_rels: *mut core::ffi::c_void, dims: *const core::ffi::c_void, nd: core::ffi::c_int, nmain: core::ffi::c_int, guards: *mut u32, any_row_guards: *mut u32) -> bool;
-    [unsafe extern "C" ] unsafe fn sift_agg_join_fact_empty_reads(root: *mut core::ffi::c_void, out_rel: *mut core::ffi::c_void, cut: *mut core::ffi::c_void, fact: *const core::ffi::c_void, sh: *const core::ffi::c_void, none_rels: *mut *mut core::ffi::c_void, cut_equi_only: *mut bool) -> u32;
     [extern "C" ] safe fn sift_agg_join_first_quals(root: *mut core::ffi::c_void, fact: *const core::ffi::c_void) -> *mut core::ffi::c_void;
     [extern "C" ] safe fn sift_agg_join_has_custom_path(p: *const core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_agg_join_is_sip_path(p: *const core::ffi::c_void) -> bool;

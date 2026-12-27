@@ -138,43 +138,14 @@ pub(super) unsafe extern "C" fn route_amcanreturn(index: *mut c_void, attno: c_i
 
 // ---- Reloption string validators ----
 
-macro_rules! col_val_fn {
-    ($name:ident, $id:expr) => {
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(v: *const c_char) {
-            unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_validate_opt($id, v, eb)) };
-        }
-    };
+unsafe extern "C" fn validate_option<const ID: c_int>(v: *const c_char) {
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_validate_opt(ID, v, eb)) };
 }
-col_val_fn!(sift_col_validate_compression, 1);
-pub(super) unsafe extern "C" fn validate_key_columns(v: *const c_char) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_validate_opt(2, v, eb)) };
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_validate_compression(v: *const c_char) {
+    unsafe { validate_option::<1>(v) };
 }
-col_val_fn!(sift_col_validate_preagg, 3);
-col_val_fn!(sift_col_validate_rollup, 4);
-col_val_fn!(sift_col_validate_rollup_dims, 5);
-col_val_fn!(sift_col_validate_rollup_leaves, 6);
-col_val_fn!(sift_col_validate_rollup_columns, 7);
-col_val_fn!(sift_col_validate_calendar_columns, 8);
-col_val_fn!(sift_col_validate_return_columns, 9);
-col_val_fn!(sift_col_validate_order_array_group, 10);
-col_val_fn!(sift_col_validate_order_layout, 11);
-col_val_fn!(sift_col_validate_order_array_columns, 12);
-col_val_fn!(sift_col_validate_hll_columns, 13);
-col_val_fn!(sift_col_validate_sketches, 14);
-pub(super) unsafe extern "C" fn validate_paths(v: *const c_char) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_validate_opt(15, v, eb)) };
-}
-col_val_fn!(sift_col_validate_time_slice, 16);
-col_val_fn!(sift_col_validate_buckets, 17);
-col_val_fn!(sift_col_validate_count_columns, 18);
-col_val_fn!(sift_col_validate_point_tid_columns, 19);
-col_val_fn!(sift_col_validate_track_changes, 20);
-col_val_fn!(sift_col_validate_skip_index, 21);
-col_val_fn!(sift_col_validate_connect, 22);
-col_val_fn!(sift_col_validate_scope, 23);
-col_val_fn!(sift_col_validate_projection, 24);
-col_val_fn!(sift_col_validate_key_order, 25);
 
 // ---- Reloption string accessors ----
 
@@ -188,7 +159,6 @@ macro_rules! col_opt_str {
     };
 }
 col_opt_str!(sift_col_options_paths_raw, 0, c"".as_ptr());
-col_opt_str!(sift_col_options_compression, 1, c"".as_ptr());
 col_opt_str!(sift_col_options_buckets, 3, c"".as_ptr());
 col_opt_str!(sift_col_options_key_columns, 4, ptr::null());
 col_opt_str!(sift_col_options_count_columns, 5, c"".as_ptr());
@@ -201,7 +171,6 @@ col_opt_str!(sift_col_options_order_layout, 13, c"".as_ptr());
 col_opt_str!(sift_col_options_hll_columns, 14, c"".as_ptr());
 col_opt_str!(sift_col_options_sketches, 15, c"".as_ptr());
 col_opt_str!(sift_col_options_skip_index, 16, c"".as_ptr());
-col_opt_str!(sift_col_options_return_columns, 17, c"".as_ptr());
 col_opt_str!(sift_col_options_rollup_leaves, 18, c"".as_ptr());
 col_opt_str!(sift_col_options_rollup_columns, 19, c"".as_ptr());
 col_opt_str!(sift_col_options_calendar_columns, 20, c"".as_ptr());
@@ -251,30 +220,30 @@ pub unsafe extern "C" fn sift_rs_col_am_fns(fns: *mut *mut c_void) {
 pub extern "C" fn sift_rs_col_opt_validator_fn(id: c_int) -> *const c_void {
     match id {
         1 => sift_col_validate_compression as *const c_void,
-        2 => validate_key_columns as *const c_void,
-        3 => sift_col_validate_preagg as *const c_void,
-        4 => sift_col_validate_rollup as *const c_void,
-        5 => sift_col_validate_rollup_dims as *const c_void,
-        6 => sift_col_validate_rollup_leaves as *const c_void,
-        7 => sift_col_validate_rollup_columns as *const c_void,
-        8 => sift_col_validate_calendar_columns as *const c_void,
-        9 => sift_col_validate_return_columns as *const c_void,
-        10 => sift_col_validate_order_array_group as *const c_void,
-        11 => sift_col_validate_order_layout as *const c_void,
-        12 => sift_col_validate_order_array_columns as *const c_void,
-        13 => sift_col_validate_hll_columns as *const c_void,
-        14 => sift_col_validate_sketches as *const c_void,
-        15 => validate_paths as *const c_void,
-        16 => sift_col_validate_time_slice as *const c_void,
-        17 => sift_col_validate_buckets as *const c_void,
-        18 => sift_col_validate_count_columns as *const c_void,
-        19 => sift_col_validate_point_tid_columns as *const c_void,
-        20 => sift_col_validate_track_changes as *const c_void,
-        21 => sift_col_validate_skip_index as *const c_void,
-        22 => sift_col_validate_connect as *const c_void,
-        23 => sift_col_validate_scope as *const c_void,
-        24 => sift_col_validate_projection as *const c_void,
-        25 => sift_col_validate_key_order as *const c_void,
+        2 => validate_option::<2> as *const c_void,
+        3 => validate_option::<3> as *const c_void,
+        4 => validate_option::<4> as *const c_void,
+        5 => validate_option::<5> as *const c_void,
+        6 => validate_option::<6> as *const c_void,
+        7 => validate_option::<7> as *const c_void,
+        8 => validate_option::<8> as *const c_void,
+        9 => validate_option::<9> as *const c_void,
+        10 => validate_option::<10> as *const c_void,
+        11 => validate_option::<11> as *const c_void,
+        12 => validate_option::<12> as *const c_void,
+        13 => validate_option::<13> as *const c_void,
+        14 => validate_option::<14> as *const c_void,
+        15 => validate_option::<15> as *const c_void,
+        16 => validate_option::<16> as *const c_void,
+        17 => validate_option::<17> as *const c_void,
+        18 => validate_option::<18> as *const c_void,
+        19 => validate_option::<19> as *const c_void,
+        20 => validate_option::<20> as *const c_void,
+        21 => validate_option::<21> as *const c_void,
+        22 => validate_option::<22> as *const c_void,
+        23 => validate_option::<23> as *const c_void,
+        24 => validate_option::<24> as *const c_void,
+        25 => validate_option::<25> as *const c_void,
         _ => ptr::null(),
     }
 }

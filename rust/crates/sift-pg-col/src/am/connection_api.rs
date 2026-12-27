@@ -10,9 +10,7 @@ use crate::am::relation_access::{
     sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_table_close, sift_r3_raise_err_try,
 };
 use crate::am::sql::{conn_fill_none_try, sql_resolve_major};
-use crate::am::tramps::{
-    CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART, sift_col_options_compression,
-};
+use crate::am::tramps::{CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART};
 use crate::host::agg::sift_rs_col_chain_root_hit;
 use crate::host::f1::sift_col_row_key_check;
 use crate::host::table::{
@@ -91,7 +89,8 @@ pub unsafe extern "C" fn sift_col_parse_compression(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            let opt = sift_col_options_compression(index);
+            let (opt, _) = cm_opt_str_raw(index, 1);
+            let opt = if opt.is_null() { c"".as_ptr() } else { opt };
             let dst = if !policies.is_null() {
                 policies
             } else {
@@ -448,13 +447,13 @@ pub unsafe extern "C" fn sift_chain_root(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_preagg(index: *mut c_void) -> *const c_char {
-    let (p, _) = unsafe { crate::am::relation_access::cm_opt_str_raw(index, 2) };
+    let (p, _) = unsafe { cm_opt_str_raw(index, 2) };
     if p.is_null() { c"".as_ptr() } else { p }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_paths(index: *mut c_void) -> *const c_char {
-    let (p, _) = unsafe { crate::am::relation_access::cm_opt_str_raw(index, 0) };
+    let (p, _) = unsafe { cm_opt_str_raw(index, 0) };
     let s = if p.is_null() { c"".as_ptr() } else { p };
     unsafe { crate::host::table::sift_rs_col_paths_strip(s) }
 }

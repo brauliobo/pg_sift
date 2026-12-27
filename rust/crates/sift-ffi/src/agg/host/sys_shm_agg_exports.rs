@@ -14,6 +14,7 @@ pub const SYS_SHM_AGG_EXPORTS: SysShmAggExportsHooks = SysShmAggExportsHooks {
     join_dim_rel_passes: crate::sys::shm::agg_join::exports::join_dim_rel_passes,
     join_dim_rel_readable: crate::sys::shm::agg_join::exports::join_dim_rel_readable,
     join_ec_equates: crate::sys::shm::agg_join::exports::join_ec_equates,
+    join_fact_empty_reads: crate::sys::shm::agg_join::exports::join_fact_empty_reads,
     join_fact_needs_elem: crate::sys::shm::agg_join::exports::join_fact_needs_elem,
     join_for_clauses_rs: crate::sys::shm::agg_join::exports::join_for_clauses_rs,
     join_key_op: crate::sys::shm::agg_join::exports::join_key_op,
@@ -40,8 +41,6 @@ pub const SYS_SHM_AGG_EXPORTS: SysShmAggExportsHooks = SysShmAggExportsHooks {
         crate::sys::shm::agg_join::exports::sift_agg_join_charge_and_lift,
     sift_agg_join_cut_rels: crate::sys::shm::agg_join::exports::sift_agg_join_cut_rels,
     sift_agg_join_dim_guards: crate::sys::shm::agg_join::exports::sift_agg_join_dim_guards,
-    sift_agg_join_fact_empty_reads:
-        crate::sys::shm::agg_join::exports::sift_agg_join_fact_empty_reads,
     sift_agg_join_first_quals: crate::sys::shm::agg_join::exports::sift_agg_join_first_quals,
     sift_agg_join_has_custom_path:
         crate::sys::shm::agg_join::exports::sift_agg_join_has_custom_path,

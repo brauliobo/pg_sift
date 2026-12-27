@@ -52,23 +52,10 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 arr_rw(fd_addr(dm, FD_SIFTAGGJOINDIM_KCOLL), 4, a2, true, a5 >> 32);
                 Ok(0)
             } else {
-                let mut nr: *mut c_void = ptr::null_mut();
-                let mut ce = false;
-                let er = tfn(
-                    158,
-                    sift_agg_join_fact_empty_reads as *mut c_void,
-                    &[
-                        a0,
-                        a1,
-                        a2,
-                        a3,
-                        a4,
-                        p2u((&mut nr as *mut *mut c_void).cast()),
-                        p2u((&mut ce as *mut bool).cast()),
-                    ],
-                )?;
-                io.out[1..3].copy_from_slice(&[u64::from(ce), p2u(nr)]);
-                Ok(er)
+                let (reads, none_rels, equi_only) =
+                    crate::hooks::join_fact_empty_reads(a0, a1, a2, a3, a4)?;
+                io.out[1..3].copy_from_slice(&[u64::from(equi_only), none_rels]);
+                Ok(u64::from(reads))
             }
         }
         35 => {

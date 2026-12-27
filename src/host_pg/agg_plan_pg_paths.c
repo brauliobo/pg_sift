@@ -433,7 +433,6 @@ ap_try_fn_body(uint32 sig, void *fn, const uint64 *a, uint64 *out)
 		case 154: return (uint64) ((int64 (*) (void *, uint32, void *, void *)) fn)(AP_P(0), (uint32) a[1], AP_P(2), AP_P(3));
 		case 155: return ((bool (*) (void *, void *, uint32, void *, int, void *)) fn)(AP_P(0), AP_P(1), (uint32) a[2], AP_P(3), (int) a[4], AP_P(5));
 		case 156: return AP_V0(((void (*) (void *, uint32, void *, void *, void *, double, double, double)) fn)(AP_P(0), (uint32) a[1], AP_P(2), AP_P(3), AP_P(4), ap_u64_f64(a[5]), ap_u64_f64(a[6]), ap_u64_f64(a[7])));
-		case 158: return ((uint32 (*) (void *, void *, void *, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5), AP_P(6));
 		case 159: return ((bool (*) (void *, void *, void *, void *, int, int, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), (int) a[4], (int) a[5], AP_P(6), AP_P(7));
 		case 160: return ap_f64_u64(((double (*) (void *, void *, uint32, int, void *, uint32, uint64, void *, void *)) fn)(AP_P(0), AP_P(1), (uint32) a[2], (int) a[3], AP_P(4), (uint32) a[5], a[6], AP_P(7), AP_P(8)));
 		case 161: return ap_f64_u64(((double (*) (void *, void *, double, double, double, void *)) fn)(AP_P(0), AP_P(1), ap_u64_f64(a[2]), ap_u64_f64(a[3]), ap_u64_f64(a[4]), AP_P(5)));

@@ -188,6 +188,18 @@ pub fn join_collect_lateral(root: u64, base: u64, topk: bool) -> Result<(u64, u6
     Ok((ov[0], ov[1]))
 }
 
+pub fn join_fact_empty_reads(
+    root: u64,
+    out_rel: u64,
+    cut: u64,
+    fact: u64,
+    sh: u64,
+) -> Result<(u32, u64, bool), SiftError> {
+    let mut ov = [0u64; 3];
+    run_join(101, &[root, out_rel, cut, fact, sh], &mut ov)?;
+    Ok((ov[0] as u32, ov[1], ov[2] != 0))
+}
+
 pub fn join_fact_needs_elem(root: u64, lns: u64, f: i32) -> Result<bool, SiftError> {
     Ok(call_join(32, &[root, lns, f as u32 as u64])? != 0)
 }
@@ -814,39 +826,5 @@ pub extern "C" fn sift_agg_join_scan_path(p: *const c_void) -> bool {
 pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(join_cut_rels(u64_pm(r), u64_pm(o))?))
-    })
-}
-
-/// # Safety
-/// `none_rels` and `cut_equi_only` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_join_fact_empty_reads(
-    root: *mut c_void,
-    out_rel: *mut c_void,
-    cut: *mut c_void,
-    fact: *const c_void,
-    sh: *const c_void,
-    none_rels: *mut *mut c_void,
-    cut_equi_only: *mut bool,
-) -> u32 {
-    pg_call_ret(4, || {
-        let mut ov = [0u64; 3];
-        run_join(
-            101,
-            &[
-                u64_pm(root),
-                u64_pm(out_rel),
-                u64_pm(cut),
-                u64_p(fact),
-                u64_p(sh),
-            ],
-            &mut ov,
-        )?;
-        // SAFETY: caller guarantees writable pointers.
-        unsafe {
-            *none_rels = p_u64(ov[1]);
-            *cut_equi_only = ov[2] != 0;
-        }
-        Ok(ov[0] as u32)
     })
 }

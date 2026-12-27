@@ -2,7 +2,6 @@
 //! tables, SIMD kernel dispatch (`sift_cck`, `sift_cc_kernels_for`,
 //! `sift_cc_kernels_init`), and `sift_cc_set_ones`.
 
-use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
@@ -136,66 +135,3 @@ pub extern "C" fn sift_cc_kernels_init() {
         sift_cpu_register(cc_rebind);
     }
 }
-
-macro_rules! export_scalar_range {
-    ($name:ident, $inner:ident) => {
-        /// # Safety
-        /// Forwarded directly to the validated scalar range kernel.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(
-            a: *const c_void,
-            n: u32,
-            lo: u64,
-            span: u64,
-            bits: *mut u64,
-        ) {
-            // SAFETY: forwarded to identical-signature scalar kernel.
-            unsafe { $inner(a, n, lo, span, bits) }
-        }
-    };
-}
-
-macro_rules! export_scalar_for_i64 {
-    ($name:ident, $inner:ident) => {
-        /// # Safety
-        /// Forwarded directly to the validated scalar FOR-i64 kernel.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
-            // SAFETY: forwarded to identical-signature scalar kernel.
-            unsafe { $inner(a, n, base, dst) }
-        }
-    };
-}
-
-macro_rules! export_scalar_for_sel {
-    ($name:ident, $inner:ident) => {
-        /// # Safety
-        /// Forwarded directly to the validated scalar FOR-sel kernel.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(
-            a: *const c_void,
-            idx: *const u32,
-            n: u32,
-            base: i64,
-            dst: *mut i64,
-        ) {
-            // SAFETY: forwarded to identical-signature scalar kernel.
-            unsafe { $inner(a, idx, n, base, dst) }
-        }
-    };
-}
-
-export_scalar_range!(sift_cc_range_u8_scalar, cc_range_u8_sc);
-export_scalar_range!(sift_cc_range_u16_scalar, cc_range_u16_sc);
-export_scalar_range!(sift_cc_range_u32_scalar, cc_range_u32_sc);
-export_scalar_range!(sift_cc_range_u64_scalar, cc_range_u64_sc);
-
-export_scalar_for_i64!(sift_cc_for_i64_u8_scalar, cc_for_i64_u8_sc);
-export_scalar_for_i64!(sift_cc_for_i64_u16_scalar, cc_for_i64_u16_sc);
-export_scalar_for_i64!(sift_cc_for_i64_u32_scalar, cc_for_i64_u32_sc);
-export_scalar_for_i64!(sift_cc_for_i64_u64_scalar, cc_for_i64_u64_sc);
-
-export_scalar_for_sel!(sift_cc_for_sel_u8_scalar, cc_for_sel_u8_sc);
-export_scalar_for_sel!(sift_cc_for_sel_u16_scalar, cc_for_sel_u16_sc);
-export_scalar_for_sel!(sift_cc_for_sel_u32_scalar, cc_for_sel_u32_sc);
-export_scalar_for_sel!(sift_cc_for_sel_u64_scalar, cc_for_sel_u64_sc);
