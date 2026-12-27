@@ -44,7 +44,6 @@ use crate::cd::io::sift_rs_col_delta_fresh_entry;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA};
 use crate::f2::vm::{CVmIo, CVmMetaSnap, CVmPartMeta, CVmPartSnap};
-use crate::ffi_guard;
 use crate::host::{
     collect_range_inner, part_tail_read_chain_inner, part_tail_read_inner, pg_mcxt_delete,
     read_col_delta_inner, read_parts_vec, sift_cache_delete_context, sift_cache_register,

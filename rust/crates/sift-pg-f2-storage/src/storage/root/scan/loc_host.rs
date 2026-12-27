@@ -23,6 +23,8 @@ use crate::f2::storage::root::scan::scan_prims::{
     sift_f2s3_loc_visit_gran_try,
 };
 use crate::guard::run_ffi;
+#[cfg(feature = "testing")]
+use sift_pg_base::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 

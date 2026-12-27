@@ -3,13 +3,13 @@ Parsed test spec with 2 sessions
 starting permutation: s1begin s1plan s1read s2add s2part s1read s1end s1read
 step s1begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
 step s1plan: EXPLAIN (COSTS OFF) SELECT e ->> 'k' AS k, count(*) AS n FROM iso_up, jsonb_array_elements(doc -> 'items') e GROUP BY 1 ORDER BY 1;
-QUERY PLAN                          
-------------------------------------
-Custom Scan (Sift Aggregate)        
-  Index: iso_up_col                 
-  Strategy: Hashed                  
-  Aggregates: count(*)              
-  Expansion: Lateral jsonb_each_text
+QUERY PLAN                               
+-----------------------------------------
+Custom Scan (Sift Aggregate)             
+  Index: iso_up_col                      
+  Strategy: Hashed                       
+  Aggregates: count(*)                   
+  Expansion: Lateral jsonb_array_elements
 (5 rows)
 
 step s1read: SELECT e ->> 'k' AS k, count(*) AS n FROM iso_up, jsonb_array_elements(doc -> 'items') e GROUP BY 1 ORDER BY 1;

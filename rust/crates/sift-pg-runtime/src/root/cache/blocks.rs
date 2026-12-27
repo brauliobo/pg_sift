@@ -56,8 +56,8 @@ thread_local! {
 /// # Safety
 /// Called on the backend thread with a live decoder and writable raw destination.
 pub unsafe fn decode_zstd_block(dctx: *mut c_void, src: &[u8], dst: *mut u8, len: usize) -> bool {
-    if len == 0 {
-        // SAFETY: an empty frame needs no cache allocation or copy.
+    if len == 0 || !crate::crt::host::cache_prog::pg_cache_ready() {
+        // SAFETY: an empty frame or standalone unit harness needs no PG cache allocation.
         return unsafe { decode_zstd(dctx, src, dst, len) };
     }
     let key = BlockKey {
