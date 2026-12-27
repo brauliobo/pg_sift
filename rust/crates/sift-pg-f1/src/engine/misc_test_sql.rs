@@ -19,6 +19,8 @@ use crate::col::pg_prim::{
 use crate::engine::misc_orch::sift_rs_eng_group_tids_by_block;
 #[cfg(feature = "testing")]
 use crate::guard::host_try;
+#[cfg(feature = "testing")]
+use sift_pg_base::host_result;
 
 /// Flat info for `sift_test_f1_ops` returned by PG store ops inspection.
 #[repr(C)]
@@ -55,9 +57,7 @@ unsafe extern "C" fn add_page_cb(cp: *mut c_void, blk: u32, offmask: *const u64)
     if ctx.err.is_some() {
         return;
     }
-    if let Err(e) =
-        host_try(|heb| unsafe { sift_cpg_test_f1_filter_add_page(ctx.f, blk, offmask, heb) })
-    {
+    if let Err(e) = unsafe { host_result!(sift_cpg_test_f1_filter_add_page(ctx.f, blk, offmask)) } {
         ctx.err = Some(e);
     }
 }

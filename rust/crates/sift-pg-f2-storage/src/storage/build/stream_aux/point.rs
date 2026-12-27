@@ -1,6 +1,7 @@
 //! Submodule `point` of `stream_aux_ffi`.
 
 use super::*;
+use sift_pg_base::host_result;
 
 fn stream_skip_finish_impl(
     w: &CStreamWriterPtr,
@@ -142,20 +143,17 @@ fn stream_skip_finish_impl(
         unsafe { sift_r3_saux_part_buf_free(&mut body) };
         return Ok(false);
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_saux_skip_write_section(
-                out,
-                &h,
-                desc.as_ptr(),
-                nstreams,
-                kept as c_int,
-                &mut body,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        host_result!(sift_r3_saux_skip_write_section(
+            out,
+            &h,
+            desc.as_ptr(),
+            nstreams,
+            kept as c_int,
+            &mut body
+        ))
+    }?;
     Ok(true)
 }
 
@@ -414,10 +412,8 @@ fn stream_point_finish_impl(
     let hsz = core::mem::size_of::<CPointHdr>();
     let csz = core::mem::size_of::<CPointCol>();
     sb_append_raw(out, (&raw const hdr).cast::<u8>(), hsz)?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2d_gran_sb_spaces(out, (nkeep * csz) as c_int, eb) }
-    })?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { host_result!(sift_f2d_gran_sb_spaces(out, (nkeep * csz) as c_int)) }?;
     let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
     for k in 0..nkeep {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use std::collections::HashSet;
 
 use sift_abi::col::{
@@ -339,26 +340,23 @@ pub unsafe fn sift_rs_scope_resolve(
                     atts[2][1],
                 );
                 if dup >= 0 {
-                    crate::guard::host_try(|eb| unsafe {
-                        super::host_a3::check_dup_hop_err(spec, i64::from(dup), eb)
-                    })?;
+                    unsafe {
+                        host_result!(super::host_a3::check_dup_hop_err(spec, i64::from(dup)))
+                    }?;
                 }
-                crate::guard::host_try(|eb| unsafe {
-                    super::host_a2::check_join_types(spec, &rels, &atts, eb)
-                })?;
+                unsafe { host_result!(super::host_a2::check_join_types(spec, &rels, &atts)) }?;
             }
             if !sticky {
                 for h in 0..npath {
-                    crate::guard::host_try(|eb| unsafe {
-                        super::host_a2::check_readable_notice(
+                    unsafe {
+                        host_result!(super::host_a2::check_readable_notice(
                             spec,
                             rels[h],
                             h as i64,
                             i64::from(atts[h][0]),
-                            i64::from(atts[h][1]),
-                            eb,
-                        )
-                    })?;
+                            i64::from(atts[h][1])
+                        ))
+                    }?;
                 }
             }
             for h in 0..npath {
@@ -371,63 +369,57 @@ pub unsafe fn sift_rs_scope_resolve(
                     let named_bt =
                         pair_index(rels[h].cast(), spec, h as c_int, atts[h][0], atts[h][1])?;
                     if named_bt != bt {
-                        crate::guard::host_try(|eb| unsafe {
-                            super::host_a2::choose_err_or_notice(
+                        unsafe {
+                            host_result!(super::host_a2::choose_err_or_notice(
                                 spec,
                                 h as i64,
                                 ptr::null_mut(),
                                 u64::from(bt),
-                                1,
-                                eb,
-                            )
-                        })?;
+                                1
+                            ))
+                        }?;
                     }
                 }
                 if bt == 0 {
                     bt = pair_index(rels[h].cast(), spec, h as c_int, atts[h][0], atts[h][1])?;
                     if bt == 0 {
-                        crate::guard::host_try(|eb| unsafe {
-                            super::host_a2::choose_err_or_notice(
+                        unsafe {
+                            host_result!(super::host_a2::choose_err_or_notice(
                                 spec,
                                 h as i64,
                                 ptr::null_mut(),
                                 0,
-                                2,
-                                eb,
-                            )
-                        })?;
+                                2
+                            ))
+                        }?;
                     }
                 }
                 if !sticky || rec == 0 {
-                    crate::guard::host_try(|eb| unsafe {
-                        super::host_a2::choose_err_or_notice(
+                    unsafe {
+                        host_result!(super::host_a2::choose_err_or_notice(
                             spec,
                             h as i64,
                             rels[h],
                             u64::from(bt),
-                            0,
-                            eb,
-                        )
-                    })?;
+                            0
+                        ))
+                    }?;
                 }
                 btrees[h] = bt;
                 if !sticky {
-                    crate::guard::host_try(|eb| unsafe {
-                        super::host_a2::check_predicate(spec, rels[h], bt, eb)
-                    })?;
+                    unsafe { host_result!(super::host_a2::check_predicate(spec, rels[h], bt)) }?;
                 }
                 push_unique(&mut keep, bt);
             }
-            crate::guard::host_try(|eb| unsafe {
-                super::ffi::sift_sc_needs(
+            unsafe {
+                host_result!(super::ffi::sift_sc_needs(
                     ks_list,
                     rels[0].cast(),
                     atts[0][0],
                     atts[0][1],
-                    &mut ks_list,
-                    eb,
-                )
-            })?;
+                    &mut ks_list
+                ))
+            }?;
             for h in 0..npath {
                 let mut joid = 0u32;
                 crate::guard::host_try(|heb| unsafe {
@@ -468,7 +460,7 @@ pub unsafe fn sift_rs_scope_resolve(
                 }
             }
         }
-        crate::guard::host_try(|eb| unsafe { super::ffi::sift_sc_ensure(ks_list, index, eb) })?;
+        unsafe { host_result!(super::ffi::sift_sc_ensure(ks_list, index)) }?;
         if make != SIFT_JOURNAL_DEFER {
             needs.sort_by_key(|n| n.rel_oid);
             for n in &needs {
@@ -487,16 +479,15 @@ pub unsafe fn sift_rs_scope_resolve(
         unsafe { sift_cpg_table_close(r.cast(), NO_LOCK) };
     }
     work_res?;
-    crate::guard::host_try(|eb| unsafe {
-        super::host_a3::sync_edges(
+    unsafe {
+        host_result!(super::host_a3::sync_edges(
             index,
             keep.as_ptr().cast_mut().cast(),
-            keep.len() as u64,
-            eb,
-        )
-    })?;
+            keep.len() as u64
+        ))
+    }?;
     if nscopes > 0 && !sticky && is_col {
-        crate::guard::host_try(|eb| unsafe { super::host_a3::record_limits(index, eb) })?;
+        unsafe { host_result!(super::host_a3::record_limits(index)) }?;
     }
     Ok(())
 }
@@ -514,7 +505,7 @@ pub unsafe fn sift_rs_scope_alter(
         let mut has_stamp = false;
         unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
         if has_stamp {
-            crate::guard::host_try(|eb| unsafe { super::host_a3::alter_check_major(index, eb) })?;
+            unsafe { host_result!(super::host_a3::alter_check_major(index)) }?;
         }
         unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
         unsafe { sift_rs_scope_journal_drop_unused() }?;
@@ -633,9 +624,7 @@ pub unsafe fn sift_rs_scope_leaves(
         let nsp = specs_count(index)?;
         let lim = max.min(SIFT_COL_MAX_COLS as c_int);
         if nsp > 0 && n_in + nsp > lim {
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a3::check_max_cols_err(i64::from(lim), eb)
-            })?;
+            unsafe { host_result!(super::host_a3::check_max_cols_err(i64::from(lim))) }?;
         }
         let first = n_in;
         let mut n = n_in;

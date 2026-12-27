@@ -7,6 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 
@@ -515,9 +516,7 @@ pub(crate) fn leaf_cache_entry(
         let _ok = host_out(false, |output, err| unsafe {
             crate::host::sift_rs_r3_cache_room(est_bytes, output, err)
         })?;
-        crate::guard::host_try(|eb_a| unsafe {
-            crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut(), eb_a)
-        })?;
+        unsafe { host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut())) }?;
         let tick = crate::host::sift_cache_tick();
         let entry = LeafEntry {
             _index: key,

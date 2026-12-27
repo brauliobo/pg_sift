@@ -6,6 +6,7 @@
 use core::ffi::{c_char, c_void};
 use core::mem::{size_of, size_of_val};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use super::host_palloc;
 
@@ -295,10 +296,8 @@ pub(super) fn dim_vec_add_impl(
         v.cap = next;
     }
     if !seen.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: interns string in `SiftCDict`.
-            unsafe { sift_f2b_hook_cdict_intern(seen, s, len, eb) }
-        })?;
+        // SAFETY: interns string in `SiftCDict`.
+        unsafe { host_result!(sift_f2b_hook_cdict_intern(seen, s, len)) }?;
     }
     let buf = host_palloc(len as usize + 1, false)? as *mut u8;
     if len > 0 {

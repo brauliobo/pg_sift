@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
@@ -193,14 +194,13 @@ pub unsafe fn sift_rs_scope_floor_stale(
                     continue;
                 }
                 let mut stamp = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                crate::guard::host_try(|eb| unsafe {
-                    super::host_b2::scope_floor_get(
+                unsafe {
+                    host_result!(super::host_b2::scope_floor_get(
                         st.index.cast(),
                         stamp.as_mut_ptr().cast(),
-                        i as i64,
-                        eb,
-                    )
-                })?;
+                        i as i64
+                    ))
+                }?;
                 let mut stored_lin = [0u64; SIFT_SCOPE_JOURNALS];
                 let mut live_lin = [0u64; SIFT_SCOPE_JOURNALS];
                 for k in 0..SIFT_SCOPE_JOURNALS {

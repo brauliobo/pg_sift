@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::host_result;
 
 pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
     let vr = unsafe { &mut *ctx.cast::<VacRunCtx>() };
@@ -92,7 +93,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 vr.vc.indexes = iio.p1.cast();
                 vr.vc.stats = iio.p2.cast();
             }
-            host_try(|eb| unsafe { sift_f2_pg_horizon_vac_begin_try(vr.rel, eb) })?;
+            unsafe { host_result!(sift_f2_pg_horizon_vac_begin_try(vr.rel)) }?;
             unsafe { sift_r3_stage_flush(vr.rel) }?;
             let m2 = crate::pg_leaf::read_col_meta(vr.rel)?;
             let (raw_e, _) = if m2.partdir_root_blk == INVALID_BLOCK_NUMBER {
@@ -126,13 +127,12 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             c_op(6, &mut nb_io)?;
             vr.vc.nblocks = nb_io.a;
             vr.vc.parts_total = vr.entries.iter().map(|e| e.nparts as c_int).sum();
-            host_try(|eb| unsafe {
-                sift_f2s3_chk_mcxt_create_try(
+            unsafe {
+                host_result!(sift_f2s3_chk_mcxt_create_try(
                     c"sift table vacuum partition".as_ptr(),
-                    &mut vr.pcx,
-                    eb,
-                )
-            })?;
+                    &mut vr.pcx
+                ))
+            }?;
             vr.rb = sift_vacuum_rewrite_budget(vr.ag);
             if vr.em && vr.entries.len() > 1 {
                 let mut wb: Box<CSiftMaintWindow> = Box::new(unsafe { zeroed() });

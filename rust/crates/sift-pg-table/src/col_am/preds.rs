@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::preds::{
@@ -314,10 +315,8 @@ pub unsafe fn sift_rs_col_eq_pred(
             return Ok(());
         }
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_key_value_try(basetype, typmod, val, v, eb) }
-    })?;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_r3_pred_key_value_try(basetype, typmod, val, v)) }?;
     // SAFETY: caller provides writable `p` and `out_ok`.
     unsafe {
         *p = SiftColPred {

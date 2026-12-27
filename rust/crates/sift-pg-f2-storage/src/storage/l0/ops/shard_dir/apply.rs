@@ -4,6 +4,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_pg_base::host_result;
 
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::{
@@ -485,10 +486,8 @@ pub(crate) unsafe fn shard_apply_impl(
                         c.flush_now_pages,
                     );
                 }
-                crate::guard::host_try(|eb| {
-                    // SAFETY: commits rotation WAL record.
-                    unsafe { sift_r3_l0h_io_rec_done_try(c.io, eb) }
-                })
+                // SAFETY: commits rotation WAL record.
+                unsafe { host_result!(sift_r3_l0h_io_rec_done_try(c.io)) }
             };
             let np = rec_pg(nb, SIFT_PT_L0_SLAB, true)?;
             let op = rec_pg(old_blk, SIFT_PT_L0_SLAB, false)?;
@@ -525,10 +524,8 @@ pub(crate) unsafe fn shard_apply_impl(
             let nb = succ[used_succ];
             used_succ += 1;
             let old_blk = shm.pd_tail[s].load(Ordering::Relaxed);
-            crate::guard::host_try(|eb| {
-                // SAFETY: begins pending-delete rotation WAL record.
-                unsafe { sift_r3_l0h_io_rec_begin_try(c.io, eb) }
-            })?;
+            // SAFETY: begins pending-delete rotation WAL record.
+            unsafe { host_result!(sift_r3_l0h_io_rec_begin_try(c.io)) }?;
             let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
                 sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     // SAFETY: registers `blk` in the open WAL record.
@@ -562,10 +559,8 @@ pub(crate) unsafe fn shard_apply_impl(
                     c.flush_now_pages,
                 );
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: commits pending-delete rotation WAL record.
-                unsafe { sift_r3_l0h_io_rec_done_try(c.io, eb) }
-            })?;
+            // SAFETY: commits pending-delete rotation WAL record.
+            unsafe { host_result!(sift_r3_l0h_io_rec_done_try(c.io)) }?;
             shm.pd_tail[s].store(nb, Ordering::Release);
         }
     }

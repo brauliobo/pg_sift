@@ -4,10 +4,10 @@ use crate::index_access::build_progress::{am_bitmap_open_rs, scan_close_state_rs
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
 use crate::SiftQuery;
 use crate::eval_abi::CSiftPageMatch;
-use crate::guard::host_try;
 use crate::index_access::host_system::{
     Bm25aIndexInfo, Bm25aScanKey, bm25a_am_build_query_try, bm25a_am_iter_begin_try,
     bm25a_am_iter_end, bm25a_am_iter_next_try, bm25a_am_scan_alloc_try, bm25a_am_scan_copy_keys,
@@ -52,15 +52,14 @@ fn am_beginscan_impl(
         probed: false,
     }));
     let mut slot = core::ptr::null_mut();
-    if let Err(e) = host_try(|eb| unsafe {
-        bm25a_rs_own_try(
+    if let Err(e) = unsafe {
+        host_result!(bm25a_rs_own_try(
             parent_cx,
             raw.cast::<c_void>(),
             drop_am_scan_state,
-            &mut slot,
-            eb,
-        )
-    }) {
+            &mut slot
+        ))
+    } {
         drop(unsafe { Box::from_raw(raw) });
         unsafe { bm25a_mcxt_delete(cxt) };
         return Err(e);

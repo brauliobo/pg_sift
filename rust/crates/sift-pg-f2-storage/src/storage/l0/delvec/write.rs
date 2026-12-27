@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -658,16 +659,12 @@ fn dv_write_streams_body_impl(
                 nblocks: 0,
             };
             if capacity == 1 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_dv_fsm_alloc_meta(rel, &mut ext.start, eb) }
-                })?;
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { host_result!(sift_r3_dv_fsm_alloc_meta(rel, &mut ext.start)) }?;
                 ext.nblocks = 1;
             } else {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_dv_fsm_alloc(rel, capacity, &mut ext, eb) }
-                })?;
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { host_result!(sift_r3_dv_fsm_alloc(rel, capacity, &mut ext)) }?;
             }
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_dv_guard_track_extents(g, &ext, 1) }?;

@@ -1,10 +1,12 @@
 //! Rust orchestration for Format 1 `CubeState` unit sink (`f1_pg_eng_preagg_a.c`).
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{
@@ -29,7 +31,6 @@ use crate::engine::preagg_orch::{
     sift_rs_eng_cube_fold_loop, sift_rs_eng_cube_global_acc, sift_rs_f1_pred_passes,
 };
 use crate::engine::{SF1V_NONE, SF1V_SOME, SIFT_CAL_DAY};
-use crate::guard::host_try;
 
 use crate::consts::SIFT_SRC_CAL;
 pub(crate) use crate::pagg::types::SIFT_PAGG_CAL_GROUPS;
@@ -221,7 +222,7 @@ impl CubeState {
             if !ok {
                 return Ok(false);
             }
-            host_try(|eb| unsafe { sift_cpg_f1_agg_sketch_acc(blob, self.ucx, out, eb) })?;
+            unsafe { host_result!(sift_cpg_f1_agg_sketch_acc(blob, self.ucx, out)) }?;
             return Ok(true);
         }
         let mut z = zero_unit_agg();

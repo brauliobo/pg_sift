@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
@@ -247,34 +248,31 @@ pub unsafe fn sift_rs_f2b_granule_cells(
         } else {
             sv.resize(n.max(1), CSiftStrCell::default());
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes column values and tags into scratch buffers.
-            unsafe {
-                sift_f2b_hook_granule_decode_col(
-                    v_buf.as_ptr() as *const c_void,
-                    leaf,
-                    kind,
-                    if is_int {
-                        iv.as_mut_ptr()
-                    } else {
-                        ptr::null_mut()
-                    },
-                    if is_flt {
-                        fv.as_mut_ptr()
-                    } else {
-                        ptr::null_mut()
-                    },
-                    if is_str {
-                        sv.as_mut_ptr()
-                    } else {
-                        ptr::null_mut()
-                    },
-                    nl.as_mut_ptr(),
-                    tag.as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: decodes column values and tags into scratch buffers.
+        unsafe {
+            host_result!(sift_f2b_hook_granule_decode_col(
+                v_buf.as_ptr() as *const c_void,
+                leaf,
+                kind,
+                if is_int {
+                    iv.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                if is_flt {
+                    fv.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                if is_str {
+                    sv.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                nl.as_mut_ptr(),
+                tag.as_mut_ptr()
+            ))
+        }?;
         for &row_ptr in unsafe { sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) } {
             // SAFETY: `row_ptr` points within `base`.
             let r = unsafe { (*row_ptr).row_ord as usize };

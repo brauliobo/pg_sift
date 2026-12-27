@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_DATUM, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_vec::VEC_LEN;
 
 use crate::hooks::agg_class_of_oid;
@@ -799,19 +800,16 @@ pub unsafe fn dim_test_eval_inner(
                             cnt,
                             mdims: &raw const mdims,
                         };
-                        crate::guard::host_try(|eb| {
-                            sift_rs_un_dim_filter_on(
-                                cnt,
-                                bs.mask.as_ptr(),
-                                lk.r#match,
-                                (*dim).dense,
-                                (*dim).next,
-                                (*dim).nrows,
-                                (&raw mut ctx).cast(),
-                                dim_on_pred_cb,
-                                eb,
-                            )
-                        })?;
+                        host_result!(sift_rs_un_dim_filter_on(
+                            cnt,
+                            bs.mask.as_ptr(),
+                            lk.r#match,
+                            (*dim).dense,
+                            (*dim).next,
+                            (*dim).nrows,
+                            (&raw mut ctx).cast(),
+                            dim_on_pred_cb
+                        ))?;
                     }
                     if xd.mode == SAGG_J_INNER_EQUI {
                         any = 0;

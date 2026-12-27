@@ -7,6 +7,7 @@ use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLTAG_BOOLEAN,
     SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN,
 };
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -301,10 +302,8 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         // SAFETY: `pin_p` points to a valid `SiftF2PartPin`.
         unsafe { (*pin_p).gdir.cast_const() }
     } else {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { sift_f2d_part_granule_dir_try(rel, part, &mut owned_gdir, eb) }
-        })?;
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        unsafe { host_result!(sift_f2d_part_granule_dir_try(rel, part, &mut owned_gdir)) }?;
         owned_gdir.cast_const()
     };
     let mut tm = 0u16;
@@ -408,10 +407,8 @@ unsafe fn classify_exc_lazy(
     col: c_int,
 ) -> Result<ExcClassEntry, sift_host::SiftError> {
     if gdir.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: loads granule directory under `SIFT_HOST_TRY`.
-            unsafe { sift_f2d_part_granule_dir_try(rel, part, gdir, eb) }
-        })?;
+        // SAFETY: loads granule directory under `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_f2d_part_granule_dir_try(rel, part, gdir)) }?;
     }
 
     let (tm, fl) = sift_pg_base::guard::host_out((0u16, 0u8), |(tm, fl), eb| {

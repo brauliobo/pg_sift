@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -14,7 +15,6 @@ use crate::dml::scan::{
     sift_rs_f1_scan_getnextslot, sift_rs_f1_scan_sample_blk, sift_rs_f1_scan_sample_tup,
     sift_rs_f1_scan_set_tidrange,
 };
-use crate::guard::host_try;
 use crate::table::common::{rs_out, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 
@@ -181,7 +181,7 @@ unsafe fn run_with_scan_ctx(
             };
             scan_host_op(enter_op, &mut io)?;
             let mut found = false;
-            let res = host_try(|eb| f(rs, &mut found, eb));
+            let res = host_result!(f(rs, &mut found));
             let mut pop = CF1ScanHostOp {
                 p0: if restore_cxt { io.p1 } else { io.p2 },
                 p1: if restore_cxt { io.p2 } else { ptr::null_mut() },

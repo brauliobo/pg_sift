@@ -1,9 +1,9 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/ref.c`.
 
-use crate::guard::host_try;
 use crate::wbuf::core_wbuf::corrupt_index;
 use core::ffi::c_int;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -125,7 +125,7 @@ unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftErro
         let mut rebuilt: u64 = ord.len() as u64;
         let res = (|| -> Result<(), SiftError> {
             // SAFETY: optional test gate via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { ref_rebuild_gate_try(eb) })?;
+            unsafe { host_result!(ref_rebuild_gate_try()) }?;
             if state != ARENA_REBUILD_NO_SLOT {
                 // SAFETY: re-reads arena in case another backend rebuilt while we waited.
                 unsafe {
@@ -137,7 +137,7 @@ unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftErro
             }
             if !ord.is_empty() {
                 // SAFETY: fetches remaining tuples from heap via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe { ref_fetch_try(r, ord.as_ptr(), ord.len() as c_int, eb) })?;
+                unsafe { host_result!(ref_fetch_try(r, ord.as_ptr(), ord.len() as c_int)) }?;
             }
             Ok(())
         })();

@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_quarantine::QuarSkip;
@@ -377,10 +378,8 @@ pub unsafe fn sift_rs_quar_orch_is_quarantined(
         if unsafe { overlay_has_inner(index) } {
             res = true;
         } else {
-            host_try(|eb| {
-                // SAFETY: checks relcache flag memo.
-                unsafe { sift_quar_host_meta_flagged_try(index, false, &mut res, eb) }
-            })?;
+            // SAFETY: checks relcache flag memo.
+            unsafe { host_result!(sift_quar_host_meta_flagged_try(index, false, &mut res)) }?;
         }
     }
     // SAFETY: `out` is writable.
@@ -492,10 +491,8 @@ pub unsafe fn sift_rs_quar_orch_reason(
     }
     let mut p = ptr::null_mut();
     if buf[0] != 0 {
-        host_try(|eb| {
-            // SAFETY: `buf` is NUL-terminated; pstrdups in CurrentMemoryContext.
-            unsafe { sift_quar_host_pstrdup_try(buf.as_ptr().cast(), &mut p, eb) }
-        })?;
+        // SAFETY: `buf` is NUL-terminated; pstrdups in CurrentMemoryContext.
+        unsafe { host_result!(sift_quar_host_pstrdup_try(buf.as_ptr().cast(), &mut p)) }?;
     }
     // SAFETY: `out` is writable.
     if let Some(o) = unsafe { out.as_mut() } {
@@ -660,15 +657,11 @@ pub unsafe fn sift_rs_quar_orch_skip(
     unsafe { sift_quar_host_hook_xact() };
     if do_warn {
         if skip_refuses_unique_write(qkind, is_unique) {
-            host_try(|eb| {
-                // SAFETY: raises ERROR refusing write on quarantined unique index.
-                unsafe { sift_quar_host_warn_skip_try(index, kind, true, eb) }
-            })?;
+            // SAFETY: raises ERROR refusing write on quarantined unique index.
+            unsafe { host_result!(sift_quar_host_warn_skip_try(index, kind, true)) }?;
         } else if sift_rs_quar_warn_due(oid, now_us) {
-            host_try(|eb| {
-                // SAFETY: emits rate-limited WARNING.
-                unsafe { sift_quar_host_warn_skip_try(index, kind, false, eb) }
-            })?;
+            // SAFETY: emits rate-limited WARNING.
+            unsafe { host_result!(sift_quar_host_warn_skip_try(index, kind, false)) }?;
         }
     }
     Ok(())
@@ -692,10 +685,8 @@ pub unsafe fn sift_rs_quar_orch_mark(index: *mut HostRel) -> Result<(), sift_hos
     if unsafe { shared_flag(&key, true) } {
         return Ok(());
     }
-    host_try(|eb| {
-        // SAFETY: flags metapage; marks unflaggable if damage error caught (mode 2 = consume).
-        unsafe { sift_quar_host_flag_index_try(index, 2, &key, eb) }
-    })
+    // SAFETY: flags metapage; marks unflaggable if damage error caught (mode 2 = consume).
+    unsafe { host_result!(sift_quar_host_flag_index_try(index, 2, &key)) }
 }
 
 /// # Safety

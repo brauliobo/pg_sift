@@ -2,6 +2,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::host_result;
 use std::sync::Mutex;
 
 use sift_abi::HostMemCtx;
@@ -148,17 +149,14 @@ pub(crate) unsafe fn cseg_unit_room_impl(
             let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
             pool.cx = cx;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: registers reset callback on `seg.mcxt`.
-            unsafe {
-                crate::execution_kernels::sift_host_mcxt_register_cb(
-                    (*seg).mcxt,
-                    sift_rs_unit_release_cb,
-                    pv.cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: registers reset callback on `seg.mcxt`.
+        unsafe {
+            host_result!(crate::execution_kernels::sift_host_mcxt_register_cb(
+                (*seg).mcxt,
+                sift_rs_unit_release_cb,
+                pv.cast()
+            ))
+        }?;
         pvr.unit_kept = true;
     }
     if pvr.unitbuf.is_null() {

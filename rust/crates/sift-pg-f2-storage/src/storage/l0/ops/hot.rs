@@ -4,6 +4,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -435,8 +436,8 @@ pub unsafe fn sift_r3_l0_settle(
             return Ok(());
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let result = crate::guard::host_try(|eb| unsafe {
-            sift_r3_l0_hot_settle_body_try(
+        let result = unsafe {
+            host_result!(sift_r3_l0_hot_settle_body_try(
                 rel,
                 t,
                 shm,
@@ -446,10 +447,9 @@ pub unsafe fn sift_r3_l0_settle(
                 href,
                 is_dir,
                 l0_head,
-                tv.as_ptr().cast(),
-                eb,
-            )
-        });
+                tv.as_ptr().cast()
+            ))
+        };
         unhold(shm);
         if let Err(error) = result {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -515,7 +515,7 @@ unsafe fn hot_write_guarded(
     }
     // SAFETY: reads current backend's shard index.
     let shard = unsafe { sift_r3_l0_hot_my_shard() };
-    let res = crate::guard::host_try(|eb| write_fn(t, shm, shard, dir, eb));
+    let res = host_result!(write_fn(t, shm, shard, dir));
     unhold(shm);
     res
 }

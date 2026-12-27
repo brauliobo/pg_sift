@@ -1,6 +1,7 @@
 //! Live C-ABI cutover replacing `src/col/f2/build/stage_cursor.c`.
 
 mod io;
+use sift_pg_base::host_result;
 #[path = "../stage_cursor_exports.rs"]
 pub mod stage_cursor_exports;
 use self::io::{cursor_cmp_col, load_chunk};
@@ -190,14 +191,11 @@ unsafe fn cursor_read_spill(
                 cursor_seek(cur)?;
                 sift_pg_base::c_host::buffile_read_exact(cur.spill_file, out, n)?;
                 if !cur.owns_file {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_stage_buffile_tell(
-                            cur.spill_file,
-                            &mut cur.next_fileno,
-                            &mut cur.next_offset,
-                            eb,
-                        )
-                    })?;
+                    host_result!(sift_r3_stage_buffile_tell(
+                        cur.spill_file,
+                        &mut cur.next_fileno,
+                        &mut cur.next_offset
+                    ))?;
                 }
                 return Ok(());
             } else {
@@ -210,14 +208,11 @@ unsafe fn cursor_read_spill(
                     &mut got,
                 )?;
                 if !cur.owns_file {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_stage_buffile_tell(
-                            cur.spill_file,
-                            &mut cur.next_fileno,
-                            &mut cur.next_offset,
-                            eb,
-                        )
-                    })?;
+                    host_result!(sift_r3_stage_buffile_tell(
+                        cur.spill_file,
+                        &mut cur.next_fileno,
+                        &mut cur.next_offset
+                    ))?;
                 }
                 if got == 0 {
                     return Err(corrupt_err("sift: staged build spill truncated"));

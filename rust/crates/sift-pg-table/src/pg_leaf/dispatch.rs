@@ -8,6 +8,7 @@ use crate::host::{
     sift_f2_vacuum_progress_scanned, sift_pacer_record_foreground, sift_part_append_counter,
     sift_part_cd_append_counter, sift_struct_epoch_hold,
 };
+use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::{
     sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated, sift_r3_host_now_us,
     sift_r3_host_read_next_fxid, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
@@ -60,7 +61,6 @@ use sift_pg_base::c_host::{
     sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_free,
     sift_host_hash_bytes, sift_host_hash_bytes_ext,
 };
-use sift_pg_base::guard::host_try;
 
 use sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET;
 #[allow(unused_imports)]
@@ -320,7 +320,7 @@ unsafe fn varlena_size_any(p: *const u8) -> u32 {
 }
 
 pub(super) fn pg_call(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_f2_pg_c_op_try(op, io, eb) })
+    unsafe { host_result!(sift_f2_pg_c_op_try(op, io)) }
 }
 
 pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
@@ -519,8 +519,8 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             let old = unsafe { sift_r3_mcxt_switch(io.p1.cast()) };
             let mut raw = 0u64;
             let mut isn = true;
-            let res = host_try(|eb| unsafe {
-                sift_f2_pg_def_pth_op_try(
+            let res = unsafe {
+                host_result!(sift_f2_pg_def_pth_op_try(
                     3,
                     io.p0.cast(),
                     io.cp0.cast_mut(),
@@ -530,10 +530,9 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     io.p2,
                     ptr::null_mut(),
                     &mut raw,
-                    &mut isn,
-                    eb,
-                )
-            });
+                    &mut isn
+                ))
+            };
             unsafe { sift_r3_mcxt_switch(old) };
             res?;
             io.u0 = raw;

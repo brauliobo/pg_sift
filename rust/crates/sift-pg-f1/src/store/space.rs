@@ -19,6 +19,7 @@ pub(crate) use crate::store::shims::{
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS, space_worth};
@@ -135,7 +136,7 @@ pub(crate) fn free_stats(rel: *mut HostRel) -> Result<CFreeStats, SiftError> {
 }
 
 pub(crate) fn note_shrink(rel: *mut HostRel, why: u16, shrunk: bool) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| sift_f1s_note_shrink_try(rel, why, shrunk, eb))?;
+    host_result!(sift_f1s_note_shrink_try(rel, why, shrunk))?;
     Ok(())
 }
 
@@ -552,14 +553,12 @@ fn space_relocate(
                 return Ok(());
             }
             if e.kind == SiftSegKind::WbufOpen as u8 && (e.flags & SIFT_TBL_SEG_TOMB) == 0 {
-                crate::guard::host_try(|eb4| {
-                    sift_f1s_test_space_error_try(e.header_blk, new_hdr, eb4)
-                })?;
+                host_result!(sift_f1s_test_space_error_try(e.header_blk, new_hdr))?;
             }
             sift_f1s_space_test_point(2);
             budget = budget.saturating_sub(written);
             SPACE_COPIED.with(|c| c.set(c.get() + written));
-            crate::guard::host_try(|eb5| sift_f1s_check_interrupts_try(eb5))?;
+            host_result!(sift_f1s_check_interrupts_try())?;
         }
     }
     Ok(())
@@ -616,10 +615,8 @@ pub(crate) fn cut_locked(
     sift_store_space_exclusive(rel, true);
     let res = (|| -> Result<u32, SiftError> {
         if budget > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: recycles freelist under SIFT_HOST_TRY.
-                unsafe { sift_f1s_recycle_try(rel, eb) }
-            })?;
+            // SAFETY: recycles freelist under SIFT_HOST_TRY.
+            unsafe { host_result!(sift_f1s_recycle_try(rel)) }?;
             sift_f1s_space_test_point(1);
             space_relocate(rel, budget, relocate_page)?;
             let cmoved = space_chain(rel)?;

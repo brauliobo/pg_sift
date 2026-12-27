@@ -1,5 +1,6 @@
 use super::loc_host::GranuleVisitor;
 use core::ffi::{c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{TidHashHitC, TidIndexEntryC};
@@ -432,17 +433,14 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
                 *stop_out = super::loc_host::loc_cb_inner(gb, pin.cast(), g, entry, arg)?;
             }
             GranuleVisitor::Scan { callback, arg } => {
-                crate::guard::host_try(|eb| {
-                    f2e_loc_visit(
-                        gb,
-                        entry.cast_mut().cast(),
-                        tail.cast_mut(),
-                        arg,
-                        callback.cast_mut(),
-                        stop_out,
-                        eb,
-                    )
-                })?;
+                host_result!(f2e_loc_visit(
+                    gb,
+                    entry.cast_mut().cast(),
+                    tail.cast_mut(),
+                    arg,
+                    callback.cast_mut(),
+                    stop_out
+                ))?;
             }
         }
         Ok(())

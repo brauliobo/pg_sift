@@ -8,8 +8,8 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
-use crate::guard::host_try;
 use crate::index_access::check_interrupts;
 use crate::index_access::custom_scan::{CScanState, next_row};
 use crate::index_access::host_build::{
@@ -339,16 +339,15 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     let row_bytes = bm25a_cscan_keyed_row_bytes(ss.info.nkeys);
     let need = (ss.keyed.kheld.max(0) as usize).saturating_mul(row_bytes);
     let wm = unsafe { bm25a_work_mem_kb() };
-    host_try(|eb| unsafe {
-        bm25a_budget_check_try(
+    unsafe {
+        host_result!(bm25a_budget_check_try(
             need,
             wm,
             c"a search ordered by keys and score".as_ptr(),
             c"work_mem".as_ptr(),
-            c"add a LIMIT, or order by fewer matches".as_ptr(),
-            eb,
-        )
-    })?;
+            c"add a LIMIT, or order by fewer matches".as_ptr()
+        ))
+    }?;
 
     let (_tid, _sc, round_cx, _oi, _ob) = sift_pg_base::guard::host_out(
         (0u64, 0.0f32, ptr::null_mut(), 0, false),

@@ -6,6 +6,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
+use sift_pg_base::host_result;
 use std::cell::RefCell;
 
 use super::CRelFileLocator;
@@ -306,24 +307,18 @@ pub unsafe extern "C" fn sift_rs_f2b_xs_add(
 }
 
 fn emit_u64(es: *mut c_void, name: &CStr, val: u64) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `ExplainPropertyUInteger` inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_xs_prop_u64(es, name.as_ptr(), val, eb) }
-    })
+    // SAFETY: guarded `ExplainPropertyUInteger` inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_xs_prop_u64(es, name.as_ptr(), val)) }
 }
 
 fn emit_text(es: *mut c_void, name: &CStr, val: *const c_char) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `ExplainPropertyText` inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_xs_prop_text(es, name.as_ptr(), val, eb) }
-    })
+    // SAFETY: guarded `ExplainPropertyText` inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_xs_prop_text(es, name.as_ptr(), val)) }
 }
 
 fn emit_group(es: *mut c_void, name: &CStr, open: bool) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `ExplainOpenGroup`/`ExplainCloseGroup` inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_xs_group(es, name.as_ptr(), open, eb) }
-    })
+    // SAFETY: guarded `ExplainOpenGroup`/`ExplainCloseGroup` inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_xs_group(es, name.as_ptr(), open)) }
 }
 
 fn emit_cache_structured(

@@ -2,8 +2,10 @@
 //! `KtabState`, `DictCountState`, `ZoneTests`, distinct merges, and coverage helpers).
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLOP_CONTAINS;
@@ -23,7 +25,6 @@ use crate::engine::preagg_orch::{
     sift_rs_f1_hist_merge_dist, sift_rs_f1_pred_verdict, sift_rs_f1_rollup_kept,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
-use crate::guard::host_try;
 use crate::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
 
 /// The group a sink folds into: a parallel pipe gets one for each morsel, so it is read at the offer.
@@ -302,9 +303,7 @@ unsafe extern "C" fn hd_flush(cp: *mut c_void, n: u16) {
     if c.err.is_some() {
         return;
     }
-    if let Err(e) =
-        host_try(|eb| unsafe { sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n, eb) })
-    {
+    if let Err(e) = unsafe { host_result!(sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n)) } {
         c.err = Some(e);
     }
 }
@@ -367,7 +366,7 @@ unsafe extern "C" fn pres_flush_cb(arg: *mut c_void, chunk: *const i64, n: u32) 
     }
     unsafe { ptr::copy_nonoverlapping(chunk, c.v.data.cast::<i64>(), n as usize) };
     if let Err(e) =
-        host_try(|eb| unsafe { sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n as u16, eb) })
+        unsafe { host_result!(sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n as u16)) }
     {
         c.err = Some(e);
     }

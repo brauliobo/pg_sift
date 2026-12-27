@@ -10,6 +10,7 @@ pub use self::schema::{
     sift_part_compressible_bytes, sift_r3_part_add_tstride_section, sift_r3_part_write_rows,
     sift_r3_rows_granule_len,
 };
+use sift_pg_base::host_result;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -325,10 +326,8 @@ pub(crate) fn part_put_str_dict_impl(
     let mut from = 0u32;
     while from < dn {
         let cnt = SIFT_DICTS_CHUNK.min(dn - from);
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_gpw_put_str_dict_chunk_try(sec, d, from, cnt, pol, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { host_result!(sift_r3_gpw_put_str_dict_chunk_try(sec, d, from, cnt, pol)) }?;
         from += SIFT_DICTS_CHUNK;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -660,15 +659,12 @@ pub(crate) fn granule_summarize_impl(
 }
 
 fn append_pod_buf<T>(buf: *mut CPartBuf, val: &T) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: appends `size_of::<T>()` bytes from `val` into `buf`.
-        unsafe {
-            sift_r3_gpw_buf_append_try(
-                buf,
-                core::ptr::from_ref(val).cast(),
-                core::mem::size_of::<T>() as u64,
-                eb,
-            )
-        }
-    })
+    // SAFETY: appends `size_of::<T>()` bytes from `val` into `buf`.
+    unsafe {
+        host_result!(sift_r3_gpw_buf_append_try(
+            buf,
+            core::ptr::from_ref(val).cast(),
+            core::mem::size_of::<T>() as u64
+        ))
+    }
 }

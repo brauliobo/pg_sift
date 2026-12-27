@@ -5,6 +5,7 @@
 use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostScope, SiftErrBuf};
 use sift_f2_cube::shape::{
@@ -210,42 +211,36 @@ pub(crate) fn key_cube_impl(
     *exact_out = true;
     let mut have = false;
     if nchanged == 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: serves unchanged key cube via live cache/object + added_cube.
-            unsafe {
-                sift_f2b_hook_delta_key_cube_unchanged(
-                    sc.cast(),
-                    root_buf.as_ptr().cast(),
-                    has_root,
-                    key,
-                    &qq,
-                    out,
-                    exact_out,
-                    &mut have,
-                    eb,
-                )
-            }
-        })?;
-        return Ok(have);
-    }
-    crate::guard::host_try(|eb| {
-        // SAFETY: classifies changed members, computes overlay cube + added_cube.
+        // SAFETY: serves unchanged key cube via live cache/object + added_cube.
         unsafe {
-            sift_f2b_hook_delta_key_cube_changed(
+            host_result!(sift_f2b_hook_delta_key_cube_unchanged(
                 sc.cast(),
                 root_buf.as_ptr().cast(),
                 has_root,
                 key,
                 &qq,
-                changed,
-                nchanged,
                 out,
                 exact_out,
-                &mut have,
-                eb,
-            )
-        }
-    })?;
+                &mut have
+            ))
+        }?;
+        return Ok(have);
+    }
+    // SAFETY: classifies changed members, computes overlay cube + added_cube.
+    unsafe {
+        host_result!(sift_f2b_hook_delta_key_cube_changed(
+            sc.cast(),
+            root_buf.as_ptr().cast(),
+            has_root,
+            key,
+            &qq,
+            changed,
+            nchanged,
+            out,
+            exact_out,
+            &mut have
+        ))
+    }?;
     Ok(have)
 }
 

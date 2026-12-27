@@ -3,6 +3,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use super::caches::CSiftScopeSpan;
 use super::delta_api::{sift_f2s_map_part_code, sift_f2s_map_strings};
@@ -273,19 +274,16 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
             let val_col = proj[slot].val;
             let values = host_palloc((ne as usize) * size_of::<i64>(), false)? as *mut i64;
             let nulls = host_palloc((ne as usize) * size_of::<bool>(), false)? as *mut bool;
-            crate::guard::host_try(|eb| {
-                // SAFETY: decodes value column `val_col`.
-                unsafe {
-                    sift_f2b_hook_map_decode_val_col(
-                        v,
-                        val_col,
-                        float_meas.test(slot as u32),
-                        values,
-                        nulls,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: decodes value column `val_col`.
+            unsafe {
+                host_result!(sift_f2b_hook_map_decode_val_col(
+                    v,
+                    val_col,
+                    float_meas.test(slot as u32),
+                    values,
+                    nulls
+                ))
+            }?;
             for j in rem.iter() {
                 let ju = j as usize;
                 if proj[ju].val == val_col {

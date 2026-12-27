@@ -9,6 +9,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
+use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -37,7 +38,7 @@ pub(crate) fn tomb_corrupt(rel: *mut HostRel, detail: &str) -> SiftError {
     let mut cbuf = Vec::with_capacity(detail.len() + 1);
     cbuf.extend_from_slice(detail.as_bytes());
     cbuf.push(0);
-    if let Err(e) = host_try(|eb| sift_f1lt_tomb_corrupt_try(rel, cbuf.as_ptr().cast(), eb)) {
+    if let Err(e) = host_result!(sift_f1lt_tomb_corrupt_try(rel, cbuf.as_ptr().cast())) {
         return e;
     }
     let mut name_buf = [0u8; 128];
@@ -238,10 +239,8 @@ unsafe fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     t.nents = 0;
     t.capents = 0;
     if !t.hotm.is_null() {
-        host_try(|eb| {
-            // SAFETY: spills `t.hotm` into `t.hotspilled` and destroys HTAB.
-            unsafe { sift_f1lt_hotm_spill_try(&mut t.hotm, &mut t.hotspilled, eb) }
-        })?;
+        // SAFETY: spills `t.hotm` into `t.hotspilled` and destroys HTAB.
+        unsafe { host_result!(sift_f1lt_hotm_spill_try(&mut t.hotm, &mut t.hotspilled)) }?;
     }
     Ok(())
 }
@@ -552,21 +551,18 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
     };
     while blk != INVALID_BLOCK_NUMBER {
         let from = if blk == last { lc } else { 0 };
-        host_try(|eb| {
-            // SAFETY: reads tombstone page `blk` into `rd`.
-            unsafe {
-                sift_f1lt_read_tomb_page_try(
-                    rel,
-                    seg.generation,
-                    blk,
-                    from,
-                    pub_mode && !maint,
-                    n - synced,
-                    &mut rd,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: reads tombstone page `blk` into `rd`.
+        unsafe {
+            host_result!(sift_f1lt_read_tomb_page_try(
+                rel,
+                seg.generation,
+                blk,
+                from,
+                pub_mode && !maint,
+                n - synced,
+                &mut rd
+            ))
+        }?;
         vis = vis.saturating_add(1);
         if vis > 4096 {
             // SAFETY: queries relation block count.

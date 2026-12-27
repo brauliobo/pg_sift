@@ -5,6 +5,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -608,20 +609,17 @@ pub unsafe fn sift_rs_colw_finish(
         sift_r3_sw_finish(w.sw, &mut nextents, output, err)
     })?;
 
-    crate::guard::host_try(|eb| {
-        // SAFETY: writes all-live liveness pages.
-        unsafe {
-            sift_r3_live_write(
-                w.wt,
-                w.seg_gen,
-                w.sb_hi - w.sb_lo + 1,
-                w.rows,
-                &mut h.live_first,
-                &mut h.live_npages,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: writes all-live liveness pages.
+    unsafe {
+        host_result!(sift_r3_live_write(
+            w.wt,
+            w.seg_gen,
+            w.sb_hi - w.sb_lo + 1,
+            w.rows,
+            &mut h.live_first,
+            &mut h.live_npages
+        ))
+    }?;
 
     h.seg_gen = w.seg_gen;
     h.ndocs = w.rows;

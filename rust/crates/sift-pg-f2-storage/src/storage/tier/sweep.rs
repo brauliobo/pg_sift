@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
@@ -268,18 +269,17 @@ pub unsafe fn sift_rs_tier_sweep_key(
         if st_tier == SIFT_TIER_OK {
             let mkey = format!("{ks}.orphan-{:x}-{:x}\0", g.now_s as u64, g.lsn);
             let sha = format!("{EMPTY_SHA256_HEX}\0");
-            crate::guard::host_try(|eb| unsafe {
-                // SAFETY: wraps `be->ops->put` with empty source in `SIFT_HOST_TRY`.
-                sift_r3_be_put_empty_try(
+            // SAFETY: wraps `be->ops->put` with empty source in `SIFT_HOST_TRY`.
+            unsafe {
+                host_result!(sift_r3_be_put_empty_try(
                     be,
                     mkey.as_ptr().cast(),
                     sha.as_ptr().cast(),
                     &mut info,
                     tier_err,
-                    &mut st_tier,
-                    eb,
-                )
-            })?;
+                    &mut st_tier
+                ))
+            }?;
             if st_tier == SIFT_TIER_OK {
                 t.marked += 1;
             }

@@ -1,8 +1,10 @@
 //! Pure-Rust L0 slab commit/append and href I/O + heap fetch PG leaf wrappers
 //! replacing `src/host_pg/f2_l0_pg_href.c` and `src/host_pg/f2_l0_pg_slab.c`.
 
+use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -37,7 +39,6 @@ use crate::f2::storage::part::base::format_abi::{
     sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
 };
 use crate::f2::storage::root::stor_pg::stor_rel_info;
-use crate::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_L0_SLAB_ROOM;
 
@@ -435,7 +436,7 @@ unsafe fn slab_chain_to_append(
     unsafe { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir) }?;
     let mut is_href = false;
     if !is_dir {
-        host_try(|eb| unsafe { sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href, eb) })?;
+        unsafe { host_result!(sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href)) }?;
     }
     if is_dir || is_href {
         return Ok(SlabChain {

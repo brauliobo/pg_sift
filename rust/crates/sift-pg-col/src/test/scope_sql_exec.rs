@@ -1,15 +1,16 @@
 //! Rust orchestration for `SIFT_TESTING` Format 1 scope, tomblog, connection, and
 //! write-buffer SQL tests (demolished from `col_f1_op_b_test.c`).
 
+use crate::guard::host_try;
 use crate::test::scope_ops;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::legs::scope_preagg_kept;
 
-use crate::guard::host_try;
 use crate::host::f1::{
     sift_conn_keys_free, sift_conn_why_name, sift_cwbuf_last_set, sift_rs_col_fold_due,
     sift_rs_col_fold_marks, sift_rs_col_log, sift_rs_col_log_cache_stats, sift_rs_col_log_create,
@@ -248,7 +249,7 @@ pub(super) fn dispatch_scope_test(
             let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
             let mut why = 0;
             let res = (|| -> Result<usize, SiftError> {
-                host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
+                unsafe { host_result!(sift_cpg_xact_snap(&mut snap)) }?;
                 unsafe {
                     sift_rs_scope_take(idx.cast(), ord, snap.cast(), st.as_mut_ptr(), &mut why)
                 }?;
@@ -288,7 +289,7 @@ pub(super) fn dispatch_scope_test(
             let mut keys = SiftConnKeysC::default();
             let mut rsi = ptr::null_mut();
             let res = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+                unsafe { host_result!(sift_cpg_srf_init(fcinfo, &mut rsi)) }?;
                 let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
                     crate::pg_prim::sift_cpg_active_snap(output, eb)
                 })?;
@@ -322,7 +323,7 @@ pub(super) fn dispatch_scope_test(
             let mut snap = ptr::null_mut();
             let mut why = 0;
             let res = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
+                unsafe { host_result!(sift_cpg_xact_snap(&mut snap)) }?;
                 unsafe {
                     sift_rs_scope_vouch(
                         idx.cast(),
@@ -364,15 +365,14 @@ pub(super) fn dispatch_scope_test(
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe { sift_rs_scope_stale_begin(idx.cast(), mcxt, &mut st) }?;
                 if st.is_null() {
-                    host_try(|eb| unsafe {
-                        sift_cpg_ereport_msg(
+                    unsafe {
+                        host_result!(sift_cpg_ereport_msg(
                             PG_ERROR,
                             c"the index has no scope".as_ptr(),
                             ptr::null(),
-                            ptr::null(),
-                            eb,
-                        )
-                    })?;
+                            ptr::null()
+                        ))
+                    }?;
                 }
                 let (mut paid, mut half) = (0u64, 0.0f64);
                 let br = unsafe { sift_rs_scope_refresh_balance(st, &mut paid, &mut half) };
@@ -480,24 +480,23 @@ pub(super) fn dispatch_tomb_conn_test(
                     let name =
                         unsafe { CStr::from_ptr(sift_cpg_rel_name(idx.cast())) }.to_string_lossy();
                     let msg = format!("index \"{name}\" has no tombstone log\0");
-                    host_try(|eb| unsafe {
-                        sift_cpg_ereport_msg(
+                    unsafe {
+                        host_result!(sift_cpg_ereport_msg(
                             PG_ERROR,
                             msg.as_ptr().cast(),
                             ptr::null(),
-                            ptr::null(),
-                            eb,
-                        )
-                    })?;
+                            ptr::null()
+                        ))
+                    }?;
                 }
                 let (mut blk, mut off) = (0u32, 0u16);
                 unsafe { sift_cpg_arg_tid(fcinfo, 1, &mut blk, &mut off) };
                 let key = (u64::from(blk) << 16) | u64::from(off);
                 let (mut xid, mut cid) = (0u32, 0u32);
-                host_try(|eb| unsafe { sift_cpg_cur_xid(&mut xid, eb) })?;
-                host_try(|eb| unsafe { sift_cpg_cur_cid(true, &mut cid, eb) })?;
-                host_try(|eb| unsafe {
-                    sift_cpg_tomb_append(
+                unsafe { host_result!(sift_cpg_cur_xid(&mut xid)) }?;
+                unsafe { host_result!(sift_cpg_cur_cid(true, &mut cid)) }?;
+                unsafe {
+                    host_result!(sift_cpg_tomb_append(
                         idx.cast(),
                         log.cast(),
                         key,
@@ -505,10 +504,9 @@ pub(super) fn dispatch_tomb_conn_test(
                         cid,
                         SIFT_TOMB_DELETE as u8,
                         0,
-                        0,
-                        eb,
-                    )
-                })
+                        0
+                    ))
+                }
             })();
             unsafe { sift_cpg_index_close(idx.cast(), NO_LOCK) };
             r?;
@@ -631,12 +629,12 @@ pub(super) fn dispatch_tomb_conn_test(
                 if why != SIFT_CONN_OK || keys.n == 0 {
                     let v = [wd, 0];
                     let nl = [false, true];
-                    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr(), eb) })?;
+                    unsafe { host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr())) }?;
                 }
                 for &k in unsafe { sift_pg_base::guard::opt_slice(keys.keys, keys.n as usize) } {
                     let v = [wd, k as usize];
                     let nl = [false, false];
-                    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr(), eb) })?;
+                    unsafe { host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr())) }?;
                 }
                 Ok(())
             })();

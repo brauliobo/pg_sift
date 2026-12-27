@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::{
@@ -318,10 +319,8 @@ fn spill_run_impl(
     // SAFETY: frees old rowbuf and allocates a fresh one.
     unsafe { sift_r3_proj_rowbuf_free(*rows) };
     *rows = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates fresh `SiftRowBuf` for `layout`.
-        unsafe { sift_r3_pa_rowbuf_new_try(layout, rows, eb) }
-    })?;
+    // SAFETY: creates fresh `SiftRowBuf` for `layout`.
+    unsafe { host_result!(sift_r3_pa_rowbuf_new_try(layout, rows)) }?;
     sift_r3_pa_mem_release(budget);
     Ok(())
 }

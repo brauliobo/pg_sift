@@ -7,6 +7,7 @@ use crate::seg::seg_core::cseg_live_impl;
 use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -14,7 +15,6 @@ use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::maint::pick::{SiftDvMoveC, sift_rs_dv_rekey_target};
 use crate::seg::SiftColSegmentC;
 use crate::seg::maint_exports::{sift_rs_cseg_clear_rows, sift_rs_cseg_row_keys};
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             inner?;
             cl?;
             if !net.is_null() {
-                host_try(|eb| unsafe { write_cb(index, e, net, eb) })?;
+                unsafe { host_result!(write_cb(index, e, net)) }?;
             }
             Ok(())
         })();

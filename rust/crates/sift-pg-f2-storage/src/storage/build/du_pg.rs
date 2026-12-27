@@ -1,14 +1,15 @@
 //! Unified PG leaf bridge for `src/host_pg/f2_del_uniq_pg.c` and shared
 //! non-throwing Rust helpers for `delvec_ffi`, `del_ops_ffi`, and `uniq_ffi`.
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
-use crate::guard::host_try;
 
 /// Unified request struct matching `SiftF2DuReq` in `src/host_pg/f2_del_uniq_pg.c`.
 #[repr(C)]
@@ -76,7 +77,7 @@ pub(crate) unsafe fn du_op(op: u32, r: &mut SiftF2DuReq, err: *mut SiftErrBuf) -
 #[inline(always)]
 pub(crate) unsafe fn du_op_res(op: u32, r: &mut SiftF2DuReq) -> Result<(), SiftError> {
     // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
-    crate::guard::host_try(|eb| unsafe { du_op(op, r, eb) })
+    unsafe { host_result!(du_op(op, r)) }
 }
 
 #[inline]

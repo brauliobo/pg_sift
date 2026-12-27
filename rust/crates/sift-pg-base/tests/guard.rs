@@ -96,3 +96,38 @@ fn outer_frame_catches_a_panic_in_a_rust_output_callback() {
     assert_eq!(err.status, status as u32);
     assert!(!err.msg_str().is_empty());
 }
+
+#[test]
+fn host_call_evaluates_arguments_once_and_preserves_nested_errors() {
+    fn fail(remaining: u32, err: &mut SiftErrBuf) -> SiftStatus {
+        err.set_args(12, remaining);
+        SiftStatus::ErrArenaFull
+    }
+
+    fn outer(calls: &mut u32, err: &mut SiftErrBuf) -> SiftStatus {
+        err.set_args(23, 7);
+        let result = sift_pg_base::host_result!(fail({
+            *calls += 1;
+            3
+        }));
+        assert!(matches!(
+            result,
+            Err(SiftError::ArenaFull {
+                requested: 12,
+                remaining: 3
+            })
+        ));
+        SiftStatus::ErrArenaFull
+    }
+
+    let mut calls = 0;
+    let result = sift_pg_base::host_result!(outer(&mut calls));
+    assert_eq!(calls, 1);
+    assert!(matches!(
+        result,
+        Err(SiftError::ArenaFull {
+            requested: 23,
+            remaining: 7
+        })
+    ));
+}

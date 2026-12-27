@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -19,7 +20,7 @@ use crate::f2::storage::abi::base::pg_free;
 
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
 use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 
@@ -216,7 +217,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                             &mut blk,
                         )?;
 
-                        host_try(|eb| f2e_pack_track(guard_ptr, blk, eb))?;
+                        host_result!(f2e_pack_track(guard_ptr, blk))?;
                         for k in i..end {
                             if let Some(ui) = tgts[k] {
                                 upd[ui].header_blk = blk;
@@ -248,14 +249,11 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as c_int)?;
                 lg.comm = true;
 
-                host_try(|eb| {
-                    f2e_pack_publish(
-                        rel,
-                        nupd as u64,
-                        (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret),
-                        eb,
-                    )
-                })?;
+                host_result!(f2e_pack_publish(
+                    rel,
+                    nupd as u64,
+                    (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret)
+                ))?;
             }
             *swapped_out = nupd as c_int;
             Ok(())

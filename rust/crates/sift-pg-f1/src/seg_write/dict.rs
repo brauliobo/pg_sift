@@ -4,6 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostBufFile, SiftErrBuf};
 use sift_host::SiftError;
@@ -161,10 +162,8 @@ struct DictSpool {
 impl DictSpool {
     fn write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         if self.file.is_null() && self.mem.len() + data.len() > self.limit {
-            crate::guard::host_try(|eb| {
-                // SAFETY: creates a temp BufFile under `SIFT_HOST_TRY`.
-                unsafe { sift_host_buffile_create_temp(false, &mut self.file, eb) }
-            })?;
+            // SAFETY: creates a temp BufFile under `SIFT_HOST_TRY`.
+            unsafe { host_result!(sift_host_buffile_create_temp(false, &mut self.file)) }?;
             if !self.mem.is_empty() {
                 unsafe {
                     sift_pg_base::c_host::buffile_write(

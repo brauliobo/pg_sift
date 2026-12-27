@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
@@ -165,10 +166,8 @@ pub(crate) unsafe fn sift_rs_granule_chunk_put(
     granule_rows_check(ir)?;
     // SAFETY: initializes `ref_` and `body`.
     unsafe { *ref_ = CChunkRef::default() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { sift_f2d_gran_sb_init(body, eb) }
-    })?;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { host_result!(sift_f2d_gran_sb_init(body)) }?;
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let opt = unsafe { chunk_opts(ir, c) };
     if c == SIFT_COL_TID_IDX {
@@ -270,10 +269,8 @@ pub unsafe fn sift_rs_granule_assemble_buf(
         + nchunks * core::mem::size_of::<CChunkRef>()) as u64;
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let start = unsafe { (*out).len };
-    crate::guard::host_try(|eb| {
-        // SAFETY: reserves zeroed header + chunk ref table.
-        unsafe { sift_f2d_gran_part_buf_zero(out, hdrlen, eb) }
-    })?;
+    // SAFETY: reserves zeroed header + chunk ref table.
+    unsafe { host_result!(sift_f2d_gran_part_buf_zero(out, hdrlen)) }?;
     let mut nulls = false;
     for c in 0..nchunks {
         // SAFETY: `c < nchunks`.
@@ -336,7 +333,7 @@ fn encode_all_chunks<B: Clone>(
     let mut bodies = vec![empty; nchunks];
     let mut refs = vec![CChunkRef::default(); nchunks];
     for (c, (body, cref)) in bodies.iter_mut().zip(refs.iter_mut()).enumerate() {
-        if let Err(e) = crate::guard::host_try(|eb| put_chunk(body, cref, c as c_int, eb)) {
+        if let Err(e) = host_result!(put_chunk(body, cref, c as c_int)) {
             return (bodies, refs, Err(e));
         }
     }
@@ -577,17 +574,14 @@ pub unsafe fn sift_rs_range_zone_build(
                 };
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 if unsafe { zone_of_range(&mut z, &cslice[c], nrows.max(0) as usize) } {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: appends 48-byte `CRangeZone` to `out`.
-                        unsafe {
-                            sift_f2d_part_buf_append_try(
-                                out,
-                                (&raw const z).cast::<u8>(),
-                                core::mem::size_of::<CRangeZone>() as u64,
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: appends 48-byte `CRangeZone` to `out`.
+                    unsafe {
+                        host_result!(sift_f2d_part_buf_append_try(
+                            out,
+                            (&raw const z).cast::<u8>(),
+                            core::mem::size_of::<CRangeZone>() as u64
+                        ))
+                    }?;
                 }
             }
         }

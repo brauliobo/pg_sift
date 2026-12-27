@@ -4,6 +4,7 @@
 use crate::common::host_out;
 use core::ffi::c_int;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -93,10 +94,8 @@ unsafe fn verify_unit(
             r.id
         )));
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_keys`.
-        unsafe { sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr(), eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_keys`.
+    unsafe { host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr())) }?;
     for i in 0..(r.nrows as usize) {
         let ki = keys[i];
         let bad_sb = !v.keyed && (((ki >> 16) as u32) >> SIFT_SB_SHIFT) != r.id;
@@ -185,10 +184,8 @@ unsafe fn verify_unit(
             )));
         }
         let mut vals = vec![0i64; (ch.n as usize) + SIFT_COL_PAD / 8];
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_cchunk_decode`.
-            unsafe { sift_r3_cchunk_decode(&ch, vals.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_cchunk_decode`.
+        unsafe { host_result!(sift_r3_cchunk_decode(&ch, vals.as_mut_ptr())) }?;
 
         let mut stored = SiftCZoneC::default();
         let computed = host_out(SiftCZoneC::default(), |computed, eb| {
@@ -527,10 +524,8 @@ pub unsafe fn sift_rs_cseg_verify(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_ndense`.
             unsafe { sift_rs_cseg_point_ndense(seg, c as c_int, ndense, eb) }
         })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_count`.
-            unsafe { sift_rs_cseg_point_count(seg, c as c_int, &mut pcnt, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_count`.
+        unsafe { host_result!(sift_rs_cseg_point_count(seg, c as c_int, &mut pcnt)) }?;
         if lc + u64::from(ndense) != u64::from(pcnt) {
             return Err(seg_corrupt(format!(
                 "The point directory of leaf {c} lists {pcnt} rows, its units hold {lc} values."

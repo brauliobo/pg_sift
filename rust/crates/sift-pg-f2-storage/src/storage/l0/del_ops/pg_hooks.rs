@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -44,7 +45,6 @@ use crate::f2::storage::l0::del_ops::{
     CPartTailViewBuf, CPartitionEntryBuf, CXlPdAppend, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_SETTLED,
 };
 use crate::f2::storage::l0::ops::sift_r3_l0_lock_range;
-use crate::guard::host_try;
 use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use sift_pg_base::abi::engine::CMemTracker;
 
@@ -442,18 +442,17 @@ pub(crate) unsafe fn sift_r3_del_mem_begin_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(*mut c_void, *mut sift_abi::HostMemCtx), SiftError> {
         let m = scope_alloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
-        let st = host_try(|eb| unsafe {
-            sift_rs_r3_mem_init(
+        let st = unsafe {
+            host_result!(sift_rs_r3_mem_init(
                 m,
                 name,
                 sift_r3_mcxt_current(),
                 true,
                 SIFT_BUDGET_MAINT_MEM,
                 1,
-                1,
-                eb,
-            )
-        });
+                1
+            ))
+        };
         if let Err(e) = st {
             unsafe { sift_host_free(m) };
             return Err(e);

@@ -15,6 +15,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::slice;
 use sift_abi::hash::fmix64;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 
@@ -426,19 +427,16 @@ pub(crate) unsafe fn fused_spill_finish_part(
         let mut sort_raw = ptr::null_mut();
         // SAFETY: initializes bounded external sort over `fs.cx`.
         unsafe {
-            crate::guard::host_try(|err| {
-                sift_rs_bsort_begin_raw(
-                    fs.cx.cast(),
-                    room.max(FS_MIN_BUDGET),
-                    -1,
-                    false,
-                    true,
-                    Some(sift_bsort_bytes_cmp),
-                    ptr::null_mut(),
-                    &mut sort_raw,
-                    err,
-                )
-            })
+            host_result!(sift_rs_bsort_begin_raw(
+                fs.cx.cast(),
+                room.max(FS_MIN_BUDGET),
+                -1,
+                false,
+                true,
+                Some(sift_bsort_bytes_cmp),
+                ptr::null_mut(),
+                &mut sort_raw
+            ))
         }?;
         let sort = crate::distinct::exports::BsortGuard(sort_raw);
         let mut scratch: Vec<u8> = Vec::new();
@@ -468,7 +466,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
         // SAFETY: drops completed partition.
         unsafe { sift_rs_spill_drop_part(fs.spill, part) };
         // SAFETY: finalizes external sort runs for reading.
-        unsafe { crate::guard::host_try(|err| sift_rs_bsort_finish(sort.0, err)) }?;
+        unsafe { host_result!(sift_rs_bsort_finish(sort.0)) }?;
         let mut cur_key: Option<(u64, u64)> = None;
         let mut run_groups: Vec<(Vec<u8>, u64)> = Vec::new();
         loop {

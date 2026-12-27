@@ -3,6 +3,7 @@
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -215,10 +216,8 @@ fn opt_lru_read_sub(
         let mut cbuf = vec![0u8; (clen as usize).max(1)];
         packed_read(r, b.blob_off + e.blob_off, &mut cbuf[..clen as usize])?;
         let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded `sift_colz_require`.
-            unsafe { sift_f2b_hook_colz_require(alg, what.as_ptr(), eb) }
-        })?;
+        // SAFETY: guarded `sift_colz_require`.
+        unsafe { host_result!(sift_f2b_hook_colz_require(alg, what.as_ptr())) }?;
         crate::try_status!(if alg == i32::from(SIFT_CC_ALG_ZSTD) {
             // SAFETY: `cbuf` and `raw_ptr` have exact sizes.
             unsafe {

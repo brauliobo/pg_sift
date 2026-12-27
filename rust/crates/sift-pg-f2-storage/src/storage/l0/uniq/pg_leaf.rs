@@ -4,6 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 pub(super) use sift_abi::agg::SIFT_CELL_INT;
 pub(super) use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR};
@@ -32,7 +33,6 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_stage_flush_try, sift_r3_uniq_xid_is_current, uniq_bloom_tag,
 };
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
-use crate::guard::host_try;
 
 pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
 pub(super) use crate::abi::consts::SNAPSHOT_DIRTY;
@@ -475,7 +475,7 @@ pub(super) unsafe fn probe_staged(
     }
     if own > SIFT_UNIQ_HITS {
         unsafe { sift_host_free(h.hit) };
-        host_try(|eb| unsafe { sift_r3_uniq_stage_flush_try(index, eb) })?;
+        unsafe { host_result!(sift_r3_uniq_stage_flush_try(index)) }?;
         let loc = unsafe { sift_r3_uniq_rel_locator(index) };
         unsafe { sift_uniq_shm_release(&loc) };
         unsafe { sift_r3_uniq_shm_probe(rk, hits) }?;
@@ -731,8 +731,8 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                 for i in 0..nrows as usize {
                     tid_set(&mut tids[i], unsafe { *addr.add(i) });
                 }
-                host_try(|eb| unsafe {
-                    sift_r3_uniq_fold_tids_try(
+                unsafe {
+                    host_result!(sift_r3_uniq_fold_tids_try(
                         heap,
                         tids.as_ptr(),
                         nrows,
@@ -740,10 +740,9 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                         arg,
                         part_tag_put_cb,
                         (&raw mut pt).cast(),
-                        &mut room,
-                        eb,
-                    )
-                })?;
+                        &mut room
+                    ))
+                }?;
                 unsafe { reset_mcxt(cx.cast()) };
             }
             Ok(())

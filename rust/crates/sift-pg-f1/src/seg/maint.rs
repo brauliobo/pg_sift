@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -131,22 +132,19 @@ pub(crate) unsafe fn decode_unit_impl(
     let nw = crate::seg::net::col_nwords(r.nrows).max(8);
     let mut live = vec![0u64; nw];
     if !rows.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_decode`, `null`.
-            unsafe {
-                sift_rs_cunit_decode(
-                    &v,
-                    r.id,
-                    dicts.as_ptr(),
-                    ptr::null(),
-                    rows,
-                    m,
-                    want,
-                    dst,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_decode`, `null`.
+        unsafe {
+            host_result!(sift_rs_cunit_decode(
+                &v,
+                r.id,
+                dicts.as_ptr(),
+                ptr::null(),
+                rows,
+                m,
+                want,
+                dst
+            ))
+        }?;
     } else {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
         unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };

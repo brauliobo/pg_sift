@@ -3,6 +3,7 @@
 use sift_granule::granule_algo::{
     assign_dict_row_codes, count_nonnull_under_limit, dict_lookup_exact, str_total_bytes,
 };
+use sift_pg_base::host_result;
 
 use super::*;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut};
@@ -306,10 +307,8 @@ fn chunk_put_spliced_impl(
                     }?;
                 }
             } else if entry.len > 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `sift_f2d_gran_part_buf_zero` is arena-safe and never longjmps.
-                    unsafe { sift_f2d_gran_part_buf_zero(body, entry.len as u64, eb) }
-                })?;
+                // SAFETY: `sift_f2d_gran_part_buf_zero` is arena-safe and never longjmps.
+                unsafe { host_result!(sift_f2d_gran_part_buf_zero(body, entry.len as u64)) }?;
             }
             at = entry.at;
         }

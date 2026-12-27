@@ -2,6 +2,7 @@ use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_OID;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -72,7 +73,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_apply(
             // SAFETY: `wp` is valid.
             let w = unsafe { *wp };
             // SAFETY: creates missing trigger.
-            host_try(|eb| unsafe { sift_r3_th_create_trigger(w.relid, index, w.events, eb) })?;
+            unsafe { host_result!(sift_r3_th_create_trigger(w.relid, index, w.events)) }?;
         }
         for &tp in &enables {
             // SAFETY: `tp` is valid.
@@ -205,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
         if is_pre_commit && has_xid {
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: advances command counter before inspecting swapped index validity.
-            host_try(|eb| unsafe { sift_r3_th_cci(eb) })?;
+            unsafe { host_result!(sift_r3_th_cci()) }?;
             let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
             let mut keep = Vec::new();
             let mut idx = 0usize;
@@ -347,7 +348,7 @@ pub unsafe fn sift_rs_col_track_trigger_index(
         })?;
         if idx == INVALID_OID {
             // SAFETY: scans legacy AUTO dependency edges.
-            host_try(|eb| unsafe { sift_r3_th_depend_index(trigger, true, &mut idx, eb) })?;
+            unsafe { host_result!(sift_r3_th_depend_index(trigger, true, &mut idx)) }?;
         }
         // SAFETY: `out` is writable.
         unsafe { *out = idx };

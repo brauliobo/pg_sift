@@ -5,6 +5,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf};
 
@@ -432,10 +433,8 @@ pub unsafe fn sift_rs_f2b_lineage_read(
     log: *mut CSiftLineageLog,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads transform/lineage log inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_lineage_read_run(rel, log, ok_out, eb) }
-    })
+    // SAFETY: reads transform/lineage log inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_lineage_read_run(rel, log, ok_out)) }
 }
 
 pub(crate) use super::lineage_rt::sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare;
@@ -453,10 +452,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
     if prep.is_null() {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: aborts prepared transform inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_lineage_abort_run(rel, prep, eb) }
-    })
+    // SAFETY: aborts prepared transform inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_lineage_abort_run(rel, prep)) }
 }
 
 /// Replaces `sift_f2s_lineage_has_folded` (`src/col/f2/scope/lineage.c`).
@@ -476,20 +473,17 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
         *folded_out = false;
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: scans transform/lineage log for folded events.
-        unsafe {
-            sift_f2b_hook_lineage_has_folded_run(
-                rel,
-                retired,
-                nretired,
-                deltas_only,
-                rows,
-                folded_out,
-                eb,
-            )
-        }
-    })
+    // SAFETY: scans transform/lineage log for folded events.
+    unsafe {
+        host_result!(sift_f2b_hook_lineage_has_folded_run(
+            rel,
+            retired,
+            nretired,
+            deltas_only,
+            rows,
+            folded_out
+        ))
+    }
 }
 
 /// Replaces `sift_f2s_lineage_retired_lossless` (`src/col/f2/scope/lineage.c`).

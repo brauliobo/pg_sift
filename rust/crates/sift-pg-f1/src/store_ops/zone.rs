@@ -4,6 +4,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::TEXTOID;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -401,26 +402,23 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
     let mut estate = ptr::null_mut();
     // SAFETY: extracts table quals clauses and estate.
     unsafe { zone_table_quals(quals, &mut clauses, &mut estate) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: runs fold via `SIFT_HOST_TRY`.
-        unsafe {
-            zone_fold_run_try(
-                spec,
-                g,
-                rel.cast(),
-                true,
-                clauses,
-                estate,
-                stats,
-                star,
-                snap,
-                ptr::null(),
-                next_chunk,
-                chunk_arg,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: runs fold via `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(zone_fold_run_try(
+            spec,
+            g,
+            rel.cast(),
+            true,
+            clauses,
+            estate,
+            stats,
+            star,
+            snap,
+            ptr::null(),
+            next_chunk,
+            chunk_arg
+        ))
+    }?;
     Ok(())
 }
 
@@ -454,26 +452,23 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     unsafe { f1_star_prunes_impl(index, star, &mut scan)? };
     // SAFETY: builds scankey quals via `SIFT_HOST_TRY`.
     let quals = unsafe { zone_scankey_quals_try(index, keys, nkeys) }?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: runs fold via `SIFT_HOST_TRY`.
-        unsafe {
-            zone_fold_run_try(
-                spec,
-                g,
-                index.cast(),
-                false,
-                quals,
-                ptr::null_mut(),
-                stats,
-                star,
-                snap,
-                &scan,
-                next_chunk,
-                chunk_arg,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: runs fold via `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(zone_fold_run_try(
+            spec,
+            g,
+            index.cast(),
+            false,
+            quals,
+            ptr::null_mut(),
+            stats,
+            star,
+            snap,
+            &scan,
+            next_chunk,
+            chunk_arg
+        ))
+    }?;
     Ok(())
 }
 

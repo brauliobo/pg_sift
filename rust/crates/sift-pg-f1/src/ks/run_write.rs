@@ -2,9 +2,10 @@
 //! backed by `sift-keystore`.
 
 use crate::common::host_out;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::{
@@ -85,8 +86,8 @@ fn write_one_run(
         let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
         head.encode(&mut head_bytes);
         // SAFETY: serializes, writes segment stream/header, and publishes dir update under SIFT_HOST_TRY.
-        host_try(|eb| unsafe {
-            sift_ks_write_run_try(
+        unsafe {
+            host_result!(sift_ks_write_run_try(
                 ks.rel,
                 t,
                 pol,
@@ -101,10 +102,9 @@ fn write_one_run(
                 },
                 old.len() as i32,
                 SIFT_KEYSTORE_FORMAT_MINOR,
-                SIFT_KEYSTORE_META_FLAG,
-                eb,
-            )
-        })
+                SIFT_KEYSTORE_META_FLAG
+            ))
+        }
     })();
     // SAFETY: deletes temporary MemoryContext on both Ok and Err paths.
     unsafe { sift_ks_mcxt_delete(cx) };
@@ -222,10 +222,8 @@ fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_h
         return Ok(());
     }
     let res = (|| -> Result<(), sift_host::SiftError> {
-        crate::guard::host_try(|eb2| {
-            // SAFETY: invokes testing gate under SIFT_HOST_TRY.
-            unsafe { sift_ks_test_intern_gate_try(eb2) }
-        })?;
+        // SAFETY: invokes testing gate under SIFT_HOST_TRY.
+        unsafe { host_result!(sift_ks_test_intern_gate_try()) }?;
         let snap = refresh_view(ks)?;
         let merged = merge_runs(ks, pol, &snap);
         // SAFETY: always frees directory snapshot.
@@ -461,10 +459,8 @@ pub unsafe fn sift_rs_ks_intern(
         unsafe { *appended_out = 0 };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: acquires relation extension lock under SIFT_HOST_TRY.
-        unsafe { sift_ks_lock_extend_try(ks.rel, eb) }
-    })?;
+    // SAFETY: acquires relation extension lock under SIFT_HOST_TRY.
+    unsafe { host_result!(sift_ks_lock_extend_try(ks.rel)) }?;
     let appended_res = (|| -> Result<u32, sift_host::SiftError> {
         let snap2 = refresh_view(ks)?;
         // SAFETY: frees snapshot.

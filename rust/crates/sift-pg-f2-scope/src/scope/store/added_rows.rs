@@ -6,6 +6,7 @@ use core::cmp::Reverse;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 
@@ -169,24 +170,21 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         }
         let mut any = false;
         if own_n > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: builds member IN/range `SiftF2KeySet`.
-                unsafe {
-                    sift_f2b_hook_added_keyset_member_apply(
-                        p.cast(),
-                        f,
-                        member_leaf,
-                        own_n <= SIFT_F2S_OWN_IN_MAX,
-                        vals.as_ptr(),
-                        vals.len() as u32,
-                        lo,
-                        hi,
-                        ks,
-                        &mut any,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: builds member IN/range `SiftF2KeySet`.
+            unsafe {
+                host_result!(sift_f2b_hook_added_keyset_member_apply(
+                    p.cast(),
+                    f,
+                    member_leaf,
+                    own_n <= SIFT_F2S_OWN_IN_MAX,
+                    vals.as_ptr(),
+                    vals.len() as u32,
+                    lo,
+                    hi,
+                    ks,
+                    &mut any
+                ))
+            }?;
         }
         // SAFETY: writes outputs.
         unsafe {

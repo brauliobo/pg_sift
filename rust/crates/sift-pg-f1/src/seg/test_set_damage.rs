@@ -5,6 +5,7 @@ use crate::seg::seg_core::cseg_unit_impl;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -13,7 +14,6 @@ use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::seg::SiftColSegmentC;
 use crate::seg::seg_test::{
     sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span,
@@ -77,7 +77,7 @@ unsafe fn decode_unit_chunk_keys(
     let ch = unsafe { ch.assume_init() };
     let mut keys = vec![0i64; ch.n as usize + SIFT_COL_PAD / 8];
     // SAFETY: decodes chunk keys.
-    host_try(|eb| unsafe { sift_rs_cchunk_decode(&ch, keys.as_mut_ptr(), eb) })?;
+    unsafe { host_result!(sift_rs_cchunk_decode(&ch, keys.as_mut_ptr())) }?;
     Ok((ch, keys))
 }
 
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
             // SAFETY: decodes chunk keys and unit addresses.
             let (ch, keys) = unsafe { decode_unit_chunk_keys(&uv, c)? };
             let mut addr = vec![0u64; ch.n as usize];
-            host_try(|eb| unsafe { sift_rs_cunit_keys(&uv, sb_id, addr.as_mut_ptr(), eb) })?;
+            unsafe { host_result!(sift_rs_cunit_keys(&uv, sb_id, addr.as_mut_ptr())) }?;
             let pcol = SiftCPaggColC {
                 key: keys.as_ptr(),
                 nulls: ch.nulls,

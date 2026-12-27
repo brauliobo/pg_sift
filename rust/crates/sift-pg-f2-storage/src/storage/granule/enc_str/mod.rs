@@ -2,6 +2,7 @@
 
 pub mod dict;
 pub use dict::*;
+use sift_pg_base::host_result;
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
@@ -492,10 +493,8 @@ fn put_fsst_payload(
     sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
     let _ = put_cc_ints_impl(s, coded.as_ptr(), nn, opt)?;
     sb_append_raw(s, enc, hdr[1] as usize)?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_r3_sb_char` is arena-safe and never longjmps.
-        unsafe { sift_r3_sb_char(s, 0, eb) }
-    })?;
+    // SAFETY: `sift_r3_sb_char` is arena-safe and never longjmps.
+    unsafe { host_result!(sift_r3_sb_char(s, 0)) }?;
     sb_pad8(s)?;
     if (nn as u32) > SIFT_FSST_CHECKPOINT_ROWS {
         let magic = SIFT_FSST_CHECKPOINT_MAGIC;
@@ -563,10 +562,8 @@ pub(crate) fn put_fsst(
         total += cl;
     }
     let r = (|| {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_r3_fsst_put_table_try` is arena-safe and never longjmps.
-            unsafe { sift_r3_fsst_put_table_try(s, t, eb) }
-        })?;
+        // SAFETY: `sift_r3_fsst_put_table_try` is arena-safe and never longjmps.
+        unsafe { host_result!(sift_r3_fsst_put_table_try(s, t)) }?;
         put_fsst_payload(s, [raw as u32, total], &coded, enc, nn, opt)
     })();
     // SAFETY: `enc` and `t` were allocated by `scope_alloc`.

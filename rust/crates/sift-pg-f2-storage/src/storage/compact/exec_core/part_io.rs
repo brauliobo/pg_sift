@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
 /* ---- 5. compact/outputs.c ---- */
@@ -405,10 +406,8 @@ pub unsafe fn sift_rs_compact_merge_due(
     let ehi = unsafe { e.add(48) };
     // SAFETY: C-ABI pointers and verified offsets.
     if unsafe { *ehi } != 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: looks up right neighbour under SIFT_HOST_TRY.
-            unsafe { sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: looks up right neighbour under SIFT_HOST_TRY.
+        unsafe { host_result!(sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr())) }?;
         // SAFETY: C-ABI pointers and verified offsets.
         if unsafe { can_join_entries(e, neighbour.as_ptr()) } {
             // SAFETY: `due_out` is writable.

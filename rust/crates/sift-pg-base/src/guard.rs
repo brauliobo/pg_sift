@@ -253,6 +253,15 @@ pub fn host_out<T>(
     result_out(output, |out| host_try(|err| call(out, err)))
 }
 
+/// Calls a status-returning host function with a trailing error buffer.
+/// Arguments are evaluated once, inside the same buffer lease as the call.
+#[macro_export]
+macro_rules! host_result {
+    ($($call:ident)::+($($arg:expr),* $(,)?)) => {
+        $crate::guard::host_try(|err| $($call)::+($($arg,)* err))
+    };
+}
+
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
 pub fn host_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {

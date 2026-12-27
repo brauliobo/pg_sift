@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -705,10 +706,8 @@ pub unsafe fn sift_rs_f2_check_section_sums(
             continue;
         }
         if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: validates compressed section length/decompression.
-                unsafe { sift_f2d_part_sec_len_try(rel, part, s, eb) }
-            })?;
+            // SAFETY: validates compressed section length/decompression.
+            unsafe { host_result!(sift_f2d_part_sec_len_try(rel, part, s)) }?;
             continue;
         }
         if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {

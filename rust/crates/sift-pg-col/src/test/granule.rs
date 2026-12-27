@@ -1,8 +1,10 @@
 //! Rust test harnesses replacing `src/col/granule/{framed_chunk_test,point_test}.c`.
 
+use crate::guard::host_try;
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::{SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
@@ -10,7 +12,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::host::f2_part::sift_rs_granule_encode;
 use crate::host::types::StringInfoDataC;
 use crate::{
@@ -98,7 +99,7 @@ fn encode_and_open(
         cursor: 0,
     };
     // SAFETY: initializes PG `StringInfo`.
-    host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut out).cast(), eb) })?;
+    unsafe { host_result!(sift_cpg_strinfo_init((&raw mut out).cast())) }?;
     let mut desc = MaybeUninit::<CGranuleDesc>::zeroed();
     // SAFETY: encodes granule into `out`.
     let enc_res = host_try(|eb| unsafe {

@@ -1,8 +1,10 @@
 //! Unique-index insert, conflict, lookup, and build orchestration in Rust.
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -29,7 +31,6 @@ use crate::f2::storage::l0::uniq::{
     tv_l0_head,
 };
 use crate::f2::storage::root::cache::sift_f2_manifest_meta;
-use crate::guard::host_try;
 use crate::host::sift_mem_budget_bytes;
 
 pub unsafe fn sift_r3_uniq_insert_state_try(
@@ -617,16 +618,15 @@ pub unsafe fn sift_r3_uniq_build_end_try(
                             )?
                         }
                     {
-                        host_try(|eb| unsafe {
-                            sift_r3_uniq_key_violation_try(
+                        unsafe {
+                            host_result!(sift_r3_uniq_key_violation_try(
                                 u.index,
                                 u.heap,
                                 ci.p[1].cast(),
                                 ci.p[2].cast(),
-                                true,
-                                eb,
-                            )
-                        })?;
+                                true
+                            ))
+                        }?;
                     }
                     core::mem::swap(&mut prev, &mut cur);
                 }

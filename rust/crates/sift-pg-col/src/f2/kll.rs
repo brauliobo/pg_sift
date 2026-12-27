@@ -5,13 +5,13 @@
 //! part-level sketch merging live in Rust, backed by `sift_ffi::{kll,kll_wire}`
 //! and `sift-sketches`.
 
-use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
     TIMESTAMPTZOID,
 };
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -477,16 +477,15 @@ pub unsafe fn sift_rs_f2_kll_add_granule(
             unsafe { *scales.add(col) }
         };
         // SAFETY: decodes column `col` of granule `v` into `values`/`isnull`.
-        host_try(|eb| unsafe {
-            sift_r3_kll_granule_read_col(
+        unsafe {
+            host_result!(sift_r3_kll_granule_read_col(
                 v,
                 col as c_int,
                 kind as u32 == SIFT_CELL_F8,
                 values.as_mut_ptr().cast(),
-                isnull.as_mut_ptr(),
-                eb,
-            )
-        })?;
+                isnull.as_mut_ptr()
+            ))
+        }?;
         let cin = CSiftColInPrefix {
             kind,
             i: values.as_ptr().cast::<i64>(),

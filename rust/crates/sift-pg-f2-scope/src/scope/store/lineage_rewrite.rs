@@ -4,6 +4,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use super::CSiftScopeSection;
 use super::lineage_remap::CSiftScopeGenSwap;
@@ -202,10 +203,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     super::scope_write_slice(out, &[out_ph])?;
     super::scope_write_slice(out, &new_gens)?;
     super::scope_write_slice(out, &triples)?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: pads output to 8-byte boundary.
-        unsafe { sift_f2b_hook_scope_write_pad(out, eb) }
-    })
+    // SAFETY: pads output to 8-byte boundary.
+    unsafe { host_result!(sift_f2b_hook_scope_write_pad(out)) }
 }
 
 pub(crate) use super::handoff_rt::sift_f2b_hook_handoff_rewrite_mpost_run as sift_rs_f2b_handoff_rewrite_mpost;

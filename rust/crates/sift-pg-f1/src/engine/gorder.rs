@@ -5,6 +5,7 @@ use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -280,9 +281,7 @@ impl CursorState {
             let mut slen = 0u32;
             let mut str_p = ptr::null();
             if self.is_text {
-                host_try(|eb| unsafe {
-                    sift_rs_ordm_pend_str(self.m, p, &mut slen, &mut str_p, eb)
-                })?;
+                unsafe { host_result!(sift_rs_ordm_pend_str(self.m, p, &mut slen, &mut str_p)) }?;
             }
             let mut got_fetch = false;
             let ok = host_out(false, |output, eb| unsafe {
@@ -446,18 +445,17 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 .iter()
                 .enumerate()
             {
-                host_try(|eb| unsafe {
-                    sift_rs_ordm_values(
+                unsafe {
+                    host_result!(sift_rs_ordm_values(
                         cur.m,
                         leaf_c,
                         src_v.as_ptr(),
                         tid_v.as_ptr(),
                         exact_cnt as u32,
                         uv.as_mut_ptr().add(c * exact_cnt),
-                        ust.as_mut_ptr().add(c * exact_cnt),
-                        eb,
-                    )
-                })?;
+                        ust.as_mut_ptr().add(c * exact_cnt)
+                    ))
+                }?;
             }
         }
         let mut kk = 0usize;

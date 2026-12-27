@@ -5,6 +5,7 @@ use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
@@ -296,10 +297,8 @@ pub(crate) unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError
     unsafe { sift_cbatch_row_free(&mut s.row) };
     if let Some(ref rg) = s.ranges {
         for (i, &rf) in rg.files.iter().enumerate() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rowfile_seal`.
-                unsafe { sift_r3_rowfile_seal(rf, rg.rows[i], eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rowfile_seal`.
+            unsafe { host_result!(sift_r3_rowfile_seal(rf, rg.rows[i])) }?;
         }
         return unsafe { sift_r3_sort_spill_gate(s.rows, rg.files.len() as c_int) };
     }
@@ -391,10 +390,8 @@ pub(crate) unsafe fn colsort_next_impl(
         if !has_next {
             return Ok(false);
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_ts_end`.
-            unsafe { sift_r3_sort_pg_ts_end(s.pg_ts, true, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_ts_end`.
+        unsafe { host_result!(sift_r3_sort_pg_ts_end(s.pg_ts, true)) }?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `load_range`.
         unsafe { load_range(s)? };
     }
@@ -546,10 +543,8 @@ pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut c_void, entries: u64) -> Resu
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_switch`.
                     unsafe { sift_r3_mcxt_switch(old) };
                     mk_res?;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_ts_end`.
-                        unsafe { sift_r3_sort_pg_ts_end(s.pg_ts, false, eb) }
-                    })?;
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_ts_end`.
+                    unsafe { host_result!(sift_r3_sort_pg_ts_end(s.pg_ts, false)) }?;
                     s.ranges = Some(SortRanges {
                         bounds,
                         files,

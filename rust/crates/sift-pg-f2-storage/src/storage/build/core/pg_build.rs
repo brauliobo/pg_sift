@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::BLCKSZ;
@@ -36,7 +37,6 @@ use crate::f2::storage::l0::uniq::slab::sift_uniq_slab_forget;
 use crate::f2::storage::root::maint::pack::sift_compact_pack_tails;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor_pg::{stor_mcxt_create, stor_rel_info};
-use crate::guard::host_try;
 use crate::host::sift_derived_list_prepare;
 
 use crate::f2::consts::SIFT_BUILD_TARGET_PART_BYTES;
@@ -387,7 +387,7 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
         let nw: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
             sift_r3_f2_build_workers(heap, info, output, eb)
         })?;
-        host_try(|eb| unsafe { sift_r3_bld_forget_file_try(index, eb) })?;
+        unsafe { host_result!(sift_r3_bld_forget_file_try(index)) }?;
         let mut r =
             SiftF2BlReq::default()
                 .with_i32s([3, 0, nw])

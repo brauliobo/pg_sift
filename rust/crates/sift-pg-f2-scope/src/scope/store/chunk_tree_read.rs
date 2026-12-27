@@ -3,6 +3,7 @@
 use core::ffi::CStr;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -179,16 +180,13 @@ pub(crate) fn reader_hot_hdr_read(
         let mut packed = vec![0u8; r.hdr.hot_hdr_len as usize];
         packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
         let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded `sift_colz_require`.
-            unsafe {
-                sift_f2b_hook_colz_require(
-                    i32::from(SIFT_CC_ALG_LZ4),
-                    c"scope hot header".as_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: guarded `sift_colz_require`.
+        unsafe {
+            host_result!(sift_f2b_hook_colz_require(
+                i32::from(SIFT_CC_ALG_LZ4),
+                c"scope hot header".as_ptr()
+            ))
+        }?;
         // SAFETY: `packed` and `raw` have exact sizes.
         crate::try_status!(unsafe {
             sift_host_lz4_decompress(

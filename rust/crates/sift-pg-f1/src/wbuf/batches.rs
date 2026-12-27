@@ -7,6 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -580,10 +581,8 @@ unsafe fn set_fill(
         };
         // SAFETY: decodes row payload.
         unsafe { wbuf_decode_row_impl(r, &rec, &mut row)? };
-        crate::guard::host_try(|eb| {
-            // SAFETY: appends row to batch via `SIFT_HOST_TRY`.
-            unsafe { cbatch_add_try(b, &row, eb) }
-        })?;
+        // SAFETY: appends row to batch via `SIFT_HOST_TRY`.
+        unsafe { host_result!(cbatch_add_try(b, &row)) }?;
     }
     Ok(true)
 }

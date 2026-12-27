@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -170,20 +171,17 @@ pub unsafe fn sift_r3_part_visit_tids(
             });
             off_acc += align8(end);
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_gp_visit_read_ranges_try(
-                    rel,
-                    part.cast(),
-                    ranges.as_ptr(),
-                    wn as c_int,
-                    buf.as_mut_ptr().cast(),
-                    mode,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            host_result!(sift_r3_gp_visit_read_ranges_try(
+                rel,
+                part.cast(),
+                ranges.as_ptr(),
+                wn as c_int,
+                buf.as_mut_ptr().cast(),
+                mode
+            ))
+        }?;
         for i in 0..wn {
             let g = g0 + w0 + i;
             let (gd, end) = unsafe { (dir.add(g as usize), *ends.add(g as usize)) };

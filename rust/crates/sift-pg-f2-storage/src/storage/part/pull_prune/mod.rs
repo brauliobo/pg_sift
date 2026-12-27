@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLOP_IN, SIFT_COLOP_KEY_EXISTS};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -186,10 +187,8 @@ pub unsafe fn sift_rs_f2_time_window_clean(
     let eflags = unsafe { (*e.cast::<CSiftPartitionEntry>()).flags };
     let mut dirty = 0u16;
     if (eflags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads column delta anchor flags under SIFT_HOST_TRY.
-            unsafe { sift_f2d_mf_read_col_delta_flags_try(index, e, &mut dirty, eb) }
-        })?;
+        // SAFETY: reads column delta anchor flags under SIFT_HOST_TRY.
+        unsafe { host_result!(sift_f2d_mf_read_col_delta_flags_try(index, e, &mut dirty)) }?;
     }
     // SAFETY: computes clean window and writes output.
     unsafe { *out = sift_f2_time_window_clean_flags(dirty, w) };

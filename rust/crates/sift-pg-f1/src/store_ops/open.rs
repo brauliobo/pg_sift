@@ -1,6 +1,7 @@
 use super::*;
 use crate::common::host_out;
 use crate::guard::host_try;
+use sift_pg_base::host_result;
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
@@ -56,20 +57,17 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
     let mut keys: SiftKeyRangeC = unsafe { core::mem::zeroed() };
     let mut has_keys = false;
     if nbound > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: builds key range via `SIFT_HOST_TRY`.
-            unsafe {
-                open_reader_key_range_try(
-                    rels.rel,
-                    bounds.as_ptr(),
-                    nbound,
-                    s,
-                    &mut keys,
-                    &mut has_keys,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: builds key range via `SIFT_HOST_TRY`.
+        unsafe {
+            host_result!(open_reader_key_range_try(
+                rels.rel,
+                bounds.as_ptr(),
+                nbound,
+                s,
+                &mut keys,
+                &mut has_keys
+            ))
+        }?;
     }
     let keys_ptr = if has_keys {
         &keys as *const SiftKeyRangeC

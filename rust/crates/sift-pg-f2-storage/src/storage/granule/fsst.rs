@@ -4,6 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -99,18 +100,15 @@ unsafe fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_h
     {
         return Ok(false);
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens coded-length CC blob.
-        unsafe {
-            sift_f2d_gran_cc_blob_open_try(
-                body.add(at as usize).cast::<c_char>(),
-                (avail - at) as u32,
-                c.nnonnull as u32,
-                &mut f.lens,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: opens coded-length CC blob.
+    unsafe {
+        host_result!(sift_f2d_gran_cc_blob_open_try(
+            body.add(at as usize).cast::<c_char>(),
+            (avail - at) as u32,
+            c.nnonnull as u32,
+            &mut f.lens
+        ))
+    }?;
     // SAFETY: `at + whole <= avail`.
     f.coded = unsafe { body.add((at + whole) as usize) };
     f.coded_bytes = coded_bytes;

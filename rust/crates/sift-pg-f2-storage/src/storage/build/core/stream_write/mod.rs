@@ -6,6 +6,7 @@ pub use self::exports::{
     sift_r3_part_stream_push_cursor_row, sift_r3_part_stream_set_epoch,
     sift_r3_stream_flush_granule,
 };
+use sift_pg_base::host_result;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -207,9 +208,7 @@ unsafe fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, Si
         let seen = *(*w.dict_seen()).add(c);
         let dcbuf = (*w.dcodes()).add(c);
         sift_f2d_gran_part_buf_reset(dcbuf);
-        crate::guard::host_try(|eb| {
-            sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4, eb)
-        })?;
+        host_result!(sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4))?;
         let dc = (*dcbuf).data.cast::<u32>();
         for i in 0..nv {
             let is_null = !col.isnull.is_null() && *col.isnull.add(i);
@@ -387,15 +386,12 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 let gres = (|| -> Result<(), SiftError> {
                     let nchunks = nc + 1;
                     for c in 0..nchunks as usize {
-                        crate::guard::host_try(|eb| {
-                            sift_r3_bs_granule_chunk_put_buf_try(
-                                (*w.chunk_bodies()).add(c),
-                                (*w.chunk_refs()).add(c),
-                                &gi,
-                                c as c_int,
-                                eb,
-                            )
-                        })?;
+                        host_result!(sift_r3_bs_granule_chunk_put_buf_try(
+                            (*w.chunk_bodies()).add(c),
+                            (*w.chunk_refs()).add(c),
+                            &gi,
+                            c as c_int
+                        ))?;
                     }
                     sift_f2d_gran_part_buf_reset(w.granule_enc());
                     check_host(

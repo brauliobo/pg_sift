@@ -3,6 +3,7 @@
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_agg_vexpr::agg_root::group_pack_oid_width;
 use sift_agg_vexpr::group_ops::{plan_code_epoch, plan_wide_chunk, presize_target, wide_slice_cap};
@@ -10,7 +11,6 @@ use sift_host::SiftError;
 use sift_simd::agg::hash1;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::guard::host_try;
 use crate::hooks::aggk;
 use crate::hooks::group_dist_tiers;
 use crate::hooks::group_filter_use;
@@ -276,18 +276,14 @@ unsafe fn grouped_slice_inner(
         if !tiers || unsafe { *grp.dfused.add(d) } < 0 {
             // SAFETY: `grp.dagg` covers `ndist`.
             let agg_j = unsafe { *grp.dagg.add(d) };
-            host_try(|eb| {
-                // SAFETY: delegates directly to `sift_rs_group_dist_group_rows`.
-                unsafe { sift_rs_group_dist_group_rows(g, set, agg_j, argvec, n, eb) }
-            })?;
+            // SAFETY: delegates directly to `sift_rs_group_dist_group_rows`.
+            unsafe { host_result!(sift_rs_group_dist_group_rows(g, set, agg_j, argvec, n)) }?;
         }
     }
     if tiers {
         for f in 0..grp.nfused {
-            host_try(|eb| {
-                // SAFETY: delegates directly to `sift_rs_group_dist_fused_group`.
-                unsafe { sift_rs_group_dist_fused_group(g, set, f, argvec, n, eb) }
-            })?;
+            // SAFETY: delegates directly to `sift_rs_group_dist_fused_group`.
+            unsafe { host_result!(sift_rs_group_dist_fused_group(g, set, f, argvec, n)) }?;
         }
     }
     let mut ga = CGrpArgs {
@@ -453,10 +449,8 @@ unsafe fn grouped_batch_inner(
             && unfrozen
             && u64::from(st.ht.count) + (chunk as u64) > u64::from(st.ht.grow_at)
         {
-            host_try(|eb| {
-                // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
-                unsafe { sift_rs_group_rows_if_over(g.cast(), arena_cap, eb) }
-            })?;
+            // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
+            unsafe { host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap)) }?;
         }
         grp.sel[..chunk].copy_from_slice(&saved[off..off + chunk]);
         // SAFETY: caller upholds C-ABI pointer and bounds invariants.
@@ -467,10 +461,8 @@ unsafe fn grouped_batch_inner(
                 || grp.tx.cap != arena_cap
                 || set_needs_check(grp, st, ht_bytes, was_near, row_cap))
         {
-            host_try(|eb| {
-                // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
-                unsafe { sift_rs_group_rows_if_over(g.cast(), arena_cap, eb) }
-            })?;
+            // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
+            unsafe { host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap)) }?;
         }
     }
     Ok(())
@@ -538,10 +530,8 @@ pub unsafe fn update_slice_inner(
                     && (grp.tx.cap != tx_before
                         || set_needs_check(grp, st, ht_bytes, was_near, chunk_cap))
                 {
-                    host_try(|eb| {
-                        // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
-                        unsafe { sift_rs_group_rows_if_over(g.cast(), arena_cap, eb) }
-                    })?;
+                    // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
+                    unsafe { host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap)) }?;
                 }
             }
         }
@@ -553,10 +543,8 @@ pub unsafe fn update_slice_inner(
             host_op(GOP_GEN_RESET_TMP, &mut ra)?;
         }
         grp.codes_in_flight = false;
-        host_try(|eb| {
-            // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
-            unsafe { sift_rs_group_rows_if_over(g.cast(), arena_cap, eb) }
-        })
+        // SAFETY: delegates directly to `sift_rs_group_rows_if_over`.
+        unsafe { host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap)) }
     })();
     // SAFETY: `old_cx` is the saved PG MemoryContext.
     unsafe { sift_r3_mcxt_switch(old_cx) };

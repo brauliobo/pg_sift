@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::edit_ops::{
@@ -45,7 +46,6 @@ use super::pg_io::{
 use crate::c_host::CAbiHost;
 use crate::f2::manifest::tail_xlog::CSiftXlPartTailSet;
 use crate::f2::manifest::try_alloc;
-use crate::guard::host_try;
 
 fn serialization_err(msg: String, hint: &str) -> SiftError {
     if hint.is_empty() {
@@ -67,18 +67,17 @@ pub fn part_tail_page_check_inner(
     part_id: u32,
     snap_manifest_ver: u64,
 ) -> Result<*const c_char, SiftError> {
-    host_try(|eb| unsafe {
-        sift_mf_pg_page_expect_snap_try(
+    unsafe {
+        host_result!(sift_mf_pg_page_expect_snap_try(
             rel,
             page.as_ptr(),
             blk,
             SIFT_PT_PART_TAIL,
             0,
             part_id,
-            snap_manifest_ver,
-            eb,
-        )
-    })?;
+            snap_manifest_ver
+        ))
+    }?;
     if !unsafe { sift_page_sum_ok(page.as_ptr()) } {
         let lsn = unsafe { page_lsn(page.as_ptr()) };
         if unsafe { sift_mf_pg_standby_recycled(rel, blk, lsn, snap_manifest_ver) } {
@@ -541,18 +540,17 @@ fn read_plan_tails(
             } else {
                 0
             };
-            host_try(|eb| unsafe {
-                sift_mf_pg_cddir_load_try(
+            unsafe {
+                host_result!(sift_mf_pg_cddir_load_try(
                     rel,
                     e.part_id as u32,
                     pv.ver,
                     tv,
                     mcxt,
                     inputs_mode,
-                    inputs,
-                    eb,
-                )
-            })?;
+                    inputs
+                ))
+            }?;
         }
     }
     Ok(())

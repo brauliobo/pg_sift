@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use super::caches::CSiftScopeSpan;
 use super::host_palloc;
@@ -99,22 +100,19 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
             unsafe { *flags.add(i) = 1 };
         }
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: decodes remaining columns for selected rows `at[..n]` and attaches `time`/`time_null`.
-        unsafe {
-            sift_f2b_hook_span_rows_decode_rest(
-                p,
-                s,
-                g,
-                r,
-                at.as_ptr(),
-                n as u32,
-                time,
-                time_null,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: decodes remaining columns for selected rows `at[..n]` and attaches `time`/`time_null`.
+    unsafe {
+        host_result!(sift_f2b_hook_span_rows_decode_rest(
+            p,
+            s,
+            g,
+            r,
+            at.as_ptr(),
+            n as u32,
+            time,
+            time_null
+        ))
+    }?;
     // SAFETY: writes dead flags pointer.
     unsafe { *dead = flags as *const u8 };
     Ok(())

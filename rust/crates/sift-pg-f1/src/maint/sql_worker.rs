@@ -4,10 +4,12 @@
 //! and shared `col_pg_prim.c`.
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_pg_base::host_result;
 use std::ffi::CString;
 
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
@@ -21,7 +23,6 @@ use crate::col::pg_prim::{
 };
 use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
-use crate::guard::host_try;
 use crate::maint::inspect_orch::{
     ExtRowC, SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan,
     sift_rs_maint_leaves_emit, sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan,
@@ -219,7 +220,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
             lc.execute()?;
             let index = lc.arg0.cast::<HostRel>();
             let res = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+                unsafe { host_result!(sift_cpg_srf_init(fcinfo, &mut rsi)) }?;
                 let dc = dir_read(index, false)?;
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 unsafe {
@@ -548,16 +549,15 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
         }
     }
     let mut prep = core::mem::MaybeUninit::<PromotePrepC>::zeroed();
-    let prep_res = host_try(|err| unsafe {
-        worker::prepare_promotion(
+    let prep_res = unsafe {
+        host_result!(worker::prepare_promotion(
             index,
             snap.cast(),
             &xpend,
             sealed_idx,
-            prep.as_mut_ptr(),
-            err,
-        )
-    });
+            prep.as_mut_ptr()
+        ))
+    };
     if prep_res.is_err() || sealed_idx.is_none() {
         unsafe { sift_cpg_dir_free(snap) };
         prep_res?;
@@ -573,7 +573,7 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
             rows = r_out;
             fmt = f_out;
             idx_rows = ir_out;
-            host_try(|err| unsafe { worker::finish_write(p.ctx_state, fmt, idx_rows, err) })?;
+            unsafe { host_result!(worker::finish_write(p.ctx_state, fmt, idx_rows)) }?;
         }
         Ok(())
     })();
@@ -655,7 +655,7 @@ pub(crate) fn build_merge_impl(
     gapn: u32,
     workers: c_int,
 ) -> Result<(), SiftError> {
-    let res = host_try(|err| unsafe { worker::build_merge(index, gap, gapn, workers, err) });
+    let res = unsafe { host_result!(worker::build_merge(index, gap, gapn, workers)) };
     maint_merge_workers.store(0, Ordering::Relaxed);
     maint_after_build.store(false, Ordering::Relaxed);
     res
@@ -666,7 +666,7 @@ pub(crate) fn track_step_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
 }
 
 pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
-    host_try(|err| unsafe { worker::run_worker(main_arg, kind, err) })
+    unsafe { host_result!(worker::run_worker(main_arg, kind)) }
 }
 
 pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftError> {

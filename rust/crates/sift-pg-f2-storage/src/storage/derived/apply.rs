@@ -3,6 +3,7 @@
 
 use crate::host::sift_derived_progress_carried;
 use core::ffi::{c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -178,10 +179,8 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 let fp = kp.add(OFF_REC_FLAGS).cast::<u32>();
                 fp.write(SIFT_DERIVED_UNSETTLED_DV | (fp.read() & !SIFT_DERIVED_GLOBAL_MEMBER));
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: wraps `sift_derived_append_carried` in `SIFT_HOST_TRY`.
-                unsafe { sift_r3_derived_append_carried_try(build, kept.as_ptr(), eb) }
-            })?;
+            // SAFETY: wraps `sift_derived_append_carried` in `SIFT_HOST_TRY`.
+            unsafe { host_result!(sift_r3_derived_append_carried_try(build, kept.as_ptr())) }?;
             if !by_granule {
                 break;
             }

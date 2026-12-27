@@ -1,7 +1,9 @@
 //! Live C-ABI cutover for `src/col/am/lock.c`, backed by `sift-col-am::rel`.
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use std::ffi::CString;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -15,7 +17,6 @@ use crate::common::{
     err_from_buf, raise_pg_err,
 };
 use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
 
 pub use sift_pg_col::host::types::{CParentKey, CVxidConflict};
 
@@ -114,10 +115,8 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         if table >= child {
             continue;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_lock_prelock_parent_try(table, att, ops, eb) }
-        })?;
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_lock_prelock_parent_try(table, att, ops)) }?;
     }
     Ok(())
 }
@@ -189,10 +188,8 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
 
     let mut is_plain = false;
     if child != INVALID_OID {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_lock_is_plain_heap_try(child, &mut is_plain, eb) }
-        })?;
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_lock_is_plain_heap_try(child, &mut is_plain)) }?;
     }
 
     let opts = SiftColOptions {
@@ -225,10 +222,8 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         if still_plain {
             return Ok(());
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_lock_unlock_oid_try(child, LOCKMODE_SHARE, eb) }
-        })?;
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_lock_unlock_oid_try(child, LOCKMODE_SHARE)) }?;
     }
     let _ = lock_child(stmt, child, LOCKMODE_SHARE_ROW_EXCLUSIVE)?;
     Ok(())
@@ -290,10 +285,8 @@ pub unsafe fn sift_rs_col_drain_writers(
             // SAFETY: frees host-allocated array.
             unsafe { sift_cpg_pfree(items.cast()) };
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_lock_wait_for_lockers_try(relid, mode, eb) }
-        })?;
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_lock_wait_for_lockers_try(relid, mode)) }?;
         Ok(())
     })
 }

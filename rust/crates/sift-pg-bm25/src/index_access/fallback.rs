@@ -11,8 +11,8 @@ use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_key_index};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
-use crate::guard::host_try;
 use crate::index_access::host_build::{
     bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf,
     bm25a_fb_plan_leaf_try, bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
@@ -356,8 +356,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
             levels.resize(nu, 0);
             pseudo.resize(nu, false);
             rscore.resize(nu, false);
-            host_try(|eb| unsafe {
-                bm25a_fb_plan_leaf_try(
+            unsafe {
+                host_result!(bm25a_fb_plan_leaf_try(
                     root,
                     rel,
                     best,
@@ -367,10 +367,9 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
                     levels.as_mut_ptr(),
                     pseudo.as_mut_ptr(),
                     rscore.as_mut_ptr(),
-                    nu as c_int,
-                    eb,
-                )
-            })?;
+                    nu as c_int
+                ))
+            }?;
         }
         let classified =
             fb_classify_clauses(&levels[..nu], &pseudo[..nu], &rscore[..nu], qual_sec_level);

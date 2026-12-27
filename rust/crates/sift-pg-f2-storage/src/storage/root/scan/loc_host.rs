@@ -3,6 +3,8 @@
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+#[cfg(feature = "testing")]
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -16,6 +18,7 @@ use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 
+use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 use crate::f2::storage::root::scan::locate_ops::sift_f2s3_loc_indexed_probe_rs;
 use crate::f2::storage::root::scan::scan_prims::{
@@ -23,10 +26,6 @@ use crate::f2::storage::root::scan::scan_prims::{
     sift_f2s3_loc_visit_gran_try,
 };
 use crate::guard::run_ffi;
-#[cfg(feature = "testing")]
-use sift_pg_base::guard::host_try;
-
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn loc_slab_check_rs(
@@ -291,7 +290,7 @@ pub(super) unsafe fn loc_point_rs(
             #[cfg(feature = "testing")]
             let mut usage = LocateUsage::default();
             #[cfg(feature = "testing")]
-            host_try(|eb| f2e_loc_usage(rel, &mut usage, eb))?;
+            host_result!(f2e_loc_usage(rel, &mut usage))?;
             #[cfg(feature = "testing")]
             let mut requests = 1;
             let loc_arg = LocCbArg {
@@ -542,18 +541,15 @@ pub(super) unsafe fn loc_point_rs(
                 }
             }
             #[cfg(feature = "testing")]
-            host_try(|eb| {
-                f2e_loc_report(
-                    rel,
-                    &usage,
-                    found,
-                    requests,
-                    loc_arg.parts.get(),
-                    loc_arg.granules.get(),
-                    sift_pg_base::pg::externs::SLEEP_COUNT.get() - sleeps,
-                    eb,
-                )
-            })?;
+            host_result!(f2e_loc_report(
+                rel,
+                &usage,
+                found,
+                requests,
+                loc_arg.parts.get(),
+                loc_arg.granules.get(),
+                sift_pg_base::pg::externs::SLEEP_COUNT.get() - sleeps
+            ))?;
             drop(sr);
             outer.done = true;
             *found_out = found;

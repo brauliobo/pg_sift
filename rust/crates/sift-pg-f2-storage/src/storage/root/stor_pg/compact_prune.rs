@@ -5,6 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_pg_base::host_result;
 
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -43,7 +44,6 @@ use crate::f2::storage::root::stor_pg::{
 };
 use crate::f2::storage::store::store_open_impl;
 use crate::f2::storage::tier::build_anchor::CColDeltaAnchor;
-use crate::guard::host_try;
 use crate::host::sift_f2_prune_exclude_part;
 use crate::host::sift_mem_delete_release;
 use crate::host::{
@@ -226,7 +226,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
 ) -> SiftStatus {
     unsafe { *merged_out = 0 };
     let res = (|| -> Result<c_int, SiftError> {
-        host_try(|eb| unsafe { sift_rs_r3_horizon_vac_acquire(rel, false, eb) })?;
+        unsafe { host_result!(sift_rs_r3_horizon_vac_acquire(rel, false)) }?;
         struct VacG(*mut c_void);
         impl Drop for VacG {
             fn drop(&mut self) {
@@ -535,15 +535,12 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                 let unique = unsafe {
                     sift_f2_unique_order_begin(bs.heap().cast(), bs.index().cast(), bs.f().cast())
                 };
-                host_try(|eb| unsafe {
-                    crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_partition(
-                        st_p.cast(),
+                unsafe {
+                    host_result!(crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_partition(st_p.cast(),
                         bs_p,
                         p as c_int,
-                        unique.cast(),
-                        eb,
-                    )
-                })?;
+                        unique.cast()))
+                }?;
                 unsafe { reset_mcxt(cx) };
             }
             for f in &mut st.reduce.files {

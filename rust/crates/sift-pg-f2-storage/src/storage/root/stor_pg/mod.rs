@@ -21,6 +21,7 @@ pub use kll_pg::*;
 pub use part_io::*;
 pub use proj_pg::*;
 pub use proj_scan_pg::*;
+use sift_pg_base::host_result;
 pub use xform_pg::*;
 
 use core::ffi::{c_char, c_void};
@@ -28,8 +29,6 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::guard::host_try;
 
 /// Unified request struct matching `SiftF2StorReq` in `src/host_pg/f2_storage_leaf_pg.c`.
 #[repr(C)]
@@ -125,7 +124,7 @@ pub(crate) unsafe fn st_op(op: u32, r: &mut SiftF2StorReq, err: *mut SiftErrBuf)
 #[inline(always)]
 pub(crate) unsafe fn st_op_res(op: u32, r: &mut SiftF2StorReq) -> Result<(), SiftError> {
     // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
-    crate::guard::host_try(|eb| unsafe { st_op(op, r, eb) })
+    unsafe { host_result!(st_op(op, r)) }
 }
 
 #[inline]
@@ -191,7 +190,7 @@ pub(crate) unsafe fn stor_mcxt_alloc_zero(
 ) -> Result<*mut c_void, SiftError> {
     let mut r = st_req(2, 3, cx.cast(), ptr::null_mut());
     r.u64s[0] = bytes as u64;
-    host_try(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })?;
+    unsafe { host_result!(sift_pg_f2_stor_op_mcxt(&mut r)) }?;
     Ok(r.p[2])
 }
 
@@ -218,7 +217,7 @@ pub(crate) unsafe fn stor_mcxt_reg_cb(
     let mut r = st_req(3, 0, cx.cast(), func);
     r.p[2] = arg;
     r.p[3] = slot;
-    host_try(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })
+    unsafe { host_result!(sift_pg_f2_stor_op_mcxt(&mut r)) }
 }
 
 #[inline]

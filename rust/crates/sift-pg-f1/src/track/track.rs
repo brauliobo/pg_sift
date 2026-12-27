@@ -5,6 +5,7 @@ use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostF1Log, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -90,10 +91,8 @@ fn channel_read(
     index: *mut HostRel,
 ) -> Result<([bool; 2], [u32; 2]), SiftError> {
     let mut h = [HearC::default(); 2];
-    crate::guard::host_try(|eb| {
-        // SAFETY: `heap` and `index` are valid Relations; `h` has 2 elements.
-        unsafe { sift_r3_trk_hear_channel(heap, index, h.as_mut_ptr(), eb) }
-    })?;
+    // SAFETY: `heap` and `index` are valid Relations; `h` has 2 elements.
+    unsafe { host_result!(sift_r3_trk_hear_channel(heap, index, h.as_mut_ptr())) }?;
     Ok(([h[0].ok, h[1].ok], [h[0].witness, h[1].witness]))
 }
 
@@ -204,9 +203,7 @@ pub(crate) fn track_check_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
     // SAFETY: `index` and `heap` are valid Relations.
     if unsafe { sift_col_track_ctid(index) && !sift_r3_trk_is_heap_am(heap) } {
         // SAFETY: raises PG feature-not-supported error.
-        return crate::guard::host_try(|eb| unsafe {
-            sift_r3_trk_check_err(heap, true, ptr::null(), eb)
-        });
+        return unsafe { host_result!(sift_r3_trk_check_err(heap, true, ptr::null())) };
     }
     // SAFETY: `index` is valid.
     if !unsafe { sift_col_track_on(index) } {
@@ -220,7 +217,7 @@ pub(crate) fn track_check_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
         return Ok(());
     }
     // SAFETY: raises PG feature-not-supported error with `why`.
-    crate::guard::host_try(|eb2| unsafe { sift_r3_trk_check_err(heap, false, why, eb2) })
+    unsafe { host_result!(sift_r3_trk_check_err(heap, false, why)) }
 }
 
 pub(crate) fn track_install_impl(
@@ -236,10 +233,8 @@ pub(crate) fn track_install_impl(
     if log.is_null() {
         // SAFETY: creates tombstone log segment on `index`.
         unsafe { sift_r3_trk_log_create(index) }?;
-        crate::guard::host_try(|eb3| {
-            // SAFETY: reloads log after creation.
-            unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan, eb3) }
-        })?;
+        // SAFETY: reloads log after creation.
+        unsafe { host_result!(sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan)) }?;
     }
     // SAFETY: testing gate hold (no-op outside SIFT_TESTING).
     unsafe { sift_r3_trk_test_hold_gate(0) }?;
@@ -249,10 +244,8 @@ pub(crate) fn track_install_impl(
     let (ok, _w) = channel_read(heap, index)?;
     let mut reuse = false;
     if concurrent {
-        crate::guard::host_try(|eb_r| {
-            // SAFETY: `heap` and `index` are valid.
-            unsafe { sift_r3_trk_can_reuse_origin(heap, index, &mut reuse, eb_r) }
-        })?;
+        // SAFETY: `heap` and `index` are valid.
+        unsafe { host_result!(sift_r3_trk_can_reuse_origin(heap, index, &mut reuse)) }?;
     }
     if !(ok[0] && ok[1]) && (!concurrent || !reuse) {
         // SAFETY: handles may_make + decided gate + NOTICE + trigger creation.
@@ -260,23 +253,17 @@ pub(crate) fn track_install_impl(
             sift_r3_trk_install_triggers(heap, index, concurrent, output, err)
         })?;
         if !made {
-            crate::guard::host_try(|eb_q| {
-                // SAFETY: requests async maintenance rearm.
-                unsafe { sift_r3_trk_request_rearm(index, eb_q) }
-            })?;
+            // SAFETY: requests async maintenance rearm.
+            unsafe { host_result!(sift_r3_trk_request_rearm(index)) }?;
             return Ok(());
         }
     }
     if concurrent {
         // SAFETY: emits NOTICE for incomplete concurrent build.
-        return crate::guard::host_try(|eb_n| unsafe {
-            sift_r3_trk_notice_concurrent_incomplete(index, eb_n)
-        });
+        return unsafe { host_result!(sift_r3_trk_notice_concurrent_incomplete(index)) };
     }
-    crate::guard::host_try(|eb_b| {
-        // SAFETY: scans heap and writes baseline tombstones.
-        unsafe { sift_r3_trk_baseline(index, heap, log, eb_b) }
-    })?;
+    // SAFETY: scans heap and writes baseline tombstones.
+    unsafe { host_result!(sift_r3_trk_baseline(index, heap, log)) }?;
     let (ok2, mut witness) = channel_read(heap, index)?;
     if !(ok2[0] && ok2[1]) {
         // SAFETY: `index` is valid.
@@ -308,7 +295,7 @@ unsafe fn set_log_chan_current(
         witness,
     };
     // SAFETY: persists completeness header in tombstone log.
-    crate::guard::host_try(|eb| unsafe { sift_r3_trk_log_set_chan(index, log, &chan, eb) })
+    unsafe { host_result!(sift_r3_trk_log_set_chan(index, log, &chan)) }
 }
 
 /// # Safety
@@ -368,26 +355,20 @@ pub unsafe fn sift_rs_col_track_rebaseline(
                 sift_r3_trk_rearm_if_missing(index, heap, output, err)
             })?;
             if needed || !orphans_clean {
-                crate::guard::host_try(|heb3| {
-                    // SAFETY: requests async rearm.
-                    unsafe { sift_r3_trk_request_rearm(index, heb3) }
-                })?;
+                // SAFETY: requests async rearm.
+                unsafe { host_result!(sift_r3_trk_request_rearm(index)) }?;
             }
             return Ok(());
         }
         if !orphans_clean {
-            crate::guard::host_try(|heb3| {
-                // SAFETY: requests async rearm.
-                unsafe { sift_r3_trk_request_rearm(index, heb3) }
-            })?;
+            // SAFETY: requests async rearm.
+            unsafe { host_result!(sift_r3_trk_request_rearm(index)) }?;
         }
         if !log_needs_rebaseline(&cur_chan, witness)? {
             return Ok(());
         }
-        crate::guard::host_try(|heb_b| {
-            // SAFETY: scans heap and writes baseline tombstones.
-            unsafe { sift_r3_trk_baseline(index, heap, log, heb_b) }
-        })?;
+        // SAFETY: scans heap and writes baseline tombstones.
+        unsafe { host_result!(sift_r3_trk_baseline(index, heap, log)) }?;
         // SAFETY: `index` and `log` are valid per caller contract.
         unsafe { set_log_chan_current(index, log, witness)? };
         // SAFETY: `out_ran` is valid.
@@ -489,10 +470,8 @@ pub unsafe fn sift_rs_col_track_ask(
             r
         };
         if rearm {
-            crate::guard::host_try(|heb3| {
-                // SAFETY: enqueues maintenance track rearm request.
-                unsafe { sift_r3_trk_request_rearm(index, heb3) }
-            })?;
+            // SAFETY: enqueues maintenance track rearm request.
+            unsafe { host_result!(sift_r3_trk_request_rearm(index)) }?;
         }
         Ok(())
     })
@@ -505,7 +484,7 @@ pub unsafe fn sift_rs_col_track_rechain(relid: u32) -> Result<(), SiftError> {
         return Ok(());
     }
     // SAFETY: walks inheritors and rechains F1 tracked indexes.
-    crate::guard::host_try(|heb| unsafe { sift_r3_trk_rechain_rel(relid, heb) })
+    unsafe { host_result!(sift_r3_trk_rechain_rel(relid)) }
 }
 
 /// # Safety
@@ -564,10 +543,8 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut HostRel) -> Result<(), 
         )?;
         // SAFETY: `index` is valid.
         if unsafe { sift_col_track_ctid(index) } {
-            crate::guard::host_try(|heb_n| {
-                // SAFETY: emits ctid queue NOTICE.
-                unsafe { sift_r3_trk_notice_ctid_queue(index, heb_n) }
-            })?;
+            // SAFETY: emits ctid queue NOTICE.
+            unsafe { host_result!(sift_r3_trk_notice_ctid_queue(index)) }?;
         }
         return Ok(());
     }
@@ -585,7 +562,7 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut HostRel) -> Result<(), 
         c"change its track_changes triggers",
         |_| {
             // SAFETY: removes triggers and clears log completeness.
-            crate::guard::host_try(|heb3| unsafe { sift_r3_trk_reconcile_remove(index, heb3) })
+            unsafe { host_result!(sift_r3_trk_reconcile_remove(index)) }
         },
     )
 }
@@ -711,10 +688,8 @@ pub unsafe fn sift_rs_col_f1_tracking(
     let mut log = ptr::null_mut();
     let mut chan = SiftTombChanC::default();
     if track_on {
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` is valid.
-            unsafe { sift_r3_trk_log_get(index, true, &mut log, &mut chan, heb) }
-        })?;
+        // SAFETY: `index` is valid.
+        unsafe { host_result!(sift_r3_trk_log_get(index, true, &mut log, &mut chan)) }?;
     }
     let vouched = !log.is_null() && channel_vouched(heap, index, log, &chan)?;
     let complete = !log.is_null() && (chan.flags & SIFT_TOMB_COMPLETE) != 0;

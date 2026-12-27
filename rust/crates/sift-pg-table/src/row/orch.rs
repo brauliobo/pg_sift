@@ -1,9 +1,11 @@
 //! Direct Rust orchestration and C-ABI entrypoints for `SEC_ROW_PACK` reading/checking
 //! and Format 2 row state / MVCC / sysattr / latest-TID / index-delete (`table_row_bridge.c`).
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::xid::xid_is_normal;
@@ -30,7 +32,6 @@ use crate::row::state::{
     sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
 };
 use sift_pg_base::c_host::{sift_host_free, sift_host_limit_get};
-use sift_pg_base::guard::host_try;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -153,19 +154,16 @@ pub fn row_pack_read_block_rs(
     let meta_len = hdr_sz + (ncols.max(0) as usize) * size_of::<SiftRowPackColC>();
     let head_len = meta_len + if v2 { size_of::<u32>() } else { 0 };
     if sec_len < head_len as u64 {
-        host_try(|eb| {
-            // SAFETY: raises standardized corrupt-header error.
-            unsafe {
-                sift_rs_row_pack_validate_head(
-                    (&raw const hdr).cast(),
-                    hdr_sz,
-                    ncols,
-                    sec_len,
-                    blk,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: raises standardized corrupt-header error.
+        unsafe {
+            host_result!(sift_rs_row_pack_validate_head(
+                (&raw const hdr).cast(),
+                hdr_sz,
+                ncols,
+                sec_len,
+                blk
+            ))
+        }?;
     }
     let mut head = vec![0u8; head_len];
     read_sec_bytes(rel, part, se, 0, &mut head)?;

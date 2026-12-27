@@ -9,6 +9,7 @@ use sift_abi::col::{
     SIFT_COLT_UUID,
 };
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
@@ -457,10 +458,8 @@ pub unsafe fn sift_rs_scope_columns(
     kept: *mut c_int,
     all: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: delegates relcache inspection via `SIFT_HOST_TRY`.
-        unsafe { scope_columns_try(index, key_name, kept, all, eb) }
-    })?;
+    // SAFETY: delegates relcache inspection via `SIFT_HOST_TRY`.
+    unsafe { host_result!(scope_columns_try(index, key_name, kept, all)) }?;
     Ok(())
 }
 

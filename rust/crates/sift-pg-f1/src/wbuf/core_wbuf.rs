@@ -10,6 +10,7 @@ use sift_abi::col::{
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::{put_varint, zigzag};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -369,20 +370,17 @@ pub(crate) unsafe fn wbuf_flag_overflow_impl(
     if (mask & !h.ovf_known) == 0 && (jmask & !h.jnull_known) == 0 {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: updates directory entry and invalidates plans if needed via `SIFT_HOST_TRY`.
-        unsafe {
-            flag_overflow_try(
-                index,
-                h.seg_gen,
-                mask,
-                jmask,
-                &mut h.ovf_known,
-                &mut h.jnull_known,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: updates directory entry and invalidates plans if needed via `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(flag_overflow_try(
+            index,
+            h.seg_gen,
+            mask,
+            jmask,
+            &mut h.ovf_known,
+            &mut h.jnull_known
+        ))
+    }?;
     Ok(())
 }
 
@@ -393,10 +391,8 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
     if h.ref_gen == h.seg_gen {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: updates directory entry format via `SIFT_HOST_TRY`.
-        unsafe { flag_ref_try(index, h.seg_gen, eb) }
-    })?;
+    // SAFETY: updates directory entry format via `SIFT_HOST_TRY`.
+    unsafe { host_result!(flag_ref_try(index, h.seg_gen)) }?;
     h.ref_gen = h.seg_gen;
     Ok(())
 }

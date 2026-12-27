@@ -7,6 +7,7 @@ use crate::seg::seg_core::cseg_unit_impl;
 use core::ffi::{CStr, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -20,7 +21,6 @@ use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
-use crate::guard::host_try;
 use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::pagg::types::{
@@ -527,7 +527,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
                 cursor: 0,
             };
             // SAFETY: serializes `sc` into `buf` and runs damage checks.
-            host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut buf).cast(), eb) })?;
+            unsafe { host_result!(sift_cpg_strinfo_init((&raw mut buf).cast())) }?;
             unsafe { sift_cschema_serialize(sc, (&raw mut buf).cast()) };
             let slice = unsafe {
                 core::slice::from_raw_parts(buf.data.cast::<u8>(), buf.len.max(0) as usize)

@@ -19,8 +19,9 @@ use sift_bm25::build_plan::{
     build_serial_budgets, compute_parallel_layout, estimate_doc_alloc_bytes,
 };
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::index_access::build_extract::{BuildTextBuf, build_document_space, extract_key_text};
 use crate::index_access::build_ranges::{ranges_check_unique, ranges_close_impl};
 use crate::index_access::build_runs::{build_scan_left, end_segment, flush_page, spill};
@@ -472,8 +473,8 @@ pub(crate) fn build_scan(
     } else {
         ptr::null_mut()
     };
-    host_try(|eb| unsafe {
-        bm25a_build_table_scan_try(
+    unsafe {
+        host_result!(bm25a_build_table_scan_try(
             heap,
             bs.index,
             info,
@@ -481,10 +482,9 @@ pub(crate) fn build_scan(
             progress,
             table_scan_cb,
             core::ptr::from_mut(bs).cast::<c_void>(),
-            &mut reltuples,
-            eb,
-        )
-    })?;
+            &mut reltuples
+        ))
+    }?;
     if let Some(e) = bs.cb_err.take() {
         return Err(e);
     }
@@ -663,8 +663,8 @@ fn ambuild_impl(
                 &mut tracker,
             )
         }?;
-        host_try(|eb| unsafe {
-            build_home_init_rs(
+        unsafe {
+            host_result!(build_home_init_rs(
                 bs.cxt,
                 shared,
                 bs.worker,
@@ -673,10 +673,9 @@ fn ambuild_impl(
                 } else {
                     0
                 },
-                &mut bs.home,
-                eb,
-            )
-        })?;
+                &mut bs.home
+            ))
+        }?;
         if ldr.is_null() {
             let mut nblocks = 0u32;
             unsafe { bm25a_vis_nblocks_try(heap, &mut nblocks) }?;

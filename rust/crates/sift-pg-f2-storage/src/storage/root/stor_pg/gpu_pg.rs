@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_CELL_STR};
 use sift_abi::col::{
@@ -50,7 +51,6 @@ use crate::f2::storage::root::stor_pg::{
     stor_mcxt_reg_cb, stor_store_info,
 };
 use crate::f2::storage::store::store_open_impl;
-use crate::guard::host_try;
 use crate::host::sift_gpu_dead_count;
 use crate::host::{
     CR3AdmittedPart, CR3GpuQueryView, CSiftGpuDictView, CSiftGpuIn, CSiftGpuZoneCmp,
@@ -758,17 +758,16 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 let zbytes = (ng as usize) * size_of::<CZone>();
                 let zbuf = unsafe { stor_mcxt_alloc_zero(plan_cx, zbytes.max(1))? }.cast::<CZone>();
                 o.zone[c] = zbuf;
-                host_try(|eb| unsafe {
-                    sift_r3_part_read_section_bytes(
+                unsafe {
+                    host_result!(sift_r3_part_read_section_bytes(
                         rel.cast(),
                         part.cast(),
                         zs,
                         u64::from(o.phys[c]) * (zbytes as u64),
                         zbytes as u64,
-                        zbuf.cast(),
-                        eb,
-                    )
-                })?;
+                        zbuf.cast()
+                    ))
+                }?;
             }
             if !w.cur_pdel.is_null() {
                 let masks = unsafe {

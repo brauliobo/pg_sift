@@ -4,6 +4,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -185,10 +186,8 @@ pub(crate) unsafe fn f1_unit_head_impl(
         return Ok(false);
     }
     let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
-    crate::guard::host_try(|eb| {
-        // SAFETY: `seg`, `r`, `e` are valid.
-        unsafe { cseg_run_heads_try(seg, at, &r, e.as_mut_ptr(), eb) }
-    })?;
+    // SAFETY: `seg`, `r`, `e` are valid.
+    unsafe { host_result!(cseg_run_heads_try(seg, at, &r, e.as_mut_ptr())) }?;
     let src = if desc {
         // SAFETY: `nlo <= SIFT_CRUN_HEAD_MAX` and `nlo + want <= 2 * SIFT_CRUN_HEAD_MAX`.
         unsafe { e.as_ptr().add(nlo as usize) }

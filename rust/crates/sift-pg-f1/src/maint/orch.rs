@@ -8,6 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -20,7 +21,6 @@ use crate::core::batch::{
 };
 use crate::core::batch_copy::sift_rs_cbatch_merge;
 use crate::core::batch_unit::sift_cbatch_reserve;
-use crate::guard::host_try;
 use crate::maint::pick::{SbSpansC, SiftCSbSpanC, sift_rs_maint_spans_apart};
 use crate::maint::pick_orch::{RewriteViewC, sift_rs_maint_seg_key_range};
 use crate::maint::{maint_part_kb, sift_rs_maint_is_partition};
@@ -75,7 +75,7 @@ impl MergeWindowRs {
             sift_cbatch_reserve(done, rows);
         }
         let n = self.used.len() as c_int;
-        host_try(|eb| unsafe { sift_rs_cbatch_merge(done, self.used.as_ptr(), n, eb) })?;
+        unsafe { host_result!(sift_rs_cbatch_merge(done, self.used.as_ptr(), n)) }?;
         let now = self.bytes() + unsafe { sift_cbatch_bytes(done) };
         if now > self.peak {
             self.peak = now;
@@ -411,11 +411,11 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
         let mut ok1 = false;
         let mut ok2 = false;
         let step = (|| -> Result<bool, SiftError> {
-            host_try(|eb| unsafe { bound_cb(seg, false, &mut rg.lo, &mut ok1, eb) })?;
+            unsafe { host_result!(bound_cb(seg, false, &mut rg.lo, &mut ok1)) }?;
             if !ok1 {
                 return Ok(false);
             }
-            host_try(|eb| unsafe { bound_cb(seg, true, &mut rg.hi, &mut ok2, eb) })?;
+            unsafe { host_result!(bound_cb(seg, true, &mut rg.hi, &mut ok2)) }?;
             Ok(ok2)
         })();
         let cl = unsafe { cseg_close_impl(seg) };

@@ -6,6 +6,7 @@ use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -521,10 +522,8 @@ unsafe fn sample_overflow(
         }
         // SAFETY: `v.chunk_off` covers `ncols`.
         let coff = unsafe { *v.chunk_off.add(col as usize) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: fills chunk bytes.
-            unsafe { sift_r3_cseg_unit_fill(seg, u, coff, clen, eb) }
-        })?;
+        // SAFETY: fills chunk bytes.
+        unsafe { host_result!(sift_r3_cseg_unit_fill(seg, u, coff, clen)) }?;
         // SAFETY: zero-init `SiftCChunkC`.
         let mut ch: SiftCChunkC = unsafe { core::mem::zeroed() };
         // SAFETY: parses chunk.

@@ -1,7 +1,9 @@
 //! Rust-owned slab-view read/build/locate/flush orchestration
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -22,7 +24,7 @@ use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 
 unsafe fn slab_env(
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -31,15 +33,12 @@ unsafe fn slab_env(
     let mut snapshot_out = ptr::null_mut();
     let mut recovery_out = false;
     unsafe {
-        host_try(|eb| {
-            f2e_slab_info(
-                store.cast_mut(),
-                &mut spec_out,
-                &mut snapshot_out,
-                &mut recovery_out,
-                eb,
-            )
-        })
+        host_result!(f2e_slab_info(
+            store.cast_mut(),
+            &mut spec_out,
+            &mut snapshot_out,
+            &mut recovery_out
+        ))
     }?;
     Ok((spec_out, snapshot_out, recovery_out))
 }
@@ -108,22 +107,19 @@ pub(super) unsafe fn slab_read_rs(
                 sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
             })?;
             let mut ok_rd = false;
-            let read_res = host_try(|eb| {
-                sift_r3_l0_slab_read_full(
-                    rel,
-                    part_id,
-                    head,
-                    rb.cast(),
-                    spec.cast(),
-                    snap,
-                    tid,
-                    ptr::null(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut ok_rd,
-                    eb,
-                )
-            });
+            let read_res = host_result!(sift_r3_l0_slab_read_full(
+                rel,
+                part_id,
+                head,
+                rb.cast(),
+                spec.cast(),
+                snap,
+                tid,
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut ok_rd
+            ));
             if let Err(e) = read_res {
                 sift_rowbuf_free(rb);
                 return Err(e);

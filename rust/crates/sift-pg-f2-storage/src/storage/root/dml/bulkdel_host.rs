@@ -1,9 +1,11 @@
 //! Rust-owned `ambulkdelete` orchestration and CIC validation lifecycle
 //! (split from `write_host.rs`).
 
+use crate::guard::host_try;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -14,7 +16,6 @@ use crate::f2::storage::root::journal::prims::{
     CJrnlXactInfo, sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_xid_info_try,
 };
 use crate::f2::storage::root::rel::meta_api::set_probed_inner;
-use crate::guard::host_try;
 
 use super::write_host::{CIndexBulkDeleteResult, wr_probe_index_parts_rs};
 
@@ -129,16 +130,13 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             let mut sw_ok = false;
             let (mut w0, mut w1) = (0u32, 0u32);
             if origin != 0 {
-                host_try(|eb| {
-                    sift_f2s3_trk_swap_witness_try(
-                        heaprel.cast(),
-                        irel.cast(),
-                        &mut w0,
-                        &mut w1,
-                        &mut sw_ok,
-                        eb,
-                    )
-                })?;
+                host_result!(sift_f2s3_trk_swap_witness_try(
+                    heaprel.cast(),
+                    irel.cast(),
+                    &mut w0,
+                    &mut w1,
+                    &mut sw_ok
+                ))?;
             }
             if origin != 0 && sw_ok && w0 == w1 {
                 witness = w0;
@@ -215,29 +213,26 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                         sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
                             sift_f2s3_jrnl_xid_info_try(false, false, false, output, eb)
                         })?;
-                    host_try(|eb| sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid, eb))?;
+                    host_result!(sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid))?;
                 }
             }
         }
 
         guard.horizon_active = false;
 
-        host_try(|eb| f2e_bulk_release(irel.cast(), eb))?;
+        host_result!(f2e_bulk_release(irel.cast()))?;
         guard.active = false;
 
-        host_try(|eb| {
-            f2e_bulk_end(
-                irel.cast(),
-                heaprel.cast(),
-                ctx_buf,
-                tr_buf,
-                guard.scope_replaced,
-                custom,
-                report_progress,
-                true,
-                eb,
-            )
-        })?;
+        host_result!(f2e_bulk_end(
+            irel.cast(),
+            heaprel.cast(),
+            ctx_buf,
+            tr_buf,
+            guard.scope_replaced,
+            custom,
+            report_progress,
+            true
+        ))?;
         *res_out = stats;
         Ok(())
     }

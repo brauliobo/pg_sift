@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
@@ -53,7 +54,6 @@ use crate::f2::manifest::pg_io::{
 use crate::f2::manifest::slab_reclaim_api::{
     sift_fsm_reclaim_online_slabs, sift_fsm_recycle_and_trim_slabs,
 };
-use crate::guard::host_try;
 
 const RECLAIM_BATCH_EXTENTS: usize = 512;
 
@@ -145,15 +145,14 @@ pub(crate) fn ctx_horizon_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
         unsafe { fsm_meta_mut(root.page).quarantine_head != INVALID_BLOCK_NUMBER }
     };
     if queued {
-        host_try(|eb| unsafe {
-            sift_f2_pg_horizon_try(
+        unsafe {
+            host_result!(sift_f2_pg_horizon_try(
                 c.rel,
                 &mut c.horizon,
                 &mut c.vacuum_reading,
-                &mut c.standby_lag,
-                eb,
-            )
-        })?;
+                &mut c.standby_lag
+            ))
+        }?;
     } else {
         c.horizon = 0;
         c.vacuum_reading = false;

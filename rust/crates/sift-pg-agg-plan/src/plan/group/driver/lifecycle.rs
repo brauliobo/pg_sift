@@ -3,13 +3,14 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 use sift_agg_vexpr::group_ops::{all_keys_mask, is_text_oid, merge_may_raise};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::group_bulk_free;
 use crate::hooks::group_call_may_overflow;
 use crate::hooks::group_compact_eligible;
@@ -132,10 +133,8 @@ pub unsafe fn group_new_run(
         host_op(GOP_NEW_TAIL, &mut fin)?;
         // SAFETY: `sift_rs_group_spill_own` updates `grp.own_recs`.
         unsafe { sift_rs_group_spill_own(g.cast()) };
-        host_try(|eb| {
-            // SAFETY: delegates directly to `sift_rs_group_mem_begin`.
-            unsafe { sift_rs_group_mem_begin(g.cast(), eb) }
-        })?;
+        // SAFETY: delegates directly to `sift_rs_group_mem_begin`.
+        unsafe { host_result!(sift_rs_group_mem_begin(g.cast())) }?;
         for s in 0..(grp.nsets.max(0) as usize) {
             // SAFETY: `s < grp.nsets`.
             let set_ptr = unsafe { grp.set.add(s) };
@@ -160,28 +159,20 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
     // SAFETY: `grp.cx` is a valid PG MemoryContext.
     let old_cx = unsafe { sift_r3_mcxt_switch(grp.cx) };
     let res = (|| -> Result<(), SiftError> {
-        host_try(|eb| {
-            // SAFETY: delegates directly to `sift_rs_group_rows_drain`.
-            unsafe { sift_rs_group_rows_drain(g.cast(), eb) }
-        })?;
-        host_try(|eb| {
-            // SAFETY: delegates directly to `sift_rs_group_dist_finish`.
-            unsafe { sift_rs_group_dist_finish(g, eb) }
-        })?;
+        // SAFETY: delegates directly to `sift_rs_group_rows_drain`.
+        unsafe { host_result!(sift_rs_group_rows_drain(g.cast())) }?;
+        // SAFETY: delegates directly to `sift_rs_group_dist_finish`.
+        unsafe { host_result!(sift_rs_group_dist_finish(g)) }?;
         let mut fa = CGrpArgs {
             g,
             flag_a: false,
             ..CGrpArgs::default()
         };
         host_op(GOP_FINISH_C_PARTS, &mut fa)?;
-        host_try(|eb| {
-            // SAFETY: delegates directly to `sift_rs_group_spill_if_over`.
-            unsafe { sift_rs_group_spill_if_over(g.cast(), eb) }
-        })?;
-        host_try(|eb| {
-            // SAFETY: delegates directly to `sift_rs_group_mem_check`.
-            unsafe { sift_rs_group_mem_check(g.cast(), true, eb) }
-        })?;
+        // SAFETY: delegates directly to `sift_rs_group_spill_if_over`.
+        unsafe { host_result!(sift_rs_group_spill_if_over(g.cast())) }?;
+        // SAFETY: delegates directly to `sift_rs_group_mem_check`.
+        unsafe { host_result!(sift_rs_group_mem_check(g.cast(), true)) }?;
         if !grp.r#gen.is_null() {
             let mut ga = CGrpArgs {
                 g,
@@ -189,10 +180,8 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 ..CGrpArgs::default()
             };
             host_op(GOP_FINISH_C_PARTS, &mut ga)?;
-            host_try(|eb| {
-                // SAFETY: delegates directly to `sift_rs_group_mem_check`.
-                unsafe { sift_rs_group_mem_check(g.cast(), true, eb) }
-            })?;
+            // SAFETY: delegates directly to `sift_rs_group_mem_check`.
+            unsafe { host_result!(sift_rs_group_mem_check(g.cast(), true)) }?;
         }
         grp.cur = 0;
         for s in 0..(grp.nsets.max(0) as usize) {
@@ -203,10 +192,8 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             st.emitted = false;
         }
         if grp.spilled {
-            host_try(|eb| {
-                // SAFETY: delegates directly to `sift_rs_group_spill_all`.
-                unsafe { sift_rs_group_spill_all(g.cast(), eb) }
-            })?;
+            // SAFETY: delegates directly to `sift_rs_group_spill_all`.
+            unsafe { host_result!(sift_rs_group_spill_all(g.cast())) }?;
         }
         let mut ra = CGrpArgs {
             g,
@@ -216,10 +203,8 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         // SAFETY: `group_note_peak` updates `grp.peak_bytes`.
         unsafe { group_note_peak(g.cast()) };
         if grp.spilled {
-            host_try(|eb| {
-                // SAFETY: delegates directly to `sift_rs_group_spill_open`.
-                unsafe { sift_rs_group_spill_open(g.cast(), eb) }
-            })?;
+            // SAFETY: delegates directly to `sift_rs_group_spill_open`.
+            unsafe { host_result!(sift_rs_group_spill_open(g.cast())) }?;
         }
         Ok(())
     })();
@@ -430,10 +415,8 @@ pub unsafe fn group_next_run(
 pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
     // SAFETY: `g` is valid.
     let grp = unsafe { &mut *g };
-    host_try(|eb| {
-        // SAFETY: delegates directly to `sift_rs_group_rows_free`.
-        unsafe { sift_rs_group_rows_free(g.cast(), eb) }
-    })?;
+    // SAFETY: delegates directly to `sift_rs_group_rows_free`.
+    unsafe { host_result!(sift_rs_group_rows_free(g.cast())) }?;
     for s in 0..(grp.nsets.max(0) as usize) {
         // SAFETY: `s < grp.nsets`.
         unsafe { group_compact_free(grp.set.add(s).cast()) };

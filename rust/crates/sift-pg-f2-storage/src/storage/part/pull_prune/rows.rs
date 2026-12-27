@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::host_result;
 
 unsafe fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
@@ -80,18 +81,15 @@ unsafe fn prune_rows_zone(
                 continue;
             }
             if nc >= chunks.len() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: loads chunk batch under SIFT_HOST_TRY.
-                    unsafe {
-                        sift_f2d_lazy_granule_load_try(
-                            index,
-                            lg_void,
-                            chunks.as_ptr(),
-                            nc as c_int,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: loads chunk batch under SIFT_HOST_TRY.
+                unsafe {
+                    host_result!(sift_f2d_lazy_granule_load_try(
+                        index,
+                        lg_void,
+                        chunks.as_ptr(),
+                        nc as c_int
+                    ))
+                }?;
                 nc = 0;
             }
             chunks[nc] = ch;
@@ -238,10 +236,8 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         // SAFETY: `ch < lg_nchunks`.
         let is_loaded = unsafe { *lg_loaded.add(ch as usize) };
         if !is_loaded {
-            crate::guard::host_try(|eb| {
-                // SAFETY: loads chunk under SIFT_HOST_TRY.
-                unsafe { sift_f2d_lazy_granule_load_try(index, lg, &ch, 1, eb) }
-            })?;
+            // SAFETY: loads chunk under SIFT_HOST_TRY.
+            unsafe { host_result!(sift_f2d_lazy_granule_load_try(index, lg, &ch, 1)) }?;
         }
         // SAFETY: `ch < lg_nchunks`.
         if !unsafe { *lg_loaded.add(ch as usize) } {

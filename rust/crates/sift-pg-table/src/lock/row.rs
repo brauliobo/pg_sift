@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
 use sift_shm::RelFileLocator;
@@ -17,7 +18,6 @@ use crate::lock::tier1::{
     sift_rowlock_release_new, sift_rowlock_release_tier1, sift_tbl_rowlock_lower,
     tbl_rowlock_acquire_impl, tbl_rowlock_mark_updated_impl,
 };
-use sift_pg_base::guard::host_try;
 
 const TM_INVISIBLE: c_int = 1;
 const TM_WOULD_BLOCK: c_int = 6;
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
-            host_try(|eb| lrow_stage_flush_try(rel, eb))?;
+            host_result!(lrow_stage_flush_try(rel))?;
             let mut cur = *tid;
             let mut traversed = false;
             let mut at_latest = false;

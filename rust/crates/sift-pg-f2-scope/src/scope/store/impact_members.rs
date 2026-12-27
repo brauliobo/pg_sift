@@ -5,6 +5,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -377,10 +378,8 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
         return Ok(());
     }
     if r.last.weight > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_spool_write_row(r.rows, &raw const r.last, eb) }
-        })?;
+        // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)) }?;
     }
     let group = if r.by_key {
         // SAFETY: `key_ptr` lies inside `r.keys[0..r.nkeys)`.
@@ -418,10 +417,8 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
     let per_row = size_of::<usize>() + if weighted { size_of::<u32>() } else { 0 };
     let bytes = (r.total as usize).saturating_mul(per_row);
     if r.total <= r.limit {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_spool_write_row(r.rows, &raw const r.last, eb) }
-        })?;
+        // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)) }?;
     }
     // SAFETY: pure memory budget check on `r.mem`.
     let over_mem = unsafe { sift_f2b_hook_mem_would_exceed((&raw mut r.mem).cast(), bytes) };
@@ -444,10 +441,8 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
             m.n = 0;
         }
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded spool rewind inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_spool_rewind(r.rows, eb) }
-    })?;
+    // SAFETY: guarded spool rewind inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_spool_rewind(r.rows)) }?;
     for _ in 0..r.total {
         crate::pg::check_interrupts()?;
         let row = sift_pg_base::guard::host_out(CSiftF2MemberRow::default(), |output, eb| {

@@ -1,13 +1,13 @@
 //! Live C-ABI cutover for `src/col/f1/widescan.c`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
 };
 use sift_col_api::format::SIFT_COL_MAX_LANES;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 use sift_f1_col::wide_num::wide_zone_keeps;
@@ -100,10 +100,8 @@ unsafe fn sel_copy_impl(
     // SAFETY: allocates in `CurrentMemoryContext`.
     let s = unsafe { pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? }
         as *mut SiftColSelC;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `s` are valid.
-        unsafe { sift_rs_col_sel_alloc((*unit).src.cast(), base.n, s, eb) }
-    })?;
+    // SAFETY: `unit`, `s` are valid.
+    unsafe { host_result!(sift_rs_col_sel_alloc((*unit).src.cast(), base.n, s)) }?;
     // SAFETY: `s.bits` and `base.bits` hold `base.nwords` words.
     unsafe {
         ptr::copy_nonoverlapping(base.bits, (*s).bits, base.nwords as usize);
@@ -216,19 +214,15 @@ unsafe fn colw_ovf_rows_impl(
     unsafe { ptr::write_bytes(out, 0, sel.nwords as usize) };
     // SAFETY: zero-init C struct.
     let mut z: SiftColZoneC = unsafe { core::mem::zeroed() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `z` are valid.
-        unsafe { sift_rs_col_zone(unit, col, &mut z, eb) }
-    })?;
+    // SAFETY: `unit`, `z` are valid.
+    unsafe { host_result!(sift_rs_col_zone(unit, col, &mut z)) }?;
     if !z.has_ovf {
         return Ok(());
     }
     // SAFETY: zero-init C struct.
     let mut v: SiftColVecC = unsafe { core::mem::zeroed() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: `unit`, `v` are valid.
-        unsafe { sift_rs_col_read(unit, col, ptr::null(), &mut v, eb) }
-    })?;
+    // SAFETY: `unit`, `v` are valid.
+    unsafe { host_result!(sift_rs_col_read(unit, col, ptr::null(), &mut v)) }?;
     if !v.ovf.is_null() {
         for w in 0..(sel.nwords as usize) {
             // SAFETY: `sel.bits`, `v.ovf`, `out` hold `sel.nwords` words.
@@ -448,26 +442,17 @@ unsafe fn colw_prune_impl(
     let mut nsb: u32 = 0;
     // SAFETY: `seg` is a valid `SiftColSegment`.
     unsafe { cseg_meta(seg, &mut schema, &mut nsb) };
+    let prune = |pred: &SiftColPredC, bits: *mut u64| {
+        // SAFETY: each predicate references a column of this segment and bits covers nsb blocks.
+        unsafe {
+            let mut test: SiftCTestC = core::mem::zeroed();
+            let col = (*schema).cols.add(pred.col as usize);
+            host_result!(ctest_make_try(col, ptr::null_mut(), pred, &mut test))?;
+            host_result!(cseg_prune_try(seg, pred.col, &test, bits, 0, nsb))
+        }
+    };
     if (p.op as u32) == SIFT_COLOP_ISNULL || (p.op as u32) == SIFT_COLOP_NOTNULL {
-        // SAFETY: zero-init `SiftCTestC`.
-        let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `schema.cols[p.col]`, `p`, `t` are valid.
-            unsafe {
-                ctest_make_try(
-                    (*schema).cols.add(p.col as usize),
-                    ptr::null_mut(),
-                    p,
-                    &mut t,
-                    eb,
-                )
-            }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `seg`, `t`, `keep` are valid.
-            unsafe { cseg_prune_try(seg, p.col, &t, keep, 0, nsb, eb) }
-        })?;
-        return Ok(());
+        return prune(p, keep);
     }
     if (p.op as u32) == SIFT_COLOP_SHAPE {
         let mut alt = [ptr::null::<SiftColPredC>(); 2];
@@ -488,25 +473,7 @@ unsafe fn colw_prune_impl(
             for i in 0..(npred[a] as usize) {
                 // SAFETY: `alt[a]` holds `npred[a]` predicates.
                 let ap = unsafe { &*alt[a].add(i) };
-                // SAFETY: zero-init `SiftCTestC`.
-                let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `schema.cols[ap.col]`, `ap`, `t` are valid.
-                    unsafe {
-                        ctest_make_try(
-                            (*schema).cols.add(ap.col as usize),
-                            ptr::null_mut(),
-                            ap,
-                            &mut t,
-                            eb,
-                        )
-                    }
-                })?;
-                // SAFETY: `seg`, `t`, `kept` are valid.
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                host_try(|eb| unsafe {
-                    cseg_prune_try(seg, ap.col, &t, kept.as_mut_ptr(), 0, nsb, eb)
-                })?;
+                prune(ap, kept.as_mut_ptr())?;
             }
             for w in 0..nwords {
                 any[w] |= kept[w];
@@ -538,14 +505,10 @@ unsafe fn colw_prune_impl(
         let mut z0: SiftCZoneC = unsafe { core::mem::zeroed() };
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
         let mut z1: SiftCZoneC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `seg`, `z0`, `z1` are valid.
-            unsafe { cseg_zone_try(seg, p.col, u, &mut z0, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `seg`, `z1` are valid.
-            unsafe { cseg_zone_try(seg, p.col + 1, u, &mut z1, eb) }
-        })?;
+        // SAFETY: `seg`, `z0`, `z1` are valid.
+        unsafe { host_result!(cseg_zone_try(seg, p.col, u, &mut z0)) }?;
+        // SAFETY: `seg`, `z1` are valid.
+        unsafe { host_result!(cseg_zone_try(seg, p.col + 1, u, &mut z1)) }?;
         let mut any = false;
         // SAFETY: `p.vals` covers the input range.
         for v in unsafe { sift_pg_base::guard::opt_slice(p.vals, nvals as usize) } {
@@ -580,7 +543,7 @@ pub unsafe fn sift_rs_col_read_lanes(
     let nlanes = usize::from(d.lanes).max(1);
     for k in 0..nlanes {
         // SAFETY: `vecs` holds `nlanes` entries.
-        host_try(|eb| unsafe { sift_rs_col_read(unit, col + (k as c_int), sel, vecs.add(k), eb) })?;
+        unsafe { host_result!(sift_rs_col_read(unit, col + (k as c_int), sel, vecs.add(k))) }?;
     }
     Ok(())
 }
@@ -820,7 +783,7 @@ pub unsafe fn sift_rs_colw_test(
             t_ref.verdict = SIFT_COLW_NONE;
         } else if op >= SIFT_COLW_SHAPE_FIRST {
             let d = if nvals > 0 { *vals } else { 0 };
-            host_try(|eb| shape_test_try(def, typid, op, d, mcxt, t, eb))?;
+            host_result!(shape_test_try(def, typid, op, d, mcxt, t))?;
         } else if op == SIFT_COLW_ISNULL || op == SIFT_COLW_NOTNULL {
             set_test_pred(
                 t_ref,

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::host_result;
 
 fn sc_drop_pin(s: &mut ScanStateRs) {
     if !s.remote_pf.is_null() {
@@ -124,13 +125,12 @@ fn sc_next_src(
                 }
                 if s.slabs.is_null() {
                     let old = unsafe { sift_r3_mcxt_switch(s.cx) };
-                    let r = host_try(|eb| unsafe {
-                        sift_f2s3_chk_mcxt_create_try(
+                    let r = unsafe {
+                        host_result!(sift_f2s3_chk_mcxt_create_try(
                             c"sift scan slab rows".as_ptr(),
-                            &mut s.slabs,
-                            eb,
-                        )
-                    });
+                            &mut s.slabs
+                        ))
+                    };
                     unsafe { sift_r3_mcxt_switch(old) };
                     r?;
                 }

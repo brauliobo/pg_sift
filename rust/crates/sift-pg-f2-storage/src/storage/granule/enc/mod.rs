@@ -2,6 +2,7 @@
 
 pub mod f8;
 pub use f8::*;
+use sift_pg_base::host_result;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -63,10 +64,8 @@ const SIFT_F8_BSS_FRAME: usize = 18;
 
 #[inline]
 pub(crate) fn sb_init(s: &mut CStringInfoData) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_f2d_gran_sb_init` is arena-safe and never longjmps.
-        unsafe { sift_f2d_gran_sb_init(s, eb) }
-    })?;
+    // SAFETY: `sift_f2d_gran_sb_init` is arena-safe and never longjmps.
+    unsafe { host_result!(sift_f2d_gran_sb_init(s)) }?;
     Ok(())
 }
 
@@ -75,10 +74,8 @@ pub(crate) fn sb_append(s: &mut CStringInfoData, data: &[u8]) -> Result<(), Sift
     if data.is_empty() {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_f2d_gran_sb_append` is arena-safe and never longjmps.
-        unsafe { sift_f2d_gran_sb_append(s, data.as_ptr(), data.len(), eb) }
-    })?;
+    // SAFETY: `sift_f2d_gran_sb_append` is arena-safe and never longjmps.
+    unsafe { host_result!(sift_f2d_gran_sb_append(s, data.as_ptr(), data.len())) }?;
     Ok(())
 }
 
@@ -91,19 +88,15 @@ pub(crate) fn sb_append_raw(
     if len == 0 {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: caller guarantees `data` has `len` readable bytes.
-        unsafe { sift_f2d_gran_sb_append(s, data, len, eb) }
-    })?;
+    // SAFETY: caller guarantees `data` has `len` readable bytes.
+    unsafe { host_result!(sift_f2d_gran_sb_append(s, data, len)) }?;
     Ok(())
 }
 
 #[inline]
 pub(crate) fn sb_pad8(s: &mut CStringInfoData) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_f2d_gran_sb_pad8` is arena-safe and never longjmps.
-        unsafe { sift_f2d_gran_sb_pad8(s, eb) }
-    })?;
+    // SAFETY: `sift_f2d_gran_sb_pad8` is arena-safe and never longjmps.
+    unsafe { host_result!(sift_f2d_gran_sb_pad8(s)) }?;
     Ok(())
 }
 

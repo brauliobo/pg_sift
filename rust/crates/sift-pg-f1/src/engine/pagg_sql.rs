@@ -4,6 +4,7 @@ use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -188,7 +189,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
         let seg_gen = unsafe { (*seg).entry.seg_gen } as usize;
         let mut dict = ptr::null_mut();
         if dd.store == SIFT_COLS_STR {
-            host_try(|eb| unsafe { sift_rs_cseg_dict(seg, dim, &mut dict, eb) })?;
+            unsafe { host_result!(sift_rs_cseg_dict(seg, dim, &mut dict)) }?;
         }
         for g in 0..(hd.ngroups as usize) {
             let mut v = [0usize; 8];
@@ -205,14 +206,13 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                     let cu = kg as u32 as usize;
                     let (off0, off1) = unsafe { (*dr.off.add(cu), *dr.off.add(cu + 1)) };
                     let sp = unsafe { dr.bytes.add(off0 as usize) };
-                    host_try(|eb| unsafe {
-                        sift_cpg_cstr_to_text(
+                    unsafe {
+                        host_result!(sift_cpg_cstr_to_text(
                             sp.cast::<c_char>(),
                             (off1 - off0) as c_int,
-                            &mut v[3],
-                            eb,
-                        )
-                    })?;
+                            &mut v[3]
+                        ))
+                    }?;
                 } else {
                     host_try(|eb| unsafe { (cb.key_text)(index, dd, kg, &mut v[3], eb) })?;
                 }
@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
     })?;
     let mut heap = ptr::null_mut();
     let hoid = unsafe { sift_cpg_rel_indrelid(index) };
-    let open_r = host_try(|eb| unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE_I, &mut heap, eb) });
+    let open_r = unsafe { host_result!(sift_cpg_table_open(hoid, ACCESS_SHARE_I, &mut heap)) };
     if let Err(e) = open_r {
         unsafe { sift_cpg_index_close(index, ACCESS_SHARE_I) };
         return Err(e);
@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
         let (mut major, mut sc, mut desc) = (0u16, ptr::null(), ptr::null_mut());
         unsafe { sift_cpg_pagg_index_info(index, &mut major, &mut sc, &mut desc) }?;
         if major == 2 {
-            return host_try(|eb| unsafe { sift_rs_col_check_access(heap, 0, eb) });
+            return unsafe { host_result!(sift_rs_col_check_access(heap, 0)) };
         }
         let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             sift_cpg_active_snap(output, eb)
@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
                 }
             }
         })();
-        let cr = host_try(|eb| unsafe { sift_rs_col_close(src, eb) });
+        let cr = unsafe { host_result!(sift_rs_col_close(src)) };
         run.and(cr)
     })();
     unsafe {

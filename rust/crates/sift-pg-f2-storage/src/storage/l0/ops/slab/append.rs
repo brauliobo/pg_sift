@@ -1,6 +1,7 @@
 //! Split submodule of `l0_ffi::slab`.
 
 use super::*;
+use sift_pg_base::host_result;
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
@@ -624,12 +625,10 @@ pub unsafe fn sift_r3_l0_slab_publish(
     started: *const u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_l0c_slab_publish_try(
-                rel, part_id, key_lo, spec, rb, pages, npages, started, out, eb,
-            )
-        }
-    })
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        host_result!(sift_r3_l0c_slab_publish_try(
+            rel, part_id, key_lo, spec, rb, pages, npages, started, out
+        ))
+    }
 }

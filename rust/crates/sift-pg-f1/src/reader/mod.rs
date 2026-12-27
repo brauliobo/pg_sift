@@ -6,6 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_col_api::format::SIFT_COL_MAX_LANES;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -199,26 +200,21 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
         rref.index = index;
         rref.snapshot = snapshot;
         let flags = SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `heap`, `index`, `snapshot`, `mcxt`, `rref.cs` are valid.
-            unsafe {
-                sift_rs_col_open(
-                    heap,
-                    index,
-                    snapshot,
-                    mcxt,
-                    flags,
-                    view,
-                    keys,
-                    (&raw mut rref.cs).cast(),
-                    eb,
-                )
-            }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `index`, `rref.cs` are valid.
-            unsafe { col_scan_note_try(index, rref.cs, eb) }
-        })?;
+        // SAFETY: `heap`, `index`, `snapshot`, `mcxt`, `rref.cs` are valid.
+        unsafe {
+            host_result!(sift_rs_col_open(
+                heap,
+                index,
+                snapshot,
+                mcxt,
+                flags,
+                view,
+                keys,
+                (&raw mut rref.cs).cast()
+            ))
+        }?;
+        // SAFETY: `index`, `rref.cs` are valid.
+        unsafe { host_result!(col_scan_note_try(index, rref.cs)) }?;
         // SAFETY: `index` is valid.
         let lay = unsafe { f1_idx_layout_impl(index)? };
         rref.lay = lay;
@@ -292,10 +288,8 @@ pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void) -> Result<(), SiftErro
         unsafe { (*crate::scan::source::ops::sift_col_counters(r.cs.cast())).dirty_rows };
     // SAFETY: `r.index` is valid.
     let indexoid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(r.index) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: `r.cs` is valid.
-        unsafe { sift_rs_col_close(r.cs.cast(), eb) }
-    })?;
+    // SAFETY: `r.cs` is valid.
+    unsafe { host_result!(sift_rs_col_close(r.cs.cast())) }?;
     // SAFETY: `indexoid` is valid.
     unsafe { col_maint_tick_try(indexoid, dirty_rows as i64) }
 }
@@ -316,21 +310,18 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
     // SAFETY: `r.zones`, `r.cxt`, `prune`, `preds`, `n` are valid.
     let n = unsafe { srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr()) }?;
     if r.elems.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `r.cs`, `preds`, `r.zones.zone` are valid.
-            unsafe {
-                sift_rs_col_begin_zones(
-                    r.cs.cast(),
-                    preds.as_ptr(),
-                    n,
-                    r.zones.zone,
-                    r.zones.nzone,
-                    sb_lo,
-                    sb_hi,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: `r.cs`, `preds`, `r.zones.zone` are valid.
+        unsafe {
+            host_result!(sift_rs_col_begin_zones(
+                r.cs.cast(),
+                preds.as_ptr(),
+                n,
+                r.zones.zone,
+                r.zones.nzone,
+                sb_lo,
+                sb_hi
+            ))
+        }?;
         return Ok(());
     }
     let need = r.zones.nzone + 1;
@@ -353,18 +344,15 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
             ptr::copy_nonoverlapping(r.zones.zone, r.zbuf, nz);
         }
         *r.zbuf.add(nz) = *r.elems;
-        host_try(|eb| {
-            sift_rs_col_begin_zones(
-                r.cs.cast(),
-                preds.as_ptr(),
-                n,
-                r.zbuf,
-                r.zones.nzone + 1,
-                sb_lo,
-                sb_hi,
-                eb,
-            )
-        })?;
+        host_result!(sift_rs_col_begin_zones(
+            r.cs.cast(),
+            preds.as_ptr(),
+            n,
+            r.zbuf,
+            r.zones.nzone + 1,
+            sb_lo,
+            sb_hi
+        ))?;
     }
     Ok(())
 }
@@ -478,10 +466,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_tids(
             sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids, eb)
         })?;
     } else {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `r.unit`, `rows`, `tids` are valid.
-            unsafe { sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids, eb) }
-        })?;
+        // SAFETY: `r.unit`, `rows`, `tids` are valid.
+        unsafe { host_result!(sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids)) }?;
     }
     Ok(())
 }

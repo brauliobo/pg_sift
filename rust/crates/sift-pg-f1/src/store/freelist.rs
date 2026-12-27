@@ -14,6 +14,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_pg_base::host_result;
 
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType};
 
@@ -227,18 +228,15 @@ fn fl_walk<T>(
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: &mut T,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: walks freelist chain under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1c_fl_walk_try(
-                index,
-                metabuf,
-                cb,
-                core::ptr::from_mut(ctx).cast::<c_void>(),
-                eb,
-            )
-        }
-    })
+    // SAFETY: walks freelist chain under SIFT_HOST_TRY.
+    unsafe {
+        host_result!(sift_f1c_fl_walk_try(
+            index,
+            metabuf,
+            cb,
+            core::ptr::from_mut(ctx).cast::<c_void>()
+        ))
+    }
 }
 
 fn pick_and_take_free(
@@ -388,20 +386,17 @@ fn write_free_pages(
     let mut fl_head = INVALID_BLOCK_NUMBER;
     // SAFETY: reads `freelist_head` from locked `metabuf`.
     unsafe { sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: writes and logs freelist pages under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1c_write_fl_chain_try(
-                index,
-                blks.as_ptr(),
-                k as i32,
-                ext.as_ptr(),
-                ext.len() as i32,
-                fl_head,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: writes and logs freelist pages under SIFT_HOST_TRY.
+    unsafe {
+        host_result!(sift_f1c_write_fl_chain_try(
+            index,
+            blks.as_ptr(),
+            k as i32,
+            ext.as_ptr(),
+            ext.len() as i32,
+            fl_head
+        ))
+    }?;
     Ok(blks[0])
 }
 
@@ -485,18 +480,15 @@ pub(crate) fn prepare_free_rs(
         room: INVALID_BLOCK_NUMBER,
         need: coalesced.len(),
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: walks freelist chain under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1c_fl_walk_try(
-                index,
-                metabuf,
-                scan_free_cb,
-                (&raw mut scan).cast::<c_void>(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: walks freelist chain under SIFT_HOST_TRY.
+    unsafe {
+        host_result!(sift_f1c_fl_walk_try(
+            index,
+            metabuf,
+            scan_free_cb,
+            (&raw mut scan).cast::<c_void>()
+        ))
+    }?;
 
     let n = coalesced.len();
     for h in &scan.have {
@@ -697,20 +689,17 @@ pub(crate) fn rewrite_chain(
     if c.cleared > 0 && !is_space_exclusive() {
         sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest)?;
     }
-    crate::guard::host_try(|eb2| {
-        // SAFETY: writes rewritten freelist chain under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1c_write_fl_chain_try(
-                index,
-                blks.as_ptr(),
-                k as i32,
-                c.ext.as_ptr(),
-                c.ext.len() as i32,
-                INVALID_BLOCK_NUMBER,
-                eb2,
-            )
-        }
-    })?;
+    // SAFETY: writes rewritten freelist chain under SIFT_HOST_TRY.
+    unsafe {
+        host_result!(sift_f1c_write_fl_chain_try(
+            index,
+            blks.as_ptr(),
+            k as i32,
+            c.ext.as_ptr(),
+            c.ext.len() as i32,
+            INVALID_BLOCK_NUMBER
+        ))
+    }?;
     // SAFETY: switches `freelist_head` (and `high_water` if `trim`) atomically under SIFT_HOST_TRY.
     host_try(|eb| unsafe {
         sift_f1c_meta_set_fl_hwm_try(index, metabuf, blks[0], trim, newhwm, eb)

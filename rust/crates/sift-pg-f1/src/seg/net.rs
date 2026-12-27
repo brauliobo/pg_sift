@@ -6,6 +6,7 @@ use crate::seg::seg_core::seg_read_impl;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -368,7 +369,7 @@ pub(crate) unsafe fn net_unit(
             ),
             (sift_r3_cseg_cube, &mut clen, &mut cb),
         ] {
-            crate::guard::host_try(|err| f(seg, u, lp, pp, err))?;
+            host_result!(f(seg, u, lp, pp))?;
         }
         sift_r3_cseg_ecube(seg, u, &mut elen, &mut eb_ptr)?;
         sift_r3_cseg_xcube(seg, u, &mut xlen, &mut xb)?;
@@ -443,10 +444,8 @@ pub(crate) unsafe fn net_unit(
         }
         let mut vals = vec![0i64; (ch.n as usize) + SIFT_COL_PAD / 8];
         if !absent {
-            crate::guard::host_try(|err| {
-                // SAFETY: decodes chunk into `vals`.
-                unsafe { sift_r3_cchunk_decode(&ch, vals.as_mut_ptr(), err) }
-            })?;
+            // SAFETY: decodes chunk into `vals`.
+            unsafe { host_result!(sift_r3_cchunk_decode(&ch, vals.as_mut_ptr())) }?;
         }
         let mut k = 0usize;
         let mut prev = 0usize;

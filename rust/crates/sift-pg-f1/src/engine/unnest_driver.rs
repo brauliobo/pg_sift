@@ -7,6 +7,7 @@ use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
@@ -26,7 +27,6 @@ use crate::engine::cube_sinks::{
 use crate::engine::preagg_orch::{AggAccC, SiftF1PredC, SiftStrViewC};
 use crate::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_run_tuples};
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
-use crate::guard::host_try;
 
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
 const SIFT_F1_ZONE_READ: c_int = -2;
@@ -265,9 +265,9 @@ impl UnCubeState {
                 if let Some(err) = rctx.err {
                     if except >= 0 {
                         let mut dummy = false;
-                        let _ = host_try(|eb| unsafe {
-                            sift_cpg_f1rd_unit_except(rd, src, unit, -1, &mut dummy, eb)
-                        });
+                        let _ = unsafe {
+                            host_result!(sift_cpg_f1rd_unit_except(rd, src, unit, -1, &mut dummy))
+                        };
                     }
                     return Err(err);
                 }

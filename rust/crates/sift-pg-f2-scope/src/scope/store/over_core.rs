@@ -6,6 +6,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::scope_day_of;
@@ -299,10 +300,8 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
         }
         cur
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: adds row `i` into cube `c`.
-        unsafe { sift_f2b_hook_scube_add_row(c, r, i, sink.bin_cut, eb) }
-    })
+    // SAFETY: adds row `i` into cube `c`.
+    unsafe { host_result!(sift_f2b_hook_scube_add_row(c, r, i, sink.bin_cut)) }
 }
 
 /// Replaces `sift_f2s_sink_take` (`src/col/f2/scope/over_days.c`).
@@ -557,8 +556,6 @@ pub unsafe fn sift_rs_f2b_keys_mask(
         *out = found;
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: builds mask in `GetMemoryChunkContext(p)`.
-        unsafe { sift_f2b_hook_keys_mask_fill(p, slot_idx, span, out, eb) }
-    })
+    // SAFETY: builds mask in `GetMemoryChunkContext(p)`.
+    unsafe { host_result!(sift_f2b_hook_keys_mask_fill(p, slot_idx, span, out)) }
 }

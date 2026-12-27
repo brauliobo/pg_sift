@@ -4,6 +4,7 @@ use crate::common::host_out;
 use crate::seg::seg_core::cseg_live_impl;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
@@ -312,10 +313,8 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             ptr::null_mut()
         };
         if nd > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: decodes row keys for dead ordinals into `dst`.
-                unsafe { sift_r3_cunit_row_keys(&v, sb, ords.as_ptr(), nd, dst, eb) }
-            })?;
+            // SAFETY: decodes row keys for dead ordinals into `dst`.
+            unsafe { host_result!(sift_r3_cunit_row_keys(&v, sb, ords.as_ptr(), nd, dst)) }?;
         }
         if !scan_bound {
             let slice = if nd > 0 {

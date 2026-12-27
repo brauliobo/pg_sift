@@ -5,6 +5,7 @@
 //! Every C-ABI entrypoint executes inside `pg_rs_call` + `run_ffi` so zero
 //! `siglongjmp` unwinds ever cross a live Rust `Drop` frame.
 
+use sift_pg_base::host_result;
 #[cfg(feature = "host-pg")]
 pub mod callbacks;
 #[cfg(feature = "host-pg")]
@@ -42,7 +43,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 use crate::hooks::pg_op;
 use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -223,10 +224,8 @@ pub fn pg_mcxt_register(
     cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: `sift_host_mcxt_register_cb` is `SIFT_HOST_TRY`-guarded.
-        unsafe { sift_host_mcxt_register_cb(cx, cb, arg, eb) }
-    })
+    // SAFETY: `sift_host_mcxt_register_cb` is `SIFT_HOST_TRY`-guarded.
+    unsafe { host_result!(sift_host_mcxt_register_cb(cx, cb, arg)) }
 }
 
 /// Rust-side `MemoryContext`-owned handle slot (replaces throwing C `sift_rs_own`).

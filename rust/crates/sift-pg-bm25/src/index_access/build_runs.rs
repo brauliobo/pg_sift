@@ -11,8 +11,8 @@ use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
 use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax_df_limit};
 use sift_bm25::mig_heavy::build_runs::{RunHost, compact_runs};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
-use crate::guard::host_try;
 use crate::index_access::build::{
     BuildCtx, PHASE_MERGE, PHASE_SPILL, PHASE_WRITE, PageDoc, build_analyzer_reset, progress_docs,
     progress_phase,
@@ -275,36 +275,34 @@ fn group_fanin(bs: &BuildCtx, spool: bool) -> c_int {
 
 fn progress_write(bs: &mut BuildCtx) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
-        host_try(|eb| unsafe {
-            build_progress_write_rs(
+        unsafe {
+            host_result!(build_progress_write_rs(
                 true,
                 false,
                 bs.write_docs,
                 bs.written,
                 bs.write_blocks,
                 0,
-                true,
-                eb,
-            )
-        })?;
+                true
+            ))
+        }?;
     }
     progress_phase(bs, PHASE_WRITE)
 }
 
 fn progress_written(bs: &mut BuildCtx, entry: &SiftSegEntry) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
-        host_try(|eb| unsafe {
-            build_progress_write_rs(
+        unsafe {
+            host_result!(build_progress_write_rs(
                 true,
                 false,
                 bs.write_docs,
                 bs.written,
                 bs.write_blocks,
                 entry.ndocs,
-                false,
-                eb,
-            )
-        })?;
+                false
+            ))
+        }?;
     }
     bs.written += entry.ndocs;
     Ok(())
@@ -444,7 +442,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                     build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0)
                 };
                 if total > 0 {
-                    host_try(|eb| unsafe { build_progress_merge_rs(done, total, false, eb) })?;
+                    unsafe { host_result!(build_progress_merge_rs(done, total, false)) }?;
                 }
             }
             progress_phase(bs, PHASE_MERGE)?;

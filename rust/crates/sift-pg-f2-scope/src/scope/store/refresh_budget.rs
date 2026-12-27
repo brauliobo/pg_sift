@@ -5,6 +5,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel};
 
@@ -428,21 +429,18 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     if cap == 0 {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: slices `SiftScopeInput` prefix within budget `cap`.
-        unsafe {
-            sift_f2b_hook_input_slice_budget_run(
-                rel,
-                full,
-                mr,
-                cap,
-                partial_out,
-                total_out,
-                out_ptr,
-                eb,
-            )
-        }
-    })
+    // SAFETY: slices `SiftScopeInput` prefix within budget `cap`.
+    unsafe {
+        host_result!(sift_f2b_hook_input_slice_budget_run(
+            rel,
+            full,
+            mr,
+            cap,
+            partial_out,
+            total_out,
+            out_ptr
+        ))
+    }
 }
 
 pub(crate) use super::refresh_rt::sift_f2b_hook_request_refresh_run as sift_rs_f2b_request_refresh;

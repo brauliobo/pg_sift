@@ -1,15 +1,16 @@
 //! Rust JSONB document walker for `sift.suggest_paths` (replacing C `walk_container` /
 //! `walk_value` / `skip_container` / `suggest_doc` in `col_suggest_hooks.c`).
 
+use crate::guard::host_try;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shred::suggest::SuggestTree;
 
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::{
     shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
     shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING, shred::pg::sift_r3_check_stack_depth,
@@ -38,7 +39,7 @@ fn walk_container(
     depth: c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: checks PG stack depth and interrupts.
-    host_try(|eb| unsafe { sift_r3_check_stack_depth(eb) })?;
+    unsafe { host_result!(sift_r3_check_stack_depth()) }?;
     sift_pg_base::pg::check_interrupts()?;
 
     // SAFETY: initializes pooled `FastJbIter` over `cont`.

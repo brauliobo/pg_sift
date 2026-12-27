@@ -7,10 +7,10 @@ use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
-use crate::guard::host_try;
 use crate::hooks::pg_op;
 use crate::hooks::{
     sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
@@ -49,10 +49,8 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
             let b = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftGjBits>(), true)?
                 .cast::<CSiftGjBits>();
             let mut rs = ptr::null_mut();
-            host_try(|eb| {
-                // SAFETY: `rs` and `eb` are valid writable pointers.
-                unsafe { sift_rs_gj_bits_open(&mut rs, eb) }
-            })?;
+            // SAFETY: `rs` and `eb` are valid writable pointers.
+            unsafe { host_result!(sift_rs_gj_bits_open(&mut rs)) }?;
             let own = native::owned_ptr(
                 ptr_u64(cx),
                 rs as *mut _,
@@ -88,10 +86,8 @@ pub unsafe extern "C" fn sift_gj_bits_set(b: *mut c_void, ord: u64) {
     ile_pg_entry!((), {
         // SAFETY: `b` was created by `sift_gj_bits_open`.
         let rs = unsafe { (*b.cast::<CSiftGjBits>()).rs };
-        host_try(|eb| {
-            // SAFETY: `rs` and `eb` are valid.
-            unsafe { sift_rs_gj_bits_set(rs, ord, eb) }
-        })
+        // SAFETY: `rs` and `eb` are valid.
+        unsafe { host_result!(sift_rs_gj_bits_set(rs, ord)) }
     })
 }
 

@@ -1,4 +1,5 @@
 use core::ffi::{c_char, c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::cost_est::NativeOrderCol;
@@ -294,11 +295,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                     if pass_kind == 3 {
                         let pi = ac;
                         let r = (|| {
-                            crate::guard::host_try(|eb| {
-                                crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
-                                        parent.cast(), pi.cast(), false, eb,
-                                    )
-                            })?;
+                            host_result!(crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(parent.cast(), pi.cast(), false))?;
                             crate::f2::storage::root::journal::ops::journal_enable_inner(
                                 parent.cast(),
                                 pi.cast(),
@@ -384,11 +381,11 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                 }
             }
             if bound == 0 {
-                crate::guard::host_try(|eb| {
+                host_result!(
                     crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_consumer_key_try(
-                        origin, heap, &mut bound, eb,
+                        origin, heap, &mut bound
                     )
-                })?;
+                )?;
             }
             let _ = crate::f2::storage::root::journal::ops::make_journal_impl(
                 heap, index, false, bound,

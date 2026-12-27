@@ -1,8 +1,10 @@
 //! Rust-owned parallel scan streaming, plan building, and morsel orchestration
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -34,7 +36,7 @@ use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
 };
 use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 use crate::host::sift_f2_entry_meets_keys;
 
 use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
@@ -109,14 +111,11 @@ unsafe fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), Si
         par_charge_rs(s, alloc)?;
 
         unsafe {
-            host_try(|eb| {
-                f2e_stream_emit(
-                    s.emit.cast_mut(),
-                    s.arg,
-                    ptr::from_ref(page).cast_mut().cast(),
-                    eb,
-                )
-            })
+            host_result!(f2e_stream_emit(
+                s.emit.cast_mut(),
+                s.arg,
+                ptr::from_ref(page).cast_mut().cast()
+            ))
         }
     })();
     unsafe { sift_f2s3_chk_mcxt_switch(old) };
@@ -244,15 +243,14 @@ where
         unsafe { sift_r3_stage_flush(rel) }?;
     }
     let mut chunks = StagedChunks::new();
-    host_try(|eb| unsafe {
-        sift_r3_stage_stream_dead(
+    unsafe {
+        host_result!(sift_r3_stage_stream_dead(
             rel,
             snap,
             par_staged_collect_cb,
-            (&raw mut chunks).cast(),
-            eb,
-        )
-    })?;
+            (&raw mut chunks).cast()
+        ))
+    }?;
     for (ids, n) in chunks {
         let page = CSiftParPlan {
             refs: ptr::null_mut(),
@@ -288,17 +286,14 @@ where
             let mut data_out = ptr::null_mut();
             let mut clen = 0;
             unsafe {
-                host_try(|eb| {
-                    f2e_stream_delta(
-                        rel,
-                        (&raw const tv).cast_mut().cast(),
-                        e.part_id as u32,
-                        ver,
-                        &mut data_out,
-                        &mut clen,
-                        eb,
-                    )
-                })
+                host_result!(f2e_stream_delta(
+                    rel,
+                    (&raw const tv).cast_mut().cast(),
+                    e.part_id as u32,
+                    ver,
+                    &mut data_out,
+                    &mut clen
+                ))
             }?;
 
             let cdata = data_out;
@@ -389,18 +384,15 @@ pub(super) unsafe fn par_stream_parts_rs(
                     })
                 },
                 |stream, e, tv, ver, d| {
-                    host_try(|eb| {
-                        f2e_stream_visit(
-                            visit.cast_mut(),
-                            state,
-                            ptr::from_mut(stream).cast(),
-                            ptr::from_ref(e).cast_mut().cast(),
-                            ptr::from_ref(tv).cast_mut().cast(),
-                            ver,
-                            d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast()),
-                            eb,
-                        )
-                    })
+                    host_result!(f2e_stream_visit(
+                        visit.cast_mut(),
+                        state,
+                        ptr::from_mut(stream).cast(),
+                        ptr::from_ref(e).cast_mut().cast(),
+                        ptr::from_ref(tv).cast_mut().cast(),
+                        ver,
+                        d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast())
+                    ))
                 },
             )?;
             *peak_out = peak;
@@ -555,14 +547,11 @@ impl ParPlanAcc {
                 self.last_cd_part_id = e.part_id;
                 let mut offset_out = 0;
                 unsafe {
-                    host_try(|eb| {
-                        f2e_parallel_append(
-                            self.shared_si,
-                            ptr::from_ref(tv).cast_mut().cast(),
-                            &mut offset_out,
-                            eb,
-                        )
-                    })
+                    host_result!(f2e_parallel_append(
+                        self.shared_si,
+                        ptr::from_ref(tv).cast_mut().cast(),
+                        &mut offset_out
+                    ))
                 }?;
                 self.last_cd_off = offset_out;
             }
@@ -605,18 +594,15 @@ impl ParPlanAcc {
         let mut count_out = 0;
         let mut items_out = ptr::null_mut();
         unsafe {
-            host_try(|eb| {
-                f2e_parallel_spans(
-                    rel,
-                    self.scan_s,
-                    self.f.cast_mut(),
-                    ptr::from_ref(desc).cast_mut().cast(),
-                    e.part_id as u32,
-                    &mut count_out,
-                    &mut items_out,
-                    eb,
-                )
-            })
+            host_result!(f2e_parallel_spans(
+                rel,
+                self.scan_s,
+                self.f.cast_mut(),
+                ptr::from_ref(desc).cast_mut().cast(),
+                e.part_id as u32,
+                &mut count_out,
+                &mut items_out
+            ))
         }?;
         let nspans = count_out.max(0) as usize;
         let items: *const [u32; 2] = items_out.cast();
@@ -701,20 +687,17 @@ pub(super) unsafe fn par_plan_build_rs(
         sift_r3_stage_dead(irel.cast(), snap, &mut ns, &mut staged)?;
         let mut units: Vec<CollectedUnit> = Vec::new();
         let mut shared_si = ptr::null_mut();
-        let wr = host_try(|eb| {
-            f2e_parallel_units(
-                irel.cast(),
-                scan_s,
-                snap,
-                staged,
-                ns,
-                collect_unit_cb,
-                (&raw mut units).cast(),
-                SIFT_PAR_VIEW_MAGIC,
-                &mut shared_si,
-                eb,
-            )
-        });
+        let wr = host_result!(f2e_parallel_units(
+            irel.cast(),
+            scan_s,
+            snap,
+            staged,
+            ns,
+            collect_unit_cb,
+            (&raw mut units).cast(),
+            SIFT_PAR_VIEW_MAGIC,
+            &mut shared_si
+        ));
         if !staged.is_null() {
             pg_free(staged);
         }

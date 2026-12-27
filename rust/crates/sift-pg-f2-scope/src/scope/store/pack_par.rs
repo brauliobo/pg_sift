@@ -5,6 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLANES};
@@ -236,18 +237,15 @@ pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), S
         unsafe { pack_loop_cb(0, core::ptr::from_mut(w).cast()) };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `sift_par_pool_start` + `pack_loop_cb(0)` + `sift_par_pool_drain`.
-        unsafe {
-            sift_f2b_hook_par_pool_run(
-                nthreads,
-                pack_loop_cb,
-                pack_stop_cb,
-                core::ptr::from_mut(w).cast(),
-                eb,
-            )
-        }
-    })
+    // SAFETY: guarded `sift_par_pool_start` + `pack_loop_cb(0)` + `sift_par_pool_drain`.
+    unsafe {
+        host_result!(sift_f2b_hook_par_pool_run(
+            nthreads,
+            pack_loop_cb,
+            pack_stop_cb,
+            core::ptr::from_mut(w).cast()
+        ))
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

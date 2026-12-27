@@ -5,6 +5,7 @@ use crate::host::{
     sift_f2_pin_unhold, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init,
     sift_shm_register_before_exit,
 };
+use sift_pg_base::host_result;
 #[path = "vm_sweep.rs"]
 mod sweep;
 pub use sweep::*;
@@ -73,7 +74,6 @@ use crate::types::{
     sift_f2_pg_vac_delay_point_try,
 };
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::host_try;
 
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
 #[allow(unused_imports)]
@@ -296,7 +296,7 @@ pub unsafe fn vml_meta_counts_try(
     let active = (flags & (1 << 5)) != 0;
     unsafe { *act = active };
     if active {
-        host_try(|eb| unsafe { sift_f2_pg_col_meta_shm_try(rel, tot, vis, frz, eb) })?;
+        unsafe { host_result!(sift_f2_pg_col_meta_shm_try(rel, tot, vis, frz)) }?;
     }
     Ok(())
 }
@@ -530,8 +530,8 @@ pub unsafe fn vmc_lock_stripe_try(
 ) -> Result<(), sift_host::SiftError> {
     let cloc = crate::pg_leaf::file_locator(rel);
     *out_loc = to_shm_loc(cloc);
-    host_try(|eb| unsafe {
-        sift_f2_pg_vm_op_try(
+    unsafe {
+        host_result!(sift_f2_pg_vm_op_try(
             rel,
             1,
             0,
@@ -543,10 +543,9 @@ pub unsafe fn vmc_lock_stripe_try(
             ptr::null(),
             ptr::null(),
             ptr::null_mut(),
-            out_new,
-            eb,
-        )
-    })?;
+            out_new
+        ))
+    }?;
     Ok(())
 }
 
@@ -567,8 +566,8 @@ pub unsafe fn vmc_clear_one_try(
         lock_op(8, &mut lio)?;
         *out_xid = lio.u0;
     } else {
-        host_try(|eb| unsafe {
-            sift_f2_pg_vm_op_try(
+        unsafe {
+            host_result!(sift_f2_pg_vm_op_try(
                 rel,
                 3,
                 u64::from(vb),
@@ -580,10 +579,9 @@ pub unsafe fn vmc_clear_one_try(
                 ptr::null(),
                 ptr::null(),
                 ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
-        })?;
+                ptr::null_mut()
+            ))
+        }?;
     }
     Ok(())
 }

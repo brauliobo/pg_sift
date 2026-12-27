@@ -1,9 +1,11 @@
 //! Format 2 Manifest PackOwners tree rewrite/walk, CommitCombiner batch publisher,
 //! and ManifestBatch public entrypoints (split from `mf_rt_write.rs`).
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -54,7 +56,6 @@ use crate::f2::manifest::fsm_rehome_coalesce::sift_rs_fsm_move_meta_below;
 use crate::f2::manifest::fsm_release_guard::{
     CSiftUncommittedGuard, sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init,
 };
-use crate::guard::host_try;
 
 /* ---- PackOwners host adapters ---- */
 
@@ -147,7 +148,7 @@ impl OwnerSpillHost for RsOwnerSpill {
         })
     }
     fn rewind_run(&mut self, run: &mut Self::Run) -> Result<(), SiftError> {
-        host_try(|eb| unsafe { sift_mf_pg_owner_spill_op_try(2, run, ptr::null_mut(), 0, eb) })
+        unsafe { host_result!(sift_mf_pg_owner_spill_op_try(2, run, ptr::null_mut(), 0)) }
     }
     fn read_run(&mut self, run: &mut Self::Run, dst: &mut [u8]) -> Result<(), SiftError> {
         host_try(|eb| unsafe {
@@ -604,16 +605,15 @@ pub(crate) fn commit_combined_inner(
         caller_created: created,
         combined_committed,
     };
-    host_try(|eb| unsafe {
-        sift_mf_pg_combine_submit_try(
+    unsafe {
+        host_result!(sift_mf_pg_combine_submit_try(
             rel,
             &d,
             publish_batch_cb,
             (&raw mut cctx).cast(),
-            version,
-            eb,
-        )
-    })?;
+            version
+        ))
+    }?;
     *cctx.combined_committed = true;
     drop(_ga);
     if !ch.committed.is_null() {

@@ -40,18 +40,13 @@ pub mod util;
 #[macro_export]
 macro_rules! ile_pg_entry {
     ($default:expr, $body:block) => {{
-        let mut _ile_out = $default;
-        let _ile_cb = |_ile_eb| {
-            $crate::ffi_guard!(_ile_eb, {
-                _ile_out = (|| -> ::core::result::Result<_, ::sift_host::SiftError> { $body })()?;
+        let call = || -> ::core::result::Result<_, ::sift_host::SiftError> { $body };
+        // SAFETY: the result is Copy and the frame catches panics before raising.
+        unsafe {
+            sift_pg_base::pg::frame::pg_result_out(::core::ptr::null_mut(), $default, |out| {
+                *out = call()?;
                 Ok(())
             })
-        };
-        // SAFETY: `_ile_out` is `Copy` (no `Drop`); all Rust `Drop` locals live
-        // inside `_ile_cb` and drop before `pg_rs_call` can diverge into PG.
-        unsafe {
-            sift_pg_base::pg::frame::pg_rs_call(::core::ptr::null_mut(), _ile_cb);
         }
-        _ile_out
     }};
 }

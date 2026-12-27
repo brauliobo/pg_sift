@@ -3,6 +3,7 @@
 //! `sift-maint::tomb_ops`.
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::store::shims::{
     sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
     sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try,
@@ -12,6 +13,7 @@ use crate::store::shims::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_host::SiftError;
@@ -20,7 +22,7 @@ use sift_maint::tomb_ops::{
 };
 
 use crate::c_host::sift_host_free;
-use crate::guard::{host_try, opt_slice, run_ffi};
+use crate::guard::{opt_slice, run_ffi};
 use crate::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
 use crate::store::store::{sift_rs_f1_dir_reload, sift_rs_f1_store_new_gen};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -148,7 +150,7 @@ fn rewrite_dv_inner(
     arg: *mut c_void,
 ) -> Result<u64, SiftError> {
     loop {
-        host_try(|eb| sift_f1tw_lock_try(rel, false, eb))?;
+        host_result!(sift_f1tw_lock_try(rel, false))?;
         let (dir_slot, cxt) = unsafe { ((*t).dir, (*t).cxt) };
         unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt) }?;
         let old_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
@@ -183,7 +185,7 @@ fn rewrite_dv_inner(
             np: 0,
             dnp: 0,
         };
-        host_try(|eb| unsafe { sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st, eb) })?;
+        unsafe { host_result!(sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st)) }?;
 
         let mut wk = unsafe { core::mem::zeroed::<CSiftTombWalk>() };
         unsafe { sift_rs_f1_tomb_walk_begin(&mut wk, t) }?;
@@ -227,18 +229,17 @@ fn rewrite_dv_inner(
                     sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent)
                 }?;
             }
-            host_try(|eb| unsafe {
-                sift_f1tw_rewrite_flush_page_try(
+            unsafe {
+                host_result!(sift_f1tw_rewrite_flush_page_try(
                     rel,
                     generation,
                     has_lineage,
                     dv2,
                     page_ents.as_ptr(),
                     page_ents.len() as u32,
-                    &mut st,
-                    eb,
-                )
-            })?;
+                    &mut st
+                ))
+            }?;
         }
         drop(_we);
 
@@ -275,7 +276,7 @@ fn rewrite_dv_inner(
         let _bd = BuiltDrop(built);
 
         sift_f1tw_unlock(rel, false);
-        host_try(|eb| sift_f1tw_lock_try(rel, true, eb))?;
+        host_result!(sift_f1tw_lock_try(rel, true))?;
         unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt) }?;
         let old2_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old2_ptr.is_null() {

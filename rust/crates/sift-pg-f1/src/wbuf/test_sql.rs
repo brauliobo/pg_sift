@@ -6,6 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_pg_base::host_result;
 
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::ffi::CItemPointerData;
@@ -19,7 +20,6 @@ use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::sift_cbatch_row;
 use crate::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::batches::{
@@ -412,7 +412,7 @@ pub unsafe fn sift_rs_test_wbuf_append(
         if full {
             crossed += 1;
         }
-        host_try(|eb| unsafe { sift_cpg_check_interrupts(eb) })?;
+        unsafe { host_result!(sift_cpg_check_interrupts()) }?;
     }
     unsafe { *crossed_out = crossed };
     Ok(())

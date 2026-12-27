@@ -2,6 +2,7 @@
 
 use core::ffi::c_int;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -105,14 +106,10 @@ pub unsafe fn sift_rs_scope_fill_expand(
                 msg: "scope hop probes missing".into(),
             });
         };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `pv.probe` and `pv.km` are valid probe/key-map pointers.
-            unsafe { sift_r3_scope_probe_open_run(pv.probe, pv.km, &mut run_v, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `pg.probe` and `pg.km` are valid probe/key-map pointers.
-            unsafe { sift_r3_scope_probe_open_run(pg.probe, pg.km, &mut run_g, eb) }
-        })?;
+        // SAFETY: `pv.probe` and `pv.km` are valid probe/key-map pointers.
+        unsafe { host_result!(sift_r3_scope_probe_open_run(pv.probe, pv.km, &mut run_v)) }?;
+        // SAFETY: `pg.probe` and `pg.km` are valid probe/key-map pointers.
+        unsafe { host_result!(sift_r3_scope_probe_open_run(pg.probe, pg.km, &mut run_g)) }?;
         (Some(pv), Some(pg))
     } else {
         (None, None)

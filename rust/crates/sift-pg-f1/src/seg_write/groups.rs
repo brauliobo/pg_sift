@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
@@ -250,18 +251,15 @@ unsafe fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: creates child MemoryContext and StringInfos under `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_mcxt_create(
-                w.mcxt,
-                c"sift col key groups".as_ptr(),
-                false,
-                &mut g.cx,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: creates child MemoryContext and StringInfos under `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(sift_r3_mcxt_create(
+            w.mcxt,
+            c"sift col key groups".as_ptr(),
+            false,
+            &mut g.cx
+        ))
+    }?;
     // SAFETY: initializes `g.cube` in `w.mcxt`.
     unsafe { sift_r3_si_init(w.mcxt, &mut g.cube) }?;
     // SAFETY: initializes `g.sets` in `w.mcxt`.

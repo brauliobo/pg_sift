@@ -10,6 +10,7 @@ pub(crate) use crate::f2::storage::tier::obj_parse::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
@@ -245,21 +246,18 @@ fn digest_stored(
         if ist != SiftStatus::Ok {
             return Err(err_from_buf(ist, &eb));
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_be_get_try(
-                    be,
-                    key,
-                    off,
-                    n,
-                    buf.as_mut_ptr().cast(),
-                    tier_err,
-                    &mut rc,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
+        unsafe {
+            host_result!(sift_r3_be_get_try(
+                be,
+                key,
+                off,
+                n,
+                buf.as_mut_ptr().cast(),
+                tier_err,
+                &mut rc
+            ))
+        }?;
         if rc != SIFT_TIER_OK {
             break;
         }
@@ -614,21 +612,18 @@ pub unsafe fn sift_rs_tier_check_object(
             return Ok(());
         }
         let mut root = vec![0u8; root_len as usize];
-        crate::guard::host_try(|eb| {
-            // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_be_get_try(
-                    be,
-                    key,
-                    root_off,
-                    u64::from(root_len),
-                    root.as_mut_ptr().cast(),
-                    tier_err,
-                    &mut rc,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
+        unsafe {
+            host_result!(sift_r3_be_get_try(
+                be,
+                key,
+                root_off,
+                u64::from(root_len),
+                root.as_mut_ptr().cast(),
+                tier_err,
+                &mut rc
+            ))
+        }?;
         let mut image = ptr::null_mut();
         let mut rmeta = CRemoteRootMeta::default();
         let mut iranges: *mut CRemoteRange = ptr::null_mut();
@@ -678,21 +673,18 @@ pub unsafe fn sift_rs_tier_check_object(
             return Ok(());
         }
         let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
-        crate::guard::host_try(|eb| {
-            // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_be_get_try(
-                    be,
-                    key,
-                    0,
-                    hdr_sz,
-                    first.as_mut_ptr().cast(),
-                    tier_err,
-                    &mut rc,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
+        unsafe {
+            host_result!(sift_r3_be_get_try(
+                be,
+                key,
+                0,
+                hdr_sz,
+                first.as_mut_ptr().cast(),
+                tier_err,
+                &mut rc
+            ))
+        }?;
         if rc == SIFT_TIER_OK {
             // SAFETY: pure Rust parser.
             rc = unsafe { sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err) };

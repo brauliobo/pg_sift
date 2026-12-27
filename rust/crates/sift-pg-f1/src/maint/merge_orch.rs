@@ -2,6 +2,7 @@
 //! view open, and merge-pick loops (`f1_pg_merge.c`, `f1_pg_merge_ext.c`, `f1_pg_maint.c`).
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -12,6 +13,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_SEG_IMMUTABLE};
@@ -26,7 +28,6 @@ use crate::col::pg_prim::{
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
-use crate::guard::host_try;
 use crate::maint::merge::{sift_rs_col_view_key_overlap, sift_rs_col_view_overlays};
 use crate::maint::orch::sift_rs_maint_view_match_parts;
 use crate::maint::pick::SbSpansC;
@@ -269,7 +270,7 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
         let mut ok = false;
         unsafe {
             with_open_seg(index, ent, mcxt, |seg| {
-                host_try(|eb| bound_cb(seg, false, b.as_mut_ptr(), &mut ok, eb))
+                host_result!(bound_cb(seg, false, b.as_mut_ptr(), &mut ok))
             })?;
         }
         if !ok {
@@ -430,21 +431,21 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
         unsafe { *vr.imm.add(k) = *e };
         let sp = unsafe { cseg_open_impl(index, vr.imm.add(k), cx) }?;
         unsafe { *vr.seg.add(k) = sp };
-        host_try(|eb| unsafe { spans_cb(sp, vr.span.add(k), eb) })?;
+        unsafe { host_result!(spans_cb(sp, vr.span.add(k))) }?;
         unsafe {
             *units.add(k) = (*sp).nsb;
             *vr.over.add(k) = !sift_rs_maint_is_partition(vr.imm.add(k));
         }
         let mut sc = false;
         if !conn.is_null() {
-            host_try(|eb| unsafe { conn_stale_cb(conn, sp, &mut sc, eb) })?;
+            unsafe { host_result!(conn_stale_cb(conn, sp, &mut sc)) }?;
         }
         if sc {
             vr.conn_stale = true;
         }
         let mut ss = false;
         if !sc && !scope.is_null() {
-            host_try(|eb| unsafe { scope_stale_cb(scope, sp, &mut ss, eb) })?;
+            unsafe { host_result!(scope_stale_cb(scope, sp, &mut ss)) }?;
         }
         unsafe { *vr.stale.add(k) = sc || ss };
         vr.n += 1;
@@ -547,7 +548,7 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
         lb += ((ent.bytes as f64) * lv) as u64;
         lu += ((uu as f64) * lv) as u64;
         lr += lrows;
-        host_try(|eb| unsafe { sift_cpg_mem_assert(c"col_merge".as_ptr(), cx, mb, eb) })?;
+        unsafe { host_result!(sift_cpg_mem_assert(c"col_merge".as_ptr(), cx, mb)) }?;
         for k in 0..(nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
             for j in 0..SIFT_SCOPE_JOURNALS {
                 let s_st = unsafe { (*sp).scope[k][j] };
@@ -739,15 +740,14 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
         }
         let mut seg_cx = cx;
         if !is_sample {
-            host_try(|eb| unsafe {
-                sift_cpg_mcxt_create(
+            unsafe {
+                host_result!(sift_cpg_mcxt_create(
                     cx,
                     c"sift_col scope refill input".as_ptr(),
                     false,
-                    &mut seg_cx,
-                    eb,
-                )
-            })?;
+                    &mut seg_cx
+                ))
+            }?;
         }
         let pass_res = unsafe {
             with_open_seg(index, ents.add(i), seg_cx, |seg| {
@@ -781,7 +781,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     sift_cpg_mcxt_switch(cx);
                     dec?;
                     for s in 0..ns {
-                        host_try(|eb| members_cb(sf, s as c_int, b, &mut members[s], eb))?;
+                        host_result!(members_cb(sf, s as c_int, b, &mut members[s]))?;
                     }
                     if !is_sample {
                         host_try(|eb| {

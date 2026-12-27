@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -137,10 +138,8 @@ pub(crate) unsafe fn sift_rs_frames_put(
         cursor: 0,
         pad: 0,
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: initializes temporary `StringInfoData`.
-        unsafe { sift_f2d_gran_sb_init(&mut frames, eb) }
-    })?;
+    // SAFETY: initializes temporary `StringInfoData`.
+    unsafe { host_result!(sift_f2d_gran_sb_init(&mut frames)) }?;
     let res = (|| -> Result<(), sift_host::SiftError> {
         for f in 0..nframes {
             let start = (f * GRANULE_FRAME_ROWS) as c_int;
@@ -446,23 +445,15 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
         if clen != 0 && clen < raw_bytes {
             hdr[0] = alg as u32;
             hdr[2] = clen as u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: appends header and compressed frame bytes.
-                unsafe { sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12, eb) }
-            })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { sift_f2d_gran_sb_append(s, buf.as_ptr(), clen, eb) }
-            })?;
+            // SAFETY: appends header and compressed frame bytes.
+            unsafe { host_result!(sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12)) }?;
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { host_result!(sift_f2d_gran_sb_append(s, buf.as_ptr(), clen)) }?;
         } else {
-            crate::guard::host_try(|eb| {
-                // SAFETY: appends header and uncompressed planes.
-                unsafe { sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12, eb) }
-            })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { sift_f2d_gran_sb_append(s, planes.as_ptr(), raw_bytes, eb) }
-            })?;
+            // SAFETY: appends header and uncompressed planes.
+            unsafe { host_result!(sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12)) }?;
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { host_result!(sift_f2d_gran_sb_append(s, planes.as_ptr(), raw_bytes)) }?;
         }
         Ok(())
     })

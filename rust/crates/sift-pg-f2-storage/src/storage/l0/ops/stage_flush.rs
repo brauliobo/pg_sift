@@ -3,6 +3,7 @@
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
@@ -212,20 +213,17 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let mut key_ptr: *const u8 = unsafe { (*v.add(i as usize))._head.as_ptr() };
             let (mut part_id, mut r_lo, mut r_hi) =
                 (0u64, [0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
-            crate::guard::host_try(|eb_r| {
-                // SAFETY: routes `key_ptr` via manifest router.
-                unsafe {
-                    sift_r3_l0_manifest_route_try(
-                        rel,
-                        st_routing_mut(st),
-                        key_ptr,
-                        &mut part_id,
-                        r_lo.as_mut_ptr(),
-                        r_hi.as_mut_ptr(),
-                        eb_r,
-                    )
-                }
-            })?;
+            // SAFETY: routes `key_ptr` via manifest router.
+            unsafe {
+                host_result!(sift_r3_l0_manifest_route_try(
+                    rel,
+                    st_routing_mut(st),
+                    key_ptr,
+                    &mut part_id,
+                    r_lo.as_mut_ptr(),
+                    r_hi.as_mut_ptr()
+                ))
+            }?;
             let (mut from, mut to, mut nupd) = (i, i, 0);
             // SAFETY: finds delete run within `[r_lo, r_hi)`.
             let _ = unsafe {

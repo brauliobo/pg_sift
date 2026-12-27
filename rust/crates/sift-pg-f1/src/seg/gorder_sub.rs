@@ -6,6 +6,7 @@ use crate::seg::seg_core::seg_read_impl;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -351,10 +352,8 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
             // SAFETY: checks nokeep flag.
             && !unsafe { sift_cseg_dict_nokeep(seg.cast(), col) }
         {
-            crate::guard::host_try(|eb| {
-                // SAFETY: parses dictionary via `sift_cseg_dict`.
-                unsafe { sift_r3_cseg_dict(seg, col, &mut gr.sdict, eb) }
-            })?;
+            // SAFETY: parses dictionary via `sift_cseg_dict`.
+            unsafe { host_result!(sift_r3_cseg_dict(seg, col, &mut gr.sdict)) }?;
         }
         if !gr.sdict.is_null() {
             // SAFETY: `sift_cdict_str` is a Rust FFI helper.

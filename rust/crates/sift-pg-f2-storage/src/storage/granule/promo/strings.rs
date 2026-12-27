@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::host_result;
 
 /// # Safety
 /// Called via granule trampoline for `sift_chunk_put_promo`.
@@ -172,15 +173,11 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
             }
         }
         let pad_and_append = |ptr_b: *const u8, len_b: usize| -> Result<(), sift_host::SiftError> {
-            crate::guard::host_try(|eb| {
-                // SAFETY: pads and appends chunk bytes in section buffer.
-                unsafe { sift_f2d_gran_sb_pad8(s, eb) }
-            })?;
+            // SAFETY: pads and appends chunk bytes in section buffer.
+            unsafe { host_result!(sift_f2d_gran_sb_pad8(s)) }?;
             if len_b > 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: appends `len_b` bytes from `ptr_b` to `s`.
-                    unsafe { sift_f2d_gran_sb_append(s, ptr_b, len_b, eb) }
-                })?;
+                // SAFETY: appends `len_b` bytes from `ptr_b` to `s`.
+                unsafe { host_result!(sift_f2d_gran_sb_append(s, ptr_b, len_b)) }?;
             }
             Ok(())
         };

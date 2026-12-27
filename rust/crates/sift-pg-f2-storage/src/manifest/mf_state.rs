@@ -1,8 +1,10 @@
 //! Pure-Rust manifest builder/transaction state and RAII guards (split from `mf_io.rs`).
 
+use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -22,7 +24,6 @@ use super::pg_io::{
     BUFFER_LOCK_SHARE, CSiftRetire, PgBuf, sift_f2_pg_page_expect_try, sift_f2_pg_rel_name,
 };
 use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
-use crate::guard::host_try;
 
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
 
@@ -57,16 +58,15 @@ impl MfCreated {
         let (mut p0, mut w0) = (0u64, 0u64);
         unsafe { sift_mf_pg_usage(&mut p0, &mut w0) };
         if self.staged.is_null() {
-            host_try(|eb| unsafe {
-                sift_mf_pg_spool_op_try(
+            unsafe {
+                host_result!(sift_mf_pg_spool_op_try(
                     0,
                     &mut self.staged,
                     ptr::null_mut(),
                     0,
-                    ptr::null_mut(),
-                    eb,
-                )
-            })?;
+                    ptr::null_mut()
+                ))
+            }?;
         }
         let mut blk = INVALID_BLOCK_NUMBER;
         let mut ok = false;
@@ -83,16 +83,15 @@ impl MfCreated {
             sift_owner_stats.alloc_wal += w1.saturating_sub(w0);
         }
         self.pending = blk;
-        host_try(|eb| unsafe {
-            sift_mf_pg_spool_op_try(
+        unsafe {
+            host_result!(sift_mf_pg_spool_op_try(
                 1,
                 &mut self.staged,
                 (&raw const blk).cast_mut().cast(),
                 size_of::<u32>(),
-                ptr::null_mut(),
-                eb,
-            )
-        })?;
+                ptr::null_mut()
+            ))
+        }?;
         self.pending = 0;
         Ok(blk)
     }
@@ -402,7 +401,7 @@ pub fn read_image_inner(
 }
 
 pub fn write_image_inner(rel: *mut HostRel, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_mf_pg_write_image_try(rel, blk, img.as_ptr(), eb) })
+    unsafe { host_result!(sift_mf_pg_write_image_try(rel, blk, img.as_ptr())) }
 }
 
 pub fn write_pages_inner(rel: *mut HostRel, blks: &[u32], imgs: &[u8]) -> Result<(), SiftError> {

@@ -4,6 +4,7 @@
 use crate::common::host_out;
 use core::ffi::c_int;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -203,10 +204,8 @@ pub(crate) unsafe fn auto_gorder_impl(
         return Ok(());
     }
     let (_, gauto) = auto_list_body(&gopt);
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_analyze_if_unknown`.
-        unsafe { sift_r3_kc_analyze_if_unknown(heap, index, eb) }
-    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_analyze_if_unknown`.
+    unsafe { host_result!(sift_r3_kc_analyze_if_unknown(heap, index)) }?;
     let rows = crate::common::host_out(0.0f64, |out, eb| unsafe {
         sift_r3_kc_heap_rows(heap, out, eb)
     })?;

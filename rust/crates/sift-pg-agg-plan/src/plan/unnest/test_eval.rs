@@ -11,6 +11,7 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::FIRST_NORMAL_OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_vec::VEC_LEN;
 
 use crate::hooks::sift_clause_eval;
@@ -427,19 +428,16 @@ pub unsafe fn elem_eval_inner(
             let _ = sift_unnest_elem_mask(&input, ee.active, &mut first, &mut last);
             active = ee.active;
         }
-        crate::guard::host_try(|eb| {
-            sift_rs_un_elem_eval_chunks(
-                ee.nsteps,
-                ev,
-                lo,
-                hi,
-                active,
-                keep,
-                ee_ptr.cast(),
-                eval_step_cb,
-                eb,
-            )
-        })
+        host_result!(sift_rs_un_elem_eval_chunks(
+            ee.nsteps,
+            ev,
+            lo,
+            hi,
+            active,
+            keep,
+            ee_ptr.cast(),
+            eval_step_cb
+        ))
     }
 }
 
@@ -687,26 +685,23 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
         // SAFETY: `t_ptr` points to `SiftAggRowTests`.
         unsafe {
             let t = &mut *t_ptr.cast::<SiftAggRowTests>();
-            crate::guard::host_try(|eb| {
-                sift_rs_un_row_tests_eval_mask(
-                    t.rs_buf,
-                    t.x,
-                    t.nparts.as_ptr(),
-                    t.n_ors.as_ptr(),
-                    input,
-                    col,
-                    outer,
-                    rows,
-                    test_mask,
-                    yes,
-                    known,
-                    t_ptr,
-                    eval_part_cb,
-                    eval_or_arm_cb,
-                    eval_dim_cb,
-                    eb,
-                )
-            })
+            host_result!(sift_rs_un_row_tests_eval_mask(
+                t.rs_buf,
+                t.x,
+                t.nparts.as_ptr(),
+                t.n_ors.as_ptr(),
+                input,
+                col,
+                outer,
+                rows,
+                test_mask,
+                yes,
+                known,
+                t_ptr,
+                eval_part_cb,
+                eval_or_arm_cb,
+                eval_dim_cb
+            ))
         }
     });
 }

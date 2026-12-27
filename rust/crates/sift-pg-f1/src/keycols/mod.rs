@@ -10,6 +10,7 @@ pub mod report;
 use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -265,10 +266,8 @@ pub(crate) unsafe fn scope_key_impl(
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `arrays_open`.
     if build && unsafe { arrays_open(index)? } {
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_analyze_if_unknown`.
-            unsafe { sift_r3_kc_analyze_if_unknown(heap, index, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_analyze_if_unknown`.
+        unsafe { host_result!(sift_r3_kc_analyze_if_unknown(heap, index)) }?;
     }
     let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
     // SAFETY: `rel.schema` is valid and non-null per caller contract.

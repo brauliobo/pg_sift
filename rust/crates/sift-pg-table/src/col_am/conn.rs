@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::{FormatMajor, SIFT_FORMAT1_MAJOR, SIFT_FORMAT2_MAJOR_ID};
@@ -461,10 +462,8 @@ fn route_parent_impl(
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
             unsafe { sift_r3_conn_rel_name_try(oid, rname, eb) }
         })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_major_of_try(oid, &mut maj, eb) }
-        })?;
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_conn_major_of_try(oid, &mut maj)) }?;
         // SAFETY: `rname` is valid C string or null.
         Ok((unsafe { cstr_str(rname) }.to_owned(), maj))
     }
@@ -666,10 +665,8 @@ pub unsafe fn sift_rs_conn_route_alter(
             unsafe { sift_r3_conn_format_major_try(index, output, eb) }
         })?;
         let _ = any_parent_check(heap, index, major, false)?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_journal_alter_try(heap, index, eb) }
-        })?;
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_conn_journal_alter_try(heap, index)) }?;
         Ok(())
     })
 }

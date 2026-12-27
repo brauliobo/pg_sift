@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf};
 use sift_host::SiftError;
@@ -228,21 +229,15 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
     // SAFETY: inspects `w.lz4.offsets` before writing.
     let inline_dir = unsafe { !sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast()) };
     if w.file.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: creates SharedFileSet file in `w.mcxt` inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_fs_create(w.mcxt, w.fs, w.name, &mut w.file, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded `sift_lz4w_init`.
-            unsafe { sift_f2b_hook_spill_init(lz4_ptr, w.file, w.mcxt, eb) }
-        })?;
+        // SAFETY: creates SharedFileSet file in `w.mcxt` inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_f2b_hook_fs_create(w.mcxt, w.fs, w.name, &mut w.file)) }?;
+        // SAFETY: guarded `sift_lz4w_init`.
+        unsafe { host_result!(sift_f2b_hook_spill_init(lz4_ptr, w.file, w.mcxt)) }?;
         if w.shm_len > 0 {
             // SAFETY: sets prefix on `w.lz4` and appends shm prefix.
             unsafe { sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), w.shm, w.shm_len) };
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded `sift_lz4w_write`.
-                unsafe { sift_f2b_hook_spill_append(lz4_ptr, w.shm.cast(), w.shm_len, eb) }
-            })?;
+            // SAFETY: guarded `sift_lz4w_write`.
+            unsafe { host_result!(sift_f2b_hook_spill_append(lz4_ptr, w.shm.cast(), w.shm_len)) }?;
         }
     }
     crate::guard::host_try(|eb| {
@@ -253,10 +248,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
     })?;
     // SAFETY: optional SIFT_TESTING gate when directory transitions from inline to spilled.
     if inline_dir && unsafe { sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast()) } {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded SIFT_TESTING gate callback.
-            unsafe { sift_f2b_hook_handoff_gate(0, eb) }
-        })?;
+        // SAFETY: guarded SIFT_TESTING gate callback.
+        unsafe { host_result!(sift_f2b_hook_handoff_gate(0)) }?;
     }
     Ok(())
 }
@@ -279,16 +272,15 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
     if !w.file.is_null() {
         // SAFETY: optional SIFT_TESTING debug log before finishing lz4 spill.
         unsafe { sift_f2b_hook_handoff_log_write(w.name, w.lz4.as_ptr().cast()) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: finishes lz4 spill file inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_spill_finish_lz4(w.lz4.as_mut_ptr().cast(), &mut res.disk_len, eb)
-            }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: optional testing gate hook.
-            unsafe { sift_f2b_hook_handoff_gate(1, eb) }
-        })?;
+        // SAFETY: finishes lz4 spill file inside `SIFT_HOST_TRY`.
+        unsafe {
+            host_result!(sift_f2b_hook_spill_finish_lz4(
+                w.lz4.as_mut_ptr().cast(),
+                &mut res.disk_len
+            ))
+        }?;
+        // SAFETY: optional testing gate hook.
+        unsafe { host_result!(sift_f2b_hook_handoff_gate(1)) }?;
     }
     if !w.budget.is_null() && w.budget_held > 0 {
         // SAFETY: `w.budget` is valid.
@@ -325,15 +317,11 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
     if len.disk_len == 0 {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens SharedFileSet file inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_fs_open(fs, name, &mut r.file, eb) }
-    })?;
+    // SAFETY: opens SharedFileSet file inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_fs_open(fs, name, &mut r.file)) }?;
     let lz4_ptr = r.lz4.as_mut_ptr().cast::<c_void>();
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens lz4 reader inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_spill_open_lz4(lz4_ptr, r.file, len.disk_len, eb) }
-    })?;
+    // SAFETY: opens lz4 reader inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_spill_open_lz4(lz4_ptr, r.file, len.disk_len)) }?;
     // SAFETY: sets prefix on `r.lz4`.
     unsafe { sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), shm, len.shm_len) };
     // SAFETY: optional SIFT_TESTING debug log and `r.name` copy.
@@ -390,10 +378,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(
         // SAFETY: optional SIFT_TESTING debug log before closing reader.
         unsafe { sift_f2b_hook_handoff_log_consumed(r_ptr) };
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `sift_scope_spill_free`.
-        unsafe { sift_f2b_hook_spill_free(r.lz4.as_mut_ptr().cast(), eb) }
-    })?;
+    // SAFETY: guarded `sift_scope_spill_free`.
+    unsafe { host_result!(sift_f2b_hook_spill_free(r.lz4.as_mut_ptr().cast())) }?;
     if !r.file.is_null() {
         // SAFETY: closes PG BufFile.
         unsafe { sift_host_buffile_close(r.file) };

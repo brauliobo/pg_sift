@@ -11,6 +11,7 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_OID;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
@@ -160,7 +161,7 @@ fn read_page(
     unsafe { sift_ks_visit(REL_VISIT_READ_PAGE) };
     let n = ((end - start) as usize).min(width);
     // SAFETY: reads `n` u64s from PG temp file under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_ks_drop_file_read_try(file, dst.as_mut_ptr(), n, start, eb) })?;
+    unsafe { host_result!(sift_ks_drop_file_read_try(file, dst.as_mut_ptr(), n, start)) }?;
     sift_drop_stats
         .temp_read
         .fetch_add((n * size_of::<u64>()) as u64, Ordering::Relaxed);
@@ -231,7 +232,7 @@ fn merge_pair(
                 && set.keys[left.base_off + left.at] <= set.keys[right.base_off + right.at]);
         if set.n == width {
             // SAFETY: checks PG interrupts under SIFT_HOST_TRY.
-            host_try(|eb| unsafe { sift_ks_check_interrupts_try(eb) })?;
+            unsafe { host_result!(sift_ks_check_interrupts_try()) }?;
             set.write_page()?;
         }
         let val = if take_left {
@@ -400,7 +401,7 @@ pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf
         let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
         for store in stores {
             // SAFETY: initializes store layout if it still exists in syscache.
-            host_try(|eb| unsafe { sift_ks_init_store_if_exists_try(store, eb) })?;
+            unsafe { host_result!(sift_ks_init_store_if_exists_try(store)) }?;
         }
         Ok(())
     })
@@ -420,14 +421,14 @@ pub unsafe fn sift_rs_ks_find(
     out_oid: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: queries pg_depend and pg_attribute under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_ks_find_try(heapoid, attno, out_oid, eb) })
+    unsafe { host_result!(sift_ks_find_try(heapoid, attno, out_oid)) }
 }
 
 /// # Safety
 /// Caller upholds the pointer contract of `sift_keystore_finish_layout`.
 pub unsafe fn sift_rs_ks_finish_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     // SAFETY: writes empty keystore metapage/directory under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG, eb) })
+    unsafe { host_result!(sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG)) }
 }
 
 /// # Safety
@@ -498,7 +499,7 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
         return Ok(());
     }
     // SAFETY: pushes snapshot and drops unused scope journals (which may append to `drops`).
-    host_try(|eb| unsafe { sift_ks_finish_drops_begin_try(eb) })?;
+    unsafe { host_result!(sift_ks_finish_drops_begin_try()) }?;
     let mut ds = REL_STATE.with(|cell| cell.borrow_mut().drops.take());
     sift_drop_stats.queued.store(0, Ordering::Relaxed);
     let deleted = match ds.as_mut() {
@@ -506,7 +507,7 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
         None => false,
     };
     // SAFETY: pops snapshot and calls `CommandCounterIncrement`.
-    host_try(|eb| unsafe { sift_ks_finish_drops_end_try(eb) })?;
+    unsafe { host_result!(sift_ks_finish_drops_end_try()) }?;
     // SAFETY: `deleted_out` is writable.
     unsafe { *deleted_out = deleted };
     Ok(())
@@ -542,14 +543,14 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
 /// Caller upholds the pointer contract of `sift_keystore_follow_owner`.
 pub unsafe fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {
     // SAFETY: updates owner of all keystores of `heapoid` under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_ks_follow_owner_try(heapoid, eb) })
+    unsafe { host_result!(sift_ks_follow_owner_try(heapoid)) }
 }
 
 /// # Safety
 /// Caller upholds the pointer contract of `sift_keystore_follow_names`.
 pub unsafe fn sift_rs_ks_follow_names(heapoid: u32) -> Result<(), sift_host::SiftError> {
     // SAFETY: updates names/namespaces of all keystores of `heapoid` under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_ks_follow_names_try(heapoid, eb) })
+    unsafe { host_result!(sift_ks_follow_names_try(heapoid)) }
 }
 
 /// Suppresses unused import warning for `c_char`/`c_int` if needed.

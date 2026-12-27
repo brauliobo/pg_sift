@@ -11,6 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -594,10 +595,8 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
                 continue;
             }
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_vac_record_tid_try(record, arg, m.new_tid, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { host_result!(sift_r3_vac_record_tid_try(record, arg, m.new_tid)) }?;
     }
     Ok(())
 }
@@ -675,21 +674,18 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
         nrows: 0,
     };
     let mut eb = SiftErrBuf::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_vac_tid_hash_setup_try(
-                rel,
-                part,
-                nrows,
-                &mut se_off,
-                &mut se_flags,
-                &mut inline_payload,
-                &mut hdr,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        host_result!(sift_r3_vac_tid_hash_setup_try(
+            rel,
+            part,
+            nrows,
+            &mut se_off,
+            &mut se_flags,
+            &mut inline_payload,
+            &mut hdr
+        ))
+    }?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let ngranules = unsafe { sift_r3_vac_part_ngranules(part) };
     let slot_bytes: u64 = if hdr.version == SIFT_TID_HASH_VER_V3 {
@@ -718,19 +714,16 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             }
             return Ok(());
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_vac_part_read_ranges_try(
-                    rel,
-                    part,
-                    ranges.as_ptr(),
-                    ranges.len() as c_int,
-                    dst.as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            host_result!(sift_r3_vac_part_read_ranges_try(
+                rel,
+                part,
+                ranges.as_ptr(),
+                ranges.len() as c_int,
+                dst.as_mut_ptr()
+            ))
+        }?;
         Ok(())
     };
 

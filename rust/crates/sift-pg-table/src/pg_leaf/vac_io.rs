@@ -314,7 +314,7 @@ pub unsafe fn vac_io_try(
             let sc = unsafe { &mut *ctx.cast::<VacSettleCtx>() };
             match op {
                 11 => {
-                    host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
+                    unsafe { sift_pg_base::host_result!(sift_f2_pg_vac_delay_point_try()) }?;
                     let mut pio = CSiftF2PgIo {
                         p0: sc.rel.cast(),
                         ..Default::default()

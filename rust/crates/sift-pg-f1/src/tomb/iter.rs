@@ -1,10 +1,12 @@
 //! Live C-ABI cutover for tombstone log iterators (`sift_tomb_{key,walk,each}_*`, `sift_dv_next`).
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -17,7 +19,7 @@ use crate::common::invariant_err;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::tomb::runtime::{
     CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombWalk, CTombSortRunCur, sift_dv_decode,
     sift_dv_slots_of, sift_f1lt_srun_cur_chunk_try, sift_f1lt_srun_cur_init_try,
@@ -83,19 +85,16 @@ unsafe fn init_empty_run_cur(
         blk: ptr::null_mut(),
     };
     if has_runs {
-        host_try(|eb| {
-            // SAFETY: initializes sort run cursor in `cxt`.
-            unsafe {
-                sift_f1lt_srun_cur_init_try(
-                    &mut cur,
-                    ptr::null(),
-                    -1,
-                    size_of::<CSiftTomb>() as u32,
-                    cxt,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: initializes sort run cursor in `cxt`.
+        unsafe {
+            host_result!(sift_f1lt_srun_cur_init_try(
+                &mut cur,
+                ptr::null(),
+                -1,
+                size_of::<CSiftTomb>() as u32,
+                cxt
+            ))
+        }?;
     }
     Ok(cur)
 }
@@ -166,17 +165,13 @@ unsafe fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTo
                 // SAFETY: `rp` points to a `CSiftTomb`.
                 let rec = unsafe { &*rp.cast::<CSiftTomb>() };
                 if rec.key < w.key {
-                    host_try(|eb| {
-                        // SAFETY: advances cursor.
-                        unsafe { sift_f1lt_srun_cur_next_try(&mut w.cur, eb) }
-                    })?;
+                    // SAFETY: advances cursor.
+                    unsafe { host_result!(sift_f1lt_srun_cur_next_try(&mut w.cur)) }?;
                     continue;
                 }
                 if rec.key == w.key {
-                    host_try(|eb| {
-                        // SAFETY: advances cursor.
-                        unsafe { sift_f1lt_srun_cur_next_try(&mut w.cur, eb) }
-                    })?;
+                    // SAFETY: advances cursor.
+                    unsafe { host_result!(sift_f1lt_srun_cur_next_try(&mut w.cur)) }?;
                     return Ok(rec);
                 }
                 break;
@@ -279,19 +274,16 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
     };
     let mut keys_cache = vec![0u64; nruns as usize];
     for r in 0..nruns {
-        host_try(|eb| {
-            // SAFETY: initializes cursor for run `r`.
-            unsafe {
-                sift_f1lt_srun_cur_init_try(
-                    cur.add(r as usize),
-                    &log.spilled,
-                    r as c_int,
-                    size_of::<CSiftTomb>() as u32,
-                    ptr::null_mut(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: initializes cursor for run `r`.
+        unsafe {
+            host_result!(sift_f1lt_srun_cur_init_try(
+                cur.add(r as usize),
+                &log.spilled,
+                r as c_int,
+                size_of::<CSiftTomb>() as u32,
+                ptr::null_mut()
+            ))
+        }?;
         // SAFETY: peeks run `r`.
         let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
             sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
@@ -347,10 +339,8 @@ unsafe fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, 
     })?;
     // SAFETY: `rp` is non-null for active heap element.
     w.copy = unsafe { *rp.cast::<CSiftTomb>() };
-    host_try(|eb| {
-        // SAFETY: advances cursor `from_u`.
-        unsafe { sift_f1lt_srun_cur_next_try(w.cur.add(from_u as usize), eb) }
-    })?;
+    // SAFETY: advances cursor `from_u`.
+    unsafe { host_result!(sift_f1lt_srun_cur_next_try(w.cur.add(from_u as usize))) }?;
     // SAFETY: checks if cursor `from_u` still has entries.
     let next_rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
         sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)

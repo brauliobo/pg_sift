@@ -2,7 +2,8 @@
 //! of `src/core/f1/store/store.c` (both deleted), backed by `sift-f1-store`.
 
 use crate::common::host_out;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::host_try;
+use crate::guard::opt_slice;
 use crate::store::shims::{
     sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register,
     sift_f1c_dir_read_raw_try, sift_f1c_dir_reload_try, sift_f1c_dir_snap_copy_bytes_try,
@@ -16,6 +17,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
@@ -563,7 +565,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_reload(
     cxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     // SAFETY: reloads directory snapshot into `cxt` under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_f1c_dir_reload_try(index, slot, cxt, eb) })
+    unsafe { host_result!(sift_f1c_dir_reload_try(index, slot, cxt)) }
 }
 
 /// # Safety
@@ -585,15 +587,14 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
     changed_out: *mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: updates metapage flags and format_minor under SIFT_HOST_TRY.
-    host_try(|eb| unsafe {
-        sift_f1c_meta_upgrade_bm25_f21_try(
+    unsafe {
+        host_result!(sift_f1c_meta_upgrade_bm25_f21_try(
             index,
             SIFT_META_BM25_64BIT,
             SIFT_FORMAT_MINOR_BM25_F21,
-            changed_out,
-            eb,
-        )
-    })
+            changed_out
+        ))
+    }
 }
 
 /// # Safety
@@ -602,7 +603,7 @@ pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
     index: *mut HostRel,
     hash: u32,
 ) -> Result<(), SiftError> {
-    host_try(|eb| sift_f1c_rekey_layout_try(index, hash, eb))
+    host_result!(sift_f1c_rekey_layout_try(index, hash))
 }
 
 /// # Safety
@@ -614,6 +615,6 @@ pub unsafe fn sift_rs_f1_store_new_gen(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: reserves next generation atomically under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_f1c_new_gen_try(index, gen_out, eb) })
+        unsafe { host_result!(sift_f1c_new_gen_try(index, gen_out)) }
     })
 }

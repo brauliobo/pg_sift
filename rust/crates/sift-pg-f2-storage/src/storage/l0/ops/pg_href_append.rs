@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -34,7 +35,6 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::uniq::{CChainStamp, CL0HeapRef, SIFT_L0_HEAPREF_CAP};
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part;
 use crate::f2::storage::root::stor_pg::{stor_globals, stor_rel_info};
-use crate::guard::host_try;
 
 #[inline]
 unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
@@ -185,17 +185,18 @@ unsafe fn href_page_takes(
     if unsafe { sift_l0_page_is_dir(pg) } {
         return Ok(false);
     }
-    host_try(|eb| unsafe {
-        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-            rel,
-            pg,
-            tail,
-            SIFT_PT_L0_SLAB,
-            0,
-            part_id as u32,
-            eb,
+    unsafe {
+        host_result!(
+            crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+                rel,
+                pg,
+                tail,
+                SIFT_PT_L0_SLAB,
+                0,
+                part_id as u32
+            )
         )
-    })?;
+    }?;
     let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
     let oltp = n < SIFT_L0_MICRO_MIN as u32;
     let row_lim = if oltp { hard_rows } else { soft_rows };
@@ -312,10 +313,10 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
         let run = (|| -> Result<u32, SiftError> {
             let tail = if head == INVALID_BLOCK_NUMBER {
                 let k = n.min(SIFT_L0_HEAPREF_CAP as u32);
-                host_try(|eb| unsafe { sift_r3_l0h_io_rec_begin_try(&h.io, eb) })?;
+                unsafe { host_result!(sift_r3_l0h_io_rec_begin_try(&h.io)) }?;
                 let mut first_b: u32 = INVALID_BLOCK_NUMBER;
                 unsafe { sift_r3_l0_href_first(&h.io, refs, k, &mut first_b) }?;
-                host_try(|eb| unsafe { sift_r3_l0h_io_rec_done_try(&h.io, eb) })?;
+                unsafe { host_result!(sift_r3_l0h_io_rec_done_try(&h.io)) }?;
                 if k < n {
                     let mut tb: u32 = INVALID_BLOCK_NUMBER;
                     unsafe {
@@ -829,9 +830,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
         }
         unsafe { part_change_unlock_l0(rel, part_id) };
         if edit.set_l0_slab {
-            host_try(|eb| unsafe {
-                sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false, eb)
-            })?;
+            unsafe { host_result!(sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)) }?;
         }
         unsafe { *out = SIFT_L0_APPENDED };
         Ok(())

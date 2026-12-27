@@ -6,6 +6,7 @@ use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{
@@ -815,10 +816,8 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     }
     // SAFETY: `cb_armed` is writable.
     if !unsafe { *cb_armed } {
-        crate::guard::host_try(|eb| {
-            // SAFETY: registers PG MemoryContextCallback under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast(), eb) }
-        })?;
+        // SAFETY: registers PG MemoryContextCallback under `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast())) }?;
         // SAFETY: `cb_armed` is writable.
         unsafe { *cb_armed = true };
     }

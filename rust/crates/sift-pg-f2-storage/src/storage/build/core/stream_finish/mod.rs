@@ -4,6 +4,7 @@ mod exports;
 pub use self::exports::{
     sift_r3_part_stream_abort, sift_r3_part_stream_finish, sift_r3_part_stream_release_parts,
 };
+use sift_pg_base::host_result;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -79,7 +80,7 @@ pub(crate) unsafe fn stream_emit_page_impl(
         let mut eb = SiftErrBuf::zeroed();
         if *w.cur_ext_blk() == (*w.cur_ext()).nblocks {
             if !(*w.bulk_run()).is_null() {
-                crate::guard::host_try(|eb| sift_r3_bs_bulk_run_end_try(*w.bulk_run(), eb))?;
+                host_result!(sift_r3_bs_bulk_run_end_try(*w.bulk_run()))?;
                 *w.bulk_run() = ptr::null_mut();
             }
             let want = if finishing {
@@ -118,14 +119,10 @@ pub(crate) unsafe fn stream_emit_page_impl(
             *w.nextents() += 1;
             if (*w.bulk_run()).is_null() {
                 if !*w.fallback_open() {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_bulk_begin_try(w.fallback_w(), *w.rel(), eb)
-                    })?;
+                    host_result!(sift_r3_bs_bulk_begin_try(w.fallback_w(), *w.rel()))?;
                     *w.fallback_open() = true;
                 }
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_bulk_extend_try(*w.rel(), w.cur_ext(), 1, eb)
-                })?;
+                host_result!(sift_r3_bs_bulk_extend_try(*w.rel(), w.cur_ext(), 1))?;
             }
         }
         let blk = (*w.cur_ext()).start + *w.cur_ext_blk();

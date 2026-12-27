@@ -8,6 +8,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
+use sift_pg_base::host_result;
 use std::collections::{HashMap, VecDeque};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -332,19 +333,16 @@ fn match_run(
         if item.blk != last_blk {
             sift_pg_base::pg::check_interrupts()?;
             let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: visits records on `page` inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_cdp_visit_page_try(
-                        page.as_ptr().cast::<c_char>(),
-                        reverse,
-                        target,
-                        ops,
-                        collector,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: visits records on `page` inside `SIFT_HOST_TRY`.
+            unsafe {
+                host_result!(sift_r3_cdp_visit_page_try(
+                    page.as_ptr().cast::<c_char>(),
+                    reverse,
+                    target,
+                    ops,
+                    collector
+                ))
+            }?;
             last_blk = item.blk;
         }
         lo += 1;
@@ -542,19 +540,16 @@ pub unsafe fn sift_rs_col_delta_point(
                         // SAFETY: `ent` has `nent` entries.
                         let blk = unsafe { (*ent.add(i as usize)).blkno };
                         let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: visits page inside `SIFT_HOST_TRY`.
-                            unsafe {
-                                sift_r3_cdp_visit_page_try(
-                                    page.as_ptr().cast::<c_char>(),
-                                    reverse,
-                                    target_ptr,
-                                    ops,
-                                    collector,
-                                    eb,
-                                )
-                            }
-                        })?;
+                        // SAFETY: visits page inside `SIFT_HOST_TRY`.
+                        unsafe {
+                            host_result!(sift_r3_cdp_visit_page_try(
+                                page.as_ptr().cast::<c_char>(),
+                                reverse,
+                                target_ptr,
+                                ops,
+                                collector
+                            ))
+                        }?;
                     }
                     handled = true;
                 }
@@ -584,19 +579,16 @@ pub unsafe fn sift_rs_col_delta_point(
         u32::from(tvi.anchor.npages),
         &mut page,
     )?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: visits head page inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_cdp_visit_page_try(
-                page.as_ptr().cast::<c_char>(),
-                reverse,
-                target_ptr,
-                ops,
-                collector,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: visits head page inside `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(sift_r3_cdp_visit_page_try(
+            page.as_ptr().cast::<c_char>(),
+            reverse,
+            target_ptr,
+            ops,
+            collector
+        ))
+    }?;
     while cur.left != 0 {
         // SAFETY: `target_ptr` is valid.
         if answered(reverse, collector, unsafe { &*target_ptr }) {
@@ -625,19 +617,16 @@ pub unsafe fn sift_rs_col_delta_point(
         if next.left == cur.left {
             sift_pg_base::pg::check_interrupts()?;
             let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: visits page inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_cdp_visit_page_try(
-                        page.as_ptr().cast::<c_char>(),
-                        reverse,
-                        target_ptr,
-                        ops,
-                        collector,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: visits page inside `SIFT_HOST_TRY`.
+            unsafe {
+                host_result!(sift_r3_cdp_visit_page_try(
+                    page.as_ptr().cast::<c_char>(),
+                    reverse,
+                    target_ptr,
+                    ops,
+                    collector
+                ))
+            }?;
             cur = n2;
         } else {
             cur = next;

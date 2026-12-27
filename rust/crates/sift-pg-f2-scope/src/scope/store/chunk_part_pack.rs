@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -205,10 +206,8 @@ pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
     } else {
         (raw, len_usize as i32)
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_f2b_hook_stringinfo_init_set` guards PG StringInfo alloc in `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len, eb) }
-    })
+    // SAFETY: `sift_f2b_hook_stringinfo_init_set` guards PG StringInfo alloc in `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len)) }
 }
 
 /// Replaces `sift_scope_chunk_next_reusable` (`src/col/f2/scope/chunk_part_pack.c`).

@@ -4,6 +4,7 @@ use crate::common::host_out;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use std::collections::HashSet;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -97,10 +98,8 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
         )
     })?;
     if !clean {
-        crate::guard::host_try(|eb4| {
-            // SAFETY: asks orphan worker when lock is busy.
-            unsafe { sift_r3_drop_ask_orphans(INVALID_XID, eb4) }
-        })?;
+        // SAFETY: asks orphan worker when lock is busy.
+        unsafe { host_result!(sift_r3_drop_ask_orphans(INVALID_XID)) }?;
     }
     Ok(clean)
 }
@@ -128,7 +127,7 @@ fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
             // SAFETY: gets top transaction id.
             let xid = unsafe { sift_r3_drop_top_xid() }?;
             // SAFETY: asks orphan worker to wait on `xid`.
-            crate::guard::host_try(|eb3| unsafe { sift_r3_drop_ask_orphans(xid, eb3) })?;
+            unsafe { host_result!(sift_r3_drop_ask_orphans(xid)) }?;
         }
         return Ok(());
     }
@@ -143,12 +142,12 @@ fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
         }
     }
     // SAFETY: CommandCounterIncrement.
-    crate::guard::host_try(|eb_cci| unsafe { sift_r3_drop_cci(eb_cci) })?;
+    unsafe { host_result!(sift_r3_drop_cci()) }?;
     if later {
         // SAFETY: gets top transaction id.
         let xid = unsafe { sift_r3_drop_top_xid() }?;
         // SAFETY: asks orphan worker.
-        crate::guard::host_try(|eb3| unsafe { sift_r3_drop_ask_orphans(xid, eb3) })?;
+        unsafe { host_result!(sift_r3_drop_ask_orphans(xid)) }?;
     }
     Ok(())
 }
@@ -166,7 +165,7 @@ pub unsafe extern "C" fn sift_rs_col_track_concurrent_valid() -> bool {
 /// Caller must uphold the PostgreSQL backend context requirements.
 pub unsafe fn sift_rs_col_track_delete_trigger(trigger: u32) -> Result<(), SiftError> {
     // SAFETY: deletes trigger object via PG hook.
-    crate::guard::host_try(|heb| unsafe { sift_r3_drop_delete_trigger(trigger, heb) })
+    unsafe { host_result!(sift_r3_drop_delete_trigger(trigger)) }
 }
 
 /// # Safety
@@ -176,10 +175,8 @@ pub unsafe fn sift_rs_col_track_dropping(
     heapoid: u32,
     concurrent: bool,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|heb| {
-        // SAFETY: updates stats, arena, keystore/xact hook.
-        unsafe { sift_r3_drop_on_dropping(indexoid, heapoid, concurrent, heb) }
-    })?;
+    // SAFETY: updates stats, arena, keystore/xact hook.
+    unsafe { host_result!(sift_r3_drop_on_dropping(indexoid, heapoid, concurrent)) }?;
     if concurrent {
         // SAFETY: single-threaded backend state.
         let st = unsafe { &mut *DROP_ST.0.get() };
@@ -197,7 +194,7 @@ pub unsafe fn sift_rs_col_track_orphan_fired() -> Result<(), SiftError> {
         return Ok(());
     }
     // SAFETY: asks orphan worker.
-    crate::guard::host_try(|heb| unsafe { sift_r3_drop_ask_orphans(INVALID_XID, heb) })
+    unsafe { host_result!(sift_r3_drop_ask_orphans(INVALID_XID)) }
 }
 
 /// # Safety
@@ -249,10 +246,8 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
         let loading = st.loaded_stmt != 0 && xid_is_valid(unsafe { sift_r3_drop_top_xid_if_any() });
         let mut funcoid = INVALID_OID;
         if deleted || loading {
-            crate::guard::host_try(|heb2| {
-                // SAFETY: looks up trigger function OID.
-                unsafe { sift_r3_drop_track_func(true, &mut funcoid, heb2) }
-            })?;
+            // SAFETY: looks up trigger function OID.
+            unsafe { host_result!(sift_r3_drop_track_func(true, &mut funcoid)) }?;
         }
         if (!deleted && !loading) || !oid_is_valid(funcoid) {
             return Ok(());
@@ -276,7 +271,7 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
         }
         remove_orphans_impl(funcoid)?;
         // SAFETY: CommandCounterIncrement.
-        crate::guard::host_try(|heb_cci| unsafe { sift_r3_drop_cci(heb_cci) })
+        unsafe { host_result!(sift_r3_drop_cci()) }
     })
 }
 

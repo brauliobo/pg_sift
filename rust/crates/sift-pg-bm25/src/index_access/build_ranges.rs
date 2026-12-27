@@ -10,9 +10,9 @@ use core::ptr;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::build_plan::{admit_range_writers, runs_score_ref_avgdl, stitch_leader_budget};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
 use crate::SiftSegEntry;
-use crate::guard::host_try;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
 use crate::index_access::build_runs::progress_segment_cb;
 use crate::index_access::host_build::{
@@ -69,7 +69,7 @@ pub(crate) fn ranges_check_unique(
 ) -> Result<(), SiftError> {
     unsafe { bm25a_ranges_spin_op(shared, SPIN_SET_UNIQUE_SOURCES, sources) };
     check_unique_loop(shared, heap, index)?;
-    host_try(|eb| unsafe { bm25a_ranges_wait_try(shared, WAIT_UNIQUE_FINISHED, 0, eb) })
+    unsafe { host_result!(bm25a_ranges_wait_try(shared, WAIT_UNIQUE_FINISHED, 0)) }
 }
 
 pub(crate) fn ranges_worker_impl(
@@ -81,12 +81,12 @@ pub(crate) fn ranges_worker_impl(
     let mut sinfo = Bm25aSharedInfo::default();
     unsafe { bm25a_build_shared_info(shared, ptr::null(), &mut sinfo) };
     if sinfo.unique_partitions > 0 {
-        host_try(|eb| unsafe { bm25a_ranges_wait_try(shared, WAIT_UNIQUE_READY, 0, eb) })?;
+        unsafe { host_result!(bm25a_ranges_wait_try(shared, WAIT_UNIQUE_READY, 0)) }?;
         check_unique_loop(shared, heap, index)?;
     }
     let mut seen = 0i32;
     loop {
-        host_try(|eb| unsafe { bm25a_ranges_wait_try(shared, WAIT_NEWS, seen, eb) })?;
+        unsafe { host_result!(bm25a_ranges_wait_try(shared, WAIT_NEWS, seen)) }?;
         let mut rinfo = Bm25aRangesInfo::default();
         unsafe { bm25a_ranges_info(shared, &mut rinfo) };
         if rinfo.seg_gen == seen {
@@ -163,10 +163,10 @@ pub(crate) fn ranges_stitch_impl(
             if i >= 0 {
                 unsafe { ranges_write_one_rs(shared, index, rinfo.seg_gen, i, budget) }?;
             } else {
-                host_try(|eb| unsafe { bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next, eb) })?;
+                unsafe { host_result!(bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next)) }?;
             }
         } else {
-            host_try(|eb| unsafe { bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next, eb) })?;
+            unsafe { host_result!(bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next)) }?;
         }
     }
     unsafe { ranges_stitch_finish_rs(shared, sw, rinfo.seg_gen, rinfo.external_fst, entry) }
@@ -264,8 +264,8 @@ pub(crate) fn ranges_write(
     if ncuts <= 0 {
         return Ok(false);
     }
-    host_try(|eb| unsafe {
-        bm25a_ranges_exec_write_try(
+    unsafe {
+        host_result!(bm25a_ranges_exec_write_try(
             bs.shared,
             bs.pcxt,
             bs.index,
@@ -281,9 +281,8 @@ pub(crate) fn ranges_write(
             plan_opaque,
             progress_segment_cb,
             core::ptr::from_mut(bs).cast::<c_void>(),
-            entry,
-            eb,
-        )
-    })?;
+            entry
+        ))
+    }?;
     Ok(true)
 }

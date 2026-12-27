@@ -1,6 +1,7 @@
 //! Shared ABI types, constants, and host wrappers for `f2::scope::store`.
 
 use super::{chunk_cow, chunk_planes_io, map_cells, scan_storage};
+use sift_pg_base::host_result;
 
 use core::ffi::c_void;
 use core::ptr;
@@ -251,9 +252,7 @@ pub(super) unsafe fn read_section_into(
     len: u64,
     dst: *mut c_void,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|err| unsafe {
-        super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst, err)
-    })
+    unsafe { host_result!(super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst)) }
 }
 
 pub(super) unsafe fn write_scope_data(
@@ -261,9 +260,7 @@ pub(super) unsafe fn write_scope_data(
     data: *const c_void,
     len: u64,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|err| unsafe {
-        super::pg_leaf::sift_f2b_hook_scope_write(out, data, len, err)
-    })
+    unsafe { host_result!(super::pg_leaf::sift_f2b_hook_scope_write(out, data, len)) }
 }
 
 pub(crate) fn scope_write_bytes(

@@ -2,13 +2,13 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use std::time::Instant;
 
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::table::sift_cdict_str;
 use crate::host::types::{CSiftShredColDef, CSiftShredSpec};
@@ -133,7 +133,7 @@ fn put_shred_row(
         },
     ];
     // SAFETY: puts 7-column tuple into PG tuplestore.
-    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
+    unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }
 }
 
 fn parse_spec(spec_text: *const c_char) -> Result<*mut CSiftShredSpec, SiftError> {
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_rs_test_shred(
         let mut rsi = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
             // SAFETY: initializes PG SRF.
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            unsafe { host_result!(sift_cpg_srf_init(fcinfo, &mut rsi)) }?;
             // SAFETY: shreds JSONB document.
             unsafe { sift_rs_shred_jsonb(sh, jb) }?;
             // SAFETY: walks shredded columns, lists, and overflow masks.
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
                 };
                 let vals = [pay_rec.key as usize, pay_rec.slot as usize, copy as usize];
                 let nulls = [false; 3];
-                host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })?;
+                unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }?;
             }
             Ok(())
         })();
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
                         None => 0,
                     },
                 ];
-                host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })?;
+                unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }?;
             }
             Ok(())
         })();
@@ -510,7 +510,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_summary(
                         d5,
                         d6,
                     ];
-                    host_try(|eb| sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb))?;
+                    host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
                 }
                 Ok(())
             })
@@ -771,6 +771,6 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
             skip_pruned as u32 as usize,
         ];
         let nls = [false; 11];
-        host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nls.as_ptr(), eb) })
+        unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nls.as_ptr())) }
     })
 }

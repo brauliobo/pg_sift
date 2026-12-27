@@ -6,6 +6,7 @@ pub(crate) use self::tail::sift_r3_part_tid_ends;
 pub use self::tail::{
     sift_r3_part_read_nonnull_rows, sift_r3_part_read_tstride, sift_r3_part_read_vers,
 };
+use sift_pg_base::host_result;
 
 use super::read::*;
 use super::*;
@@ -376,20 +377,17 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                 len: b.prefix_len,
                 dst_off: 0,
             };
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_gp_part_read_ranges_try(
-                        rel,
-                        part,
-                        &r,
-                        1,
-                        b.rec.cast(),
-                        SIFT_IOS_SELECTIVE,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                host_result!(sift_r3_gp_part_read_ranges_try(
+                    rel,
+                    part,
+                    &r,
+                    1,
+                    b.rec.cast(),
+                    SIFT_IOS_SELECTIVE
+                ))
+            }?;
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             if !unsafe { sift_part_granule_head_ok(b.part.cast(), b.rec, &b.gd) } {
                 return Err(corrupt_err(format!(
@@ -421,20 +419,17 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                 to += 1;
             }
             let records = scope_alloc(total.max(1), false)?.cast::<c_char>();
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_gp_part_read_ranges_try(
-                        rel,
-                        part,
-                        prefixes.as_ptr(),
-                        prefixes.len() as c_int,
-                        records.cast(),
-                        SIFT_IOS_SELECTIVE,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                host_result!(sift_r3_gp_part_read_ranges_try(
+                    rel,
+                    part,
+                    prefixes.as_ptr(),
+                    prefixes.len() as c_int,
+                    records.cast(),
+                    SIFT_IOS_SELECTIVE
+                ))
+            }?;
             for j in from..to {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let b = unsafe { &mut *batch.add(j) };

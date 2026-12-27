@@ -7,12 +7,13 @@ use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use crate::plan::host::join as join_host;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 use crate::plan::abi::join::SIFT_STAR_MAX_KEYS;
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -126,20 +127,16 @@ pub fn mcxt_create_small(parent: u64, name: &CStr) -> Result<u64, SiftError> {
 
 pub fn mcxt_reset(cx: u64) -> Result<(), SiftError> {
     if cx != 0 {
-        host_try(|eb| {
-            // SAFETY: `sift_host_pg_mcxt_reset` is `SIFT_HOST_TRY`-guarded.
-            unsafe { crate::pg::externs::sift_host_pg_mcxt_reset(p_u64(cx), eb) }
-        })?;
+        // SAFETY: `sift_host_pg_mcxt_reset` is `SIFT_HOST_TRY`-guarded.
+        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_reset(p_u64(cx))) }?;
     }
     Ok(())
 }
 
 pub fn mcxt_delete(cx: u64) -> Result<(), SiftError> {
     if cx != 0 {
-        host_try(|eb| {
-            // SAFETY: `sift_host_pg_mcxt_delete` is `SIFT_HOST_TRY`-guarded.
-            unsafe { crate::pg::externs::sift_host_pg_mcxt_delete(p_u64(cx), eb) }
-        })?;
+        // SAFETY: `sift_host_pg_mcxt_delete` is `SIFT_HOST_TRY`-guarded.
+        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_delete(p_u64(cx))) }?;
     }
     Ok(())
 }

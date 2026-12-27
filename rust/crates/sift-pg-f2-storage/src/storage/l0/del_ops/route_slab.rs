@@ -3,6 +3,7 @@
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -68,10 +69,8 @@ fn chain_ready_impl(
 ) -> Result<bool, SiftError> {
     let mut local_tv = CPartTailViewBuf([0; 264]);
     let tv = if tv_in.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_del_part_tail_read_try(rel, e, &mut local_tv, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { host_result!(sift_r3_del_part_tail_read_try(rel, e, &mut local_tv)) }?;
         &local_tv
     } else {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -278,19 +277,16 @@ fn route_finish_impl(
         }
         sift_pg_base::pg::check_interrupts()?;
         if blocked_slab != INVALID_BLOCK_NUMBER {
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_l0_slab_flush_at_try(
-                        rel,
-                        part_id,
-                        cur_key.as_ptr(),
-                        spec,
-                        blocked_slab,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                host_result!(sift_r3_del_l0_slab_flush_at_try(
+                    rel,
+                    part_id,
+                    cur_key.as_ptr(),
+                    spec,
+                    blocked_slab
+                ))
+            }?;
         }
         let mut resolved = 0;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -309,19 +305,16 @@ fn route_finish_impl(
         }?;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_del_gate_finish_try() }?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_next_forced_blocker_try(
-                    rel,
-                    &mut part_id,
-                    cur_key.as_mut_ptr(),
-                    &mut blocked_slab,
-                    &mut more,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            host_result!(sift_r3_del_next_forced_blocker_try(
+                rel,
+                &mut part_id,
+                cur_key.as_mut_ptr(),
+                &mut blocked_slab,
+                &mut more
+            ))
+        }?;
     }
 
     let e = sift_pg_base::guard::host_out(CPartitionEntryBuf([0; 192]), |e, eb| {

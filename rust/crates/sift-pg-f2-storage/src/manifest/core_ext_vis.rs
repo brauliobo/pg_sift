@@ -8,6 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
@@ -250,24 +251,21 @@ pub unsafe fn sift_rs_vis_f2_part(
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let guard = unsafe { &mut *g };
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_vis_f2_part_try(
-                guard.index,
-                e,
-                d,
-                &mut guard.part_id,
-                guard.key_lo.as_mut_ptr(),
-                &mut guard.part_gen,
-                &mut guard.dv_gen,
-                &mut guard.dv_blk,
-                &mut guard.dv_len,
-                &mut guard.moved,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        host_result!(sift_r3_vis_f2_part_try(
+            guard.index,
+            e,
+            d,
+            &mut guard.part_id,
+            guard.key_lo.as_mut_ptr(),
+            &mut guard.part_gen,
+            &mut guard.dv_gen,
+            &mut guard.dv_blk,
+            &mut guard.dv_len,
+            &mut guard.moved
+        ))
+    }?;
     guard.checked_ver = guard.scan_ver;
     guard.remapped = false;
     Ok(())
@@ -301,10 +299,8 @@ pub unsafe fn sift_rs_vis_f2_desc(
         guard.moved = true;
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d, g, eb) }
-    })?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { host_result!(sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d, g)) }?;
     Ok(())
 }
 
@@ -456,18 +452,15 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
         cand.sort_unstable();
         let blks: Vec<u32> = cand.iter().map(|c| c.0).collect();
         let mut bits = vec![0u64; cand.len().div_ceil(64) + 1];
-        crate::guard::host_try(|eb| {
-            // SAFETY: calls Rust visibility blocks check directly with validated `CSiftVis`.
-            unsafe {
-                sift_rs_vis_blocks_allvisible(
-                    vis_ptr,
-                    blks.as_ptr(),
-                    blks.len() as u32,
-                    bits.as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: calls Rust visibility blocks check directly with validated `CSiftVis`.
+        unsafe {
+            host_result!(sift_rs_vis_blocks_allvisible(
+                vis_ptr,
+                blks.as_ptr(),
+                blks.len() as u32,
+                bits.as_mut_ptr()
+            ))
+        }?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if !unsafe { vis_f2_current_inner(guard)? } {
             for w in &mut bits[..cand.len().div_ceil(64)] {

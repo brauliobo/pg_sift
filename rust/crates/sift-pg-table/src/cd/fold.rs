@@ -1,9 +1,9 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/fold.c`.
 
 use core::ffi::{c_int, c_void};
+use sift_pg_base::host_result;
 
 use crate::cd::gc_orch::{cdfo_fold_gens_collect_rs, cdfo_gc_run_rs, cdfo_min_xid_rs};
-use sift_pg_base::guard::host_try;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -60,7 +60,7 @@ pub unsafe fn sift_rs_col_delta_gc(
     out: *mut CSiftColDeltaGc,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: runs GC orchestration directly in Rust.
-    host_try(|eb| unsafe { cdfo_gc_run_rs(rel, part_id, key_lo, oldest_fx, out, eb) })?;
+    unsafe { host_result!(cdfo_gc_run_rs(rel, part_id, key_lo, oldest_fx, out)) }?;
     Ok(())
 }
 

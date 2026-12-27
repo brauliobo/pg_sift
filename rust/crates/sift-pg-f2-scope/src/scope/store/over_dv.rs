@@ -4,6 +4,7 @@
 
 use core::ffi::c_void;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
@@ -122,25 +123,22 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
             // SAFETY: stats increment.
             unsafe { (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64 };
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes missing rows and appends into `out`.
-            unsafe {
-                sift_f2b_hook_dv_apply_granule(
-                    p,
-                    s,
-                    g,
-                    need,
-                    prefix,
-                    rows_ptr,
-                    ng,
-                    matches.as_ptr(),
-                    missing.as_ptr(),
-                    missing.len() as u32,
-                    out.cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: decodes missing rows and appends into `out`.
+        unsafe {
+            host_result!(sift_f2b_hook_dv_apply_granule(
+                p,
+                s,
+                g,
+                need,
+                prefix,
+                rows_ptr,
+                ng,
+                matches.as_ptr(),
+                missing.as_ptr(),
+                missing.len() as u32,
+                out.cast()
+            ))
+        }?;
     }
     Ok(())
 }
@@ -175,10 +173,8 @@ fn gone_open(
         }
         if i % SIFT_TIER_FETCH_BATCH as i32 == 0 {
             let end = nparts.min(i + SIFT_TIER_FETCH_BATCH as i32);
-            crate::guard::host_try(|eb| {
-                // SAFETY: primes batch of slots.
-                unsafe { sift_f2b_hook_gone_prime_batch(p, i, end, mask, eb) }
-            })?;
+            // SAFETY: primes batch of slots.
+            unsafe { host_result!(sift_f2b_hook_gone_prime_batch(p, i, end, mask)) }?;
         }
         let mut g_arr = ptr::null_mut();
         let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
@@ -227,19 +223,16 @@ fn gone_open(
     let mut page = ptr::null_mut();
     let mut old_cx = ptr::null_mut();
     if ok && !grans.is_empty() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: switches into `gone_cx` and allocates rowset + read page.
-            unsafe {
-                sift_f2b_hook_gone_materialize_begin(
-                    p,
-                    total,
-                    &mut rowset,
-                    &mut page,
-                    &mut old_cx,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: switches into `gone_cx` and allocates rowset + read page.
+        unsafe {
+            host_result!(sift_f2b_hook_gone_materialize_begin(
+                p,
+                total,
+                &mut rowset,
+                &mut page,
+                &mut old_cx
+            ))
+        }?;
         for gr in &grans {
             let r_x = crate::guard::host_try(|eb| {
                 // SAFETY: decodes rows of granule and appends into `rowset`.

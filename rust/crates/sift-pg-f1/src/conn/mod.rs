@@ -15,6 +15,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_col_api::ConnWhy;
+use sift_pg_base::host_result;
 use std::collections::HashMap;
 
 use sift_abi::{HostRel, HostSnap, SiftErrBuf};
@@ -221,10 +222,8 @@ pub(crate) unsafe fn conn_changed_impl(
                     true
                 } else {
                     if tr.fill.is_some() {
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_tags_fill_cb`.
-                            unsafe { sift_r3_conn_tags_fill_cb(tags, index.cast(), eb) }
-                        })?;
+                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_tags_fill_cb`.
+                        unsafe { host_result!(sift_r3_conn_tags_fill_cb(tags, index.cast())) }?;
                     }
                     tr.all || ((tr.map[(tag / 8) as usize] >> (tag % 8)) & 1) != 0
                 };

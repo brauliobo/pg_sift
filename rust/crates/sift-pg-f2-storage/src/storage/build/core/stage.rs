@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -177,9 +178,7 @@ unsafe fn write_to_spill(
         s.local_ptr = ptr::null_mut();
         s.in_spill = true;
 
-        crate::guard::host_try(|eb| {
-            sift_r3_stage_buffile_tell(f, &mut s.fileno, &mut s.offset, eb)
-        })?;
+        host_result!(sift_r3_stage_buffile_tell(f, &mut s.fileno, &mut s.offset))?;
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
             sift_pg_base::c_host::buffile_write(f, data, len)?;
@@ -264,7 +263,7 @@ pub(crate) unsafe fn stage_free_slice_impl(
             + (slice.comp_len as usize)
             + (slice.key_comp_len as usize);
         if st.parallel {
-            crate::guard::host_try(|eb| sift_r3_bs_dsa_free_try(st.dsa, slice.dp, eb))?;
+            host_result!(sift_r3_bs_dsa_free_try(st.dsa, slice.dp))?;
         } else {
             scope_free(slice.local_ptr);
         }

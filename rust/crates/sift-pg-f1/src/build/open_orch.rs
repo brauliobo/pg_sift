@@ -12,6 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 
 use sift_abi::col::{
     SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_VARLENA,
@@ -537,24 +538,22 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
     let pcx = host_out(ptr::null_mut(), |pcx, eb| unsafe {
         sift_cpg_mcxt_create(cxt, c"sift_col build open units".as_ptr(), true, pcx, eb)
     })?;
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(
+    unsafe {
+        host_result!(sift_cpg_mcxt_create(
             cxt,
             c"sift_col build unit cut".as_ptr(),
             false,
-            &mut ucx,
-            eb,
-        )
-    })?;
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(
+            &mut ucx
+        ))
+    }?;
+    unsafe {
+        host_result!(sift_cpg_mcxt_create(
             cxt,
             c"sift_col build open unit decoded".as_ptr(),
             true,
-            &mut xcx,
-            eb,
-        )
-    })?;
+            &mut xcx
+        ))
+    }?;
     let mut scratch = StringInfoDataC {
         data: ptr::null_mut(),
         len: 0,
@@ -562,7 +561,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         cursor: 0,
     };
     let old = unsafe { sift_cpg_mcxt_switch(cxt) };
-    let si_res = host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut scratch).cast(), eb) });
+    let si_res = unsafe { host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast())) };
     unsafe { sift_cpg_mcxt_switch(old) };
     si_res?;
     let ncols = unsafe { (*sc).ncols.max(0) as usize };
@@ -571,15 +570,14 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
     let rval = host_out(ptr::null_mut(), |rval, eb| unsafe {
         sift_cpg_palloc(cxt, ncols * size_of::<SiftColValueC>(), false, rval, eb)
     })?;
-    host_try(|eb| unsafe {
-        sift_cpg_palloc(
+    unsafe {
+        host_result!(sift_cpg_palloc(
             cxt,
             (ncols + 1) * size_of::<*mut SiftColValueC>(),
             true,
-            &mut relem,
-            eb,
-        )
-    })?;
+            &mut relem
+        ))
+    }?;
     let block = (cap / (gn.max(1) * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
     let o = Box::new(ColOpenRs {
         g,
@@ -651,7 +649,7 @@ unsafe fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Res
             if !got {
                 break;
             }
-            host_try(|eb| unsafe { sift_rs_cbatch_add_ver(x, &o.row, 0, 0, eb) })?;
+            unsafe { host_result!(sift_rs_cbatch_add_ver(x, &o.row, 0, 0)) }?;
         }
         Ok(())
     })();
@@ -769,7 +767,7 @@ pub(crate) unsafe fn open_take_inner(
             as usize;
         unsafe { open_append(env, o, vic)? };
     }
-    host_try(|eb| unsafe { sift_cpg_mem_assert(c"col_build_open".as_ptr(), o.pcx, b1, eb) })?;
+    unsafe { host_result!(sift_cpg_mem_assert(c"col_build_open".as_ptr(), o.pcx, b1)) }?;
     Ok(())
 }
 

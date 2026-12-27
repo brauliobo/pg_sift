@@ -1,6 +1,7 @@
 //! Split submodule of `wide_write`.
 
 use super::*;
+use sift_pg_base::host_result;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn wide_write_impl(
@@ -86,19 +87,16 @@ pub(crate) fn wide_write_impl(
                 let mut off = 0u64;
                 while off < s.len {
                     let take = (s.len - off).min(SIFT_WIDE_BLOCK_SIZE as u64) as usize;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: fills `take` bytes into `fbuf`.
-                        unsafe {
-                            sift_r3_pf_call_fill_try(
-                                fill,
-                                s.fill_arg,
-                                off,
-                                take as u64,
-                                fbuf.as_mut_ptr().cast(),
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: fills `take` bytes into `fbuf`.
+                    unsafe {
+                        host_result!(sift_r3_pf_call_fill_try(
+                            fill,
+                            s.fill_arg,
+                            off,
+                            take as u64,
+                            fbuf.as_mut_ptr().cast()
+                        ))
+                    }?;
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                     scrc = unsafe { sift_r3_pf_crc_comp(scrc, fbuf.as_ptr().cast(), take) };
                     hdr_w.append(&mut spool, &mut comp_buf, &fbuf[..take], false)?;
@@ -144,19 +142,16 @@ pub(crate) fn wide_write_impl(
                 if gbuf.len() < dlen as usize {
                     gbuf.resize(dlen as usize, 0);
                 }
-                crate::guard::host_try(|eb| {
-                    // SAFETY: fills granule bytes into `gbuf`.
-                    unsafe {
-                        sift_r3_pf_call_fill_try(
-                            fill,
-                            gran_sec.fill_arg,
-                            doff,
-                            dlen as u64,
-                            gbuf.as_mut_ptr().cast(),
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: fills granule bytes into `gbuf`.
+                unsafe {
+                    host_result!(sift_r3_pf_call_fill_try(
+                        fill,
+                        gran_sec.fill_arg,
+                        doff,
+                        dlen as u64,
+                        gbuf.as_mut_ptr().cast()
+                    ))
+                }?;
                 if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     gran_crc = unsafe {

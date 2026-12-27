@@ -9,6 +9,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -23,7 +24,6 @@ use crate::build::ranges::sift_rs_colb_range_of_key;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC};
 use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
-use crate::guard::host_try;
 use crate::order::streams::sift_rs_colk_streams;
 #[cfg(feature = "testing")]
 use crate::root::chunk_spool::sift_rs_chunkspool_bytes;
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                             break;
                         }
                         if u64::from(unsafe { (*(*batch_io)).nrows }) >= target {
-                            host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
+                            unsafe { host_result!(flush_run_cb(ctx)) }?;
                         }
                     }
                     unsafe { sift_rs_chunkspool_close(c) }?;
@@ -349,18 +349,18 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                                 .into(),
                         });
                     }
-                    host_try(|eb| unsafe {
-                        sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0, eb)
-                    })?;
+                    unsafe {
+                        host_result!(sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0))
+                    }?;
                     unsafe { host_mcxt_reset(rcx) }?;
                     if u64::from(unsafe { (*(*batch_io)).nrows }) >= target {
-                        host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
+                        unsafe { host_result!(flush_run_cb(ctx)) }?;
                     }
                 }
                 unsafe { sift_rs_rowfile_close(f) }?;
             }
         }
-        host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
+        unsafe { host_result!(flush_run_cb(ctx)) }?;
         i = j;
     }
     Ok(())

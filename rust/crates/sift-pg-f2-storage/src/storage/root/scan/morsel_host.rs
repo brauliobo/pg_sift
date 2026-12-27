@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -94,21 +95,18 @@ pub(super) unsafe fn par_morsel_begin_rs(
         let mut recheck_out = false;
         let mut part_cx_out = ptr::null_mut();
         let mut part_out = ptr::null_mut();
-        if let Err(e) = crate::guard::host_try(|eb| {
-            f2e_morsel_init(
-                scan,
-                sink.cast_mut(),
-                arg,
-                leaves,
-                nleaves,
-                raw.cast(),
-                morsel_drop_cb,
-                &mut recheck_out,
-                &mut part_cx_out,
-                &mut part_out,
-                eb,
-            )
-        }) {
+        if let Err(e) = host_result!(f2e_morsel_init(
+            scan,
+            sink.cast_mut(),
+            arg,
+            leaves,
+            nleaves,
+            raw.cast(),
+            morsel_drop_cb,
+            &mut recheck_out,
+            &mut part_cx_out,
+            &mut part_out
+        )) {
             drop(Box::from_raw(raw));
             return Err(e);
         }
@@ -178,16 +176,13 @@ pub(super) unsafe fn par_morsel_run_rs(
         if !m.have_px || m.px_part_id != r.part_id {
             sift_pdel_idx_release(m.px.cast(), m.staged_px.cast());
             m.px = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                f2e_morsel_pending(
-                    scan,
-                    r.part_id,
-                    r.pd_head,
-                    m.staged_px.cast_mut(),
-                    &mut m.px,
-                    eb,
-                )
-            })?;
+            host_result!(f2e_morsel_pending(
+                scan,
+                r.part_id,
+                r.pd_head,
+                m.staged_px.cast_mut(),
+                &mut m.px
+            ))?;
 
             m.px_part_id = r.part_id;
             m.have_px = true;
@@ -254,18 +249,15 @@ pub(super) unsafe fn par_morsel_run_rs(
             m.open = opened_out;
         }
 
-        crate::guard::host_try(|eb| {
-            f2e_morsel_span(
-                scan,
-                m.pin.cast(),
-                m.cx_buf.cast(),
-                m.px,
-                r.g_base + first,
-                n,
-                m.open,
-                eb,
-            )
-        })
+        host_result!(f2e_morsel_span(
+            scan,
+            m.pin.cast(),
+            m.cx_buf.cast(),
+            m.px,
+            r.g_base + first,
+            n,
+            m.open
+        ))
     }
 }
 

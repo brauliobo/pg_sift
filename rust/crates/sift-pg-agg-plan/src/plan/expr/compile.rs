@@ -4,6 +4,7 @@
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::{
     BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
@@ -856,20 +857,17 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         // 46: sift_vn_derive(d, cond, prefix, nprefix, bs, out)
         46 => {
-            crate::guard::host_try(|eb| {
-                // SAFETY: caller upholds `sift_vn_derive` pointer contracts.
-                unsafe {
-                    sift_rs_vn_derive(
-                        r.a[0] as usize as *const CSiftAggDerive,
-                        r.a[1] as usize as *const *mut CSiftVec,
-                        r.a[2] as usize as *const CSiftVec,
-                        r.i[0] as c_int,
-                        r.a[3] as usize as *const CSiftBatchSel,
-                        r.a[4] as usize as *mut CSiftVxOut,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: caller upholds `sift_vn_derive` pointer contracts.
+            unsafe {
+                host_result!(sift_rs_vn_derive(
+                    r.a[0] as usize as *const CSiftAggDerive,
+                    r.a[1] as usize as *const *mut CSiftVec,
+                    r.a[2] as usize as *const CSiftVec,
+                    r.i[0] as c_int,
+                    r.a[3] as usize as *const CSiftBatchSel,
+                    r.a[4] as usize as *mut CSiftVxOut
+                ))
+            }?;
         }
         // 47: sift_vn_filter_to_case(a)
         47 => {

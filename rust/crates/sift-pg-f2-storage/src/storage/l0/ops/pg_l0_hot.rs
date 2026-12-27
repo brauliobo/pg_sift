@@ -5,6 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -54,7 +55,6 @@ use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_op_res, stor_globals, stor_rel_info, stor_store_info,
 };
 use crate::f2::storage::store::store_open_impl;
-use crate::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_L0_GC_SHARD_MASK;
 
@@ -207,7 +207,7 @@ unsafe fn flush_if_wanted(
             )
             .is_ok()
     {
-        host_try(|eb| unsafe { sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true, eb) })?;
+        unsafe { host_result!(sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true)) }?;
     } else if want == SIFT_L0_FLUSH_NOW
         && dir != INVALID_BLOCK_NUMBER
         && sh

@@ -4,6 +4,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_journal::{
@@ -43,19 +44,16 @@ fn read_dj_hdr_inner(
     if !has_sec || sec_len < size_of::<CScopeDeltaJournalHdr>() as u64 {
         return Ok(false);
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_f2b_hook_dj_read_sec` guards PG section read in `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_dj_read_sec(
-                rel,
-                part,
-                0,
-                size_of::<CScopeDeltaJournalHdr>() as u64,
-                core::ptr::from_mut(out).cast::<c_void>(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: `sift_f2b_hook_dj_read_sec` guards PG section read in `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(sift_f2b_hook_dj_read_sec(
+            rel,
+            part,
+            0,
+            size_of::<CScopeDeltaJournalHdr>() as u64,
+            core::ptr::from_mut(out).cast::<c_void>()
+        ))
+    }?;
     let valid = out.magic == SIFT_SCOPE_DELTA_MAGIC
         && out.version == SIFT_SCOPE_DELTA_VER
         && (out.flags & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) == 0
@@ -388,23 +386,20 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
     buf.extend_from_slice(hdr_bytes);
     buf.extend_from_slice(payload);
 
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_f2b_hook_dj_write_commit` guards pacing + write in `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_dj_write_commit(
-                storage.cast(),
-                ord,
-                buf.as_ptr(),
-                sec_len,
-                part_gen,
-                total_nkeys,
-                ref_out.cast(),
-                summary.cast(),
-                started,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: `sift_f2b_hook_dj_write_commit` guards pacing + write in `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(sift_f2b_hook_dj_write_commit(
+            storage.cast(),
+            ord,
+            buf.as_ptr(),
+            sec_len,
+            part_gen,
+            total_nkeys,
+            ref_out.cast(),
+            summary.cast(),
+            started
+        ))
+    }?;
     *wrote_out = true;
     Ok(())
 }

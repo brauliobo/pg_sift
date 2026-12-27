@@ -2,10 +2,10 @@
 
 pub use crate::abi::externs::*;
 pub use crate::abi::inline::*;
+use sift_pg_base::host_result;
 
 pub use crate::abi::pg_sys::*;
 
-use crate::guard::host_try;
 use crate::pg::externs::CurrentMemoryContext;
 use crate::pg::externs::MyProcPid;
 use crate::pg::externs::ParallelWorkerNumber;
@@ -44,10 +44,8 @@ pub unsafe fn c_try<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
         f: &raw mut slot,
         out: &raw mut out,
     };
-    host_try(|eb| {
-        // SAFETY: `sift_pwt_try_call` wraps `tramp` in `SIFT_HOST_TRY`/`SIFT_HOST_CATCH`.
-        unsafe { sift_pwt_try_call(tramp::<T, F>, (&raw mut ctx).cast(), eb) }
-    })?;
+    // SAFETY: `sift_pwt_try_call` wraps `tramp` in `SIFT_HOST_TRY`/`SIFT_HOST_CATCH`.
+    unsafe { host_result!(sift_pwt_try_call(tramp::<T, F>, (&raw mut ctx).cast())) }?;
     // SAFETY: `tramp` ran to completion and wrote `out`.
     Ok(unsafe { out.assume_init() })
 }

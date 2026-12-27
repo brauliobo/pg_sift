@@ -4,10 +4,10 @@ use crate::leaves::testing;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
-use crate::guard::host_try;
 use crate::host::f1::{
     col_leaf_fold_check_impl, col_pre_stats_impl, sift_col_unit_stored, sift_colk_cut_near,
     sift_rs_col_adopt_partitions, sift_rs_cseg_close, sift_rs_cseg_open,
@@ -667,8 +667,8 @@ pub(super) fn json_roundtrip(
     let fcinfo = p0;
     let eq_cb: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool =
         unsafe { *(&raw const ac).cast() };
-    host_try(|eb| unsafe {
-        sift_rs_test_dyn_jsonb_roundtrip(
+    unsafe {
+        host_result!(sift_rs_test_dyn_jsonb_roundtrip(
             p5,
             sift_cpg_arg_i32(fcinfo.cast(), 1),
             sift_cpg_arg_i32(fcinfo.cast(), 2),
@@ -683,10 +683,9 @@ pub(super) fn json_roundtrip(
             p2.cast(),
             p3.cast(),
             i1 as c_int,
-            eq_cb,
-            eb,
-        )
-    })
+            eq_cb
+        ))
+    }
 }
 
 pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {

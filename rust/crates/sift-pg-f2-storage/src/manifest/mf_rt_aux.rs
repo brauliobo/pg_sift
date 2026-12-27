@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_manifest::meta::meta_seal_buf;
@@ -40,7 +41,6 @@ use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_mcxt_mem_allocated, try_
 use crate::f2::storage::tier::build_anchor::{
     sift_mf_anchor_evict, sift_mf_anchor_get, sift_mf_anchor_put,
 };
-use crate::guard::host_try;
 
 const SIFT_B0_COUNTER: c_int = 0;
 
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64
                 let b = PgBuf::read(rel, 0, BUFFER_LOCK_SHARE)?;
                 copy.copy_from_slice(unsafe { b.bytes() });
             }
-            host_try(|eb| unsafe { sift_mf_pg_store_open_meta_try(rel, copy.as_ptr(), eb) })?;
+            unsafe { host_result!(sift_mf_pg_store_open_meta_try(rel, copy.as_ptr())) }?;
         }
         let mut nparts = 0u64;
         let mut visits = [0u64; 3];
@@ -552,7 +552,7 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
     };
     let mut meta = SiftColMetaPageData::default();
     if super::mf_io::is_tail_backed(ent) && view.tail_blk != INVALID_BLOCK_NUMBER && !other {
-        host_try(|eb| unsafe { super::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+        unsafe { host_result!(super::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta)) }?;
     }
     if sift_f2_manifest::tree_tail_ops::can_commit_heads_in_place(
         super::mf_io::is_tail_backed(ent),

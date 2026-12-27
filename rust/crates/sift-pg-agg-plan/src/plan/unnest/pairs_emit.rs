@@ -36,6 +36,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftVxOut;
 use sift_pg_agg_abi::exec_unnest_plan::CSiftUnEmit;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
+use sift_pg_base::host_result;
 
 pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Result<(), SiftError> {
     // SAFETY: `em`, `spec`, `arith`, `out*` are valid.
@@ -48,20 +49,17 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
         for c in 0..ar.nin as usize {
             in_vecs[c] = (*em.out.add(ar.r#in[c] as usize)).cast_const();
         }
-        crate::guard::host_try(|eb| {
-            sift_rs_un_emit_arith_pairs(
-                m,
-                (*em.obs).mask.as_ptr(),
-                d.cval.as_ptr(),
-                kconst,
-                ar.nin,
-                in_vecs.as_ptr(),
-                ar.f64.as_ptr(),
-                (*em.out_data.add(slot)).cast(),
-                *em.out_valid.add(slot),
-                eb,
-            )
-        })?;
+        host_result!(sift_rs_un_emit_arith_pairs(
+            m,
+            (*em.obs).mask.as_ptr(),
+            d.cval.as_ptr(),
+            kconst,
+            ar.nin,
+            in_vecs.as_ptr(),
+            ar.f64.as_ptr(),
+            (*em.out_data.add(slot)).cast(),
+            *em.out_valid.add(slot)
+        ))?;
         *em.outv.add(slot) = sift_vec_dense(
             *em.out_data.add(slot),
             *em.out_valid.add(slot),
@@ -784,18 +782,15 @@ pub unsafe extern "C" fn sift_un_pair_buf_push(
                 row,
                 late: ptr::null(),
             };
-            crate::guard::host_try(|eb| {
-                sift_rs_un_pair_buf_push(
-                    (*buf).rs,
-                    ev,
-                    row,
-                    k,
-                    (&raw mut ctx).cast(),
-                    pair_buf_flush_cb,
-                    pair_buf_copy_cb,
-                    eb,
-                )
-            })
+            host_result!(sift_rs_un_pair_buf_push(
+                (*buf).rs,
+                ev,
+                row,
+                k,
+                (&raw mut ctx).cast(),
+                pair_buf_flush_cb,
+                pair_buf_copy_cb
+            ))
         }
     });
 }

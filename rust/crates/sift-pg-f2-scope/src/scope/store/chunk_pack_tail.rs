@@ -4,6 +4,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::SiftErrBuf;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
@@ -455,18 +456,15 @@ pub(crate) fn pack_tail_and_patch(
                 )
             }?;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: patches `monthmap` metadata in-place.
-            unsafe {
-                sift_f2b_hook_write_at_or_si(
-                    out,
-                    monthmap_meta,
-                    core::ptr::from_ref(monthmap).cast(),
-                    size_of::<CScopePackedRange>() as u64,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: patches `monthmap` metadata in-place.
+        unsafe {
+            host_result!(sift_f2b_hook_write_at_or_si(
+                out,
+                monthmap_meta,
+                core::ptr::from_ref(monthmap).cast(),
+                size_of::<CScopePackedRange>() as u64
+            ))
+        }?;
     }
 
     cth.chunks_off = chunks_off;

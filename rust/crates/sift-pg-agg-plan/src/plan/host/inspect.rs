@@ -1,7 +1,7 @@
-use crate::guard::host_try;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_sys as pg;
 
 pub(crate) fn path_outer(p: *const c_void) -> u64 {
@@ -73,7 +73,7 @@ pub(crate) fn boolean_value(p: *const c_void) -> u64 {
 pub(crate) fn parent_members(p: *const c_void) -> Result<u64, SiftError> {
     let mut result = 0;
     // SAFETY: PG 17 may allocate a filtered list inside the error boundary.
-    host_try(|err| unsafe { sift_ap_parent_members(p, &raw mut result, err) })?;
+    unsafe { host_result!(sift_ap_parent_members(p, &raw mut result)) }?;
     Ok(result)
 }
 unsafe extern "C" {

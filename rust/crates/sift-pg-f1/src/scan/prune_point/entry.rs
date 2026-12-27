@@ -1,6 +1,6 @@
 use super::*;
 use crate::common::host_out;
-use crate::guard::host_try;
+use sift_pg_base::host_result;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_group_tids_impl(
@@ -210,10 +210,8 @@ pub(crate) unsafe fn scan_prune_places_impl(
         }
     }
     let mut keys = vec![0i64; n as usize];
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads dictionary codes via `SIFT_HOST_TRY`.
-        unsafe { cseg_dict_codes_try(seg, col, from, to, keys.as_mut_ptr(), eb) }
-    })?;
+    // SAFETY: reads dictionary codes via `SIFT_HOST_TRY`.
+    unsafe { host_result!(cseg_dict_codes_try(seg, col, from, to, keys.as_mut_ptr())) }?;
     // SAFETY: prunes by resolved codes.
     unsafe { prune_keys(src, seg, c, i, col, &keys, keep) }
 }
@@ -316,7 +314,7 @@ pub(crate) unsafe fn scan_point_count_impl(
         // SAFETY: increments `tests_made` and builds test via `SIFT_HOST_TRY`.
         unsafe {
             (*(src as *mut SiftColSourceC)).cnt.tests_made += 1;
-            host_try(|eb| ctest_make_try(def, ptr::null_mut(), p, &mut t, eb))?;
+            host_result!(ctest_make_try(def, ptr::null_mut(), p, &mut t))?;
         }
     }
     // SAFETY: extracts keys from `t`.

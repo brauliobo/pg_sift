@@ -9,6 +9,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::FROZEN_XID;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{PinCacheKey, PinCacheTable, encode_single_row_granule_rec};
@@ -410,14 +411,12 @@ pub unsafe extern "C" fn sift_r3_pin_open(
         let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
             let mut pin_p = ptr::null_mut();
             let (mut rid, mut rhash) = (0u32, 0u32);
-            crate::guard::host_try(|eb| {
-                // SAFETY: builds pin under `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_gb_pin_build_try(
-                        rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash, eb,
-                    )
-                }
-            })?;
+            // SAFETY: builds pin under `SIFT_HOST_TRY`.
+            unsafe {
+                host_result!(sift_r3_gb_pin_build_try(
+                    rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash
+                ))
+            }?;
             Ok((pin_p, rid, rhash))
         };
         if force_uncached || cache_off || is_slab {

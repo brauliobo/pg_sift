@@ -5,6 +5,7 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -24,7 +25,6 @@ use super::pg_io::{
 };
 use crate::f2::manifest::fsm_check::sift_rs_fsm_reusable_blocks;
 use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc};
-use crate::guard::host_try;
 
 use crate::abi::consts::MAX_BLOCK_NUMBER;
 use crate::f2::consts::SIFT_BULK_PAGES;
@@ -400,7 +400,7 @@ pub unsafe fn bulk_run_begin_inner(
             &mut max_end,
         )
     }?;
-    host_try(|eb| unsafe { sift_f2r_pg_test_disk_full_try(max_end, eb) })?;
+    unsafe { host_result!(sift_f2r_pg_test_disk_full_try(max_end)) }?;
     let mut fresh = Vec::with_capacity(sorted.len());
     for e in &sorted {
         let start = e.start;
@@ -454,7 +454,7 @@ pub unsafe fn bulk_run_write_inner(
     blk: u32,
     page: *mut u8,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_f2r_pg_test_disk_full_try(blk + 1, eb) })?;
+    unsafe { host_result!(sift_f2r_pg_test_disk_full_try(blk + 1)) }?;
     unsafe { sift_f2r_pg_smgr_bulk_write_try((*run).state, blk, page) }?;
     unsafe { (*run).written = true };
     Ok(())
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_bulk_run_end(run: *mut CSiftBulkRun) {
 
 pub unsafe fn bulk_run_end_inner(run: *mut CSiftBulkRun) -> Result<(), SiftError> {
     let r = unsafe { &mut *run };
-    host_try(|eb| unsafe { sift_f2r_pg_smgr_bulk_finish_try(r.state, false, eb) })?;
+    unsafe { host_result!(sift_f2r_pg_smgr_bulk_finish_try(r.state, false)) }?;
     unsafe {
         sift_r3_pfree(r.fresh);
         sift_r3_pfree(run);

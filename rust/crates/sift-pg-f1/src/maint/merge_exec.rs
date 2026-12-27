@@ -2,6 +2,7 @@
 //! (`tid_peek` / `TidInputs`), demolished from `src/host_pg/f1_pg_merge.c`.
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::seg_core::cseg_close_impl;
@@ -10,6 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::merge_plan::merge_by_superblock;
@@ -28,7 +30,6 @@ use crate::col::pg_prim::{
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::xstamp::{SiftXStampC, sift_xstamp_union};
-use crate::guard::host_try;
 use crate::keycols::report::sift_rs_col_pagg_rewrite;
 #[cfg(feature = "testing")]
 use crate::maint::maint_after_build;
@@ -616,15 +617,12 @@ pub(crate) fn merge_segments_rs(
                 unsafe { *sl.out = SiftSegEntry::default() };
             } else {
                 if sl.nmax > 0 && nneu > sl.nmax {
-                    host_try(|eb| unsafe {
-                        sift_cpg_ereport_msg(
-                            PG_ERROR,
+                    unsafe {
+                        host_result!(sift_cpg_ereport_msg(PG_ERROR,
                             c"a slice of the merge of a sift_col build writes more segments than it has room for".as_ptr(),
                             ptr::null(),
-                            c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory.".as_ptr(),
-                            eb,
-                        )
-                    })?;
+                            c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory.".as_ptr()))
+                    }?;
                     return Ok(0);
                 }
                 unsafe { ptr::copy_nonoverlapping(o.neu.as_ptr(), sl.out, o.neu.len()) };

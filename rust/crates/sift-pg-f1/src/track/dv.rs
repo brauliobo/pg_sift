@@ -5,6 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -244,10 +245,8 @@ impl SiftColDeadRs {
         let mut segs_out: *mut TrackSegInfoC = ptr::null_mut();
 
         let res: Result<Option<Vec<u64>>, SiftError> = (|| {
-            crate::guard::host_try(|eb2| {
-                // SAFETY: `self.index` is valid.
-                unsafe { sift_r3_dv_lock_tomb(self.index, true, eb2) }
-            })?;
+            // SAFETY: `self.index` is valid.
+            unsafe { host_result!(sift_r3_dv_lock_tomb(self.index, true)) }?;
             locked = true;
 
             let (snap, _partial, segs, nsegs) = self.dir_read()?;
@@ -320,7 +319,7 @@ impl SiftColDeadRs {
             }
 
             // SAFETY: no-op outside `SIFT_TESTING`; inside testing waits on delete phase.
-            crate::guard::host_try(|eb4| unsafe { sift_r3_dv_test_phase_wait(eb4) })?;
+            unsafe { host_result!(sift_r3_dv_test_phase_wait()) }?;
 
             if found.nslots > 0 {
                 crate::guard::host_try(|eb5| {
@@ -385,13 +384,13 @@ impl SiftColDeadRs {
             self.append_marks(&rest)?;
             self.n = 0;
             // SAFETY: checks `col_dead_keys` budget and records highwater.
-            crate::guard::host_try(|heb| unsafe { sift_r3_dv_mem_check(&mut mt, heb) })?;
+            unsafe { host_result!(sift_r3_dv_mem_check(&mut mt)) }?;
             return Ok(());
         }
         self.append_marks(self.keys_slice())?;
         self.n = 0;
         // SAFETY: checks `col_dead_keys` budget and records highwater.
-        crate::guard::host_try(|heb| unsafe { sift_r3_dv_mem_check(&mut mt, heb) })?;
+        unsafe { host_result!(sift_r3_dv_mem_check(&mut mt)) }?;
         Ok(())
     }
 }
@@ -522,7 +521,7 @@ pub unsafe fn sift_rs_col_dead_add(d: *mut SiftColDeadRs, key: u64) -> Result<()
         };
         st.cap = new_cap;
         // SAFETY: checks `col_dead_keys` budget and records highwater.
-        crate::guard::host_try(|heb| unsafe { sift_r3_dv_mem_check(&mut mt, heb) })?;
+        unsafe { host_result!(sift_r3_dv_mem_check(&mut mt)) }?;
     }
     // SAFETY: `st.n < st.cap` and `st.keys` is valid.
     unsafe { *st.keys.add(st.n) = key };

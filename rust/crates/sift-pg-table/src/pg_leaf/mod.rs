@@ -8,6 +8,7 @@
 //! `src/host_pg/table_f2_pg*.c`.
 
 use crate::am::opts_leaf::sift_tbl_f2_load_options;
+use sift_pg_base::host_result;
 pub mod am;
 pub mod aux;
 pub mod cache;
@@ -42,7 +43,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::types::CSiftF2Store;
-use sift_pg_base::guard::host_try;
 
 pub const SIFT_TBL_ROWS_PER_VBLOCK: u32 = 291;
 pub use crate::common::{SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED};
@@ -162,7 +162,7 @@ impl Default for CSiftF2PgIo {
 }
 
 pub(super) fn check_interrupts() -> Result<(), SiftError> {
-    host_try(|eb| unsafe { crate::host::sift_f2_pg_check_interrupts_try(eb) })
+    unsafe { host_result!(crate::host::sift_f2_pg_check_interrupts_try()) }
 }
 
 fn read_col_meta(
@@ -328,7 +328,7 @@ pub use dispatch::d_op_dispatch as d_op;
 pub use dispatch::d2_op_dispatch as d2_op;
 
 pub fn lock_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_f2_pg_lock_op_try(op, io, eb) })
+    unsafe { host_result!(sift_f2_pg_lock_op_try(op, io)) }
 }
 
 pub use dispatch::cd_op_dispatch as cd_op;

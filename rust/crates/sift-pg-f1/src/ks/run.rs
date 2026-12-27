@@ -2,10 +2,10 @@
 //! backed by `sift-keystore`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::VRunHead;
@@ -122,7 +122,7 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_hos
         version: 0,
     };
     // SAFETY: reads directory snapshot under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_ks_dir_read_try(ks.rel, empty, &mut snap, eb) })?;
+    unsafe { host_result!(sift_ks_dir_read_try(ks.rel, empty, &mut snap)) }?;
     if !ks.has_runs || ks.version != snap.version {
         // SAFETY: `snap.segs` holds `snap.nsegs` entries.
         let segs = unsafe { opt_slice(snap.segs, snap.nsegs.max(0) as usize) };
@@ -270,7 +270,7 @@ pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::Sif
         (ks.rel, ks.view_cx)
     };
     // SAFETY: deletes `view_cx` (triggering `sift_rs_ks_view_drop`) and closes `rel`.
-    host_try(|eb| unsafe { sift_ks_close_rel_try(rel, view_cx, eb) })
+    unsafe { host_result!(sift_ks_close_rel_try(rel, view_cx)) }
 }
 
 /// # Safety

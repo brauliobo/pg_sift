@@ -1,6 +1,7 @@
 //! Submodule `f8` of `granule_enc_ffi`.
 
 use super::*;
+use sift_pg_base::host_result;
 
 use sift_granule::enc::{F8Pick, choose_f8_picks};
 
@@ -289,10 +290,8 @@ fn put_alp(
         };
         let ok = 8 + (blob.len as u64) + patch_len < raw_cap;
         if ok {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `sift_r3_alp_put_try` is arena-safe and never longjmps.
-                unsafe { sift_r3_alp_put_try(s, &blob, vals, keys, nn, npatch, eb) }
-            })?;
+            // SAFETY: `sift_r3_alp_put_try` is arena-safe and never longjmps.
+            unsafe { host_result!(sift_r3_alp_put_try(s, &blob, vals, keys, nn, npatch)) }?;
         }
         Ok(ok)
     })();

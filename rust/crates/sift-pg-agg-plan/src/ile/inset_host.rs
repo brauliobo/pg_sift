@@ -4,10 +4,11 @@ use super::native;
 use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::hooks::pg_op;
 use crate::hooks::{
     sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok,
@@ -27,10 +28,8 @@ pub fn inset_index_impl(
     keep: *mut sift_abi::HostMemCtx,
     s: *mut CSiftAggInSet,
 ) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: caller provides valid `keep` MemoryContext and `s`.
-        unsafe { sift_rs_agg_inset_index(keep, s, eb) }
-    })
+    // SAFETY: caller provides valid `keep` MemoryContext and `s`.
+    unsafe { host_result!(sift_rs_agg_inset_index(keep, s)) }
 }
 
 #[unsafe(no_mangle)]

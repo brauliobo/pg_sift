@@ -10,6 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -300,20 +301,17 @@ unsafe fn prefetch_cols_impl(
     let mut pcopy = unsafe { *part.cast::<CSiftPart>() };
     pcopy.read_page = ptr::null_mut();
     pcopy.read_page_mask = 0;
-    crate::guard::host_try(|eb| {
-        // SAFETY: direct Rust call to `sift_r3_part_read_ranges`.
-        unsafe {
-            sift_r3_part_read_ranges(
-                rel,
-                (&raw const pcopy),
-                hdr_ranges.as_ptr(),
-                ng as c_int,
-                hdrs.as_mut_ptr().cast(),
-                SIFT_IOS_SELECTIVE,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: direct Rust call to `sift_r3_part_read_ranges`.
+    unsafe {
+        host_result!(sift_r3_part_read_ranges(
+            rel,
+            (&raw const pcopy),
+            hdr_ranges.as_ptr(),
+            ng as c_int,
+            hdrs.as_mut_ptr().cast(),
+            SIFT_IOS_SELECTIVE
+        ))
+    }?;
     let mut pspans: Vec<(u64, u64)> = Vec::with_capacity(ng * (nwant + usize::from(want_tids)));
     for i in 0..ng {
         let hbuf = &hdrs[i * hdrlen..(i + 1) * hdrlen];

@@ -1,11 +1,13 @@
 //! `SIFT_TESTING` scope SQL helpers (replaces orchestration & SRF loops in `col_f1_test_d.c`).
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::col::SIFT_COLD_SCOPE;
 use sift_abi::ffi::CItemPointerData;
@@ -24,7 +26,6 @@ use crate::col::pg_prim::{
 use crate::conn::sift_conn_why_name;
 use crate::core::SiftColBatchC;
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
@@ -128,7 +129,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                         if visible_only {
                             let mut vis_ok = false;
                             if let Some(f) = vis_fetch_cb {
-                                host_try(|eb| unsafe { f(vis_ctx, &mut tid, &mut vis_ok, eb) })?;
+                                unsafe { host_result!(f(vis_ctx, &mut tid, &mut vis_ok)) }?;
                             }
                             if !vis_ok {
                                 continue;
@@ -359,7 +360,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
             vals[2] = att_datum(l.rel, l.member)?;
             vals[3] = att_datum(l.rel, l.key)?;
             vals[4] = l.btree as usize;
-            host_try(|eb| unsafe { pred_text_cb(l.rel, l.pred, &mut nulls[5], &mut vals[5], eb) })?;
+            unsafe { host_result!(pred_text_cb(l.rel, l.pred, &mut nulls[5], &mut vals[5])) }?;
             if joined {
                 vals[6] = l.via_rel as usize;
                 vals[7] = att_datum(l.via_rel, l.via_join)?;

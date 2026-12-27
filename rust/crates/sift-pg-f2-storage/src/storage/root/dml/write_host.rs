@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -26,7 +27,6 @@ use crate::f2::storage::root::dml::write::{
 };
 
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_switch;
-use crate::guard::host_try;
 
 use crate::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 
@@ -118,17 +118,16 @@ impl WrDeadBuf {
             }
             self.folded = true;
         } else {
-            host_try(|eb| unsafe {
-                sift_f2s3_wr_apply_del_bulk_try(
+            unsafe {
+                host_result!(sift_f2s3_wr_apply_del_bulk_try(
                     self.rel,
                     self.spec,
                     self.stats.cast(),
                     self.entry,
                     self.recs.as_ptr(),
-                    n,
-                    eb,
-                )
-            })?;
+                    n
+                ))
+            }?;
         }
         self.recs.clear();
         Ok(())
@@ -161,16 +160,13 @@ unsafe fn wr_check_tids_cb(
     let mut is_dead = vec![0u8; tids.len()];
 
     unsafe {
-        host_try(|eb| {
-            f2e_vac_dead(
-                cb.cast_mut(),
-                cb_state,
-                tids.as_ptr(),
-                is_dead.as_mut_ptr(),
-                tids.len(),
-                eb,
-            )
-        })
+        host_result!(f2e_vac_dead(
+            cb.cast_mut(),
+            cb_state,
+            tids.as_ptr(),
+            is_dead.as_mut_ptr(),
+            tids.len()
+        ))
     }?;
     for (&tid, &d) in tids.iter().zip(is_dead.iter()) {
         if d != 0 {
@@ -310,8 +306,8 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             env.old_cx = prev_cx;
 
             let mut rm = ptr::null_mut();
-            host_try(|eb| crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(eb))?;
-            host_try(|eb| f2e_vac_remap(rel, e.cast(), mr.version, &mut rm, eb))?;
+            host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;
+            host_result!(f2e_vac_remap(rel, e.cast(), mr.version, &mut rm))?;
 
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
             crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
@@ -522,7 +518,7 @@ unsafe fn wr_offer_part_rs(
     unsafe {
         let probe_part =
             sift_f2s3_write_should_probe_part_rs(dead.use_probe, probe_all, (*d).level, (*d).flags);
-        host_try(|eb| crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(eb))?;
+        host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;
         let vm_all_dirty = dirty_vm.is_null()
             || (*dirty_vm.cast::<crate::f2::storage::compact::vacuum_vm::CVmDirtySet>()).all_dirty;
         if (*d).tid_max != 0

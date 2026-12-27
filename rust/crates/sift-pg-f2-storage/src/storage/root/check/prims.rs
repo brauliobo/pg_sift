@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
@@ -74,9 +75,7 @@ pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
     tids_out: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::host_try(|eb| {
-            crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
-        })?;
+        host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try())?;
         read_open_granule_inner(rel, part, g, want, gd, v)?;
         let nr = usize::from((*gd).nrows);
         let tids: *mut u64 = crate::f2::storage::common::pg_alloc_cur(
@@ -272,9 +271,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
         crate::guard::run_ffi(err, || {
             let mut dir = ptr::null_mut();
             if (*part).hdr.ngranules > 0 {
-                crate::guard::host_try(|eb| {
-                    read_exports::sift_r3_part_granule_dir(rel, part, &mut dir, eb)
-                })?;
+                host_result!(read_exports::sift_r3_part_granule_dir(rel, part, &mut dir))?;
             }
             let mut dn = ptr::null_mut();
             read_exports::sift_r3_part_dict_strings(rel, part, &mut dn)?;

@@ -9,6 +9,7 @@ use crate::host::sift_agg_result_vec_type;
 use crate::host::sift_agg_type_native;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::{SVEC_DATUM, SVEC_I64};
 use sift_abi::pg::NUMERICOID;
@@ -26,7 +27,6 @@ use crate::abi::spec::{
 };
 use crate::abi::vec::CSiftBatchSel;
 use crate::filter::eval::{sift_clause_eval, sift_clause_pred_reach};
-use crate::guard::host_try;
 use crate::host::sift_rs_pipe_run_pure;
 use crate::host::{pipe_is_pure, sift_agg_vec_fclause};
 use crate::host::{pipe_run_host, pipe_run_host_finish, pipe_run_host_unmatched};
@@ -744,7 +744,7 @@ pub unsafe extern "C" fn sift_agg_pipe_eval_expr(
             let ke = direct::key_expr_new(tmp.cast(), ptr::null_mut(), (*(*p).spec).ext, e)?;
             direct::key_expr_derive(p, ke, b, (*b).bs).map(|_| ())
         })();
-        let del_res = host_try(|err| sift_host_pg_mcxt_delete(tmp, err));
+        let del_res = host_result!(sift_host_pg_mcxt_delete(tmp));
         eval_res?;
         del_res
     });

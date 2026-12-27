@@ -6,6 +6,7 @@ pub mod am;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -138,10 +139,8 @@ fn create_cursor_impl(
 }
 
 fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: PG interrupt check inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_proj_check_interrupts_try(eb) }
-    })?;
+    // SAFETY: PG interrupt check inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_r3_proj_check_interrupts_try()) }?;
     if c.state.needs_new_granule() {
         let Some(g) = c.state.next_granule_to_open() else {
             return Ok(false);
@@ -312,10 +311,8 @@ pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
 pub(crate) unsafe fn sift_rs_proj_cursor_progressive(c: *mut ProjCursor) -> Result<(), SiftError> {
     // SAFETY: `c` is a live `ProjCursor`.
     let cur = unsafe { &mut *c };
-    crate::guard::host_try(|eb| {
-        // SAFETY: verifies projection part spec has no arrays.
-        unsafe { sift_r3_proj_assert_no_arrays_try(cur.spec, eb) }
-    })?;
+    // SAFETY: verifies projection part spec has no arrays.
+    unsafe { host_result!(sift_r3_proj_assert_no_arrays_try(cur.spec)) }?;
     cur.state.progressive = true;
     Ok(())
 }

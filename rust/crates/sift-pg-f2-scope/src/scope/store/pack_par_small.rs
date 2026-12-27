@@ -5,6 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -288,18 +289,15 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 // SAFETY: runs single-threaded on leader.
                 unsafe { small_pack_loop_cb(0, (&raw mut w).cast()) };
             } else {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: guarded `sift_par_pool_start` + drain.
-                    unsafe {
-                        sift_f2b_hook_par_pool_run(
-                            nthreads,
-                            small_pack_loop_cb,
-                            small_pack_stop_cb,
-                            (&raw mut w).cast(),
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: guarded `sift_par_pool_start` + drain.
+                unsafe {
+                    host_result!(sift_f2b_hook_par_pool_run(
+                        nthreads,
+                        small_pack_loop_cb,
+                        small_pack_stop_cb,
+                        (&raw mut w).cast()
+                    ))
+                }?;
             }
             crate::pg::check_interrupts()?;
         }

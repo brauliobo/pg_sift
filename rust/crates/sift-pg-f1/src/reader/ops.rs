@@ -1,5 +1,6 @@
 use super::*;
 use crate::common::host_out;
+use sift_pg_base::host_result;
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
@@ -94,20 +95,17 @@ pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
     lut: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: caller provides valid pointers.
-        unsafe {
-            sift_rs_col_unit_dict_match(
-                &(*(impl_ptr as *const SiftF1IdxC)).unit,
-                leaf,
-                op,
-                c,
-                lut,
-                out,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: caller provides valid pointers.
+    unsafe {
+        host_result!(sift_rs_col_unit_dict_match(
+            &(*(impl_ptr as *const SiftF1IdxC)).unit,
+            leaf,
+            op,
+            c,
+            lut,
+            out
+        ))
+    }?;
     Ok(())
 }
 
@@ -209,10 +207,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
     let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
     // SAFETY: zero-init `SiftColZoneC`.
     let mut cz: SiftColZoneC = unsafe { core::mem::zeroed() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: `r.unit`, `cz` are valid.
-        unsafe { sift_rs_col_zone(&r.unit, leaf, &mut cz, eb) }
-    })?;
+    // SAFETY: `r.unit`, `cz` are valid.
+    unsafe { host_result!(sift_rs_col_zone(&r.unit, leaf, &mut cz)) }?;
     // SAFETY: `z` is valid writable memory.
     unsafe {
         *z = SiftSrcZoneC {
@@ -457,10 +453,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
         unsafe { *out = false };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: `r.unit`, `c`, `rows`, `out` are valid.
-        unsafe { sift_rs_col_unit_seg_count(&r.unit, leaf, op, c, rows, out, eb) }
-    })?;
+    // SAFETY: `r.unit`, `c`, `rows`, `out` are valid.
+    unsafe { host_result!(sift_rs_col_unit_seg_count(&r.unit, leaf, op, c, rows, out)) }?;
     Ok(())
 }
 
@@ -480,10 +474,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
         unsafe { *out = false };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: `r.unit`, `p`, `rows`, `out` are valid.
-        unsafe { sift_rs_col_unit_seg_elems(&r.unit, p, rows, out, eb) }
-    })?;
+    // SAFETY: `r.unit`, `p`, `rows`, `out` are valid.
+    unsafe { host_result!(sift_rs_col_unit_seg_elems(&r.unit, p, rows, out)) }?;
     Ok(())
 }
 

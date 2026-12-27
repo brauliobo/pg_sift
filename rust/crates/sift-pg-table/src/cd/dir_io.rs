@@ -14,6 +14,7 @@ use crate::common::pg_alloc_in;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -235,19 +236,16 @@ unsafe fn read_cdd_page_checked(
     page: &mut [u8],
     why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads page inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_cdd_read_page_try(
-                read_fn,
-                ctx,
-                blk,
-                page.as_mut_ptr().cast::<c_char>(),
-                why,
-                eb,
-            )
-        }
-    })
+    // SAFETY: reads page inside `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(sift_r3_cdd_read_page_try(
+            read_fn,
+            ctx,
+            blk,
+            page.as_mut_ptr().cast::<c_char>(),
+            why
+        ))
+    }
 }
 
 /// Entrypoint for `sift_cddir_cov_chunk_take`.

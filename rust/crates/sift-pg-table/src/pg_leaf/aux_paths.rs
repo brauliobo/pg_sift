@@ -1,4 +1,6 @@
 use super::*;
+use crate::guard::host_try;
+use sift_pg_base::host_result;
 
 struct PthCollectCtx {
     allowed: Vec<String>,
@@ -37,8 +39,8 @@ pub unsafe fn pth_table_paths_try(
             ctx.allowed.push(unsafe { cstr_str(nm) }.to_owned());
         }
     }
-    host_try(|eb| unsafe {
-        sift_f2_pg_def_pth_op_try(
+    unsafe {
+        host_result!(sift_f2_pg_def_pth_op_try(
             5,
             rel,
             pth_row_cb as *mut c_void,
@@ -48,10 +50,9 @@ pub unsafe fn pth_table_paths_try(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            ptr::null_mut(),
-            eb,
-        )
-    })?;
+            ptr::null_mut()
+        ))
+    }?;
     if attno > 0 && !spec_of.is_null() && unsafe { *spec_of } != 0 {
         ctx.out.push(unsafe { cstr_str(spec_of) }.to_owned());
     }
@@ -142,8 +143,8 @@ pub unsafe fn pth_validate_spec_try(
     let res = (|| -> Result<c_int, SiftError> {
         let mut sh: *mut c_void = ptr::null_mut();
         if !paths.is_null() {
-            host_try(|eb| unsafe {
-                sift_f2_pg_def_pth_op_try(
+            unsafe {
+                host_result!(sift_f2_pg_def_pth_op_try(
                     7,
                     rel,
                     cx,
@@ -153,10 +154,9 @@ pub unsafe fn pth_validate_spec_try(
                     ptr::from_mut(&mut sh).cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    ptr::null_mut(),
-                    eb,
-                )
-            })?;
+                    ptr::null_mut()
+                ))
+            }?;
         }
         let natts = rel_natts(rel)?;
         let mut n = 0;

@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::granule_state::{
@@ -430,9 +431,7 @@ pub unsafe fn sift_rs_granule_state_read(
 pub unsafe fn sift_rs_granule_state_ensure_compat(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: SIFT_HOST_TRY-guarded meta check/upgrade.
-        unsafe { sift_f2d_ensure_gstate_compat_try(rel, eb) }
-    })?;
+    // SAFETY: SIFT_HOST_TRY-guarded meta check/upgrade.
+    unsafe { host_result!(sift_f2d_ensure_gstate_compat_try(rel)) }?;
     Ok(())
 }

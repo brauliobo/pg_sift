@@ -1,7 +1,7 @@
 use super::*;
-use crate::guard::host_try;
 use sift_abi::align::align8;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_pg_base::host_result;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_arena_put_impl(
@@ -306,7 +306,7 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
                 continue;
             }
             // SAFETY: appends payload bytes to `pay` via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_host_stringinfo_append(pay.cast(), sp, rr.len, eb) })?;
+            unsafe { host_result!(sift_host_stringinfo_append(pay.cast(), sp, rr.len)) }?;
             // SAFETY: `pay` is valid.
             rr.off = (unsafe { (*pay).len } as usize) - rr.len;
         }

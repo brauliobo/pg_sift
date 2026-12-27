@@ -4,6 +4,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -79,10 +80,8 @@ pub unsafe fn sift_rs_colw_begin(
             (c"sift col writer dict", &mut dcxt),
             (c"sift col writer points", &mut pcxt),
         ] {
-            crate::guard::host_try(|eb| {
-                // SAFETY: creates child MemoryContext under `mcxt`.
-                unsafe { sift_r3_mcxt_create(mcxt, name.as_ptr(), true, dst, eb) }
-            })?;
+            // SAFETY: creates child MemoryContext under `mcxt`.
+            unsafe { host_result!(sift_r3_mcxt_create(mcxt, name.as_ptr(), true, dst)) }?;
         }
 
         // SAFETY: starts stream writer.

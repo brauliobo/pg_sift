@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -458,20 +459,17 @@ pub(super) fn read_granule_ranges(
         nr += 1;
     }
     if nr > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_gp_part_read_ranges_try(
-                    rel,
-                    part,
-                    ranges.as_ptr(),
-                    nr as c_int,
-                    rec.cast(),
-                    SIFT_IOS_SELECTIVE,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            host_result!(sift_r3_gp_part_read_ranges_try(
+                rel,
+                part,
+                ranges.as_ptr(),
+                nr as c_int,
+                rec.cast(),
+                SIFT_IOS_SELECTIVE
+            ))
+        }?;
     }
     Ok(())
 }

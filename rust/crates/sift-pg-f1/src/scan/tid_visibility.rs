@@ -5,6 +5,7 @@ use crate::common::host_out;
 use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -22,7 +23,6 @@ use crate::core::unit_read::{
 };
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC};
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::scan::pg_filter::cs_ptr;
 use crate::scan::source::ops::sift_col_sel_count;
 use crate::scan::unit::seg::{
@@ -181,7 +181,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
         };
         if cur.v.keyed {
             let mut w = MaybeUninit::<SiftCKeyedWalkC>::zeroed();
-            host_try(|eb| unsafe { sift_rs_cunit_keyed_walk_begin(&cur.v, w.as_mut_ptr(), eb) })?;
+            unsafe { host_result!(sift_rs_cunit_keyed_walk_begin(&cur.v, w.as_mut_ptr())) }?;
             let mut w = unsafe { w.assume_init() };
             let mut blks = [0u32; SIFT_CKEYED_BATCH as usize];
             let mut rows = [0u32; SIFT_CKEYED_BATCH as usize];
@@ -241,7 +241,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
                     }
                 }
             }
-            host_try(|eb| unsafe { sift_rs_cunit_keyed_walk_end(&w, eb) })?;
+            unsafe { host_result!(sift_rs_cunit_keyed_walk_end(&w)) }?;
         } else if !fs.is_null() {
             if cur.sparse == 0 {
                 cur.sparse = 1;
@@ -371,9 +371,9 @@ pub(crate) unsafe fn vet_pg_try(
         let few = hf && !cur.lane && !cur.v.keyed && !cur.av_ready && scnt <= 32;
         let mut av = ptr::null();
         if few {
-            host_try(|eb| unsafe { sift_rs_unit_allvisible_vm(cu, &mut av, eb) })?;
+            unsafe { host_result!(sift_rs_unit_allvisible_vm(cu, &mut av)) }?;
         } else {
-            host_try(|eb| unsafe { sift_rs_unit_allvisible(cu, &mut av, eb) })?;
+            unsafe { host_result!(sift_rs_unit_allvisible(cu, &mut av)) }?;
         }
         unsafe { jitter() };
         #[cfg(feature = "testing")]
@@ -382,7 +382,7 @@ pub(crate) unsafe fn vet_pg_try(
         let paranoid = false;
         let mut unit_av = false;
         if !paranoid && !few {
-            host_try(|eb| unsafe { sift_rs_col_unit_allvisible(unit, &mut unit_av, eb) })?;
+            unsafe { host_result!(sift_rs_col_unit_allvisible(unit, &mut unit_av)) }?;
         }
         if !paranoid && ((!few && unit_av) || (cur.v.keyed && av.is_null())) {
             unsafe { *out_b = sift_col_sel_count(sel) > 0 };
@@ -398,7 +398,7 @@ pub(crate) unsafe fn vet_pg_try(
                 );
             }
         }
-        host_try(|eb| unsafe { sift_rs_cunit_keyed_load(&cur.v, eb) })?;
+        unsafe { host_result!(sift_rs_cunit_keyed_load(&cur.v)) }?;
         if unsafe { sift_col_sel_count(sel) } >= cur.v.nrows / 16 {
             unsafe { sift_rs_cunit_page_offsets_all(&cur.v) }?;
         }

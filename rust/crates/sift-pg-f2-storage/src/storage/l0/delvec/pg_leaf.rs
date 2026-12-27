@@ -4,6 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
@@ -47,7 +48,6 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::store::store_open_impl;
-use crate::guard::host_try;
 use crate::host::{sift_horizon_vacuum_read_end, sift_rs_r3_horizon_vac_acquire};
 use crate::host::{sift_mem_end, sift_mem_pressure, sift_rs_r3_mem_init};
 use sift_pg_base::abi::engine::CMemTracker;
@@ -461,17 +461,16 @@ unsafe fn dv_folds_flush(
             };
             unsafe { sift_uncommitted_guard_init(&mut ug.g, rel) };
             let mut committed_flag = false;
-            host_try(|eb| unsafe {
-                sift_r3_dv_write_streams_try(
+            unsafe {
+                host_result!(sift_r3_dv_write_streams_try(
                     rel,
                     part_id as u32,
                     streams.as_ptr(),
                     descs.as_mut_ptr(),
                     cnt,
-                    (&raw mut ug.g).cast(),
-                    eb,
-                )
-            })?;
+                    (&raw mut ug.g).cast()
+                ))
+            }?;
             let mut edit = CSiftManifestEdit::default();
             edit.part_id = part_id;
             edit.key_lo = key_lo;
@@ -594,7 +593,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
         } else {
             u64::MAX
         };
-        host_try(|eb| unsafe { sift_rs_r3_horizon_vac_acquire(rel, false, eb) })?;
+        unsafe { host_result!(sift_rs_r3_horizon_vac_acquire(rel, false)) }?;
         let _vac = DvVacReadGuard(rel.cast());
         let (found, _ver, entry) = unsafe { mf_find_entry_inner(rel, part_id, key_lo)? };
         if !found {

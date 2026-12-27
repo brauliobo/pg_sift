@@ -2,13 +2,14 @@
 //! `sift_col_am::vexpr_ext_ops`.
 
 use core::ffi::{c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_am::vexpr_ext_ops::{fold_ascii_case, has_high_byte};
 
 use crate::c_host::sift_host_alloc;
 use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::vector_ops::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
 
@@ -223,20 +224,17 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                 } else {
                     let mut ptr = core::ptr::null();
                     let mut out_len = 0u32;
-                    host_try(|eb| {
-                        // SAFETY: `slow_cb` is `SIFT_HOST_TRY`-guarded and populates `(ptr, out_len)`.
-                        unsafe {
-                            slow_cb(
-                                slow_ctx,
-                                s.as_ptr(),
-                                len as u32,
-                                upper,
-                                &mut ptr,
-                                &mut out_len,
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: `slow_cb` is `SIFT_HOST_TRY`-guarded and populates `(ptr, out_len)`.
+                    unsafe {
+                        host_result!(slow_cb(
+                            slow_ctx,
+                            s.as_ptr(),
+                            len as u32,
+                            upper,
+                            &mut ptr,
+                            &mut out_len
+                        ))
+                    }?;
                     // SAFETY: `ptr` is valid for `out_len` bytes in `bcx`; null signals captured PG data exception.
                     if ptr.is_null() {
                         return Ok(());

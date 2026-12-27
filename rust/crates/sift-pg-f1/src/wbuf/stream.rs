@@ -6,6 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -255,10 +256,8 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
             // SAFETY: opens write buffer reader.
             s.r = unsafe { wbuf_open_impl(index, &*entry, schema, cx)? };
             let work_kb = (budget / 2048).max(64) as c_int;
-            crate::guard::host_try(|eb| {
-                // SAFETY: initializes tuplesort via `SIFT_HOST_TRY`.
-                unsafe { tuplesort_begin_try(work_kb, &mut s.ts, eb) }
-            })?;
+            // SAFETY: initializes tuplesort via `SIFT_HOST_TRY`.
+            unsafe { host_result!(tuplesort_begin_try(work_kb, &mut s.ts)) }?;
             s.xwait.top = INVALID_XID;
 
             // stream_fill

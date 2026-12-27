@@ -5,6 +5,7 @@ use crate::f2::storage::abi::OFF_DLPART_PREAGG;
 use crate::f2::storage::common::sift_f2c_current_mem_ctx;
 use crate::f2::storage::lookup::build_read::{CDerivedLookupEntry, sift_derived_cache_probe};
 use crate::host::sift_derived_str_hash;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 
 #[inline]
@@ -618,19 +619,16 @@ unsafe fn lookup_raw_remap_inner(
                     && !lkey.p[1].is_null()
                     && (lk_key1 == 0 || !lkey.p[2].is_null())
                 {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: wraps `sift_derived_cache_probe` in `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_raw_cache_probe_try(
-                                cache,
-                                &lkey,
-                                &mut invalid,
-                                &mut entry_out[0],
-                                &mut entry_out[1],
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: wraps `sift_derived_cache_probe` in `SIFT_HOST_TRY`.
+                    unsafe {
+                        host_result!(sift_r3_raw_cache_probe_try(
+                            cache,
+                            &lkey,
+                            &mut invalid,
+                            &mut entry_out[0],
+                            &mut entry_out[1]
+                        ))
+                    }?;
                 }
                 if invalid {
                     ok = false;
@@ -652,28 +650,25 @@ unsafe fn lookup_raw_remap_inner(
                     && !lkey.p[1].is_null()
                     && (lk_key1 == 0 || !lkey.p[2].is_null())
                 {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: wraps `note_ref` in `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_raw_note_ref_try(
-                                nr_cb,
-                                ref_arg,
-                                slot,
-                                fk,
-                                lkey.p[0],
-                                lkey.len[0],
-                                lkey.p[1],
-                                lkey.len[1],
-                                lkey.p[2],
-                                lkey.len[2],
-                                out_p[0],
-                                out_len[0],
-                                out_p[1],
-                                out_len[1],
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: wraps `note_ref` in `SIFT_HOST_TRY`.
+                    unsafe {
+                        host_result!(sift_r3_raw_note_ref_try(
+                            nr_cb,
+                            ref_arg,
+                            slot,
+                            fk,
+                            lkey.p[0],
+                            lkey.len[0],
+                            lkey.p[1],
+                            lkey.len[1],
+                            lkey.p[2],
+                            lkey.len[2],
+                            out_p[0],
+                            out_len[0],
+                            out_p[1],
+                            out_len[1]
+                        ))
+                    }?;
                 }
             }
 

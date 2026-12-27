@@ -13,6 +13,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::wire::{
@@ -282,20 +283,17 @@ fn chain_read_rs(
     let mut pages_from = 0u32;
     let mut pages_to = ntop;
     if !keys.is_null() && level > 1 && ntop > z {
-        crate::guard::host_try(|eb| {
-            // SAFETY: computes range span over `top[z..]` under SIFT_HOST_TRY.
-            unsafe {
-                sift_f1c_ref_span_try(
-                    index,
-                    top.as_ptr().add(z as usize),
-                    ntop - z,
-                    keys,
-                    &mut pages_from,
-                    &mut pages_to,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: computes range span over `top[z..]` under SIFT_HOST_TRY.
+        unsafe {
+            host_result!(sift_f1c_ref_span_try(
+                index,
+                top.as_ptr().add(z as usize),
+                ntop - z,
+                keys,
+                &mut pages_from,
+                &mut pages_to
+            ))
+        }?;
         pages_from += z;
         pages_to += z;
     }
@@ -412,20 +410,17 @@ fn chain_read_rs(
     let mut from = 0u32;
     let mut to = nrefs - k0;
     if !keys.is_null() && nrefs > k0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: computes leaf range span under SIFT_HOST_TRY.
-            unsafe {
-                sift_f1c_ref_span_try(
-                    index,
-                    refs.as_ptr().add(k0 as usize),
-                    nrefs - k0,
-                    keys,
-                    &mut from,
-                    &mut to,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: computes leaf range span under SIFT_HOST_TRY.
+        unsafe {
+            host_result!(sift_f1c_ref_span_try(
+                index,
+                refs.as_ptr().add(k0 as usize),
+                nrefs - k0,
+                keys,
+                &mut from,
+                &mut to
+            ))
+        }?;
     }
 
     let mut segs = Vec::with_capacity(nsegs as usize);

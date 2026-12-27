@@ -7,6 +7,7 @@ use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
@@ -18,7 +19,6 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_tid_datum};
 use crate::core::SiftCZoneC;
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::root::verify_orch::SiftDirPartC;
 use crate::scan::cseg_unit_of_block;
 use crate::seg::SiftColSegmentC;
@@ -393,15 +393,14 @@ pub unsafe fn sift_rs_test_part_bounds(
                 let ok1 = host_out(false, |ok1, eb| unsafe {
                     rows_within(seg, &lo_v, ptr::null(), ok1, eb)
                 })?;
-                host_try(|eb| unsafe {
-                    rows_within(
+                unsafe {
+                    host_result!(rows_within(
                         seg,
                         ptr::null(),
                         if has_next { next.as_ptr() } else { ptr::null() },
-                        &mut ok2,
-                        eb,
-                    )
-                })?;
+                        &mut ok2
+                    ))
+                }?;
                 from_lo &= ok1;
                 below_next &= ok2;
                 Ok(())

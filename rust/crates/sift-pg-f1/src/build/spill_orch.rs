@@ -2,6 +2,7 @@
 //! conversion, and spill start (`f1_pg_build.c` / `f1_pg_build_btree.c`).
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -9,6 +10,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 use std::ffi::CString;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -36,7 +38,6 @@ use crate::core::batch_copy::{
     sift_cbatch_kinds_exact, sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver,
 };
 use crate::core::order_bound::sift_colk_unit_rows;
-use crate::guard::host_try;
 use crate::order::sift_rs_colk_write;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
@@ -158,16 +159,16 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
         let sb = blk >> sb_shift;
         let mut b = unsafe { *batch_io };
         if unsafe { (*b).nrows > 0 && (*b).sb != sb } {
-            host_try(|eb| unsafe { flush_batch_cb(flush_ctx, eb) })?;
+            unsafe { host_result!(flush_batch_cb(flush_ctx)) }?;
             b = unsafe { *batch_io };
         }
         if unsafe { (*b).nrows == 0 && (*b).sb != sb } {
             unsafe { sift_cbatch_reset(b, sb) };
         }
-        host_try(|eb| unsafe { sift_rs_cbatch_add_ver(b, row, 0, 0, eb) })?;
+        unsafe { host_result!(sift_rs_cbatch_add_ver(b, row, 0, 0)) }?;
     }
     unsafe { host_mcxt_reset(pagecxt) }?;
-    host_try(|eb| unsafe { sift_cpg_check_interrupts(eb) })?;
+    unsafe { host_result!(sift_cpg_check_interrupts()) }?;
     Ok(())
 }
 
@@ -214,16 +215,13 @@ pub(crate) fn scope_refuse(
         "from a table of them (docs/INDEX-RECIPES.md). max_multiplicity(n) in the scope option raises ",
         "the limit, as SET sift.scope_max_multiplicity does for the next declaration."
     );
-    crate::guard::host_try(|eb| {
-        raise_ereport(
-            PG_ELEVEL_ERROR,
-            PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-            &msg,
-            None,
-            Some(hint),
-            eb,
-        )
-    })
+    host_result!(raise_ereport(
+        PG_ELEVEL_ERROR,
+        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+        &msg,
+        None,
+        Some(hint)
+    ))
 }
 
 /// Checks multiplicity limit and emits scope build NOTICE (`sift_scope_report`).
@@ -359,7 +357,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 let dst = unsafe { in_segs.add(idx as usize) };
                 unsafe { sift_rs_colw_finish(w, dst) }?;
                 unsafe { (*dst).flags |= (*be).flags & SIFT_SEG_ROOTS };
-                host_try(|eb| unsafe { fill_end_cb(fl, eb) })?;
+                unsafe { host_result!(fill_end_cb(fl)) }?;
                 if track {
                     unsafe { set_xstamp_cb(dst, (&raw mut xw).cast()) };
                 }
@@ -440,7 +438,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             maxlen: 0,
             cursor: 0,
         };
-        host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut scr).cast(), eb) })?;
+        unsafe { host_result!(sift_cpg_strinfo_init((&raw mut scr).cast())) }?;
         let mut pr = 0.0f64;
         let res = unsafe {
             sift_rs_colb_spill_row_bytes(sc, held.cast(), nheld, held_rows, blk, &mut scr, &mut pr)
@@ -481,7 +479,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                     }
                     unsafe { sift_cbatch_row(src, r, row.as_mut_ptr()) };
                     if let Err(e) =
-                        host_try(|eb| unsafe { sift_rs_cbatch_add_ver(x, row.as_ptr(), 0, 0, eb) })
+                        unsafe { host_result!(sift_rs_cbatch_add_ver(x, row.as_ptr(), 0, 0)) }
                     {
                         probe_err = Err(e);
                         break 'outer;
@@ -521,15 +519,14 @@ allow / 1_048_576.0
 ))
 .unwrap_or_default();
                     let hint = c"SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
-                    host_try(|eb| unsafe {
-                        sift_cpg_ereport_msg(
+                    unsafe {
+                        host_result!(sift_cpg_ereport_msg(
                             PG_NOTICE,
                             msg.as_ptr(),
                             det.as_ptr(),
-                            hint.as_ptr(),
-                            eb,
-                        )
-                    })?;
+                            hint.as_ptr()
+                        ))
+                    }?;
                 }
                 unsafe {
                     *open_out = op;
@@ -680,9 +677,7 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
             )
         }?;
         if !plan.is_null() {
-            host_try(|eb| unsafe {
-                sift_cpg_mem_assert(c"col_build_spool".as_ptr(), scx, b1, eb)
-            })?;
+            unsafe { host_result!(sift_cpg_mem_assert(c"col_build_spool".as_ptr(), scx, b1)) }?;
         }
         unsafe { sift_cbatch_release(ba) };
     }

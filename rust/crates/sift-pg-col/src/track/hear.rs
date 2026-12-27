@@ -5,11 +5,11 @@
 //! inheritance traversal, lock retry loops, concurrent-reindex pair tracking,
 //! deferred swap tracking, and swap-origin evidence computation live in Rust.
 
-use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INVALID_OID, NAMEDATALEN};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -215,15 +215,11 @@ pub fn drop_triggers_and_cci(
     trigs: &[*mut CHearTrig],
 ) -> Result<(), SiftError> {
     for &tp in trigs {
-        crate::guard::host_try(|eb| {
-            // SAFETY: drops trigger dependency and deletes trigger.
-            unsafe { sift_r3_th_drop_trigger(index, (*tp).oid, eb) }
-        })?;
+        // SAFETY: drops trigger dependency and deletes trigger.
+        unsafe { host_result!(sift_r3_th_drop_trigger(index, (*tp).oid)) }?;
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: calls `CommandCounterIncrement()`.
-        unsafe { sift_r3_th_cci(eb) }
-    })
+    // SAFETY: calls `CommandCounterIncrement()`.
+    unsafe { host_result!(sift_r3_th_cci()) }
 }
 
 fn plan_list_append(
@@ -385,10 +381,8 @@ pub fn lock_to_arm(heap: *mut HostRel, relid: u32) -> Result<bool, SiftError> {
     if relid != heap_oid {
         return lock_briefly_impl(relid, SHARE_ROW_EXCLUSIVE_LOCK);
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: drains writers and takes `ShareRowExclusiveLock` on `heap`.
-        unsafe { sift_r3_th_lock_to_arm_heap(heap, relid, eb) }
-    })?;
+    // SAFETY: drains writers and takes `ShareRowExclusiveLock` on `heap`.
+    unsafe { host_result!(sift_r3_th_lock_to_arm_heap(heap, relid)) }?;
     Ok(true)
 }
 
@@ -556,10 +550,8 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
         };
         return Err(SiftError::from_err_buf(st, &eb));
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens already-locked `heapid` with `NoLock`.
-        unsafe { sift_r3_th_table_open_nolock(heapid, out_rel, eb) }
-    })?;
+    // SAFETY: opens already-locked `heapid` with `NoLock`.
+    unsafe { host_result!(sift_r3_th_table_open_nolock(heapid, out_rel)) }?;
     Ok(())
 }
 
@@ -578,7 +570,7 @@ pub unsafe fn sift_rs_col_hear_create(
         for slot in 0..nslots {
             let ev = if addrs { HEAR_BOTH } else { hear_event(slot) };
             // SAFETY: creates trigger and NORMAL dependency.
-            host_try(|eb| unsafe { sift_r3_th_create_trigger(tbl, index, ev, eb) })?;
+            unsafe { host_result!(sift_r3_th_create_trigger(tbl, index, ev)) }?;
         }
     }
     Ok(())

@@ -3,6 +3,7 @@
 use crate::host::sift_col_delta_batch_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -573,10 +574,8 @@ fn carry_put(
         let h =
             unsafe { ptr::read_unaligned(recs.as_ptr().add(off).cast::<CSiftColDeltaEntryHdr>()) };
         if c.page.nentries > 0 && c.page.nbytes + u32::from(h.rec_bytes) > room {
-            crate::guard::host_try(|eb| {
-                // SAFETY: emits full batch inside `SIFT_HOST_TRY`.
-                unsafe { cdc_emit_try(c.emit, c.emit_ctx, &mut c.page, eb) }
-            })?;
+            // SAFETY: emits full batch inside `SIFT_HOST_TRY`.
+            unsafe { host_result!(cdc_emit_try(c.emit, c.emit_ctx, &mut c.page)) }?;
             c.page = crate::types::CSiftColDeltaBatch::default();
         }
         unsafe { cdc_batch_add_try(&mut c.page, next, recs.as_ptr().add(off)) }?;

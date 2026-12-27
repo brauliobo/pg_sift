@@ -2,6 +2,7 @@
 //! JSONB/TSVector/OutputFunctionCall key extraction, and single-document sorted
 //! run writing.
 
+use crate::guard::host_try;
 use crate::index_access::build_progress::{
     extract_analyze_source_rs, extract_buffile_read_at_rs, extract_tsort_begin_rs, table_open_rs,
 };
@@ -17,9 +18,10 @@ use sift_bm25::doc_sort::{
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::{SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
 use crate::analyze::sift_term_hash;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::index_access::build::{BuildCtx, PageDoc};
 use crate::index_access::build_runs::{build_key_room, build_scan_left};
 use crate::index_access::host_build::{
@@ -307,15 +309,14 @@ impl<'a> BuildDatumSrc<'a> {
                 self.next_slot += 1;
                 let take = 4096.min(total - base);
                 self.pages[i].0 = base;
-                host_try(|eb| unsafe {
-                    extract_buffile_read_at_rs(
+                unsafe {
+                    host_result!(extract_buffile_read_at_rs(
                         self.spool.file,
                         i64::from(base),
                         self.pages[i].1.as_mut_ptr(),
-                        take,
-                        eb,
-                    )
-                })?;
+                        take
+                    ))
+                }?;
                 i
             };
             let in_page = (off - base) as usize;
@@ -753,7 +754,7 @@ pub(crate) fn build_document_run(
             dl = dl.max(1);
         }
         ds.flush_pending()?;
-        host_try(|eb| unsafe { bm25a_extract_tsort_bytea_perform_try(ds.sort, false, eb) })?;
+        unsafe { host_result!(bm25a_extract_tsort_bytea_perform_try(ds.sort, false)) }?;
         ds.get_event()?;
 
         let max_tf = unsafe { bm25a_limit(LIMIT_TERM_TF, u64::from(SIFT_MAX_TF)) } as u32;
@@ -772,7 +773,7 @@ pub(crate) fn build_document_run(
                     &mut fdl[..fields],
                 );
             }
-            host_try(|eb| unsafe { bm25a_extract_tsort_bytea_perform_try(ds.sort, true, eb) })?;
+            unsafe { host_result!(bm25a_extract_tsort_bytea_perform_try(ds.sort, true)) }?;
             ds.get_event()?;
         }
 

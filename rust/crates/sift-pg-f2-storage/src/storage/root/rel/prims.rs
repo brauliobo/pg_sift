@@ -1,4 +1,5 @@
 use core::ffi::{c_char, c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -33,7 +34,7 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
         let top_xid = c.top_xid;
         let res: Result<(), sift_host::SiftError> = (|| {
             if witness == 0 {
-                crate::guard::host_try(|eb| leaf::f2r_seal_snapshot(heap, eb))?;
+                host_result!(leaf::f2r_seal_snapshot(heap))?;
                 struct SnapPopGuard;
                 impl Drop for SnapPopGuard {
                     fn drop(&mut self) {
@@ -41,14 +42,13 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
                     }
                 }
                 let _sg = SnapPopGuard;
-                crate::guard::host_try(|eb| {
+                host_result!(
                     crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
                         heap,
                         idx.cast(),
-                        true,
-                        eb,
+                        true
                     )
-                })?;
+                )?;
                 crate::f2::storage::root::dml::track_prims::journal_if_whole(heap, idx.cast())?;
             }
             let mut w = crate::f2::storage::root::dml::track::CTrackWitness::default();

@@ -14,6 +14,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
 /* ---------- FFI entrypoints ---------- */
 
@@ -255,10 +256,8 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
                 r.id
             )));
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_keys`.
-            unsafe { sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_keys`.
+        unsafe { host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr())) }?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
         unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };
         let mut nd = 0usize;
@@ -349,10 +348,8 @@ pub(crate) unsafe fn sift_rs_cseg_row_keys(
         // SAFETY: `seg` is valid and non-null per caller contract.
         unsafe { (*(*seg).sbdir.add(u as usize)).id }
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_cunit_row_keys`.
-        unsafe { sift_r3_cunit_row_keys(&v, sb, rows, nrows, out, eb) }
-    })
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_cunit_row_keys`.
+    unsafe { host_result!(sift_r3_cunit_row_keys(&v, sb, rows, nrows, out)) }
 }
 
 /// FFI entrypoint for `sift_cseg_find_live`.

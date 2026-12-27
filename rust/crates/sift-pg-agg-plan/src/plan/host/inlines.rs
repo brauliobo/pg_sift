@@ -6,6 +6,7 @@ use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -53,7 +54,7 @@ pub fn pgstat_count_index_scan(rel: *mut c_void) -> Result<(), SiftError> {
         ) -> sift_abi::SiftStatus;
     }
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe { sift_ap_pgstat_count_index_scan(rel, err) })?;
+    unsafe { host_result!(sift_ap_pgstat_count_index_scan(rel)) }?;
     Ok(())
 }
 
@@ -121,7 +122,7 @@ pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) -> Result<(), SiftE
         ) -> sift_abi::SiftStatus;
     }
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe { sift_ap_tupdesc_finalize(td, err) })?;
+    unsafe { host_result!(sift_ap_tupdesc_finalize(td)) }?;
     Ok(())
 }
 
@@ -139,9 +140,7 @@ pub fn sift_rel_unique_bound(
     }
     let mut out = Default::default();
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_rel_unique_bound(root, rel, &raw mut out, err)
-    })?;
+    unsafe { host_result!(sift_ap_rel_unique_bound(root, rel, &raw mut out)) }?;
     Ok(out)
 }
 
@@ -163,9 +162,7 @@ pub fn sift_op_strategies(opno: u64) -> Result<*mut c_void, SiftError> {
     }
     let mut out = Default::default();
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_btree_strategies(opno as _, &raw mut out, err)
-    })?;
+    unsafe { host_result!(sift_ap_btree_strategies(opno as _, &raw mut out)) }?;
     Ok(out.cast())
 }
 
@@ -181,9 +178,7 @@ pub fn sift_numeric_int8(num: *mut c_void) -> Result<(i64, bool), SiftError> {
     let mut failed = false;
     let mut out = Default::default();
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_numeric_int8(num, &raw mut failed, &raw mut out, err)
-    })?;
+    unsafe { host_result!(sift_ap_numeric_int8(num, &raw mut failed, &raw mut out)) }?;
     Ok((out, failed))
 }
 

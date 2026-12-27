@@ -9,6 +9,7 @@ use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -112,7 +113,7 @@ pub unsafe fn sift_rs_cache_stats(
         })?;
     }
     // SAFETY: initializes materialized SRF and checks tuple descriptor.
-    host_try(|eb| unsafe { sift_r3_cache_stats_init(fcinfo, eb) })?;
+    unsafe { host_result!(sift_r3_cache_stats_init(fcinfo)) }?;
     if backend {
         let mut i = 0;
         loop {
@@ -137,7 +138,7 @@ pub unsafe fn sift_rs_cache_stats(
             }
             row.scope = c"backend".as_ptr();
             // SAFETY: inserts row into SRF tuplestore.
-            host_try(|eb| unsafe { sift_r3_cache_stats_put(fcinfo, &row, eb) })?;
+            unsafe { host_result!(sift_r3_cache_stats_put(fcinfo, &row)) }?;
             i += 1;
         }
     }
@@ -225,17 +226,16 @@ pub unsafe fn sift_rs_shared_memory(
         }
         let dname = display_name(cbytes_of(&copy[j].name));
         // SAFETY: emits unshared-note row to tuplestore.
-        host_try(|eb| unsafe {
-            sift_r3_shm_put_row(
+        unsafe {
+            host_result!(sift_r3_shm_put_row(
                 fcinfo,
                 dname.as_ptr().cast(),
                 false,
                 0,
                 false,
-                copy[j].reason.as_ptr().cast(),
-                eb,
-            )
-        })?;
+                copy[j].reason.as_ptr().cast()
+            ))
+        }?;
     }
     Ok(())
 }
@@ -338,15 +338,14 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         }
         sql.push('\0');
         // SAFETY: validates complete statement via PG `raw_parser`.
-        host_try(|eb| unsafe {
-            sift_r3_proj_validate_stmt(
+        unsafe {
+            host_result!(sift_r3_proj_validate_stmt(
                 sql.as_ptr().cast(),
                 nleaves,
                 !options.is_null(),
-                !filter.is_null(),
-                eb,
-            )
-        })?;
+                !filter.is_null()
+            ))
+        }?;
         // SAFETY: allocates NUL-terminated SQL copy in `CurrentMemoryContext`.
         let dst = unsafe {
             crate::c_host::sift_host_alloc(
@@ -391,7 +390,7 @@ pub unsafe fn sift_rs_ix_att_pos(
         return Ok(());
     }
     // SAFETY: probes `ix->rd_index` and `index_can_return` under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_ix_att_pos_pg(ix, att, out, eb) })
+    unsafe { host_result!(sift_r3_ix_att_pos_pg(ix, att, out)) }
 }
 
 /// # Safety
@@ -428,7 +427,7 @@ pub unsafe fn sift_rs_ixscan_init(
             (*s).att[i] = a;
             let mut p = 0;
             if a > 0 {
-                host_try(|eb| sift_r3_ix_att_pos_pg(ix, a, &mut p, eb))?;
+                host_result!(sift_r3_ix_att_pos_pg(ix, a, &mut p))?;
             }
             (*s).pos[i] = p;
             (*s).ios &= p > 0;
@@ -444,7 +443,7 @@ pub unsafe fn sift_rs_ixscan_rescan(
     keys: *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: opens scan/slots on first call and calls `index_rescan`.
-    host_try(|eb| unsafe { sift_r3_ixscan_open_and_rescan(s, keys, eb) })
+    unsafe { host_result!(sift_r3_ixscan_open_and_rescan(s, keys)) }
 }
 
 unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, SiftError> {
@@ -532,5 +531,5 @@ pub unsafe fn sift_rs_ixscan_next(
 /// `s` initialized.
 pub unsafe fn sift_rs_ixscan_end(s: *mut CSiftIxScan) -> Result<(), SiftError> {
     // SAFETY: releases VM buffer, drops slots, and ends index scan.
-    host_try(|eb| unsafe { sift_r3_ixscan_end_pg(s, eb) })
+    unsafe { host_result!(sift_r3_ixscan_end_pg(s)) }
 }

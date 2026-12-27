@@ -1,9 +1,11 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/{xlog,cddir_xlog}.c`.
 
+use crate::guard::host_try;
 use crate::host::{sift_part_append_counter, sift_part_cd_append_counter};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 use std::ffi::CString;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -15,7 +17,6 @@ use crate::host::{
     sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
 };
 use crate::pg_leaf::cd_helpers::{sift_rs_cddir_apply_both, sift_rs_cdxl_apply};
-use sift_pg_base::guard::host_try;
 
 use crate::cd::dir_cov_pg::SIFT_CDDIR_MAX_ENTRIES;
 use crate::common::SIFT_XL_CDDIR_NEW_PAGE;
@@ -183,10 +184,8 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
         attnum_bloom: b.attnum_bloom,
         tid_bloom: b.tid_bloom,
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback performs critical-section WAL insert inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_cdxl_append_try(rel, buf, dbuf, b_ptr, &rec, eb) }
-    })?;
+    // SAFETY: host callback performs critical-section WAL insert inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_r3_cdxl_append_try(rel, buf, dbuf, b_ptr, &rec)) }?;
     Ok(())
 }
 
@@ -264,7 +263,7 @@ pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_h
         tid_bloom: rec.tid_bloom,
     };
     // SAFETY: host callback replays page buffers inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_cdxl_redo_apply_try(r, false, 0, ptr::null(), &b, eb) })?;
+    unsafe { host_result!(sift_r3_cdxl_redo_apply_try(r, false, 0, ptr::null(), &b)) }?;
     Ok(())
 }
 

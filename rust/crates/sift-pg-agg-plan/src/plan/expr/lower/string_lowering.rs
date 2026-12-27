@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -56,10 +57,8 @@ use crate::abi::consts::MAX_ALLOC_SIZE;
 
 #[inline]
 fn pg_vx_op(op: u32, io: &mut CTgvIo) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
-        unsafe { vector_leaf(op, io, eb) }
-    })
+    // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
+    unsafe { host_result!(vector_leaf(op, io)) }
 }
 
 pub fn host_alloc_in(

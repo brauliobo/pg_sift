@@ -4,6 +4,7 @@
 pub use crate::cd::bridge::CPlaced;
 use crate::common::SyncCacheKind;
 use crate::host::sift_f2_pace_pages;
+use sift_pg_base::host_result;
 use sift_pg_col::gran::chunk_api::{sift_part_granule_dir, sift_part_read_tids};
 #[path = "cd_fold_api.rs"]
 mod api;
@@ -100,7 +101,6 @@ use crate::types::{CSiftColDeltaCollector, CSiftColDeltaPatchIter};
 use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::host_try;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
@@ -342,7 +342,7 @@ pub unsafe fn cd_fo_open_hook_try(
     leaf_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     if is_pace {
-        host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
+        unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
         sift_f2_pace_pages(1);
         unsafe { sift_r3_l0_pace_pay_try() }?;
     } else if !pt.is_null() {

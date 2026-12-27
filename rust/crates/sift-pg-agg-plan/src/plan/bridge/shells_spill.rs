@@ -6,6 +6,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::SiftStatus;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
@@ -351,10 +352,8 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
         // SAFETY: `rx` is valid.
         let nulls = unsafe { (*rx).nulls };
         let res = (|| -> Result<(), SiftError> {
-            crate::guard::host_try(|e2| {
-                // SAFETY: `nulls` is valid.
-                unsafe { spill_rewind(nulls, 0, e2) }
-            })?;
+            // SAFETY: `nulls` is valid.
+            unsafe { host_result!(spill_rewind(nulls, 0)) }?;
             // SAFETY: `CSiftStarDim` and `CSiftStarRow` are POD.
             let mut batch: CSiftStarDim = unsafe { core::mem::zeroed() };
             let mut row: CSiftStarRow = unsafe { core::mem::zeroed() };
@@ -369,10 +368,8 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
                 if more && unsafe { sift_star_dim_add(&mut batch, &row) } {
                     continue;
                 }
-                crate::guard::host_try(|e2| {
-                    // SAFETY: `batch` is valid.
-                    unsafe { sift_rs_star_dim_finish(&mut batch, e2) }
-                })?;
+                // SAFETY: `batch` is valid.
+                unsafe { host_result!(sift_rs_star_dim_finish(&mut batch)) }?;
                 let _ = mcxt_switch(old)?;
                 let mut ea = planner_pg::SiftStarUnmatchedFn::default();
 

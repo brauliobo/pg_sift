@@ -3,6 +3,7 @@
 use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
@@ -296,7 +297,7 @@ pub unsafe fn sift_rs_col_dir_read_families(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_retire`.
     unsafe { sift_cdict_retire(index.cast(), ent.cast()) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_copy`.
-    crate::guard::host_try(|eb| unsafe { sift_r3_dir_copy(ent, &mut scp, eb) })?;
+    unsafe { host_result!(sift_r3_dir_copy(ent, &mut scp)) }?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_col_dir_family`.
     unsafe {
         sift_col_dir_family(ent, false);
@@ -392,9 +393,7 @@ pub unsafe fn sift_rs_cseg_dirty_units(
     }
     let mut any = false;
     // SAFETY: populates `bits` with dirty bitmap across LIVE pages.
-    crate::guard::host_try(|eb| unsafe {
-        sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any, eb)
-    })
+    unsafe { host_result!(sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any)) }
 }
 
 /// FFI entrypoint for `sift_cseg_live`.
@@ -462,10 +461,8 @@ pub unsafe fn sift_rs_cseg_page_rows(
         if u32::from(v.page[p as usize]) == pg {
             // SAFETY: `first` and `offmask` are valid.
             unsafe { *first = *v.rowstart.add(p as usize) };
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_page_offmask`.
-                unsafe { sift_rs_cunit_page_offmask(&v, p, offmask, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_page_offmask`.
+            unsafe { host_result!(sift_rs_cunit_page_offmask(&v, p, offmask)) }?;
             found = true;
             break;
         }
@@ -497,6 +494,6 @@ pub unsafe fn sift_rs_cseg_unit_keys(
         )));
     }
     // SAFETY: decodes unit keys.
-    crate::guard::host_try(|eb| unsafe { sift_rs_cunit_keys(&v, r.id, keys, eb) })?;
+    unsafe { host_result!(sift_rs_cunit_keys(&v, r.id, keys)) }?;
     Ok(())
 }

@@ -5,6 +5,7 @@
 //! - `src/col/f2/scope/pack_chunk_io.c`
 
 use core::ffi::c_void;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -352,9 +353,7 @@ pub unsafe fn sift_rs_f2b_ctree_verify(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_f2b_hook_ctree_verify_part` runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_ctree_verify_part(rel, part, eb) }
-        })
+        // SAFETY: `sift_f2b_hook_ctree_verify_part` runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_f2b_hook_ctree_verify_part(rel, part)) }
     })
 }

@@ -1,9 +1,11 @@
 //! Extended maintenance orchestration FFI exports (`f1_step`, `vacuum_merge`, and `sched_pg.c` cfg/launcher).
 
+use crate::guard::host_try;
 use crate::plan::maint::orch::SIFT_JOB_MERGE;
 use crate::plan::maint::orch::SIFT_JOB_PROMOTE;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_maint::orch::{
     LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
@@ -11,7 +13,7 @@ use sift_maint::orch::{
 };
 use sift_maint::types::MaintMode;
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::hooks::{
     host_check_interrupts_try as sift_maint_host_check_interrupts_try,
     host_claim_wait_try as sift_maint_host_claim_wait_try,
@@ -53,10 +55,8 @@ pub unsafe fn sift_rs_mops_f1_step(
         snap.in_bo
     };
     if f1_step_should_defer(snap.flags, backoff_active) {
-        host_try(|eb| {
-            // SAFETY: schedules deferred F1 retry.
-            unsafe { sift_maint_host_schedule_f1_retry_try(index, snap.retry_at, eb) }
-        })?;
+        // SAFETY: schedules deferred F1 retry.
+        unsafe { host_result!(sift_maint_host_schedule_f1_retry_try(index, snap.retry_at)) }?;
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
             *o = SIFT_MSTEP_DEFERRED;
@@ -81,10 +81,8 @@ pub unsafe fn sift_rs_mops_f1_step(
     // SAFETY: runs one merge step.
     unsafe { sift_rs_mops_merge_step(ops, index, false, errctx_buf, &mut merged) }?;
     if merged {
-        host_try(|eb| {
-            // SAFETY: records worker success for merge.
-            unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began, eb) }
-        })?;
+        // SAFETY: records worker success for merge.
+        unsafe { host_result!(sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began)) }?;
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
             *o = SIFT_MSTEP_MORE;
@@ -132,25 +130,19 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
                 )
             }
         })?;
-        host_try(|eb| {
-            // SAFETY: checks interrupts.
-            unsafe { sift_maint_host_check_interrupts_try(eb) }
-        })?;
+        // SAFETY: checks interrupts.
+        unsafe { host_result!(sift_maint_host_check_interrupts_try()) }?;
         let written = maint_written_bytes().saturating_sub(start);
         match eval_vacuum_merge_step(r, busy, to_fixed, has_budget, written, limit) {
             VacMergeAction::WaitClaim(sgen) => {
-                host_try(|eb| {
-                    // SAFETY: waits for concurrent segment claim.
-                    unsafe { sift_maint_host_claim_wait_try(index, sgen, eb) }
-                })?;
+                // SAFETY: waits for concurrent segment claim.
+                unsafe { host_result!(sift_maint_host_claim_wait_try(index, sgen)) }?;
             }
             VacMergeAction::Continue => {}
             VacMergeAction::StopDone => break,
             VacMergeAction::StopDeferred(w) => {
-                host_try(|eb| {
-                    // SAFETY: emits VACUUM deferred message.
-                    unsafe { sift_maint_host_vac_say_deferred_try(message_level, w, eb) }
-                })?;
+                // SAFETY: emits VACUUM deferred message.
+                unsafe { host_result!(sift_maint_host_vac_say_deferred_try(message_level, w)) }?;
                 deferred = true;
                 break;
             }

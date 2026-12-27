@@ -17,6 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::hash::fmix64;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 
@@ -601,19 +602,16 @@ impl RsDistinct {
         let mut sort_raw = ptr::null_mut();
         // SAFETY: initializes bounded external sort over `self.cx`.
         unsafe {
-            crate::guard::host_try(|err| {
-                sift_rs_bsort_begin_raw(
-                    self.cx.cast(),
-                    child_budget.max(DIST_MIN_BUDGET),
-                    -1,
-                    false,
-                    true,
-                    Some(dist_packed_cmp),
-                    ptr::from_ref(self).cast_mut().cast(),
-                    &mut sort_raw,
-                    err,
-                )
-            })
+            host_result!(sift_rs_bsort_begin_raw(
+                self.cx.cast(),
+                child_budget.max(DIST_MIN_BUDGET),
+                -1,
+                false,
+                true,
+                Some(dist_packed_cmp),
+                ptr::from_ref(self).cast_mut().cast(),
+                &mut sort_raw
+            ))
         }?;
         let sort = crate::distinct::exports::BsortGuard(sort_raw);
         loop {
@@ -632,7 +630,7 @@ impl RsDistinct {
         // SAFETY: drops partition `p`.
         unsafe { sift_rs_spill_drop_part(self.spill, p) };
         // SAFETY: finalizes external sort runs for reading.
-        unsafe { crate::guard::host_try(|err| sift_rs_bsort_finish(sort.0, err)) }?;
+        unsafe { host_result!(sift_rs_bsort_finish(sort.0)) }?;
         let mut scratch = [0u8; DIST_PACK_MAX];
         let mut cur_head: Option<(u32, u64)> = None;
         let mut block_groups: Vec<(Vec<u8>, u64, u64)> = Vec::new();

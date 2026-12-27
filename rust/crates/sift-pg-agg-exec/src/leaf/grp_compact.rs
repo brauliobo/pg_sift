@@ -9,6 +9,7 @@ use crate::common::ht_next_occupied;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -116,15 +117,12 @@ pub(crate) unsafe fn sets_fold_into_rs(
         let naggs = (*(*g).spec).naggs as usize;
         if (*from).nk == 0 {
             for j in 0..naggs {
-                crate::guard::host_try(|err| {
-                    sift_rs_group_merge_acc(
-                        g,
-                        (*(*g).spec).agg.add(j),
-                        (*to).plain.add(j),
-                        (*from).plain.add(j),
-                        err,
-                    )
-                })?;
+                host_result!(sift_rs_group_merge_acc(
+                    g,
+                    (*(*g).spec).agg.add(j),
+                    (*to).plain.add(j),
+                    (*from).plain.add(j)
+                ))?;
             }
             return Ok(());
         }
@@ -249,9 +247,7 @@ pub(crate) unsafe fn group_sets_settle_rs(
                         if target == fine {
                             continue;
                         }
-                        crate::guard::host_try(|err| {
-                            crate::c_host::sift_host_check_interrupts(err)
-                        })?;
+                        host_result!(crate::c_host::sift_host_check_interrupts())?;
                         sets_fold_into_rs(g, fine, ht, target, limit)?;
                         if (*g).own_recs {
                             sets_fold_spill_rs(g, target)?;

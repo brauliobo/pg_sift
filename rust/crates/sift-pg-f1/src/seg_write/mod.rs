@@ -12,6 +12,7 @@ pub mod points;
 pub mod summary;
 pub mod types;
 
+use sift_pg_base::host_result;
 pub use types::ColSegWriter;
 pub(crate) use types::{CountAcc, MirrorPiece, MirrorPrio, OrdBlock, PointAcc, SetAcc};
 
@@ -348,10 +349,8 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
         }
     }
     if w.first_fn.is_some() && w.nsb == 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: invokes user callback under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_first_unit_cb(w.first_fn, w.first_arg, b, eb) }
-        })?;
+        // SAFETY: invokes user callback under `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_first_unit_cb(w.first_fn, w.first_arg, b)) }?;
     }
     if w.nsb > 0 {
         // SAFETY: `w.nsb - 1 < w.capsb`.

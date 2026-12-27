@@ -1,4 +1,5 @@
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_live_impl;
@@ -6,6 +7,7 @@ use crate::seg::seg_core::cseg_open_impl;
 use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -14,7 +16,6 @@ use crate::core::batch_copy::sift_cbatch_row;
 use crate::dml::c_prims::ptr_at;
 use crate::dml::core_ops::wbuf_page_rs;
 use crate::dml::leaf::CSiftTblSeg;
-use crate::guard::host_try;
 use crate::host::sift_rs_r3_meta_resolve_major;
 use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock};
 use crate::keycols::sift_rs_col_key_attr;
@@ -86,7 +87,7 @@ pub fn check_step(
 }
 
 pub fn extension_lock(relation: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_rs_r3_extension_lock(relation.cast(), eb)) }
+    unsafe { host_result!(sift_rs_r3_extension_lock(relation.cast())) }
 }
 
 pub fn colw_begin(
@@ -200,7 +201,7 @@ pub fn col_open_table(
 }
 
 pub fn col_close(src: *mut crate::abi::src::SiftColSourceC) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_rs_col_close(src.cast(), eb)) }
+    unsafe { host_result!(sift_rs_col_close(src.cast())) }
 }
 
 pub fn col_begin_zones(
@@ -211,18 +212,15 @@ pub fn col_begin_zones(
     sb_hi: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_try(|eb| {
-            sift_rs_col_begin_zones(
-                src.cast(),
-                preds.cast(),
-                npreds as c_int,
-                ptr::null(),
-                0,
-                sb_lo as u32,
-                sb_hi as u32,
-                eb,
-            )
-        })
+        host_result!(sift_rs_col_begin_zones(
+            src.cast(),
+            preds.cast(),
+            npreds as c_int,
+            ptr::null(),
+            0,
+            sb_lo as u32,
+            sb_hi as u32
+        ))
     }
 }
 
@@ -239,11 +237,11 @@ pub fn col_next(
 }
 
 pub fn col_sel_all(unit: *mut c_void, sel: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_rs_col_sel_all(unit.cast(), sel.cast(), eb)) }
+    unsafe { host_result!(sift_rs_col_sel_all(unit.cast(), sel.cast())) }
 }
 
 pub fn col_tids(unit: *mut c_void, sel: *mut c_void, tids: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_rs_col_tids(unit.cast(), sel.cast(), tids.cast(), eb)) }
+    unsafe { host_result!(sift_rs_col_tids(unit.cast(), sel.cast(), tids.cast())) }
 }
 
 pub fn col_unit_index(unit: *mut c_void) -> Result<u64, SiftError> {
@@ -293,17 +291,14 @@ pub fn col_read_rows(
     m: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_try(|eb| {
-            sift_rs_col_read_rows(
-                unit.cast(),
-                col as c_int,
-                lo as u32,
-                m as u32,
-                vec.cast(),
-                cx,
-                eb,
-            )
-        })
+        host_result!(sift_rs_col_read_rows(
+            unit.cast(),
+            col as c_int,
+            lo as u32,
+            m as u32,
+            vec.cast(),
+            cx
+        ))
     }
 }
 
@@ -365,18 +360,15 @@ pub fn begin_filtered_zones(
     sb_hi: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_try(|eb| {
-            sift_rs_col_begin_zones(
-                src.cast(),
-                preds.cast(),
-                npreds as c_int,
-                zones.cast(),
-                nzones as c_int,
-                sb_lo as u32,
-                sb_hi as u32,
-                eb,
-            )
-        })
+        host_result!(sift_rs_col_begin_zones(
+            src.cast(),
+            preds.cast(),
+            npreds as c_int,
+            zones.cast(),
+            nzones as c_int,
+            sb_lo as u32,
+            sb_hi as u32
+        ))
     }
 }
 

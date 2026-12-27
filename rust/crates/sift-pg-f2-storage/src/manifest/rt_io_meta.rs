@@ -4,6 +4,7 @@
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
@@ -26,7 +27,6 @@ use super::pg_io::{
     rel_nblocks, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release, sift_f2_pg_recovery,
     sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
 };
-use crate::guard::host_try;
 
 use crate::abi::consts::{SIFT_FORMAT2_MAJOR, SIFT_PART_ID_ANY};
 
@@ -601,7 +601,7 @@ pub unsafe fn sift_f2_track_metadata(rel: *mut sift_abi::HostRel) -> *mut c_void
 }
 
 pub fn xlog_done_inner(x: &mut CSiftXlog) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_f2_pg_xlog_finish_try(x, eb) })?;
+    unsafe { host_result!(sift_f2_pg_xlog_finish_try(x)) }?;
     let tracked = TRACKED_METADATA.with(Cell::get);
     let is_tracked = !tracked.is_null() && tracked == x.index.cast();
     unsafe { sift_f2r_pg_xlog_finish_done(x, is_tracked) };

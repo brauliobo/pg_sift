@@ -1,12 +1,12 @@
 //! Live C-ABI cutover for `src/col/f1/scan/{view.c,memload.c,hfblocks.c,dvec.c}`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
+use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -613,5 +613,5 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
 /// `src` must be valid pointers.
 pub unsafe fn sift_rs_col_dv_open(src: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: opens deletion record overlay via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { dvec_open_try(src, eb) })
+    unsafe { host_result!(dvec_open_try(src)) }
 }

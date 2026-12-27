@@ -4,6 +4,7 @@ use crate::guard::host_try;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 
@@ -167,7 +168,7 @@ unsafe fn make_test(
     // SAFETY: increments `tests_made` and compiles test via `SIFT_HOST_TRY`.
     unsafe {
         (*(src as *mut SiftColSourceC)).cnt.tests_made += 1;
-        host_try(|eb| ctest_make_try(def, ptr::null_mut(), p, t, eb))?;
+        host_result!(ctest_make_try(def, ptr::null_mut(), p, t))?;
     }
     Ok(())
 }
@@ -433,11 +434,11 @@ unsafe fn prune_preds(
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_set_kinds`.
                 late[i] = npreds > 1 && unsafe { cseg_set_kinds(seg, pi.col) } != 0;
                 // SAFETY: prunes segment units via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe {
-                    cseg_prune_full_try(
-                        seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i], eb,
-                    )
-                })?;
+                unsafe {
+                    host_result!(cseg_prune_full_try(
+                        seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i]
+                    ))
+                }?;
             }
             range[i] = t.kind == COL_TEST_RANGE;
             lo[i] = t.lo;

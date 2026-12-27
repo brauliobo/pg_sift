@@ -20,9 +20,10 @@ use sift_bm25::facet_driver::{FacetChunkState, LiveView, ViewRef, merge_facet_di
 use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
 use sift_bm25::mig_heavy::facet_rls::{QueuedPage, RlsHost, decide_batch};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
 use crate::chunk::sift_grp_and_count;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
 use crate::index_access::host_build::{
     bm25a_facet_fseg_post_seek_try, bm25a_facet_open_check_try, bm25a_facet_rls_open_try,
@@ -172,16 +173,15 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Drop
 
 fn facet_budget_check(bytes: usize) -> Result<(), SiftError> {
     let wm = unsafe { bm25a_work_mem_kb() };
-    host_try(|eb| unsafe {
-        bm25a_budget_check_try(
+    unsafe {
+        host_result!(bm25a_budget_check_try(
             bytes,
             wm,
             c"sift.facets".as_ptr(),
             c"work_mem".as_ptr(),
-            c"facet a keyword index with fewer matching rows, or raise work_mem".as_ptr(),
-            eb,
-        )
-    })
+            c"facet a keyword index with fewer matching rows, or raise work_mem".as_ptr()
+        ))
+    }
 }
 
 fn view_to_grp(st: &FacetChunkState, v: ViewRef) -> Option<SiftGrp> {
@@ -718,17 +718,16 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
     let tmpcx = super::create_child_mcxt(mcxt, c"sift facet value", true)?;
 
     let (mut index, mut findex, mut heap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    let open_res = host_try(|eb| unsafe {
-        bm25a_facet_open_check_try(
+    let open_res = unsafe {
+        host_result!(bm25a_facet_open_check_try(
             fcinfo,
             args.vals[0] as u32,
             args.vals[1] as u32,
             &mut index,
             &mut findex,
-            &mut heap,
-            eb,
-        )
-    });
+            &mut heap
+        ))
+    };
     if let Err(e) = open_res {
         unsafe { bm25a_mcxt_delete(mcxt) };
         return Err(e);

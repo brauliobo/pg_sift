@@ -2,6 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
+use sift_pg_base::host_result;
 
 pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 
@@ -31,22 +32,19 @@ pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     if legacy_f2 {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: builds list cube section and attaches to `b` inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_list_cube_attach_run(
-                scan,
-                b,
-                excl_leaf,
-                first,
-                end,
-                key_shard_id,
-                key_shard_n,
-                buf,
-                eb,
-            )
-        }
-    })
+    // SAFETY: builds list cube section and attaches to `b` inside `SIFT_HOST_TRY`.
+    unsafe {
+        host_result!(sift_f2b_hook_list_cube_attach_run(
+            scan,
+            b,
+            excl_leaf,
+            first,
+            end,
+            key_shard_id,
+            key_shard_n,
+            buf
+        ))
+    }
 }
 
 /// Replaces `sift_f2_scope_list_cube_clean` (`src/col/f2/scope/list_cube.c`).

@@ -4,6 +4,7 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -240,15 +241,14 @@ pub unsafe fn sift_rs_scope_journal_make(
     make: c_int,
     out_oid: &mut u32,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| unsafe {
-        super::host_b2::journal_make_lock_check(
+    unsafe {
+        host_result!(super::host_b2::journal_make_lock_check(
             spec.cast_mut(),
             rel.cast(),
             i64::from(member),
-            i64::from(key),
-            eb,
-        )
-    })?;
+            i64::from(key)
+        ))
+    }?;
     let (a, b) = if hop == 2 {
         (key, member)
     } else {
@@ -299,9 +299,7 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
         unsafe { sift_cpg_pfree(ptr.cast()) };
     }
     for index in made {
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::journal_drop_one(u64::from(index), eb)
-        })?;
+        unsafe { host_result!(super::host_b2::journal_drop_one(u64::from(index))) }?;
     }
     Ok(())
 }
@@ -345,15 +343,14 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
     for g in 0..ngroups {
         let s = gstarts[g] as usize;
         let e = gstarts[g + 1] as usize;
-        crate::guard::host_try(|eb| unsafe {
-            super::ffi::sift_sc_validate_group(
+        unsafe {
+            host_result!(super::ffi::sift_sc_validate_group(
                 gheaps[g],
                 &mut limit,
                 sorted[s..e].as_ptr(),
-                (e - s) as i32,
-                eb,
-            )
-        })?;
+                (e - s) as i32
+            ))
+        }?;
     }
     crate::guard::host_try(|eb| unsafe {
         super::ffi::sift_sc_validate_finish(limit, sorted.as_ptr(), sorted.len() as i32, eb)
@@ -368,8 +365,6 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
 /// `index` and `eb` must be valid.
 pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::journal_alter_check(index.cast(), eb)
-        })
+        unsafe { host_result!(super::host_b2::journal_alter_check(index.cast())) }
     })
 }

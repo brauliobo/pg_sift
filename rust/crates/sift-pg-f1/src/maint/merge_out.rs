@@ -6,6 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, HostRel};
@@ -24,7 +25,6 @@ use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::core::order_bound::{OrderCtxC, SiftBoundC, sift_colk_batch_bound, sift_colk_cut_near};
 use crate::core::xstamp::SiftXStampC;
-use crate::guard::host_try;
 use crate::maint::merge_exec::{
     DIR_ENTRY_LIMIT, PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
     SIFT_SEG_SCOPE, SIFT_SLICE_SLACK_PCT, SIFT_WRITE_SHARED, seg_set_xstamp,
@@ -106,17 +106,16 @@ unsafe extern "C" fn out_first_cb(arg: *mut c_void, b: *const SiftColBatchC) {
 }
 
 pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(
+    unsafe {
+        host_result!(sift_cpg_mcxt_create(
             o.cx,
             c"sift_col merge partition".as_ptr(),
             false,
-            &mut o.pcx,
-            eb,
-        )
-    })?;
+            &mut o.pcx
+        ))
+    }?;
     let old = unsafe { sift_cpg_mcxt_switch(o.pcx) };
-    let br = host_try(|eb| unsafe { sift_cpg_wt_begin(o.index, SIFT_WRITE_SHARED, &mut o.wt, eb) });
+    let br = unsafe { host_result!(sift_cpg_wt_begin(o.index, SIFT_WRITE_SHARED, &mut o.wt)) };
     unsafe { sift_cpg_mcxt_switch(old) };
     br?;
     if !o.build {
@@ -168,15 +167,12 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
 
 pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     if o.neu.len() >= DIR_ENTRY_LIMIT {
-        return host_try(|eb| unsafe {
-            sift_cpg_ereport_msg(
-                PG_ERROR,
+        return unsafe {
+            host_result!(sift_cpg_ereport_msg(PG_ERROR,
                 c"a merge of sift_col segments writes too many segments".as_ptr(),
                 ptr::null(),
-                c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory.".as_ptr(),
-                eb,
-            )
-        });
+                c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory.".as_ptr()))
+        };
     }
     o.lo_known &= o.first_ok;
     let mut lo_packed = [0u8; SIFT_BOUND_BYTES];
@@ -199,7 +195,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
             e.pad = o.scope as u32;
         }
         seg_set_xstamp(&mut e, o.xstamp);
-        host_try(|eb| unsafe { sift_cpg_wt_finish(o.wt, eb) })
+        unsafe { host_result!(sift_cpg_wt_finish(o.wt)) }
     })();
     unsafe { sift_cpg_mcxt_switch(old) };
     fr?;
@@ -337,18 +333,17 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                     b: self.tin[i].buf,
                     row,
                 };
-                host_try(|eb| unsafe {
-                    sift_rs_cbatch_add_scoped_rows(
+                unsafe {
+                    host_result!(sift_rs_cbatch_add_scoped_rows(
                         b,
                         &rref,
                         size_of::<SiftColRowRefC>(),
                         1,
                         -1,
                         0,
-                        ptr::null(),
-                        eb,
-                    )
-                })?;
+                        ptr::null()
+                    ))
+                }?;
             }
         } else {
             let seg = self.seg[i];
@@ -390,7 +385,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
             unsafe { sift_rs_colw_add(self.o.w, rows) }?;
             unsafe { sift_rs_mw_written(self.win) };
             let _ = out_next(self.o, self.o.w, false)?;
-            host_try(|eb| unsafe { sift_cpg_check_interrupts(eb) })?;
+            unsafe { host_result!(sift_cpg_check_interrupts()) }?;
         }
         Ok(())
     }

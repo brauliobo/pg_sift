@@ -8,6 +8,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -596,10 +597,8 @@ pub unsafe fn sift_rs_cwbuf_pages(
 ) -> Result<(), SiftError> {
     // SAFETY: flushes pending rows.
     unsafe { wbuf_flush_for_read_impl(index)? };
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries lane extents via `SIFT_HOST_TRY`.
-        unsafe { lane_extents_try(index, entry, n, out, eb) }
-    })?;
+    // SAFETY: queries lane extents via `SIFT_HOST_TRY`.
+    unsafe { host_result!(lane_extents_try(index, entry, n, out)) }?;
     Ok(())
 }
 
@@ -730,10 +729,8 @@ pub unsafe fn sift_rs_cwbuf_verify(
     unsafe { wbuf_flush_for_read_impl(index)? };
     // SAFETY: `entry` is valid.
     let hs = wbuf_hs(u16::from(unsafe { (*entry).format }));
-    crate::guard::host_try(|eb| {
-        // SAFETY: runs lane verify via `SIFT_HOST_TRY`.
-        unsafe { lane_verify_try(index, entry, hs, schema, eb) }
-    })?;
+    // SAFETY: runs lane verify via `SIFT_HOST_TRY`.
+    unsafe { host_result!(lane_verify_try(index, entry, hs, schema)) }?;
     // SAFETY: opens reader in CurrentMemoryContext and scans all rows.
     let r = unsafe { wbuf_open_impl(index, &*entry, schema, ptr::null_mut())? };
     let mut live: u64 = 0;

@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
@@ -201,10 +202,8 @@ unsafe fn cow_open_raw(
 }
 
 fn cow_corrupt(rel: *mut HostRel, root_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: raises `SIFT_SEG_CORRUPT` inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_cow_seg_corrupt(rel, root_gen, msg.as_ptr(), eb) }
-    })
+    // SAFETY: raises `SIFT_SEG_CORRUPT` inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_cow_seg_corrupt(rel, root_gen, msg.as_ptr())) }
 }
 
 /// Replaces `sift_scope_cow_open` (`src/col/f2/scope/chunk_cow.c`).

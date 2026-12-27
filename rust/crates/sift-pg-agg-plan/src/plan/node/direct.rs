@@ -2,6 +2,7 @@ use crate::plan::pb::exports::part3::sift_agg_marker_explain;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
 use super::ca::*;
 use crate::guard::host_try;
@@ -597,22 +598,19 @@ impl Request for GroupUpdate {
                         sift_wide_batch_init((&raw mut (*g).wb), (*g).cx, a.oid1 as u16);
                     })?,
                     6 => {
-                        host_try(|err| {
-                            sift_rs_wide_dict_upsert(
-                                (&raw mut (*g).wb),
-                                (*g).cx,
-                                (&raw mut (*set).ht),
-                                (*set).kidx.as_ptr(),
-                                (*set).nk,
-                                a.arg2.cast(),
-                                (*g).sel.as_ptr(),
-                                a.oid1 as u16,
-                                (*g).hash.as_mut_ptr(),
-                                (*g).slots.as_mut_ptr(),
-                                &mut a.flag0,
-                                err,
-                            )
-                        })?;
+                        host_result!(sift_rs_wide_dict_upsert(
+                            (&raw mut (*g).wb),
+                            (*g).cx,
+                            (&raw mut (*set).ht),
+                            (*set).kidx.as_ptr(),
+                            (*set).nk,
+                            a.arg2.cast(),
+                            (*g).sel.as_ptr(),
+                            a.oid1 as u16,
+                            (*g).hash.as_mut_ptr(),
+                            (*g).slots.as_mut_ptr(),
+                            &mut a.flag0
+                        ))?;
                     }
                     _ => host_try(|err| {
                         let st = sift_rs_wide_batch_build(

@@ -1,12 +1,12 @@
 //! Live C-ABI cutover for batch execution in `src/col/f1/store_ops.c`.
 
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, NAMEDATALEN, NAMEOID, NUMERICOID,
 };
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -438,10 +438,8 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
     if valid && jkind == SIFT_F1_JSON_VALUE && l.vtype == SCV_F64 && (col_type as u32) == SVEC_I64 {
         // SAFETY: `v.data` holds `f64` entries.
         let fv = unsafe { *(v.data as *const f64).add(r as usize) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { src_put_f8_int_try(s, i as c_int, n as c_int, fv, eb) }
-        })?;
+        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+        unsafe { host_result!(src_put_f8_int_try(s, i as c_int, n as c_int, fv)) }?;
         return Ok(());
     }
     let w = n >> 6;
@@ -846,7 +844,7 @@ pub(crate) unsafe fn sift_rs_f1_src_fetch(
 ) -> Result<(), SiftError> {
     // SAFETY: fetches row and extracts requested attributes via `SIFT_HOST_TRY`.
     // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    host_try(|eb| unsafe { src_fetch_row_try(base, tag, attnos, n, values, isnull, out, eb) })
+    unsafe { host_result!(src_fetch_row_try(base, tag, attnos, n, values, isnull, out)) }
 }
 
 /// # Safety

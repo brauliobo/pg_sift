@@ -5,6 +5,7 @@ use crate::common::host_out;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -82,10 +83,8 @@ pub(crate) unsafe fn seg_read_stream_impl(
     len: usize,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads `len` bytes in chunks via `sift_sr_get` and unlocks stream reader.
-        unsafe { sift_r3_sr_get_copy(seg, off, len, dst, eb) }
-    })?;
+    // SAFETY: reads `len` bytes in chunks via `sift_sr_get` and unlocks stream reader.
+    unsafe { host_result!(sift_r3_sr_get_copy(seg, off, len, dst)) }?;
     #[cfg(feature = "testing")]
     // SAFETY: testing flip hook.
     unsafe {
@@ -432,7 +431,7 @@ pub(crate) unsafe fn cseg_open_impl(
             )));
         }
         // SAFETY: initializes stream reader.
-        crate::guard::host_try(|eb| unsafe { sift_r3_sr_init(seg, eb) })?;
+        unsafe { host_result!(sift_r3_sr_init(seg)) }?;
         let size = payload_bytes(sr.sr.npages);
         let secs = &h.sections;
         if secs[SIFT_SEC_POSTINGS].off != 0

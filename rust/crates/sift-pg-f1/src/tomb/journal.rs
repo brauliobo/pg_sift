@@ -2,6 +2,7 @@
 //! iterator / bulkdelete operations (`src/core/f1/lane_tomb_pg*.c`), backed by `sift-maint::tomb_ops`.
 
 use crate::common::host_out;
+use crate::guard::host_try;
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_jdir_read_page_try,
     sift_f1lt_journal_test_note, sift_f1lt_lane_blocks_try, sift_f1lt_lane_bulkdelete_page_try,
@@ -14,6 +15,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_maint::tomb_ops::{
@@ -26,7 +28,7 @@ use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::consts::SIFT_LANES;
 use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::lane::lane::CSiftWbufHeaderData;
 use crate::store::types::CSiftSegEntry;
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
@@ -178,7 +180,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
         let mut vis = 0u32;
         let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
         while blk != INVALID_BLOCK_NUMBER {
-            host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
+            host_result!(sift_f1lt_check_interrupts_try())?;
             vis = vis.saturating_add(1);
             if vis > 4096 {
                 // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
@@ -267,7 +269,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 }
                 return Ok(());
             }
-            host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
+            host_result!(sift_f1lt_check_interrupts_try())?;
             w.ordinal = w.ordinal.saturating_add(1);
             let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
                 true
@@ -330,21 +332,18 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 sift_f1lt_journal_test_note(0, 0, 1);
                 continue;
             }
-            host_try(|eb| {
-                // SAFETY: reads tombstone page `w.block`.
-                unsafe {
-                    sift_f1lt_read_tomb_page_try(
-                        w.rel,
-                        w.generation,
-                        w.block,
-                        0,
-                        false,
-                        w.remaining,
-                        &mut w.read,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: reads tombstone page `w.block`.
+            unsafe {
+                host_result!(sift_f1lt_read_tomb_page_try(
+                    w.rel,
+                    w.generation,
+                    w.block,
+                    0,
+                    false,
+                    w.remaining,
+                    &mut w.read
+                ))
+            }?;
             let read_n = (w.read.nent as usize).min(SIFT_TOMB_CAP);
             let rs_sum = build_journal_summary(
                 w.block,
@@ -497,8 +496,8 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
             })?;
             let (mut live_page, mut rem_page) = (0i64, 0i64);
             // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            host_try(|eb| unsafe {
-                sift_f1lt_lane_bulkdelete_page_try(
+            unsafe {
+                host_result!(sift_f1lt_lane_bulkdelete_page_try(
                     index,
                     blk,
                     scratch,
@@ -510,13 +509,12 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
                     offs.as_mut_ptr(),
                     tids.as_mut_ptr(),
                     &mut live_page,
-                    &mut rem_page,
-                    eb,
-                )
-            })?;
+                    &mut rem_page
+                ))
+            }?;
             total_live += live_page;
             total_removed += rem_page;
-            host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
+            host_result!(sift_f1lt_check_interrupts_try())?;
         }
         // SAFETY: writes outputs.
         unsafe {

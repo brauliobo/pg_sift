@@ -5,6 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_pg_base::host_result;
 use std::collections::HashMap;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -15,7 +16,6 @@ use crate::ffi_guard;
 use crate::host::{quar_host_view as sift_quar_host_view, sift_quar_table};
 use crate::types::sift_quar_local;
 use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::runtime::quarantine::CQuarShmView;
 
 #[derive(Copy, Clone, Debug)]
@@ -309,11 +309,11 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
     });
     if !cx.is_null() {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_rel_delete_mcxt_try(cx, eb) })?;
+        unsafe { host_result!(sift_r3_rel_delete_mcxt_try(cx)) }?;
     }
     if !dirty_rel_cx.is_null() {
         // SAFETY: host callback resets persistent relcache memo outside any active plan.
-        host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(dirty_rel_cx, eb) })?;
+        unsafe { host_result!(sift_r3_rel_reset_mcxt_try(dirty_rel_cx)) }?;
         PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             st.rel_cache.clear();
@@ -395,13 +395,13 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
         });
         if cx.is_null() {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_rel_create_cache_memo_try(&mut cx, eb) })?;
+            unsafe { host_result!(sift_r3_rel_create_cache_memo_try(&mut cx)) }?;
             PLAN_STATE.with(|cell| {
                 cell.borrow_mut().cache_cx = cx;
             });
         } else if need_reset {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(cx, eb) })?;
+            unsafe { host_result!(sift_r3_rel_reset_mcxt_try(cx)) }?;
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.cache_seq = st.cache_seq.wrapping_add(1);
@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_col_plan_rel(
     if need_reset && !can_store {
         let existing = PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx);
         // SAFETY: resets persistent cache memory context when no active plan pointer references it.
-        host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(existing, eb) })?;
+        unsafe { host_result!(sift_r3_rel_reset_mcxt_try(existing)) }?;
         PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             st.rel_cache.clear();
@@ -518,7 +518,7 @@ pub unsafe fn sift_rs_col_plan_rel(
         } else if need_reset {
             let existing = PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx);
             // SAFETY: resets persistent cache memory context when no active plan pointer references it.
-            host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(existing, eb) })?;
+            unsafe { host_result!(sift_r3_rel_reset_mcxt_try(existing)) }?;
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.rel_cache.clear();

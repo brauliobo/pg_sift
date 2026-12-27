@@ -2,6 +2,7 @@
 
 use core::ffi::c_void;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
@@ -178,36 +179,30 @@ fn copy_local(
 fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftError> {
     let mut buf = vec![0u8; (len as usize).clamp(1, 64 * 1024)];
     if len <= buf.len() as u64 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded packed read.
-            unsafe {
-                sift_f2b_hook_cow_plan_read_packed(
-                    packed.cast(),
-                    base_off,
-                    len,
-                    buf.as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: guarded packed read.
+        unsafe {
+            host_result!(sift_f2b_hook_cow_plan_read_packed(
+                packed.cast(),
+                base_off,
+                len,
+                buf.as_mut_ptr()
+            ))
+        }?;
         return Ok(crc32c(&buf[..len as usize]));
     }
     let mut full = vec![0u8; len as usize];
     let mut off = 0u64;
     while off < len {
         let n = (len - off).min(BLCKSZ as u64);
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded packed read.
-            unsafe {
-                sift_f2b_hook_cow_plan_read_packed(
-                    packed.cast(),
-                    base_off + off,
-                    n,
-                    full[off as usize..].as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: guarded packed read.
+        unsafe {
+            host_result!(sift_f2b_hook_cow_plan_read_packed(
+                packed.cast(),
+                base_off + off,
+                n,
+                full[off as usize..].as_mut_ptr()
+            ))
+        }?;
         off += n;
     }
     Ok(crc32c(&full))
@@ -307,19 +302,16 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                 let prev = &prior_spans[p];
                 let mut matched = false;
                 if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: guarded byte-for-byte payload compare.
-                        unsafe {
-                            sift_f2b_hook_cow_same_payload(
-                                old.cast(),
-                                prev,
-                                packed,
-                                in_s.off,
-                                &mut matched,
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: guarded byte-for-byte payload compare.
+                    unsafe {
+                        host_result!(sift_f2b_hook_cow_same_payload(
+                            old.cast(),
+                            prev,
+                            packed,
+                            in_s.off,
+                            &mut matched
+                        ))
+                    }?;
                 }
                 if matched {
                     s.part_gen = prev.part_gen;
@@ -380,24 +372,21 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
     let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
         vec![ptr::null_mut(); spans.len()];
     cow_dir_batches_exec(spans, &write, |tag, idxs, blen| {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded `flush_batch` inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_cow_flush_batch(
-                    rel,
-                    build,
-                    packed,
-                    dir,
-                    parts_cache.as_mut_ptr(),
-                    dir,
-                    tag,
-                    idxs.as_ptr(),
-                    idxs.len() as u32,
-                    blen,
-                    eb,
-                )
-            }
-        })
+        // SAFETY: guarded `flush_batch` inside `SIFT_HOST_TRY`.
+        unsafe {
+            host_result!(sift_f2b_hook_cow_flush_batch(
+                rel,
+                build,
+                packed,
+                dir,
+                parts_cache.as_mut_ptr(),
+                dir,
+                tag,
+                idxs.as_ptr(),
+                idxs.len() as u32,
+                blen
+            ))
+        }
     })
 }
 

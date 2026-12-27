@@ -1,4 +1,5 @@
 use core::ffi::{c_int, c_void};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
@@ -128,17 +129,14 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
         core::ptr::copy_nonoverlapping(want, wmask.as_mut_ptr(), nc);
 
-        crate::guard::host_try(|eb| {
-            f2e_pin_reserve(
-                cx,
-                c_part.cast_mut().cast(),
-                decided,
-                wmask.as_mut_ptr(),
-                slot,
-                new_slab_cap,
-                eb,
-            )
-        })?;
+        host_result!(f2e_pin_reserve(
+            cx,
+            c_part.cast_mut().cast(),
+            decided,
+            wmask.as_mut_ptr(),
+            slot,
+            new_slab_cap
+        ))?;
         let slab = (*slot).slab;
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             rel,
@@ -157,7 +155,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             &mut (*slot).view,
         )?;
 
-        crate::guard::host_try(|eb| f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr(), eb))?;
+        host_result!(f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr()))?;
         (*slot).part = c_part.cast();
         (*slot).granule = g;
         (*slot).job = jobno;
@@ -168,15 +166,14 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         })?;
         let mut ndead = 0u16;
         if !dg.is_null() {
-            crate::guard::host_try(|eb| {
+            host_result!(
                 crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
                     dg,
                     snap,
                     (*slot).dead.as_mut_ptr(),
-                    &mut ndead,
-                    eb,
+                    &mut ndead
                 )
-            })?;
+            )?;
         }
         (*slot).any_dead = ndead > 0;
         Ok(())

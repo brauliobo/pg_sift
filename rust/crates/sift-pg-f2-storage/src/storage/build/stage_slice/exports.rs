@@ -4,6 +4,7 @@
 use sift_f2_l0::stage_slice::{
     stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm,
 };
+use sift_pg_base::host_result;
 
 use super::*;
 
@@ -134,10 +135,8 @@ pub unsafe fn sift_r3_stage_stream_begin(
         ndels: 0,
     };
     sift_r3_stage_progress_spill(true);
-    crate::guard::host_try(|eb| {
-        // SAFETY: `out`, `fileno`, `offset` are caller-validated.
-        unsafe { sift_r3_stage_buffile_tell(out, fileno, offset, eb) }
-    })?;
+    // SAFETY: `out`, `fileno`, `offset` are caller-validated.
+    unsafe { host_result!(sift_r3_stage_buffile_tell(out, fileno, offset)) }?;
     let sz = core::mem::size_of::<CStageSliceHdr>();
     buffile_write_raw(out, (&raw const shdr).cast(), sz)?;
     *written_out = sz;

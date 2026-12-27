@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -38,7 +39,6 @@ use super::pg_io::{
 };
 use super::{CSiftExtent, CSiftPartTailView};
 use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc};
-use crate::guard::host_try;
 
 const SIFT_BLK_META: u32 = 0;
 const SIFT_BLK_DIR: u32 = 1;
@@ -615,17 +615,16 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
     if ok {
         if sift_f2r_pg_am_is_derived(run.w.meta.common.am_kind) {
             let run_ptr = (run as *mut WalkRun<'_>).cast::<c_void>();
-            host_try(|eb| unsafe {
-                sift_f2r_pg_walk_derived_try(
+            unsafe {
+                host_result!(sift_f2r_pg_walk_derived_try(
                     run.w.rel,
                     &run.w.meta,
                     run.w.open_cx,
                     run_ptr,
                     on_derived_emit_cb,
-                    on_derived_packed_cb,
-                    eb,
-                )
-            })?;
+                    on_derived_packed_cb
+                ))
+            }?;
         } else {
             let mut refs = ptr::null_mut();
             let mut nrefs = 0i32;

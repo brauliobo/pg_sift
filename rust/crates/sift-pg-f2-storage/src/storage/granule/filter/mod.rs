@@ -4,6 +4,7 @@ pub mod eval;
 pub mod fsst;
 use eval::*;
 pub(crate) use fsst::*;
+use sift_pg_base::host_result;
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
@@ -348,20 +349,17 @@ pub(crate) fn dict_pred_prepare_impl(
             | SIFT_COLOP_ARR_CONTAINS => {
                 r.maybe_bits = scope_alloc_t::<u64>(nwords64 as usize + 1, true)?;
                 if p.op == (SIFT_COLOP_IIN as i32) {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe {
-                            sift_r3_f2_iin_dict_try(
-                                p,
-                                n,
-                                off,
-                                bytes.cast::<u8>(),
-                                r.bits,
-                                r.maybe_bits,
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe {
+                        host_result!(sift_r3_f2_iin_dict_try(
+                            p,
+                            n,
+                            off,
+                            bytes.cast::<u8>(),
+                            r.bits,
+                            r.maybe_bits
+                        ))
+                    }?;
                     for w in 0..nwords64 as usize {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         r.n_maybe += unsafe { *r.maybe_bits.add(w) }.count_ones();
@@ -503,10 +501,8 @@ fn cfilt_compile_impl(
                 }
             }
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_r3_ctest_make_try` wraps `sift_ctest_make`.
-            unsafe { sift_r3_ctest_make_try(def, p, &mut cp.ct, eb) }
-        })?;
+        // SAFETY: `sift_r3_ctest_make_try` wraps `sift_ctest_make`.
+        unsafe { host_result!(sift_r3_ctest_make_try(def, p, &mut cp.ct)) }?;
         cp.numeric = true;
         return Ok(true);
     }

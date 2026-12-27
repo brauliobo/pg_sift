@@ -6,6 +6,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::BLCKSZ;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -667,10 +668,8 @@ pub unsafe fn sift_rs_cwbuf_rotate(index: *mut HostRel, out: *mut u64) -> Result
     let format = unsafe { wbuf_new_format(index) };
     // SAFETY: flushes pending rows.
     unsafe { wbuf_flush_for_read_impl(index)? };
-    crate::guard::host_try(|eb| {
-        // SAFETY: rotates lane via `SIFT_HOST_TRY`.
-        unsafe { lane_rotate_try(index, wbuf_hs(format), format, out, eb) }
-    })?;
+    // SAFETY: rotates lane via `SIFT_HOST_TRY`.
+    unsafe { host_result!(lane_rotate_try(index, wbuf_hs(format), format, out)) }?;
     Ok(())
 }
 
@@ -702,21 +701,18 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
         )
     })?;
     if seg_gen == 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: seals lane by quarter-unit row threshold via `SIFT_HOST_TRY`.
-            unsafe {
-                lane_seal_try(
-                    index,
-                    true,
-                    wbuf_hs(format),
-                    format,
-                    0,
-                    true,
-                    &mut seg_gen,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: seals lane by quarter-unit row threshold via `SIFT_HOST_TRY`.
+        unsafe {
+            host_result!(lane_seal_try(
+                index,
+                true,
+                wbuf_hs(format),
+                format,
+                0,
+                true,
+                &mut seg_gen
+            ))
+        }?;
     }
     // SAFETY: `out` is valid.
     unsafe { *out = seg_gen };

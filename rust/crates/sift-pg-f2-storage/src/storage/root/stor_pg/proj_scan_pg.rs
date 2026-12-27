@@ -1,9 +1,11 @@
 //! Pure-Rust projection AM and projection scan orchestration, replacing
 //! `src/host_pg/f2_storage_pg_proj_am.c` and `src/host_pg/f2_storage_pg_proj_scan.c`.
 
+use crate::guard::host_try;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
@@ -59,7 +61,6 @@ use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_fast, st_op_res, stor_mcxt_alloc_zero, stor_mcxt_create, stor_mcxt_delete,
     stor_rel_info, stor_store_info,
 };
-use crate::guard::host_try;
 use crate::host::sift_derived_append;
 use crate::host::sift_mem_release_os;
 use crate::host::{CDerivedBase, CDerivedPredicate};
@@ -352,16 +353,15 @@ pub unsafe fn sift_r3_pa_eval_row_try(
             let tid = unsafe { *rb.tid.add(row as usize) };
             *where_exc_out = exc;
             *tid_out = tid;
-            host_try(|eb| unsafe {
-                sift_r3_row_key(
+            unsafe {
+                host_result!(sift_r3_row_key(
                     (&raw const layout.spec).cast(),
                     cells_out,
                     tid,
                     true,
-                    key_out,
-                    eb,
-                )
-            })?;
+                    key_out
+                ))
+            }?;
         }
         Ok(())
     })()
@@ -412,14 +412,13 @@ pub unsafe fn sift_r3_pa_write_finish_try(
                     .byte_add(size_of::<SiftDerivedBuildPrefix>())
                     .cast()
             };
-            host_try(|eb| unsafe {
-                sift_rs_uncommitted_guard_track_part(
+            unsafe {
+                host_result!(sift_rs_uncommitted_guard_track_part(
                     guard,
                     (&raw const rec.part).cast(),
-                    part_id,
-                    eb,
-                )
-            })?;
+                    part_id
+                ))
+            }?;
         } else {
             rec.link.src_gen = part.part_gen;
         }
@@ -562,16 +561,15 @@ pub unsafe fn sift_r3_proj_seek_try(
             unsafe { sift_r3_mcxt_switch(cr.p[2].cast()) };
             let mut len: u64 = 0;
             let mut blob = ptr::null_mut();
-            let sres = host_try(|eb| unsafe {
-                sift_r3_part_read_section(
+            let sres = unsafe {
+                host_result!(sift_r3_part_read_section(
                     read.rel,
                     read.part,
                     SIFT_PROJ_SEC_KEY_MARKS,
                     &mut len,
-                    &mut blob,
-                    eb,
-                )
-            });
+                    &mut blob
+                ))
+            };
             unsafe { sift_r3_mcxt_switch(old) };
             sres?;
             let merr = unsafe { sift_key_marks_open(blob, len, ks.cast(), ng, &mut read.marks) };
@@ -733,16 +731,15 @@ unsafe fn proj_add_window(
                     cells[k] = c;
                 }
             }
-            host_try(|eb| unsafe {
-                sift_r3_row_key(
+            unsafe {
+                host_result!(sift_r3_row_key(
                     spec,
                     cells.as_ptr(),
                     tids[lo + j],
                     true,
-                    key.as_mut_ptr(),
-                    eb,
-                )
-            })?;
+                    key.as_mut_ptr()
+                ))
+            }?;
             unsafe { sift_r3_mcxt_switch(old) };
             unsafe {
                 sift_r3_rowbuf_add(

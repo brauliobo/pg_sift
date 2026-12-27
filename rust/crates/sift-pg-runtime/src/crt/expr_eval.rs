@@ -5,6 +5,7 @@ pub use sift_pg_agg_exec::shared::sys_crt_expr_eval::CSiftAggPgExpr;
 pub(crate) use sift_pg_agg_exec::shared::sys_crt_expr_eval::{
     CSiftAggStep, CSiftCoalesceArg, MAX_COLS,
 };
+use sift_pg_base::host_result;
 
 use sift_col_am::expr_eval::{
     CoalArgSpec, ExprEvalHost, VEC_LEN, VEC_WORDS, run_coal_derive, run_coal_eval, run_derive_row,
@@ -12,7 +13,7 @@ use sift_col_am::expr_eval::{
 };
 use sift_host::SiftError;
 
-use crate::guard::{host_try, host_try_uninit};
+use crate::guard::host_try_uninit;
 use sift_pg_agg_exec::expr_str::CSiftVxOut;
 use sift_pg_agg_exec::{
     CSiftBatchSel, CSiftVec, SVEC_DATUM, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
@@ -76,17 +77,16 @@ unsafe fn eval_mask(
     mask: &[u64],
     first: u16,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe {
-        sift_pgexpr_eval_mask(
+    unsafe {
+        host_result!(sift_pgexpr_eval_mask(
             x,
             inputs,
             result,
             mask.as_ptr(),
             first.into(),
-            mask.len() as c_int,
-            eb,
-        )
-    })
+            mask.len() as c_int
+        ))
+    }
 }
 
 pub unsafe fn eval_one_row_pub(

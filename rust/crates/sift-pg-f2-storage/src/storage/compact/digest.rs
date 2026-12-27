@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -540,20 +541,17 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
     if entries.is_empty() {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: serializes granule state section under SIFT_HOST_TRY.
-        unsafe {
-            sift_f2d_granule_state_serialize_cols_try(
-                entries.as_ptr().cast::<c_void>(),
-                entries.len() as u32,
-                cols_buf.as_ptr(),
-                cols_buf.len() as u32,
-                SIFT_GSTATE_HDR_FOLDED,
-                out_ptr,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: serializes granule state section under SIFT_HOST_TRY.
+    unsafe {
+        host_result!(sift_f2d_granule_state_serialize_cols_try(
+            entries.as_ptr().cast::<c_void>(),
+            entries.len() as u32,
+            cols_buf.as_ptr(),
+            cols_buf.len() as u32,
+            SIFT_GSTATE_HDR_FOLDED,
+            out_ptr
+        ))
+    }?;
     Ok(())
 }
 

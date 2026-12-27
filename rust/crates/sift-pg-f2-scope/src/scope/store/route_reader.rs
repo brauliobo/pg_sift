@@ -4,6 +4,7 @@
 
 use core::ffi::c_void;
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 use std::cell::RefCell;
 use std::collections::HashSet;
 
@@ -173,20 +174,17 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
         off,
         dst,
         |sec_off, buf| {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `read_sec` uses `SIFT_HOST_TRY`.
-                unsafe {
-                    read_sec(
-                        rel,
-                        part,
-                        sec,
-                        sec_off,
-                        buf.len() as u64,
-                        buf.as_mut_ptr(),
-                        eb,
-                    )
-                }
-            })
+            // SAFETY: `read_sec` uses `SIFT_HOST_TRY`.
+            unsafe {
+                host_result!(read_sec(
+                    rel,
+                    part,
+                    sec,
+                    sec_off,
+                    buf.len() as u64,
+                    buf.as_mut_ptr()
+                ))
+            }
         },
         |src, buf| {
             sift_pg_base::guard::host_out(false, |output, eb| {

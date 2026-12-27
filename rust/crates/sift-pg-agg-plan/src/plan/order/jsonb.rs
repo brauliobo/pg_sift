@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast_host::{
@@ -14,14 +15,11 @@ use sift_agg_vexpr::jsonb_order_ops::{
 };
 use sift_host::SiftError;
 
-use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::hooks::{pg_bool, pg_children, pg_op};
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
-use crate::plan::common::write_opt;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::abi::consts::SAGG_SRC_ELEM;
 use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
@@ -483,18 +481,17 @@ impl JsonOrderHost for OrderBridge {
         ri: PgPtr,
     ) -> Result<(bool, PgPtr, PgPtr, bool, bool), Self::Err> {
         let mut info = (false, 0, 0, false, false);
-        host_try(|err| unsafe {
-            sift_json_order_qual(
+        unsafe {
+            host_result!(sift_json_order_qual(
                 p as *const _,
                 ri as *const _,
                 &mut info.0,
                 &mut info.1,
                 &mut info.2,
                 &mut info.3,
-                &mut info.4,
-                err,
-            )
-        })?;
+                &mut info.4
+            ))
+        }?;
         Ok(info)
     }
 
@@ -507,40 +504,18 @@ impl JsonOrderHost for OrderBridge {
     }
 }
 
-/// Drives `sift_agg_json_cast_order_ok`.
-///
-/// # Safety
-/// `p`, `ok_out`, and `err` satisfy C-ABI contracts.
-pub unsafe fn sift_rs_json_cast_order_ok(
-    p: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut h = OrderBridge(PgAstBridge);
-        let ok = if !h.plan_has_json_work(p as u64)? {
-            true
-        } else {
-            json_cast_order_ok(&mut h, p as u64)?
-        };
-        // SAFETY: `ok_out` is valid when non-null.
-        unsafe { write_opt(ok_out, ok) };
-        Ok(())
-    })
-}
-
 /// Direct C-ABI export of `sift_agg_json_cast_order_ok` (`src/agg/jsonb_order.h`).
 ///
 /// # Safety
 /// `p` must be a valid `AggPlan *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_cast_order_ok(p: *mut c_void) -> bool {
-    let mut ok = false;
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
+    // SAFETY: all owned state drops inside the PostgreSQL frame before it raises.
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_json_cast_order_ok(p, &mut ok, eb)
-        });
+        pg_result_out(ptr::null_mut(), false, |ok| {
+            let mut h = OrderBridge(PgAstBridge);
+            *ok = !h.plan_has_json_work(p as u64)? || json_cast_order_ok(&mut h, p as u64)?;
+            Ok(())
+        })
     }
-    ok
 }

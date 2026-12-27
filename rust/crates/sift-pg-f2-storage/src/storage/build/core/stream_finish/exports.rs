@@ -1,6 +1,7 @@
 //! Split submodule of `stream_finish`.
 
 use super::*;
+use sift_pg_base::host_result;
 
 fn append_section(
     sections: &mut [CSecInput],
@@ -493,7 +494,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                     -1,
                     true,
                 );
-                crate::guard::host_try(|eb| sift_r3_bs_part_write_try(*w.rel(), &pin, &mut d, eb))?;
+                host_result!(sift_r3_bs_part_write_try(*w.rel(), &pin, &mut d))?;
             } else {
                 let hdr_ver = sift_pg_base::guard::host_out(0u16, |output, eb| {
                     sift_r3_bs_part_write_version_try(*w.rel(), fmt21_flags, output, eb)
@@ -571,11 +572,11 @@ pub unsafe fn sift_r3_part_stream_finish(
                     )?;
                 }
                 if !(*w.bulk_run()).is_null() {
-                    crate::guard::host_try(|eb| sift_r3_bs_bulk_run_end_try(*w.bulk_run(), eb))?;
+                    host_result!(sift_r3_bs_bulk_run_end_try(*w.bulk_run()))?;
                     *w.bulk_run() = ptr::null_mut();
                 }
                 if *w.fallback_open() {
-                    crate::guard::host_try(|eb| sift_r3_bs_bulk_end_try(w.fallback_w(), eb))?;
+                    host_result!(sift_r3_bs_bulk_end_try(w.fallback_w()))?;
                     *w.fallback_open() = false;
                 }
                 if *w.nextents() > 0 && *w.cur_ext_blk() < (*w.cur_ext()).nblocks {
@@ -589,9 +590,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                         (*(*w.extents()).add((*w.nextents() - 1) as usize)).nblocks =
                             *w.cur_ext_blk();
                     }
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_fsm_release_try(*w.rel(), &unused, 1, eb)
-                    })?;
+                    host_result!(sift_r3_bs_fsm_release_try(*w.rel(), &unused, 1))?;
                 }
                 let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_bytes) / 8)
                     .min(*w.nextents() as u32);

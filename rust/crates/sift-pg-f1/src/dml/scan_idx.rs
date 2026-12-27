@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
@@ -145,34 +146,17 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 let rc = it.recheck;
                 let n = it.count;
                 sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
+                let (rows, count) = if lossy {
+                    (ptr::null(), -1)
+                } else {
+                    (offsets.as_ptr(), n)
+                };
                 let pg = host_try(|eb| {
-                    if lossy {
-                        sift_pg_base::guard::run_ffi(eb, || {
-                            sift_rs_f1_scan_bitmap_page(
-                                rs,
-                                scan,
-                                blk,
-                                ptr::null(),
-                                -1,
-                                true,
-                                bulk_rows,
-                                no_vis,
-                            )
-                        })
-                    } else {
-                        sift_pg_base::guard::run_ffi(eb, || {
-                            sift_rs_f1_scan_bitmap_page(
-                                rs,
-                                scan,
-                                blk,
-                                offsets.as_ptr(),
-                                n,
-                                true,
-                                bulk_rows,
-                                no_vis,
-                            )
-                        })
-                    }
+                    sift_pg_base::guard::run_ffi(eb, || {
+                        sift_rs_f1_scan_bitmap_page(
+                            rs, scan, blk, rows, count, true, bulk_rows, no_vis,
+                        )
+                    })
                 });
                 sift_errctx_pop(errctx.as_mut_ptr().cast());
                 pg?;
@@ -358,19 +342,16 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         fetch_tuple_rs(table_rel.cast(), st, key_tid(last), &mut lrv)?;
                         store_tuple_free_rs(slot.cast(), lrv.tuple)?;
                     } else {
-                        host_try(|eb| {
-                            sift_rs_f1_build_verdict(
-                                table_rel.cast(),
-                                st,
-                                (&raw const rv),
-                                oldest,
-                                anyvisible,
-                                mvcc,
-                                snapshot,
-                                &mut v,
-                                eb,
-                            )
-                        })?;
+                        host_result!(sift_rs_f1_build_verdict(
+                            table_rel.cast(),
+                            st,
+                            (&raw const rv),
+                            oldest,
+                            anyvisible,
+                            mvcc,
+                            snapshot,
+                            &mut v
+                        ))?;
                         if v == 0 {
                             continue;
                         }

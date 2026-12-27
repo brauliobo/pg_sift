@@ -1,7 +1,9 @@
 //! Live C-ABI cutover for keyed dimension probe caching (replaces `src/host_pg/agg_exec_dim_keyed.c`).
 
+use crate::guard::host_try;
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use crate::plan::host::client::slot_has_row;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -11,7 +13,6 @@ use sift_agg_vexpr::dim_cache_keyed::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_hash_bytes_ext;
-use crate::guard::host_try;
 
 use crate::hooks::sift_cache_resync_context;
 use crate::hooks::sift_dsm_note_mapped_bytes;
@@ -350,16 +351,15 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             // SAFETY: `k.ent` is valid.
             let probes = unsafe { (*k.ent).probes };
             // SAFETY: The entry owns the probes and the hit slot is live.
-            host_try(|eb| unsafe {
-                sift_keyed_find(
+            unsafe {
+                host_result!(sift_keyed_find(
                     probes,
                     a.bytes_a,
                     k.hit_slot,
                     &mut a.flag_b,
-                    &mut a.ptr_a,
-                    eb,
-                )
-            })?;
+                    &mut a.ptr_a
+                ))
+            }?;
         }
         9 => {
             // SAFETY: `k.ent` is valid.
@@ -369,17 +369,16 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             if (a.u32_a as usize + a.u32_b as usize) <= limit && before <= limit {
                 k.dirty = true;
                 // SAFETY: Both byte ranges remain live until insertion completes.
-                host_try(|eb| unsafe {
-                    sift_keyed_insert(
+                unsafe {
+                    host_result!(sift_keyed_insert(
                         e.probes,
                         e.cx.cast(),
                         a.bytes_a,
                         a.u32_a,
                         a.bytes_b,
-                        a.u32_b,
-                        eb,
-                    )
-                })?;
+                        a.u32_b
+                    ))
+                }?;
                 let after = unsafe { sift_cache_cx_bytes(e.cx) };
                 if before != after {
                     if !k.pin.is_null() {
@@ -393,17 +392,16 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
         }
         10 => {
             // SAFETY: The validated nest loop defines the key slot in parameter order.
-            host_try(|eb| unsafe {
-                sift_keyed_build(
+            unsafe {
+                host_result!(sift_keyed_build(
                     k.loop_ps,
                     a.ptr_a,
                     k.key_slot,
                     k.scratch,
                     &mut a.bytes_a,
-                    &mut a.u32_a,
-                    eb,
-                )
-            })?;
+                    &mut a.u32_a
+                ))
+            }?;
         }
         11 => {
             // SAFETY: The row is copied into scratch before the probe is released.
@@ -474,15 +472,14 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
         }
         19 => {
             // SAFETY: each wrapper projects the preceding plan's result slot.
-            host_try(|eb| unsafe {
-                sift_keyed_project(
+            unsafe {
+                host_result!(sift_keyed_project(
                     k.loop_ps,
                     k.wrappers.as_ptr(),
                     k.wrappers.len(),
-                    &mut a.ptr_a,
-                    eb,
-                )
-            })?;
+                    &mut a.ptr_a
+                ))
+            }?;
         }
         20 => {
             let mut e = dimcache_ent_find(&k.t);
@@ -513,7 +510,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                 let rcx = dimcache_read_cx_res(&mut k.t)?;
                 e = dimcache_ent_new(&k.t)?;
                 // SAFETY: e is a newly allocated entry owned by rcx.
-                host_try(|eb| unsafe { sift_keyed_table(rcx, &raw mut (*e).probes, eb) })?;
+                unsafe { host_result!(sift_keyed_table(rcx, &raw mut (*e).probes)) }?;
             }
             k.ent = e;
             pg_mcxt_register(k.t.mcx, probe_abort_cb, core::ptr::from_mut(k).cast())?;

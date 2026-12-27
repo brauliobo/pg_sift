@@ -3,6 +3,7 @@
 use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -277,10 +278,8 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
             }
             // SAFETY: zero-init `SiftSrcZoneC`.
             let mut z: SiftSrcZoneC = unsafe { core::mem::zeroed() };
-            crate::guard::host_try(|eb| {
-                // SAFETY: `rd`, `src`, `unit`, `z` are valid.
-                unsafe { rd_zone_try(rd, src, &unit, leaf, &mut z, eb) }
-            })?;
+            // SAFETY: `rd`, `src`, `unit`, `z` are valid.
+            unsafe { host_result!(rd_zone_try(rd, src, &unit, leaf, &mut z)) }?;
             uz.exact &= !z.inexact;
             if z.nvals > z.nnull {
                 if uz.rows > uz.nnull {

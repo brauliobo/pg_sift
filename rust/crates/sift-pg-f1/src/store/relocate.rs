@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/core/f1/relocate.c` (deleted), backed by `sift-f1-store`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 pub(crate) use crate::store::shims::{
     sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try,
     sift_f1s_new_gen_try, sift_f1s_read_checked_page_try, sift_f1s_remap_page_try,
@@ -13,6 +12,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::host_result;
 
 use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType, SiftSegKind};
@@ -292,22 +292,19 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             for j in 0..plan.source[i].nblocks {
                 let blk = plan.source[i].start + j;
                 let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
-                crate::guard::host_try(|eb2| {
-                    // SAFETY: reads and checks page under SIFT_HOST_TRY.
-                    unsafe {
-                        sift_f1s_read_checked_page_try(
-                            rel,
-                            blk,
-                            ptype,
-                            entry.generation,
-                            page.as_mut_ptr(),
-                            eb2,
-                        )
-                    }
-                })?;
+                // SAFETY: reads and checks page under SIFT_HOST_TRY.
+                unsafe {
+                    host_result!(sift_f1s_read_checked_page_try(
+                        rel,
+                        blk,
+                        ptype,
+                        entry.generation,
+                        page.as_mut_ptr()
+                    ))
+                }?;
                 // SAFETY: remaps header/lane/pjdir pointers and calls optional callback under SIFT_HOST_TRY.
-                host_try(|eb| unsafe {
-                    sift_f1s_remap_page_try(
+                unsafe {
+                    host_result!(sift_f1s_remap_page_try(
                         page.as_mut_ptr(),
                         ptype,
                         generation,
@@ -319,12 +316,11 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
                         data_ext.len() as i32,
                         (&raw const plan.map).cast::<c_void>(),
                         relocate_page,
-                        call_cb,
-                        eb,
-                    )
-                })?;
+                        call_cb
+                    ))
+                }?;
                 { sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr()) }?;
-                crate::guard::host_try(|eb5| sift_f1s_check_interrupts_try(eb5))?;
+                host_result!(sift_f1s_check_interrupts_try())?;
             }
         }
         sift_f1s_wt_finish_try(wt)?;
@@ -360,19 +356,16 @@ pub(crate) fn load_shift_pieces(
     min_end_excl: u32,
     hdrcopy: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(u32, Vec<CSiftExtent>, Vec<ShiftPiece>), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads and checks SEGHEADER page under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1s_read_checked_page_try(
-                rel,
-                entry.header_blk,
-                SiftPageType::SegHeader as u16,
-                entry.generation,
-                hdrcopy.as_mut_ptr(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: reads and checks SEGHEADER page under SIFT_HOST_TRY.
+    unsafe {
+        host_result!(sift_f1s_read_checked_page_try(
+            rel,
+            entry.header_blk,
+            SiftPageType::SegHeader as u16,
+            entry.generation,
+            hdrcopy.as_mut_ptr()
+        ))
+    }?;
     let mut ext_pairs = [(0u32, 0u32); SIFT_MAX_EXTENTS];
     let info = sift_maint::tomb_ops::seghdr_read_info(hdrcopy, &mut ext_pairs);
     let nextents = info.nextents;
@@ -508,21 +501,18 @@ pub(crate) fn shift_finish(
             SiftPageType::Data as u16
         };
         for j in 0..p.src.nblocks {
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads and checks page under SIFT_HOST_TRY.
-                unsafe {
-                    sift_f1s_read_checked_page_try(
-                        rel,
-                        p.src.start + j,
-                        ptype,
-                        entry.generation,
-                        copy.as_mut_ptr(),
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: reads and checks page under SIFT_HOST_TRY.
+            unsafe {
+                host_result!(sift_f1s_read_checked_page_try(
+                    rel,
+                    p.src.start + j,
+                    ptype,
+                    entry.generation,
+                    copy.as_mut_ptr()
+                ))
+            }?;
             { sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr()) }?;
-            crate::guard::host_try(|eb3| sift_f1s_check_interrupts_try(eb3))?;
+            host_result!(sift_f1s_check_interrupts_try())?;
         }
         moved += u64::from(p.src.nblocks);
     }
@@ -640,10 +630,8 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
     )?;
     let mut rel_nblks = 0u32;
     if !hdrfirst {
-        crate::guard::host_try(|eb| {
-            // SAFETY: queries relation block count under SIFT_HOST_TRY.
-            unsafe { sift_f1c_rel_nblocks_try(rel, &mut rel_nblks, eb) }
-        })?;
+        // SAFETY: queries relation block count under SIFT_HOST_TRY.
+        unsafe { host_result!(sift_f1c_rel_nblocks_try(rel, &mut rel_nblks)) }?;
         if !parts.is_empty()
             && let Some(hb) = relocation_pick(&free, 1, rel_nblks)
         {

@@ -3,6 +3,7 @@
 use crate::common::CSiftVacItem;
 use crate::f2::engines::CVacPartInput;
 use crate::host::{sift_f2_pin_unhold, sift_f2s_lineage_has_consumers};
+use sift_pg_base::host_result;
 use sift_pg_col::gran::chunk_api::sift_part_read_vers;
 use sift_pg_core::sys::runtime::spool::{
     CSiftSpoolPool, sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read,
@@ -90,7 +91,6 @@ use crate::types::{
     sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
 };
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::host_try;
 use sift_pg_col::compress::sift_colz_thread_fini;
 use sift_pg_core::sys::common::CFullTransactionId;
 
@@ -597,7 +597,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
     let res = (|| -> Result<(), SiftError> {
         let bdg = sift_f2_step_budget();
         let cand = vr.entries[idx];
-        host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
+        unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
         let mut tv: CSiftPartTailView = unsafe { zeroed() };
         part_tail_read_inner(
             vr.rel,
@@ -830,7 +830,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                     ..Default::default()
                                 },
                             )?;
-                            host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
+                            unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
                         }
                         unsafe { sift_f2_pin_unhold(pin_held) };
                     }

@@ -8,6 +8,7 @@ use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::agg::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DATUM, SVEC_F64,
@@ -23,7 +24,6 @@ use crate::engine::misc_orch::{
     sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec, sift_rs_eng_isnull_to_valid,
 };
 use crate::engine::preagg_orch::SiftStrViewC;
-use crate::guard::host_try;
 
 use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 
@@ -188,15 +188,14 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
             heb,
         )
     })?;
-    host_try(|heb| unsafe {
-        sift_cpg_mcxt_create(
+    unsafe {
+        host_result!(sift_cpg_mcxt_create(
             cx,
             c"sift f1 hybrid batch".as_ptr(),
             false,
-            &mut batch_cx,
-            heb,
-        )
-    })?;
+            &mut batch_cx
+        ))
+    }?;
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let res = (|| -> Result<(), SiftError> {
         let mut setup = HybScanSetupC {
@@ -347,7 +346,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                         }
                     }
                     hb.cols = views.as_ptr().cast();
-                    host_try(|heb| unsafe { sift_cpg_hyb_call_sink(sink, arg, &hb, heb) })?;
+                    unsafe { host_result!(sift_cpg_hyb_call_sink(sink, arg, &hb)) }?;
                 }
                 unsafe { host_mcxt_reset(batch_cx) }?;
                 unsafe { sift_cpg_mcxt_switch(cx) };
@@ -533,9 +532,9 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                     let mut d = 0usize;
                     if !is_n {
                         let x = unsafe { *cv.i.add(off + r) };
-                        host_try(|heb| unsafe {
-                            sift_cpg_hyb_scaled_numeric(x, vf.scale[i], &mut d, heb)
-                        })?;
+                        unsafe {
+                            host_result!(sift_cpg_hyb_scaled_numeric(x, vf.scale[i], &mut d))
+                        }?;
                     }
                     unsafe { *dst.add(r) = d };
                 }
@@ -558,17 +557,16 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                 vf.vecs[i].all_valid = false;
             }
         }
-        host_try(|heb| unsafe {
-            sift_cpg_hyb_fold_batch(
+        unsafe {
+            host_result!(sift_cpg_hyb_fold_batch(
                 vf.fold,
                 vf.stats,
                 n as c_int,
                 vf.vecs.as_mut_ptr(),
                 mask.as_ptr(),
-                tid.add(off),
-                heb,
-            )
-        })?;
+                tid.add(off)
+            ))
+        }?;
         off += SIFT_VEC_LEN;
     }
     Ok(())
@@ -702,7 +700,7 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
             bits[o >> 6] |= 1u64 << (o & 63);
         }
     }
-    host_try(|heb| unsafe { sift_cpg_src_vet_call(s, bits.as_mut_ptr(), heb) })?;
+    unsafe { host_result!(sift_cpg_src_vet_call(s, bits.as_mut_ptr())) }?;
     for r in vf..nu {
         let o = unsafe { *ords.add(r - vf) } as usize;
         if ((bits[o >> 6] >> (o & 63)) & 1) == 0 {

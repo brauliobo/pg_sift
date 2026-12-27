@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::dict_hash_lookup;
@@ -475,10 +476,8 @@ fn encode_str_dict_sec(
             if st2 != SiftStatus::Ok {
                 return Err(err_from_buf(st2, &eb));
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_f2d_gran_part_buf_pad8(sec, eb) }
-            })?;
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { host_result!(sift_f2d_gran_part_buf_pad8(sec)) }?;
             Ok(())
         })();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -519,16 +518,13 @@ pub(super) fn build_dictsec(
     let mut ent = vec![CDictsEntry::default(); nd];
     let hdr: [u32; 2] = [nd as u32, 0];
     unsafe { sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8) }?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_f2d_gran_part_buf_zero(
-                &mut sc.dictsec,
-                (nd * core::mem::size_of::<CDictsEntry>()) as u64,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        host_result!(sift_f2d_gran_part_buf_zero(
+            &mut sc.dictsec,
+            (nd * core::mem::size_of::<CDictsEntry>()) as u64
+        ))
+    }?;
     let mut k = 0usize;
     for (c, &dp) in unsafe { sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize) }
         .iter()
@@ -571,10 +567,8 @@ pub(super) fn build_dictsec(
                     rl as u64,
                 )
             }?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_f2d_gran_part_buf_pad8(&mut sc.dictsec, eb) }
-            })?;
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { host_result!(sift_f2d_gran_part_buf_pad8(&mut sc.dictsec)) }?;
         }
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

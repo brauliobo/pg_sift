@@ -4,6 +4,7 @@
 use crate::plan::node::ca::{self, Request};
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -516,7 +517,7 @@ pub unsafe extern "C" fn sift_gspill_new(
 pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut c_void, ht: *const CSiftSaltedHT) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp)) };
-        let res = crate::guard::host_try(|eb| unsafe { gspill_put_ht_inner(sp, ht, eb) });
+        let res = unsafe { host_result!(gspill_put_ht_inner(sp, ht)) };
         unsafe { sift_r3_mcxt_switch(old) };
         res
     });
@@ -529,8 +530,7 @@ pub unsafe extern "C" fn sift_gspill_put_bucket_ht(
 ) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp)) };
-        let res =
-            crate::guard::host_try(|eb| unsafe { gspill_put_bucket_ht_inner(sp, bucket, ht, eb) });
+        let res = unsafe { host_result!(gspill_put_bucket_ht_inner(sp, bucket, ht)) };
         unsafe { sift_r3_mcxt_switch(old) };
         res
     });
@@ -539,7 +539,7 @@ pub unsafe extern "C" fn sift_gspill_put_bucket_ht(
 pub unsafe extern "C" fn sift_gspill_flush(sp: *mut c_void) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp)) };
-        let res = crate::guard::host_try(|eb| unsafe { gspill_flush_inner(sp, eb) });
+        let res = unsafe { host_result!(gspill_flush_inner(sp)) };
         unsafe { sift_r3_mcxt_switch(old) };
         res
     });
@@ -553,9 +553,7 @@ pub fn gspill_iter_begin_res(
     let cxt = unsafe { gspill_cxt_inner(sp) };
     let old = unsafe { sift_r3_mcxt_switch(cxt) };
     let mut it = ptr::null_mut();
-    let res = crate::guard::host_try(|eb| unsafe {
-        gspill_iter_begin_inner(sp, budget, consume, &mut it, eb)
-    });
+    let res = unsafe { host_result!(gspill_iter_begin_inner(sp, budget, consume, &mut it)) };
     if res.is_ok() {
         if let Ok(slot) = own_in_cx(cxt, it, drop_gspill_iter_cb) {
             unsafe { gspill_iter_set_owned_inner(it, slot.cast()) };
@@ -578,7 +576,7 @@ pub unsafe extern "C" fn sift_gspill_iter_begin(
 pub fn gspill_iter_next_res(it: *mut c_void) -> Result<*const CSiftSaltedHT, SiftError> {
     let old = unsafe { sift_r3_mcxt_switch(gspill_iter_cxt_inner(it)) };
     let mut out = ptr::null();
-    let res = crate::guard::host_try(|eb| unsafe { gspill_iter_next_inner(it, &mut out, eb) });
+    let res = unsafe { host_result!(gspill_iter_next_inner(it, &mut out)) };
     unsafe { sift_r3_mcxt_switch(old) };
     res?;
     Ok(out)

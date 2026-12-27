@@ -6,6 +6,7 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -104,10 +105,8 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_parts_gen_map(
     nparts: u32,
     gm: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: populates `SiftGenMap` from `parts[..nparts]`.
-        unsafe { sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts, eb) }
-    })
+    // SAFETY: populates `SiftGenMap` from `parts[..nparts]`.
+    unsafe { host_result!(sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts)) }
 }
 
 /// Replaces `sift_f2s_fuse_build_part_map` (`src/col/f2/scope/build_fused_par.c`).

@@ -2,6 +2,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -176,12 +177,12 @@ pub unsafe fn sift_r3_l0_slab_flush_cold(
     started: *const u64,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_l0_slab_flush_cold_try(rel, part_id, key_lo, spec, head, started, out, eb)
-        }
-    })
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        host_result!(sift_r3_l0_slab_flush_cold_try(
+            rel, part_id, key_lo, spec, head, started, out
+        ))
+    }
 }
 
 pub(super) fn read_part_tail(
@@ -191,10 +192,8 @@ pub(super) fn read_part_tail(
     bounds: &mut CL0Bounds,
     tv: *mut c_void,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads partition tail into `head`/`bounds`/`tv` under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_l0_part_tail_read_try(rel, entry, head, bounds, tv, eb) }
-    })
+    // SAFETY: reads partition tail into `head`/`bounds`/`tv` under `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_r3_l0_part_tail_read_try(rel, entry, head, bounds, tv)) }
 }
 
 /// # Safety

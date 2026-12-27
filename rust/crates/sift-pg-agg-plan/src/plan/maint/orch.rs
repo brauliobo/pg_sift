@@ -6,6 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_pg_base::host_result;
 
 use sift_host::SiftError;
 use sift_maint::orch::{
@@ -202,10 +203,8 @@ unsafe fn promote_sealed_inner(
             break;
         }
         n += 1;
-        host_try(|eb| {
-            // SAFETY: checks interrupts.
-            unsafe { sift_maint_host_check_interrupts_try(eb) }
-        })?;
+        // SAFETY: checks interrupts.
+        unsafe { host_result!(sift_maint_host_check_interrupts_try()) }?;
     }
     Ok(n)
 }
@@ -284,34 +283,27 @@ unsafe fn make_room_locked_inner(
             unsafe { sift_maint_host_promote_next_try(ops, index, false, &mut busy, output, eb) }
         })?;
         if r == SIFT_STEP_IDLE {
-            host_try(|eb| {
-                // SAFETY: falls back to merge step.
-                unsafe {
-                    sift_maint_host_merge_next_try(
-                        ops,
-                        index,
-                        false,
-                        SIFT_GOAL_ANY,
-                        false,
-                        &mut busy,
-                        &mut r,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: falls back to merge step.
+            unsafe {
+                host_result!(sift_maint_host_merge_next_try(
+                    ops,
+                    index,
+                    false,
+                    SIFT_GOAL_ANY,
+                    false,
+                    &mut busy,
+                    &mut r
+                ))
+            }?;
         }
         match eval_make_room_step(r, busy) {
             MakeRoomAction::WaitClaim(sgen) => {
-                host_try(|eb| {
-                    // SAFETY: waits for concurrent claim holder.
-                    unsafe { sift_maint_host_wait_claim_try(index, sgen, eb) }
-                })?;
+                // SAFETY: waits for concurrent claim holder.
+                unsafe { host_result!(sift_maint_host_wait_claim_try(index, sgen)) }?;
             }
             MakeRoomAction::Continue => {
-                host_try(|eb| {
-                    // SAFETY: checks interrupts.
-                    unsafe { sift_maint_host_check_interrupts_try(eb) }
-                })?;
+                // SAFETY: checks interrupts.
+                unsafe { host_result!(sift_maint_host_check_interrupts_try()) }?;
             }
             MakeRoomAction::Stop => return Ok(false),
         }
@@ -408,10 +400,8 @@ pub unsafe fn sift_rs_mops_make_room(
             sift_maint_host_page_unlock(index, mode);
         }
         made = res?;
-        host_try(|eb| {
-            // SAFETY: logs stall duration.
-            unsafe { sift_maint_host_log_stall_try(index, start, eb) }
-        })?;
+        // SAFETY: logs stall duration.
+        unsafe { host_result!(sift_maint_host_log_stall_try(index, start)) }?;
     }
     // SAFETY: `out` is writable.
     if let Some(o) = unsafe { out.as_mut() } {
@@ -489,10 +479,8 @@ pub unsafe fn sift_rs_mops_after_seal(
         if sgen == 0 {
             return Ok(());
         }
-        host_try(|eb| {
-            // SAFETY: requests async worker when enabled.
-            unsafe { sift_maint_host_async_request_try(ops, index, eb) }
-        })?;
+        // SAFETY: requests async worker when enabled.
+        unsafe { host_result!(sift_maint_host_async_request_try(ops, index)) }?;
     }
     // SAFETY: reads directory snapshot summary for self-promote check.
     let snap2 = unsafe { read_dir_snap_info(index)? };
@@ -565,18 +553,15 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
     let mut locked = true;
     let mut n = 0i32;
     let run_res = (|| -> Result<(), SiftError> {
-        host_try(|eb| {
-            // SAFETY: begins rewrite progress in promote phase.
-            unsafe {
-                sift_maint_host_progress_begin_try(
-                    index,
-                    SIFT_JOB_REWRITE,
-                    c"promote".as_ptr(),
-                    &mut began,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: begins rewrite progress in promote phase.
+        unsafe {
+            host_result!(sift_maint_host_progress_begin_try(
+                index,
+                SIFT_JOB_REWRITE,
+                c"promote".as_ptr(),
+                &mut began
+            ))
+        }?;
         let mut sealed = 0;
         // SAFETY: seals active buffer and promotes all sealed segments.
         unsafe { sift_rs_mops_promote_locked(ops, index, true, true, &mut sealed) }?;
@@ -618,10 +603,8 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
                 break;
             }
             n += 1;
-            host_try(|eb| {
-                // SAFETY: checks interrupts.
-                unsafe { sift_maint_host_check_interrupts_try(eb) }
-            })?;
+            // SAFETY: checks interrupts.
+            unsafe { host_result!(sift_maint_host_check_interrupts_try()) }?;
             if n >= SIFT_DIR_POLICY_MAX {
                 break;
             }
@@ -641,10 +624,8 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
                     sift_maint_host_progress_begin_try(index, -1, c"space".as_ptr(), &mut dummy, eb)
                 }
             })?;
-            host_try(|eb| {
-                // SAFETY: cuts free end after rewrite.
-                unsafe { sift_maint_host_cut_free_end_try(ops, index, true, eb) }
-            })?;
+            // SAFETY: cuts free end after rewrite.
+            unsafe { host_result!(sift_maint_host_cut_free_end_try(ops, index, true)) }?;
         }
         Ok(())
     })();
@@ -658,10 +639,8 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
     // SAFETY: ends progress reporting.
     unsafe { sift_maint_host_progress_end(began) };
     run_res?;
-    host_try(|eb| {
-        // SAFETY: logs maintenance rewrite completion.
-        unsafe { sift_maint_host_log_rewrite_try(index, all, why, start, eb) }
-    })?;
+    // SAFETY: logs maintenance rewrite completion.
+    unsafe { host_result!(sift_maint_host_log_rewrite_try(index, all, why, start)) }?;
     // SAFETY: `out` is writable.
     if let Some(o) = unsafe { out.as_mut() } {
         *o = n;

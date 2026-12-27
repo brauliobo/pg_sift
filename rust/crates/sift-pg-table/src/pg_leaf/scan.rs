@@ -64,7 +64,6 @@ use crate::types::{
 };
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::host_try;
 
 const SO_TYPE_SEQSCAN: u32 = 1 << 0;
 const SO_TYPE_ANALYZE: u32 = 1 << 5;

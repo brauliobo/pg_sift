@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::host_result;
 
 fn anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
     let has = a.delta_head_blkno != INVALID_BLOCK_NUMBER;
@@ -317,7 +318,7 @@ pub unsafe fn vm_io_try(
                     io.b = fl;
                 }
                 7 => io.b = unsafe { sift_lease_vblock_cursor(&sloc) },
-                8 => host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?,
+                8 => unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?,
                 9 => io.b = sift_tbl_vacuum_tid_limit(sift_f2_step_budget(), io.a as c_int),
                 _ => {}
             }
@@ -572,8 +573,8 @@ pub unsafe fn vm_io_try(
                         *odd.add(w) = (wd >> 1) & EVEN_MASK;
                     }
                 }
-                let _ = host_try(|eb| unsafe {
-                    sift_f2_pg_vm_op_try(
+                let _ = unsafe {
+                    host_result!(sift_f2_pg_vm_op_try(
                         rel,
                         6,
                         0,
@@ -585,10 +586,9 @@ pub unsafe fn vm_io_try(
                         ptr::null(),
                         ptr::null(),
                         ptr::null_mut(),
-                        ptr::null_mut(),
-                        eb,
-                    )
-                });
+                        ptr::null_mut()
+                    ))
+                };
             }
         }
         11 => {
@@ -605,7 +605,7 @@ pub unsafe fn vm_io_try(
                 let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
                 for g in 0..ng {
                     let gd = unsafe { &*gdir.add(g as usize) };
-                    host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
+                    unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
                     if (gd.tid_max >> 16) < io.a || (gd.tid_min >> 16) >= io.b {
                         continue;
                     }
@@ -715,8 +715,8 @@ pub unsafe fn vm_io_try(
                 while i < io.i0 && !sift_maint_step_spent(cap) {
                     let (idx_rel, stat_slot) =
                         unsafe { (*indexes.add(i as usize), stats.add(i as usize)) };
-                    host_try(|eb| unsafe {
-                        sift_f2_pg_vm_op_try(
+                    unsafe {
+                        host_result!(sift_f2_pg_vm_op_try(
                             rel,
                             12,
                             io.p2 as usize as u64,
@@ -728,10 +728,9 @@ pub unsafe fn vm_io_try(
                             io.cp0,
                             io.cp1,
                             ptr::null_mut(),
-                            ptr::null_mut(),
-                            eb,
-                        )
-                    })?;
+                            ptr::null_mut()
+                        ))
+                    }?;
                     i += 1;
                 }
                 Ok(())

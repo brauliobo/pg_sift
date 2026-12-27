@@ -4,6 +4,7 @@
 //! All PostgreSQL-throwing calls go through the C host switch (`SIFT_HOST_TRY` in
 //! `src/agg/vexpr.c`) so zero `siglongjmp` unwinds ever cross a Rust stack frame.
 
+use sift_pg_base::host_result;
 #[cfg(feature = "host-pg")]
 pub mod conv;
 #[cfg(feature = "host-pg")]
@@ -23,7 +24,7 @@ use sift_agg_vexpr::vexpr_plan::{
 use sift_host::SiftError;
 use sift_vec::VEC_WORDS;
 
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_agg_inset_filter;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 use sift_pg_agg_abi::externs::vector_leaf;
@@ -150,10 +151,8 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
     };
     io.u[1] = a.u64_a;
     io.b[0] = a.flag_a;
-    host_try(|eb| {
-        // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
-        unsafe { vector_leaf(mapped, &mut io, eb) }
-    })?;
+    // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
+    unsafe { host_result!(vector_leaf(mapped, &mut io)) }?;
     match op {
         VXO_INSPECT => {
             (a.i32_a, a.i32_b, a.i32_c) = (io.i[0] as c_int, io.i[1] as c_int, io.i[2] as c_int);

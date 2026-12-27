@@ -4,6 +4,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -32,7 +33,6 @@ use crate::f2::storage::root::stor_pg::proj_scan_pg::{
 use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_rel_att, stor_rel_info, stor_store_info,
 };
-use crate::guard::host_try;
 use crate::host::CDerivedBase;
 use crate::host::sift_derived_progress_carried;
 use crate::host::{CSiftProjColumns, CSiftProjKey, CSiftProjPartSpec, CSiftProjSpec};
@@ -538,15 +538,14 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
     (|| -> Result<(), SiftError> {
         let base = unsafe { &*base_ptr.cast::<CDerivedBase>() };
         let mut part = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_part_open_desc(
+        unsafe {
+            host_result!(sift_r3_part_open_desc(
                 base.rel,
                 (&raw const src.part).cast(),
                 src.part_id,
-                &mut part,
-                eb,
-            )
-        })?;
+                &mut part
+            ))
+        }?;
         let mut lin = unsafe { core::mem::zeroed::<CSiftCompactLineageView>() };
         let mut lin_ok = false;
         if unsafe { sift_compact_lineage_read_for_ledger(base.rel, part, prev_ptr, (&raw mut lin)) }

@@ -1,7 +1,9 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_dml_pg.c`.
 
 use crate::common::CSiftTblF2Bulk;
+use crate::guard::host_try;
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
+use sift_pg_base::host_result;
 #[path = "dml_ops.rs"]
 mod ops;
 pub use ops::*;
@@ -64,7 +66,6 @@ use crate::pg_leaf::{
 use crate::types::{CSiftF2Loc, CSiftF2Store, CStageBy, sift_tbl_vm_idle_leases};
 use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::c_host::sift_host_alloc;
-use sift_pg_base::guard::host_try;
 
 const SIFT_BULK_PACK_ROWS: usize = 64;
 const SIFT_TBL_VBLOCK_FIRST_RESERVE: u32 = 1;
@@ -299,8 +300,8 @@ pub unsafe fn bi_bulk_insert_try(
                     },
                 )?;
             }
-            host_try(|eb| unsafe {
-                sift_r3_stage_add_batch(
+            unsafe {
+                host_result!(sift_r3_stage_add_batch(
                     rel,
                     ts,
                     cnt as c_int,
@@ -308,10 +309,9 @@ pub unsafe fn bi_bulk_insert_try(
                     b.tids,
                     by,
                     b.cells.cast(),
-                    b.elem.cast(),
-                    eb,
-                )
-            })?;
+                    b.elem.cast()
+                ))
+            }?;
             unsafe {
                 pg_mcxt_reset(b.batch_cx);
                 sift_f2_pg_gate(SIFT_F2_GATE_BULK_INSERT);

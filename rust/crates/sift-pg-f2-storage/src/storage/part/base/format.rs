@@ -2,6 +2,7 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -25,15 +26,11 @@ pub(crate) unsafe fn bulk_finish_with_point(
 ) -> Result<(), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if unsafe { sift_r3_pf_bulk_n(bw) } > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_r3_pf_point_hit_try(point_name.as_ptr(), eb) }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { host_result!(sift_r3_pf_point_hit_try(point_name.as_ptr())) }?;
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pf_bulk_finish_try(bw, run, eb) }
-    })
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { host_result!(sift_r3_pf_bulk_finish_try(bw, run)) }
 }
 use crate::f2::storage::common::{
     corrupt_err, err_from_buf, invalid_err, limit_err, maxalign_u64, range_within, scope_alloc,

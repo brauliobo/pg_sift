@@ -4,13 +4,13 @@ use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
 pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
-use crate::guard::host_try;
 pub use crate::pg::externs::UnlockReleaseBuffer;
 pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
 pub(crate) use crate::pg::mcxt::mcxt_switch as MemoryContextSwitchTo;
@@ -99,7 +99,7 @@ pub(crate) fn mcxt_reg_cb(
     func: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_host_mcxt_register_cb(cx, func, arg, eb) })
+    unsafe { host_result!(sift_host_mcxt_register_cb(cx, func, arg)) }
 }
 
 /// Registers a heap-allocated Rust `Box<T>` on a PostgreSQL `MemoryContext` so

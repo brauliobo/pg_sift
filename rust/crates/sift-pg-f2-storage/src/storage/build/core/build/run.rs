@@ -1,6 +1,7 @@
 //! Split submodule of `build`.
 
 use super::*;
+use sift_pg_base::host_result;
 
 pub(super) unsafe fn write_part_rb(
     b: CBuildPtr,
@@ -16,9 +17,7 @@ pub(super) unsafe fn write_part_rb(
             false,
         )?
         .cast::<CColIn>();
-        crate::guard::host_try(|eb| {
-            sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2, eb)
-        })?;
+        host_result!(sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2))?;
         let mut rows: CRows = core::mem::zeroed();
         sift_r3_bs_rowbuf_rows_try(rb, cols, spec, &mut rows)?;
         rows.part_flags = flags;
@@ -165,7 +164,7 @@ pub(super) unsafe fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
         })?;
         *b_nended(b) = 0;
         build_rowbuf_reset_impl(rb);
-        crate::guard::host_try(|eb| sift_r3_bs_shred_reset_keys_try(b.index().cast(), eb))?;
+        host_result!(sift_r3_bs_shred_reset_keys_try(b.index().cast()))?;
         if alloc_bytes > (*rb).mem_bytes as usize {
             sift_r3_p1_mem_release_os(alloc_bytes - (*rb).mem_bytes as usize);
         }
@@ -330,7 +329,7 @@ pub(super) unsafe fn build_ranges(
             };
             let freed = (*sample.rb).mem_bytes as usize;
             sift_r3_bs_rowbuf_free(sample.rb);
-            crate::guard::host_try(|eb| sift_r3_bs_shred_reset_keys_try(b.index().cast(), eb))?;
+            host_result!(sift_r3_bs_shred_reset_keys_try(b.index().cast()))?;
             sift_r3_p1_mem_release_os(freed);
 
             if mem_bpr == 0.0 {

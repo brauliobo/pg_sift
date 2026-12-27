@@ -13,8 +13,8 @@ use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_bm25::merge_policy::{RunLimits, RunMetric};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
-use crate::guard::host_try;
 use crate::index_access::build::{BuildCtx, build_begin, build_scan};
 use crate::index_access::build_ranges::ranges_worker_impl;
 use crate::index_access::build_runs::{build_group_docs, compute_group_ends, run_metric_of, spill};
@@ -68,16 +68,15 @@ pub(crate) fn build_unique_partition(
         let mut ub = UniqueBuilder::begin(heap, index, cxt, sinfo.budget)?;
         let nsources = sinfo.nparticipants;
         for src in 0..nsources {
-            host_try(|eb| unsafe {
-                build_unique_part_read_rs(
+            unsafe {
+                host_result!(build_unique_part_read_rs(
                     shared,
                     src,
                     partition,
                     unique_part_add_cb,
-                    (&raw mut ub).cast::<c_void>(),
-                    eb,
-                )
-            })?;
+                    (&raw mut ub).cast::<c_void>()
+                ))
+            }?;
             unsafe { bm25a_mem_sample() };
         }
         ub.finish()
@@ -210,16 +209,15 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         bs.nparticipants = sinfo.nparticipants.max(1) as usize;
         bs.worker = worker_num;
         bs.unique_partitions = sinfo.unique_partitions.max(0) as usize;
-        host_try(|eb| unsafe {
-            build_home_init_rs(
+        unsafe {
+            host_result!(build_home_init_rs(
                 bs.cxt,
                 shared,
                 worker_num,
                 sinfo.resident_budget,
-                &mut bs.home,
-                eb,
-            )
-        })?;
+                &mut bs.home
+            ))
+        }?;
         let mut tracker = ptr::null_mut();
         if unsafe { bm25a_testing_knob(KNOB_TESTING_ENABLED) } != 0 {
             let mut _t = ptr::null_mut();

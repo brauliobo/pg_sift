@@ -20,6 +20,7 @@ pub(crate) use super::pg_host::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use std::ffi::CString;
 
 use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
@@ -356,9 +357,7 @@ pub(crate) unsafe fn ctree_packed_read(
     len: u64,
     dst: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::host_try(|err| unsafe {
-        sift_f2b_hook_ctree_packed_read(reader, off, len, dst, err)
-    })
+    unsafe { host_result!(sift_f2b_hook_ctree_packed_read(reader, off, len, dst)) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(

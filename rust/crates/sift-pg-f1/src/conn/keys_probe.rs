@@ -4,6 +4,7 @@
 use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 use std::collections::HashMap;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -172,19 +173,16 @@ pub unsafe fn sift_rs_conn_keyset_load(
         }
     } else {
         let mut keys: Vec<i64> = Vec::with_capacity(st.rows as usize);
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
-            unsafe {
-                sift_r3_conn_scan_keys(
-                    parent,
-                    key,
-                    snap,
-                    add_key_cb,
-                    (&mut keys as *mut Vec<i64>).cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
+        unsafe {
+            host_result!(sift_r3_conn_scan_keys(
+                parent,
+                key,
+                snap,
+                add_key_cb,
+                (&mut keys as *mut Vec<i64>).cast()
+            ))
+        }?;
         keys.sort_unstable();
         let mut uniq: Vec<i64> = Vec::with_capacity(keys.len());
         let mut again: Vec<bool> = Vec::with_capacity(keys.len());

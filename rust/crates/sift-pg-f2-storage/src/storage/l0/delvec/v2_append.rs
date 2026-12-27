@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::host_result;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -110,19 +111,16 @@ fn dv_read_coverage_impl(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>()) };
         data_blk = first_ext.start;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_dv_read_page_try(
-                    rel,
-                    data_blk,
-                    dv_gen,
-                    page_buf.as_mut_ptr(),
-                    &mut used,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            host_result!(sift_r3_dv_read_page_try(
+                rel,
+                data_blk,
+                dv_gen,
+                page_buf.as_mut_ptr(),
+                &mut used
+            ))
+        }?;
     }
     let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
     let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;

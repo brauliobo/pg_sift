@@ -18,9 +18,9 @@ use sift_bm25::planner_rules::{
     CScanTotals, cscan_accum_totals, cscan_in_gate, cscan_limit_hint, cscan_start_plan,
 };
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 
 use crate::eval_abi::{CSiftGroupCounts, CSiftPageMatch};
-use crate::guard::host_try;
 use crate::index_access::host_build::{
     Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aScanStats, bm25a_cscan_attr_append,
     bm25a_cscan_begin_leaf_try, bm25a_cscan_count_slot_try, bm25a_cscan_count_tuples,
@@ -335,16 +335,15 @@ fn load_page(ss: &mut CScanState) -> Result<bool, SiftError> {
         let sb = block_sb(ss.pm.blk);
         let page = (ss.pm.blk & (SIFT_SB_PAGES as u32 - 1)) as usize;
         if sb != ss.vm_sb || ((ss.allvis[page / 64] >> (page % 64)) & 1) == 0 {
-            host_try(|eb| unsafe {
-                cscan_vis_filter_page_rs(
+            unsafe {
+                host_result!(cscan_vis_filter_page_rs(
                     ss.pg_handles,
                     ss.pm.blk,
                     ss.pm.offmask.as_mut_ptr(),
                     &mut ss.vm_sb,
-                    ss.allvis.as_mut_ptr(),
-                    eb,
-                )
-            })?;
+                    ss.allvis.as_mut_ptr()
+                ))
+            }?;
         }
     }
     Ok(true)

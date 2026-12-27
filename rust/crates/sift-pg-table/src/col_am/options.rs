@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_pg_base::host_result;
 use std::ffi::CString;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -13,7 +14,6 @@ use crate::am::col_opts::CSiftKeyOrderItem;
 use crate::col_am::relopts::COL_RELOPTS;
 use crate::common::{TABLE_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
 use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
 
 pub use sift_pg_col::host::types::CDefPair;
 
@@ -309,10 +309,8 @@ pub unsafe extern "C" fn sift_rs_col_init_relopts(kind: u32, err: *mut SiftErrBu
     ffi_guard!(err, {
         for spec in COL_RELOPTS {
             let desc = spec.to_c();
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_opt_register_one_try(kind, &desc, eb) }
-            })?;
+            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+            unsafe { host_result!(sift_r3_opt_register_one_try(kind, &desc)) }?;
         }
         Ok(())
     })
@@ -363,10 +361,8 @@ fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sif
         };
         if written {
             let c_name = CString::new(name).unwrap_or_default();
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_opt_removed_notice_try(c_name.as_ptr(), eb) }
-            })?;
+            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+            unsafe { host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr())) }?;
         }
     }
     Ok(())
@@ -448,10 +444,8 @@ pub unsafe fn sift_rs_col_amoptions(
             None,
         ));
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_check_alter_gate_try(validate, eb) }
-    })?;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_r3_opt_check_alter_gate_try(validate)) }?;
     if !o.is_null() {
         // SAFETY: copies alias offsets inside `SiftColOptions`.
         unsafe { sift_r3_opt_apply_aliases(o) };
@@ -460,33 +454,27 @@ pub unsafe fn sift_rs_col_amoptions(
         for (name, _) in untransform_pairs(reloptions)? {
             match name.as_str() {
                 "rollup" => {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_opt_alias_notice_try(
-                                c"rollup".as_ptr(),
-                                c"rollup_leaves".as_ptr(),
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+                    unsafe {
+                        host_result!(sift_r3_opt_alias_notice_try(
+                            c"rollup".as_ptr(),
+                            c"rollup_leaves".as_ptr()
+                        ))
+                    }?;
                 }
                 "rollup_dims" => {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_opt_alias_notice_try(
-                                c"rollup_dims".as_ptr(),
-                                c"rollup_columns".as_ptr(),
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+                    unsafe {
+                        host_result!(sift_r3_opt_alias_notice_try(
+                            c"rollup_dims".as_ptr(),
+                            c"rollup_columns".as_ptr()
+                        ))
+                    }?;
                 }
                 "key_cut_rows" | "point_columns" | "order_columns" => {
                     let c_name = CString::new(name).unwrap_or_default();
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                    host_try(|eb| unsafe { sift_r3_opt_removed_notice_try(c_name.as_ptr(), eb) })?;
+                    unsafe { host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr())) }?;
                 }
                 _ => {}
             }

@@ -2,6 +2,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::host_result;
 use std::cell::RefCell;
 
 use sift_abi::{HostMemCtx, HostRel};
@@ -186,10 +187,8 @@ fn ensure_entry(owner: *const c_void, cx: *mut HostMemCtx) -> Result<(), sift_ho
     if exists {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: registers PG MemoryContextCallback inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_bridge_register_mcxt(cx, owner, eb) }
-    })?;
+    // SAFETY: registers PG MemoryContextCallback inside `SIFT_HOST_TRY`.
+    unsafe { host_result!(sift_f2b_hook_bridge_register_mcxt(cx, owner)) }?;
     SKIP_LIST.with(|cell| {
         cell.borrow_mut().push(BridgeSkipEntry {
             owner: key,
