@@ -33,7 +33,7 @@ pub unsafe fn sift_star_coalesce_ranges(
         out_n as c_int
     }
 }
-pub unsafe extern "C" fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
+pub unsafe fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
     unsafe {
         let d = &mut *d_ptr;
         let half = d.shape.budget / 2;

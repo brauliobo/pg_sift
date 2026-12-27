@@ -210,7 +210,7 @@ pub unsafe fn dict_hash_in_cache(
 ///
 /// # Safety
 /// `gd_ptr` must be valid and `code < gd.n`.
-pub unsafe extern "C" fn sift_star_dict_hash(gd_ptr: *const CSiftGranuleDict, code: u32) -> u64 {
+pub unsafe fn sift_star_dict_hash(gd_ptr: *const CSiftGranuleDict, code: u32) -> u64 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (gd, off, len) = {
@@ -651,7 +651,7 @@ const fn part_of_hash(h: u64, nparts: u32) -> u32 {
 ///
 /// # Safety
 /// `sh_ptr` and `row_ptr` must be valid.
-pub unsafe extern "C" fn sift_star_row_part(
+pub unsafe fn sift_star_row_part(
     sh_ptr: *const CSiftStarShape,
     row_ptr: *const CSiftStarRow,
     nparts: u32,
@@ -720,7 +720,7 @@ pub unsafe fn sift_star_dim_splits(d_ptr: *const CSiftStarDim, nparts: u32) -> b
 ///
 /// # Safety
 /// `sh_ptr` and `p_ptr` must be valid for row `r`.
-pub unsafe extern "C" fn sift_star_probe_part(
+pub unsafe fn sift_star_probe_part(
     sh_ptr: *const CSiftStarShape,
     p_ptr: *const CSiftStarProbe,
     r: u32,
@@ -758,7 +758,7 @@ pub unsafe extern "C" fn sift_star_probe_part(
 ///
 /// # Safety
 /// `d_ptr`, `match_ptr`, `gate`, and `mask` must cover `n` rows.
-pub unsafe extern "C" fn sift_star_apply(
+pub unsafe fn sift_star_apply(
     d_ptr: *const CSiftStarDim,
     match_ptr: *const u32,
     gate: *const u64,

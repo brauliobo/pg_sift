@@ -127,7 +127,6 @@ typedef struct SiftStoreStats
 #define SIFT_ROWS_STAR		0x04	/* reads the dimensions of a join (star) */
 #define SIFT_ROWS_TEXT		0x08	/* takes the chunks of a text match */
 #define SIFT_ROWS_MORSELS	0x10
-#define SIFT_ROWS_ALL		(SIFT_ROWS_TOTALS | SIFT_ROWS_DERIVED | SIFT_ROWS_STAR | SIFT_ROWS_TEXT)
 typedef struct SiftRowsKeep
 {
 	MemoryContext cx;

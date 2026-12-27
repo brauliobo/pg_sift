@@ -294,7 +294,7 @@ pub unsafe extern "C" fn sift_vk_caps(vk: *const SiftVk) -> *const SiftVkCaps {
 pub unsafe extern "C" fn sift_vk_usable(vk: *const SiftVk) -> bool {
     unsafe { vk.as_ref() }.is_some_and(|v| v.usable && !v.lost)
 }
-pub unsafe extern "C" fn sift_vk_set_account(
+pub unsafe fn sift_vk_set_account(
     vk: *mut SiftVk,
     fn_cb: Option<unsafe extern "C" fn(*mut c_void, i64)>,
     arg: *mut c_void,

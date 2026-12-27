@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_query_analyze(
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe extern "C" fn sift_query_weigh(
+pub(crate) unsafe fn sift_query_weigh(
     raw: *mut SiftQuery,
     nf: c_int,
     names: *const *const c_char,
@@ -283,21 +283,21 @@ pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int)
 pub(crate) unsafe fn sift_doc_term_tf(d: *mut RsDoc, term: *const c_char, len: c_int) -> c_int {
     unsafe { sift_rs_doc_term_tf(d, term, len, max_term_bytes()) }
 }
-pub(crate) unsafe extern "C" fn sift_doc_leaf_tf(d: *mut RsDoc, leaf: *const SiftQNode) -> c_int {
+pub(crate) unsafe fn sift_doc_leaf_tf(d: *mut RsDoc, leaf: *const SiftQNode) -> c_int {
     let mut tf = 0;
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_rs_doc_leaf_tf(d, leaf, max_term_bytes(), &mut tf, &mut eb) };
     check_bm25(st, &eb);
     tf
 }
-pub(crate) unsafe extern "C" fn sift_doc_match(d: *mut RsDoc, n: *const SiftQNode) -> bool {
+pub(crate) unsafe fn sift_doc_match(d: *mut RsDoc, n: *const SiftQNode) -> bool {
     let mut matched = false;
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_rs_doc_match(d, n, max_term_bytes(), &mut matched, &mut eb) };
     check_bm25(st, &eb);
     matched
 }
-pub(crate) unsafe extern "C" fn sift_doc_recheck(q: *const SiftQuery, d: *mut RsDoc) -> bool {
+pub(crate) unsafe fn sift_doc_recheck(q: *const SiftQuery, d: *mut RsDoc) -> bool {
     let mut matched = false;
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_rs_doc_recheck(q, d, max_term_bytes(), &mut matched, &mut eb) };

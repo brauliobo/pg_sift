@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_tier_cache_stage_abort(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_tier_cache_slot_gen(
+pub(crate) unsafe fn sift_tier_cache_slot_gen(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     off: u64,

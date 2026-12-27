@@ -5,18 +5,12 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_plan::plan::scope::plan_driver::sift_agg_scope_upper_paths;
 
 unsafe extern "C" {
     fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64;
     fn f1_scope_layout(rel: *mut c_void, ord: c_int, out: *mut c_void) -> bool;
     fn sift_col_f1_track_old_rows(fcinfo: *mut c_void) -> u64;
-    fn sift_agg_scope_upper_paths(
-        ops: *const c_void,
-        root: *mut c_void,
-        input: *mut c_void,
-        output: *mut c_void,
-        extra: *mut c_void,
-    );
 }
 
 unsafe extern "C" fn f1a2_scope_upper_paths(
@@ -29,10 +23,10 @@ unsafe extern "C" fn f1a2_scope_upper_paths(
     unsafe {
         sift_agg_scope_upper_paths(
             (&raw const sift_f1_scope_ops).cast(),
-            root,
-            input,
-            output,
-            extra,
+            root.cast(),
+            input.cast(),
+            output.cast(),
+            extra.cast(),
         );
     }
 }

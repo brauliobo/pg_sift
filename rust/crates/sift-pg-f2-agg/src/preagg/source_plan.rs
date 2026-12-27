@@ -157,7 +157,7 @@ pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> *const c_char {
 ///
 /// # Safety
 /// `cd` must be valid when non-null.
-pub unsafe extern "C" fn sift_preagg_cube_has_cal_leaf(
+pub unsafe fn sift_preagg_cube_has_cal_leaf(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
     target_stride: i64,

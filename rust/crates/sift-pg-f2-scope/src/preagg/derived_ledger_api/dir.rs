@@ -664,7 +664,7 @@ pub(crate) unsafe fn derived_output_put(out: *mut CDerivedOutput, r: *const Sift
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix) {
+pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_OUTPUT_END);
     unsafe {
         let out = &mut *(*build).ledger.output.cast::<CDerivedOutput>();

@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_preagg_rollup_partials(
         sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_PART as i32, &dictionaries, out_len)
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
+pub(crate) unsafe fn sift_preagg_cd_part_dv(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
     dir: *const CSiftGranuleDesc,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
+pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
     index: *mut sift_abi::HostRel,
     old_rec: *const SiftDerivedRecord,
     part: *const sift_pg_col::host::types::CSiftPart,

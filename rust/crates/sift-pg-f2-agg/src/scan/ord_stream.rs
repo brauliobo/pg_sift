@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_scan_sort_put(
     err_status(err)
 }
 use crate::proj::ord::sift_r3_pg_scan_col_keys;
-pub unsafe extern "C" fn sift_r3_rs_f2_scan_col_keys(
+pub unsafe fn sift_r3_rs_f2_scan_col_keys(
     index: *mut HostRel,
     out: *mut c_void,
     err: *mut SiftErrBuf,

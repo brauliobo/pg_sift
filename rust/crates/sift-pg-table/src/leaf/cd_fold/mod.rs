@@ -176,7 +176,7 @@ pub fn cd_phase_visit(id: u32) {
         },
     );
 }
-pub unsafe extern "C" fn cd_trail_read_blk_try(
+pub unsafe fn cd_trail_read_blk_try(
     r: *const CSiftColDeltaPageReader,
     blk: u32,
     dst: *mut c_char,

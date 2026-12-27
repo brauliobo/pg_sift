@@ -11,11 +11,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub unsafe fn group_states_spill(g: *const c_void) -> bool {
     unsafe { states_spill_impl(g.cast()) }
 }
-pub unsafe extern "C" fn group_presize_room(
-    g: *const c_void,
-    set: *const c_void,
-    max_presize: u64,
-) -> u64 {
+pub unsafe fn group_presize_room(g: *const c_void, set: *const c_void, max_presize: u64) -> u64 {
     let set = set.cast::<CAggSet>();
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
@@ -66,7 +62,7 @@ pub(crate) unsafe fn native_group_mem_check(
         crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut (*g).mt).cast::<c_void>(), exact)
     }
 }
-pub unsafe extern "C" fn group_spill_own(g: *mut c_void) {
+pub unsafe fn group_spill_own(g: *mut c_void) {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let (spec, gkeys) = ((*g).spec, (*g).gkeys);
@@ -82,7 +78,7 @@ pub unsafe extern "C" fn group_spill_own(g: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn group_batch_chunk_cap(g: *const c_void) -> u16 {
+pub unsafe fn group_batch_chunk_cap(g: *const c_void) -> u16 {
     unsafe { batch_chunk_cap_impl(g.cast()) }
 }
 unsafe fn tlht_eligible(g: *const CSiftAggGroup, set: *const CAggSet) -> bool {

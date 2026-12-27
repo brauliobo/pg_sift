@@ -527,7 +527,7 @@ unsafe fn dim_col_meta_one(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_dim_zones(
+pub(crate) unsafe fn sift_f2s_dim_zones(
     store: *const CF2Store,
     cfg: *const CScopeCfgFull,
     leaf: i32,
@@ -572,7 +572,7 @@ fn create_dim_scratch() -> *mut sift_abi::HostMemCtx {
     }
     cx
 }
-pub(crate) unsafe extern "C" fn sift_f2s_dims_infer(
+pub(crate) unsafe fn sift_f2s_dims_infer(
     scan_ptr: *mut CScopeCursor,
     cfg_ptr: *mut CScopeCfgFull,
     spec_ptr: *mut CScopeBuildSpec,

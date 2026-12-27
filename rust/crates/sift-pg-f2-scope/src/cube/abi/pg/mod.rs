@@ -63,9 +63,9 @@ impl SiftF2aPgArgs {
     }
 }
 #[allow(clashing_extern_declarations)]
+pub use sift_pg_base::pg::externs::sift_format_version;
 unsafe extern "C" {
     pub static temp_file_limit: core::ffi::c_int;
-    pub static sift_format_version: core::ffi::c_int;
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub static MyProcPid: core::ffi::c_int;
     #[cfg(feature = "testing")]

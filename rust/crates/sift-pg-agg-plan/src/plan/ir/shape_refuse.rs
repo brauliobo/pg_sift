@@ -153,10 +153,7 @@ const fn ssj_to_ir(t: c_int) -> JoinType {
 pub fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
     shape_build_bytes(rows, width)
 }
-pub unsafe extern "C" fn sift_shape_join(
-    s: *const SiftJoinShape,
-    join_type_out: *mut c_int,
-) -> c_int {
+pub unsafe fn sift_shape_join(s: *const SiftJoinShape, join_type_out: *mut c_int) -> c_int {
     unsafe {
         let Some(sh) = s.as_ref() else {
             return verdict_to_c(ShapeVerdict::JoinType);

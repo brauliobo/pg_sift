@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_f2s_px_may_hit(
     }
     r
 }
-pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
+pub(crate) unsafe fn sift_f2s_keys_mask(
     p: *mut crate::scope::store::structs::CScopeParts,
     sp: *const CSiftScopeSpan,
 ) -> *const c_void {

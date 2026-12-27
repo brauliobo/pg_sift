@@ -235,7 +235,7 @@ unsafe fn rowbuf_cell_direct(rb: *const CSiftRowBuf, c: c_int, r: u32) -> CSiftC
         out
     }
 }
-pub unsafe extern "C" fn sift_f2_pull_jtype_view(
+pub unsafe fn sift_f2_pull_jtype_view(
     tag: u8,
     isnull: bool,
     jbase: u8,

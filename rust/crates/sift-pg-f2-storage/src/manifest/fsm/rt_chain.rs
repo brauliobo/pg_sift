@@ -320,7 +320,7 @@ fn dir_changed(d: &CSiftFsmSlabDir, p: c_int) {
         unsafe { sift_fsm_slab_page_seal(*d.page.add(p as usize)) };
     }
 }
-pub(crate) unsafe extern "C" fn sift_fsm_dir_find(d: *const CSiftFsmSlabDir, blk: u32) -> c_int {
+pub(crate) unsafe fn sift_fsm_dir_find(d: *const CSiftFsmSlabDir, blk: u32) -> c_int {
     unsafe {
         let Some(dir) = d.as_ref() else {
             return -1;

@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_fsm_check_chain_page(
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_empty_slabs(
+pub(crate) unsafe fn sift_rs_fsm_plan_empty_slabs(
     rel: *mut HostRel,
     hw: u32,
     truncating: bool,
@@ -236,7 +236,7 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_empty_slabs(
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_suffix_trims(
+pub(crate) unsafe fn sift_rs_fsm_plan_suffix_trims(
     rel: *mut HostRel,
     hw: u32,
     out: *mut CRsSuffixVictim,

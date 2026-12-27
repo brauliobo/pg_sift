@@ -584,7 +584,7 @@ unsafe fn sift_agg_genkeys_spec_ref(gk: *const RsAggGenKeys) -> *const CSiftAggS
     unsafe { super::genkeys::sift_agg_genkeys_spec(gk) }
 }
 /* ---- 15 SiftAggGroup public C-ABI entrypoints ---- */
-pub unsafe extern "C" fn fold_row(
+pub unsafe fn fold_row(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
     acc: *mut CAggAcc,

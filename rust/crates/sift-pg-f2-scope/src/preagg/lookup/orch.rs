@@ -164,9 +164,7 @@ pub struct CLookupPlannerFull {
     pub _pad: [u8; 6],
 }
 const _: () = assert!(size_of::<CLookupPlannerFull>() == 296);
-unsafe extern "C" {
-    static sift_format_version: c_int;
-}
+use sift_pg_base::pg::externs::sift_format_version;
 #[inline]
 unsafe fn sift_col_options_preagg(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { crate::host::sift_col_options_preagg(index).cast() }

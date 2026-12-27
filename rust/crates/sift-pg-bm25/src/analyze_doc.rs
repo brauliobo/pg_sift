@@ -251,7 +251,7 @@ pub struct SiftSourceTerm {
     pub pos: u32,
     pub positioned: bool,
 }
-pub unsafe extern "C" fn sift_rs_analyze_emit_word(
+pub unsafe fn sift_rs_analyze_emit_word(
     a: *mut RsAnalyzer,
     word: *const c_char,
     wlen: c_int,

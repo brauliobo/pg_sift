@@ -332,14 +332,6 @@ pub use crate::f2::storage::l0::uniq::unique::{
     sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try,
     sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try,
 };
-unsafe extern "C" {
-    pub fn sift_r3_bld_ambuild_serial_post_try(
-        bs: *mut c_void,
-        info: *mut c_void,
-        res: *mut CIndexBuildResult,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 #[inline]
 unsafe fn sift_host_pg_mcxt_create_small(
     parent: *mut HostMemCtx,

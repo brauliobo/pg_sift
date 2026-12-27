@@ -43,7 +43,7 @@ pub unsafe fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out: *mut i64)
         Err(st) => st as u32,
     }
 }
-pub unsafe extern "C" fn sift_datebin_batch_run(
+pub unsafe fn sift_datebin_batch_run(
     b: *const CSiftDateBin,
     bs: *const CSiftBatchSel,
     in_vec: *const CSiftVec,

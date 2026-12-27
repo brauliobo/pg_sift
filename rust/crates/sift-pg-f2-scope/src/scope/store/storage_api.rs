@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_f2s_pair_pages(
     }
     ret_val
 }
-pub(crate) unsafe extern "C" fn sift_f2s_build_pairs(
+pub(crate) unsafe fn sift_f2s_build_pairs(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     sc: *const c_void,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_f2s_snapshot(
     }
     ret_val
 }
-pub(crate) unsafe extern "C" fn sift_f2s_capture(scan: *mut c_void, mr: *const c_void, flags: u32) {
+pub(crate) unsafe fn sift_f2s_capture(scan: *mut c_void, mr: *const c_void, flags: u32) {
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_f2s_cursor_part(
     }
     ret_val
 }
-pub(crate) unsafe extern "C" fn sift_f2s_cursor_find(scan: *mut c_void, g: u32) -> u32 {
+pub(crate) unsafe fn sift_f2s_cursor_find(scan: *mut c_void, g: u32) -> u32 {
     let mut ret_val = 0u32;
     unsafe {
         let rel = super::cursor_rel(scan.cast());
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_f2s_cursor_begin_pass(scan: *mut c_void) {
         crate::pg_status(rel.cast(), |eb| sift_rs_f2b_cursor_begin_pass(scan, eb));
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_scan(
+pub(crate) unsafe fn sift_f2s_scan(
     scan: *mut c_void,
     b: *mut crate::cube::abi::RustScopeBuild,
     excl_leaf: i32,

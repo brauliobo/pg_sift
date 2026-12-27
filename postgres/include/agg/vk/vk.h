@@ -238,12 +238,6 @@ enum SiftVkProgErr
 #define SIFT_VK_OP_WORDS		8u
 #define FAST_PRED_MAX	8							/* comparisons with constants of a fast kernel: 8 nibbles of SC_PCOL and SC_POP, 8 words of constants at J_FAST_IMM */
 #define FAST_NSC		13							/* specialization constants of a fast kernel (shaders/common_fast.glsl) */
-typedef struct FastShape
-{
-	uint32_t	sc[FAST_NSC];
-	uint64_t	imm[FAST_PRED_MAX];
-	uint32_t	cnt_rows;		/* bit a: the counts of aggregate a are the rows of its group */
-} FastShape;
 bool sift_vk_sums_finite(const SiftVkJob *job, const SiftVkResult *res);
 /*
  * agg/vk/spv.h - the SPIR-V of the compute shaders of src/agg/vk/shaders/ (glslc --target-env=vulkan1.2 -O, spirv-opt -O --strip-debug),

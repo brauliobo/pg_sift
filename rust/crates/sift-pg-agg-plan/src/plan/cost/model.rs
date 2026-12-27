@@ -475,12 +475,7 @@ pub unsafe extern "C" fn sift_card_mean(cs: *const SiftColCardStats) -> f64 {
 pub fn sift_card_ndv(d: f64, n: f64, r_out: f64) -> f64 {
     card_ndv(d, n, r_out)
 }
-pub unsafe extern "C" fn sift_card_ndv_multi(
-    d: *const f64,
-    nkeys: c_int,
-    r_out: f64,
-    cells: f64,
-) -> f64 {
+pub unsafe fn sift_card_ndv_multi(d: *const f64, nkeys: c_int, r_out: f64, cells: f64) -> f64 {
     if nkeys <= 0 || d.is_null() {
         return 0.0;
     }

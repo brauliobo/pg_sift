@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_mpost_build_layout(
+pub(crate) unsafe fn sift_mpost_build_layout(
     part_id: u64,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,

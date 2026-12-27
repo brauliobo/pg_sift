@@ -42,6 +42,8 @@ pub unsafe fn sift_spill_total_bytes(a0: *const core::ffi::c_void) -> u64 {
         sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_total_bytes(a0.cast())
     }
 }
+const _: unsafe extern "C" fn(sift_pg_agg_abi::exec_window::CWinI128, core::ffi::c_int) -> u64 =
+    sift_agg_scaled_numeric_export;
 pub unsafe extern "C" fn sift_agg_scaled_numeric_export(
     a0: sift_pg_agg_abi::exec_window::CWinI128,
     a1: core::ffi::c_int,

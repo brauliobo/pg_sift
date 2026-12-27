@@ -221,9 +221,6 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_spool_write_top_try, sift_r3_l0_stage_row_source_try, sift_r3_l0_xlog_append_try,
     sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
 };
-unsafe extern "C" {
-    pub fn sift_l0_shard_of(procno: c_int, nshards: u32) -> u32;
-}
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {
     let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };

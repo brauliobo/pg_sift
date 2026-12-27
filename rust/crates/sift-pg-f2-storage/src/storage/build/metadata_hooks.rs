@@ -154,9 +154,7 @@ pub unsafe fn sift_f2d_meta_read_f2(
         SiftStatus::Ok
     }
 }
-unsafe extern "C" {
-    static sift_format_write_ceiling: c_int;
-}
+use sift_pg_base::pg::externs::sift_format_write_ceiling;
 #[inline]
 fn sift_f2d_write_ceiling() -> c_int {
     unsafe { sift_format_write_ceiling }

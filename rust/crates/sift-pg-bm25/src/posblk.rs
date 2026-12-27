@@ -192,7 +192,7 @@ fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option
         None
     }
 }
-pub unsafe extern "C" fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool {
+pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool {
     unsafe {
         if bk.is_null() || v.is_null() {
             return false;
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u3
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_posblk_encode(
+pub unsafe fn sift_rs_posblk_encode(
     p: *const u8,
     len: usize,
     k: u32,

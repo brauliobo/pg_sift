@@ -357,7 +357,7 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
         clear
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_delta_only(
+pub(crate) unsafe fn sift_f2s_delta_only(
     base: *mut c_void,
     index: *mut HostRel,
     meta: *const SiftScopeMetaC,

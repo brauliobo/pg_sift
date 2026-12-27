@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
+pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
     let mut nf: c_int = 0;
     let mut eb = SiftErrBuf::default();
     unsafe {

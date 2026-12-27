@@ -29,7 +29,7 @@ use core::ptr;
 use sift_abi::{HostBufFile, HostRel, HostSnap};
 use sift_pg_base::pg::frame::pg_rs_call;
 /* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
-pub(crate) unsafe extern "C" fn sift_scope_cow_open(
+pub(crate) unsafe fn sift_scope_cow_open(
     rel: *mut HostRel,
     root: *const sift_pg_col::host::types::CSiftPart,
     data: *const c_void,
@@ -38,10 +38,7 @@ pub(crate) unsafe extern "C" fn sift_scope_cow_open(
     unsafe { pg_rs_call(rel, |eb| sift_rs_f2b_cow_open(rel, root, data, &mut d, eb)) };
     d
 }
-pub(crate) unsafe extern "C" fn sift_scope_cow_needs_repack(
-    rel: *mut HostRel,
-    root: *const c_void,
-) -> bool {
+pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: *mut HostRel, root: *const c_void) -> bool {
     let mut need = false;
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
@@ -133,7 +130,7 @@ pub(crate) unsafe fn sift_scope_spool_new(mem: *mut c_void, kind: i32) -> *mut S
     unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_new(mem, kind, &mut s)) };
     s
 }
-pub(crate) unsafe extern "C" fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64, b: i64) {
+pub(crate) unsafe fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64, b: i64) {
     unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_put(s, a, b)) };
 }
 pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpool {
@@ -144,11 +141,7 @@ pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpoo
 pub(crate) unsafe fn sift_scope_spool_seek(s: *mut ScopeSpool, row: u64) {
     unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_spool_seek(s, row)) };
 }
-pub(crate) unsafe extern "C" fn sift_scope_spool_next(
-    s: *mut ScopeSpool,
-    a: *mut i64,
-    b: *mut i64,
-) -> bool {
+pub(crate) unsafe fn sift_scope_spool_next(s: *mut ScopeSpool, a: *mut i64, b: *mut i64) -> bool {
     let mut has = false;
     unsafe {
         crate::pg_result(ptr::null_mut(), || {

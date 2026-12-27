@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
+pub(crate) unsafe fn sift_f2s_input_buildable(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -610,7 +610,7 @@ unsafe extern "C" fn part_run_gran_cb(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
+pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
     unsafe {
         let p = &*p_ptr;
         Phase::PartsRows.visit();

@@ -27,9 +27,9 @@ mod preagg_types;
 #[cfg(feature = "host-pg")]
 pub use preagg_types::*;
 #[cfg(feature = "host-pg")]
+pub use sift_pg_base::pg::externs::{sift_format_version, sift_format_write_ceiling};
+#[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub static sift_format_version: c_int;
-    pub static sift_format_write_ceiling: c_int;
     #[cfg(feature = "testing")]
     pub static mut sift_preagg_read_stats: SiftPreaggReadStats;
     #[cfg(feature = "testing")]

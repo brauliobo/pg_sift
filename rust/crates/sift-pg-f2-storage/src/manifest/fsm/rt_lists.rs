@@ -421,7 +421,7 @@ pub(crate) unsafe fn slab_mark_inner(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_fsm_recycle_empty_slabs(c: *mut CFsmCtx, limit: u32) -> u32 {
+pub(crate) unsafe fn sift_fsm_recycle_empty_slabs(c: *mut CFsmCtx, limit: u32) -> u32 {
     unsafe { sift_fsm_recycle_slabs_batch(c.cast::<c_void>(), limit, false) }
 }
 pub(crate) unsafe fn sift_fsm_recycle_tail_slabs(c: *mut CFsmCtx) {

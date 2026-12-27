@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_agg_preagg_path_count(arg: &CSiftAggCol, d: *const Sif
         preagg_path_count(a.typid, a.jtype, a.jsonb_cast, a.jint, col_def_info(&*d))
     }
 }
-pub unsafe extern "C" fn sift_agg_dict_gen(host: *const c_void, part_gen: u64) -> u64 {
+pub unsafe fn sift_agg_dict_gen(host: *const c_void, part_gen: u64) -> u64 {
     if part_gen == 0 || host.is_null() {
         return 0;
     }

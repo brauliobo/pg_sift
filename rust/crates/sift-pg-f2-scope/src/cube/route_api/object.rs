@@ -16,7 +16,7 @@ use core::ptr;
 pub unsafe extern "C" fn sift_scope_meta_close(m: *mut SiftScopeMetaC) {
     unsafe { rs_void(|eb| sift_rs_f2a_scope_meta_close(m, eb)) };
 }
-pub(crate) unsafe extern "C" fn sift_scope_meta_ensure_topk(m: *mut SiftScopeMetaC) -> bool {
+pub(crate) unsafe fn sift_scope_meta_ensure_topk(m: *mut SiftScopeMetaC) -> bool {
     unsafe { rs_out(false, |o, eb| sift_rs_f2a_scope_meta_ensure_topk(m, o, eb)) }
 }
 pub(crate) unsafe fn sift_scope_meta_open_range(

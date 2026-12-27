@@ -656,11 +656,7 @@ pub(crate) unsafe fn sift_f2s_decode_rows(
         )
     };
 }
-pub(crate) unsafe extern "C" fn sift_f2s_leaf_shape(
-    p_ptr: *mut CScopeParts,
-    leaf: i32,
-    sh: *mut [u64; 4],
-) {
+pub(crate) unsafe fn sift_f2s_leaf_shape(p_ptr: *mut CScopeParts, leaf: i32, sh: *mut [u64; 4]) {
     unsafe {
         let (p, mut acc) = (&*p_ptr, CLeafShapeAcc::default());
         for i in 0..p.n.max(0) as usize {

@@ -350,17 +350,7 @@ pub unsafe extern "C" fn sift_srcfold_heap_quals(
     }
 }
 unsafe extern "C" {
-    pub fn sift_srcfold_input(f: *const c_void) -> *const c_void;
-    pub fn sift_srcfold_tags(f: *const c_void) -> *const u64;
-    pub fn sift_srcfold_set_into(f: *mut c_void, into: *mut c_void);
     pub fn sift_srcfold_joins_none(f: *const c_void) -> bool;
-    pub fn sift_srcfold_bounds(quals: *const c_void, out: *mut c_void) -> c_int;
-    pub fn sift_srcfold_range(
-        quals: *const c_void,
-        set: c_int,
-        range: c_int,
-        out: *mut c_void,
-    ) -> c_int;
     pub fn sift_srcfold_nsets(quals: *const c_void) -> c_int;
     pub fn sift_srcfold_nranges(quals: *const c_void, set: c_int) -> c_int;
 }

@@ -1,8 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::{
     HostBuf, HostBufFile, HostMemCtx, HostMemTracker, HostRel, HostXlog, SIFT_BUF_LOCK_EXCLUSIVE,
-    SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftHostBlockRead, SiftHostSliceCopy,
-    SiftStatus,
+    SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus,
 };
 use sift_alloc::{BudgetClass, MemPressure};
 use sift_host::{
@@ -49,34 +48,8 @@ unsafe extern "C" {
         out: *mut HostBuf,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_host_buf_read_batch(
-        rel: *mut HostRel,
-        reqs: *const SiftHostBlockRead,
-        nreqs: u32,
-        outs: *mut HostBuf,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_host_buf_release(buf: *mut HostBuf);
     pub fn sift_host_buf_release_batch(bufs: *mut HostBuf, nbufs: u32);
-    pub fn sift_host_buf_read_slices(
-        rel: *mut HostRel,
-        copies: *const SiftHostSliceCopy,
-        ncopies: u32,
-        dst_base: *mut u8,
-        dst_cap: usize,
-        expect_type: u8,
-        expect_gen: u64,
-        expect_part_id: u32,
-        io_mode: u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_page_check(
-        rel: *mut HostRel,
-        buf: *const HostBuf,
-        expect_type: u8,
-        expect_gen: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_host_xlog_start(
         rel: *mut HostRel,
         out: *mut *mut HostXlog,

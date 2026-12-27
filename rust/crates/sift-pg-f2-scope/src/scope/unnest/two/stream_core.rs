@@ -98,7 +98,7 @@ pub(crate) unsafe fn gather_fixed(
         gather_dict_fixed(dd, dv, codes_out, width, data, valid)
     }
 }
-pub extern "C" fn sift_rs_two_stream_par_arm_cap(
+pub fn sift_rs_two_stream_par_arm_cap(
     budget: u64,
     narms: i32,
     cell_sz: usize,

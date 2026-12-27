@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_page_sum_ok(page: *const u8) -> bool {
     };
     page_sum_ok_buf(buf)
 }
-pub unsafe extern "C" fn sift_rs_f2_meta_seal(page: *mut u8, struct_size: usize) {
+pub unsafe fn sift_rs_f2_meta_seal(page: *mut u8, struct_size: usize) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_rs_f2_meta_seal") } {
         meta_seal_buf(buf, struct_size);
     }

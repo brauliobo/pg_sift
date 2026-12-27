@@ -11,7 +11,7 @@ test = false
 
 [features]
 default = []
-host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-agg-exec/host-pg", "sift-pg-table/host-pg", "sift-pg-col/host-pg", "sift-pg-bm25/host-pg", "sift-pg-sys/host-pg", "dep:sift-keystore"]
+host-pg = ["sift-pg-agg-plan/host-pg", "sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-agg-exec/host-pg", "sift-pg-table/host-pg", "sift-pg-col/host-pg", "sift-pg-bm25/host-pg", "sift-pg-sys/host-pg", "dep:sift-keystore"]
 host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-agg-exec/host-embed", "sift-pg-table/host-embed", "sift-pg-col/host-embed", "sift-pg-bm25/host-embed", "sift-pg-sys/host-embed"]
 testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-agg-exec/testing", "sift-pg-table/testing", "sift-pg-col/testing", "sift-pg-bm25/testing", "sift-pg-sys/testing", "dep:sift-scope-plan"]
 sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-agg-exec/sb-shift-3", "sift-pg-table/sb-shift-3", "sift-pg-col/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-sys/sb-shift-3"]
@@ -20,6 +20,7 @@ have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-agg-exec/
 have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-agg-exec/have-zstd", "sift-pg-table/have-zstd", "sift-pg-col/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-sys/have-zstd"]
 
 [dependencies]
+sift-pg-agg-plan = { workspace = true, optional = true }
 sift-abi.workspace = true
 sift-alloc.workspace = true
 sift-host.workspace = true

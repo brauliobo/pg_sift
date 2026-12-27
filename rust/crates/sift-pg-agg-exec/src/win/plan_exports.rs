@@ -42,7 +42,7 @@ pub struct CSiftTopNWinRow {
     pub nulls: u8,
 }
 /* ---- Direct C-ABI exports (0 C lines!) ---- */
-pub unsafe extern "C" fn sift_win_tail_tie_first(zones: *const CSiftWinZone, n: u32) -> u32 {
+pub unsafe fn sift_win_tail_tie_first(zones: *const CSiftWinZone, n: u32) -> u32 {
     if zones.is_null() || n <= 1 {
         return 0;
     }

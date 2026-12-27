@@ -13,7 +13,7 @@ pub unsafe extern "C" fn sift_rs_acc_wide_overflow_err(err: *mut SiftErrBuf) -> 
     }
     SiftStatus::ErrRange
 }
-pub unsafe extern "C" fn sift_rs_acc_wide_add(
+pub unsafe fn sift_rs_acc_wide_add(
     acc: *mut SiftAggAcc,
     l0: u64,
     l1: u64,
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_rs_acc_wide_add(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_rs_acc_wide_combine(
+pub unsafe fn sift_rs_acc_wide_combine(
     dst: *mut SiftAggAcc,
     src: *const SiftAggAcc,
     err: *mut SiftErrBuf,

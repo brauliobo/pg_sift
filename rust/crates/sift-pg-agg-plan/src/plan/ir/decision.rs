@@ -4,7 +4,7 @@ use sift_host::SiftError;
 use sift_plan_ir::PlanDecision;
 use sift_planner::{PlannerConfig, plan_query};
 use sift_scope_plan::{ScopePlanChoice, plan_scope};
-pub unsafe extern "C" fn sift_rs_plan_query(
+pub unsafe fn sift_rs_plan_query(
     ir: *const SiftRsQueryIr,
     catalog: *const SiftRsCatalog,
     cfg: *const SiftRsPlannerConfig,
@@ -30,7 +30,7 @@ pub unsafe extern "C" fn sift_rs_plan_query(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-pub unsafe extern "C" fn sift_rs_plan_scope(
+pub unsafe fn sift_rs_plan_scope(
     ir: *const SiftRsQueryIr,
     catalog: *const SiftRsCatalog,
     out: *mut *mut SiftRsPlanDecision,

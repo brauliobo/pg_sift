@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_mf_format_delta_page(
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_mf_fold_entry(
+pub(crate) unsafe fn sift_mf_fold_entry(
     e: *mut SiftPartitionEntry,
     parts: *const SiftPartDesc,
     n: i32,

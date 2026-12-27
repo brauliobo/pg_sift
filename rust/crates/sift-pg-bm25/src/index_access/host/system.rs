@@ -155,6 +155,7 @@ pub(crate) struct Bm25aSupportInfo {
     pub idx_oid: u32,
     pub idx_collation: u32,
 }
+use sift_pg_base::pg::externs::sift_format_version;
 unsafe extern "C" {
     pub(crate) fn bm25a_leaf_sys(op: c_int, a: *mut Bm25aCall, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn bm25a_ts_register_hooks(
@@ -171,7 +172,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     static work_mem: c_int;
-    static sift_format_version: c_int;
     fn GetDatabaseEncoding() -> c_int;
     pub fn sift_vis_nblocks(heap: *mut HostRel) -> u32;
     fn tbm_add_page(tbm: *mut c_void, pageno: u32);

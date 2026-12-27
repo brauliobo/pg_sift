@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_fst_builder_take_chunk(
         crate::guard::export_vec_parts(builder.inner.take_chunk(), out_ptr, out_len, out_cap);
     }
 }
-pub unsafe extern "C" fn sift_rs_fst_open_mem(
+pub unsafe fn sift_rs_fst_open_mem(
     data: *const u8,
     len: u64,
     out: *mut SiftFst,
@@ -149,7 +149,7 @@ pub unsafe fn sift_fst_lookup(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_fst_scan_collect(
+pub unsafe fn sift_rs_fst_scan_collect(
     fst: *const SiftFst,
     leaf: *const SiftQNode,
     field: c_char,

@@ -47,7 +47,7 @@ pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
     (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
 }
 #[inline]
-pub unsafe extern "C" fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
+pub unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
     unsafe { *tid = CItemPointerData::new((key >> 16) as u32, key as u16) };
 }
 #[inline]

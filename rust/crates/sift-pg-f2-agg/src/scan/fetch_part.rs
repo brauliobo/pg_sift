@@ -63,19 +63,13 @@ pub(crate) unsafe fn sift_f2_scan_set_gran_sink(
         (*s).gran_arg = gran_arg;
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_count_granules(
-    scan: *mut c_void,
-    counts: *mut c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_count_granules(scan: *mut c_void, counts: *mut c_void) {
     unsafe { (*scan_opaque(scan)).grans = counts.cast() };
 }
 pub(crate) unsafe fn sift_f2_scan_set_pin_win(scan: *mut c_void, win: *mut c_void) {
     unsafe { (*scan_opaque(scan)).pinwin = win };
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_dict_leaves(
-    scan: *mut c_void,
-    dict_leaf: *const bool,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_dict_leaves(scan: *mut c_void, dict_leaf: *const bool) {
     unsafe { (*scan_opaque(scan)).sink_dict = dict_leaf };
 }
 pub(crate) unsafe fn sift_f2_scan_set_deferred(scan: *mut c_void, deferred: bool) {

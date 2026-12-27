@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_kll_quantiles(
         true
     }
 }
-pub unsafe extern "C" fn sift_kll_wire_size(s: *const SiftKll) -> u32 {
+pub unsafe fn sift_kll_wire_size(s: *const SiftKll) -> u32 {
     if s.is_null() {
         return 0;
     }
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_kll_decode(
         true
     }
 }
-pub unsafe extern "C" fn sift_kll_sec_build(
+pub unsafe fn sift_kll_sec_build(
     input: *const SiftKllSecIn,
     n: u32,
     cxt: *mut HostMemCtx,
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_kll_sec_build(
         out
     }
 }
-pub unsafe extern "C" fn sift_kll_sec_check(sec: *const u8, len: u32) -> bool {
+pub unsafe fn sift_kll_sec_check(sec: *const u8, len: u32) -> bool {
     if sec.is_null() {
         return false;
     }

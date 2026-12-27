@@ -103,7 +103,7 @@ pub(super) unsafe fn compute_pred_masks(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
+pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     prior_dv: *const c_void,
     prior_slot: u32,
     cur_dv: *const c_void,

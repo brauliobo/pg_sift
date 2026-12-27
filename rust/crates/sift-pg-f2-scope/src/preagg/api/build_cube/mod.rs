@@ -50,6 +50,10 @@ use crate::f2::consts::{
 };
 use crate::f2::preagg::api::am::sift_part_open_desc;
 use crate::f2::preagg::api::build_cd::sift_dv_read;
+use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
+use crate::f2::preagg::common::{
+    MemoryContextDelete, MemoryContextReset, bms_next_member, sift_col_delta_part_map_free,
+};
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
     SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
@@ -60,6 +64,7 @@ use crate::f2::preagg::part::{
     derived_list_link_flags as sift_derived_list_link_flags,
     pg_memctx_switch as MemoryContextSwitchTo,
 };
+use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::sift_maint_step_lock_waiter;
 pub(crate) use crate::host::sift_part_view_section;
 use crate::host::{
@@ -82,20 +87,13 @@ use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::lookup::rdep::sift_derived_list_stale_slots;
 use crate::preagg::lookup::read_api::sift_derived_list_open;
 use crate::shared::{CDerivedListBuildView, CPreaggBudget, CPreaggPart, CSecInput, SiftPartDesc};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-unsafe extern "C" {
-    static sift_format_write_ceiling: c_int;
-}
-use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
-use crate::f2::preagg::common::{
-    MemoryContextDelete, MemoryContextReset, bms_next_member, sift_col_delta_part_map_free,
-};
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use sift_pg_base::pg::externs::sift_format_write_ceiling;
 #[derive(Copy, Clone)]
 struct PackedPreaggSource {
     preagg: *const CPreaggPart,

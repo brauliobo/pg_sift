@@ -10,6 +10,7 @@ use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 use std::sync::OnceLock;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -18,7 +19,6 @@ unsafe extern "C" {
     static mut sift_test_compact_delete: c_int;
     #[cfg(feature = "testing")]
     static sift_test_compact_delete_xid: bool;
-    static sift_dead_rewrite_pct: c_int;
     pub(crate) fn sift_f2c_hyb_copy_preagg_plan(
         pa: *mut u8,
         pp0: *const c_void,

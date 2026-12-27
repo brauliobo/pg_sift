@@ -139,7 +139,7 @@ pub(crate) fn read_list_page_inner(
         Ok(buf)
     }
 }
-pub(crate) unsafe extern "C" fn sift_fsm_init_list_page(
+pub(crate) unsafe fn sift_fsm_init_list_page(
     page: *mut u8,
     size_class: u16,
     flags: u16,

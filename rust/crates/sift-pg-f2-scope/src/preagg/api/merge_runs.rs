@@ -92,12 +92,10 @@ pub(super) struct RunBuildCbCtx {
     pub previous: *const SiftDerivedLedger,
     pub lplan: *mut CMergeLookupPlan,
 }
-unsafe extern "C" {
-    static sift_format_write_ceiling: c_int;
-}
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use sift_pg_base::pg::externs::sift_format_write_ceiling;
 use sift_pg_core::sys::runtime::spool::sift_spool_read;
 /* ---- 1. Merge runs replacing col/f2/preagg/merge_runs.c ---- */
 pub unsafe fn sift_merge_gran_dv_clean(

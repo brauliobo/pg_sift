@@ -252,7 +252,7 @@ pub unsafe fn sift_r3_rb_elem_cap() -> u64 {
     unsafe { crate::c::sift_host_limit_get(c"rowbuf_elems".as_ptr(), 134_217_727) as u64 }
 }
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_granule_rows() -> c_int {
+pub unsafe fn sift_r3_rb_granule_rows() -> c_int {
     unsafe { crate::c::sift_host_limit_get(c"f2_granule_rows".as_ptr(), 8192) as c_int }
 }
 #[inline]

@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(
         bridge_build_release_slot(sl);
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_begin(rel: *mut HostRel) -> i32 {
+pub(crate) unsafe fn sift_f2s_bridge_build_begin(rel: *mut HostRel) -> i32 {
     unsafe {
         Phase::BuildBegin.visit();
         let s = bridge_get(true);
@@ -403,7 +403,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_begin(rel: *mut HostRel) -
         slot
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
+pub(crate) unsafe fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
     Phase::BuildEnd.visit();
     if slot < 0 {
         return;

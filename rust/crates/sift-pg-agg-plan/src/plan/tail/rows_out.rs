@@ -656,7 +656,7 @@ pub(crate) fn placeholder_unwrap_impl(root: u64, n: u64) -> Result<u64, SiftErro
     Ok(out[0])
 }
 
-pub unsafe extern "C" fn sift_agg_placeholder_unwrap(
+pub unsafe fn sift_agg_placeholder_unwrap(
     root: *const sift_abi::HostPlannerInfo,
     n: *const c_void,
 ) -> *const c_void {

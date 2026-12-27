@@ -8,7 +8,7 @@ use sift_f2_manifest::partdir::build_initial_partdir_root;
 use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc};
 use sift_host::{BlockNo, SiftError};
-pub unsafe extern "C" fn sift_partdir_build_root(page: *mut u8, tail_backed: bool) {
+pub unsafe fn sift_partdir_build_root(page: *mut u8, tail_backed: bool) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_partdir_build_root") } {
         let _ = build_initial_partdir_root(buf, tail_backed);
     }

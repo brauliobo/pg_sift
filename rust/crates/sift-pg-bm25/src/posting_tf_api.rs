@@ -490,7 +490,7 @@ pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut
         (*c).next = pos;
     }
 }
-pub(crate) unsafe extern "C" fn sift_post_block_tf(
+pub(crate) unsafe fn sift_post_block_tf(
     c: *mut CSiftPostingCursor,
     blk_rank: u32,
     blk_cnt: u32,

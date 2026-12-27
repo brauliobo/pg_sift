@@ -226,7 +226,7 @@ unsafe fn load_patch_input(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
+pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
     index: *mut sift_abi::HostRel,
     prior_part: *const sift_pg_col::host::types::CSiftPart,
     retired_parts: *const *const sift_pg_col::host::types::CSiftPart,

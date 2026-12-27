@@ -19,11 +19,7 @@ const _: () = assert!(SiftPackedPageData::WIRE_SIZE == 272);
 const fn maxalign(v: u32) -> u32 {
     (v + 7) & !7
 }
-pub unsafe extern "C" fn sift_f2_journal_init_page(
-    page: *mut u8,
-    h: *const SiftKeyJrnlHeader,
-    header: bool,
-) {
+pub unsafe fn sift_f2_journal_init_page(page: *mut u8, h: *const SiftKeyJrnlHeader, header: bool) {
     unsafe {
         let (Ok(buf), Some(hdr)) = (page_mut(page, "sift_f2_journal_init_page"), h.as_ref()) else {
             return;

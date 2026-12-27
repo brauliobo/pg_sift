@@ -196,10 +196,10 @@ pub unsafe fn osa_ship_take_hdr_inner(
     }
 }
 /* ---- 3. agg/osa/round.h ---- */
-pub extern "C" fn osa_prop(frac: f64, n: i64, first: i64, fused: bool) -> f64 {
+pub fn osa_prop(frac: f64, n: i64, first: i64, fused: bool) -> f64 {
     osa_prop_impl(frac, n, first, fused)
 }
-pub extern "C" fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
+pub fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
     osa_lerp_impl(lo, hi, prop, fused)
 }
 /* ---- 4. agg/group/order.c ---- */

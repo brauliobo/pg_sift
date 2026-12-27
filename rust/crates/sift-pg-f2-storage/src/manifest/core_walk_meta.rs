@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_bw_walk_journal(
     Ok(())
 }
 /* ---- Metapage & Page Expect FFI (`meta.c`) ---- */
-pub unsafe extern "C" fn sift_rs_f2_check_page_expect(
+pub unsafe fn sift_rs_f2_check_page_expect(
     page: *const u8,
     expect_type: u16,
     expect_gen: u64,
@@ -374,7 +374,7 @@ pub extern "C" fn sift_rs_vm_identify(info: u8) -> *const c_char {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_vm_filter_set(
+pub(crate) unsafe fn sift_rs_vm_filter_set(
     page: *const u8,
     word_idx: *const u16,
     bit_or: *const u64,

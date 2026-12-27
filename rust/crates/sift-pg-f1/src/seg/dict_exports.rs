@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_dict_load(
     *out = d;
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_cseg_dict(
+pub unsafe fn sift_rs_cseg_dict(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut *mut SiftCDictC,

@@ -51,9 +51,8 @@ struct CCompactResult {
     nparts_out: c_int,
     promoted: bool,
 }
+use sift_pg_base::pg::externs::{sift_dead_rewrite_pct, sift_format_write_ceiling};
 unsafe extern "C" {
-    static sift_dead_rewrite_pct: c_int;
-    static sift_format_write_ceiling: c_int;
     static sift_format_24_compat: c_int;
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_transform_has_preagg;

@@ -552,7 +552,7 @@ pub(crate) fn sift_preagg_plan_keeps_fact_lists(plan: &SiftPreaggPlan) -> bool {
     false
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
+pub(crate) unsafe fn sift_preagg_dv_subtract_section(
     index: *mut sift_abi::HostRel,
     base_rel: *mut c_void,
     spec: *const c_void,

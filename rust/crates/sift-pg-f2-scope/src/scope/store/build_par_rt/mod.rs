@@ -181,7 +181,7 @@ pub(super) unsafe fn layout_par(par: &CF2ScopePar, sh: &mut ParShared) -> usize 
     sh.merge_handoff_bytes = maxalign_down(par.merge_handoff_bytes as usize) as u64;
     at + sh.merge_handoff_bytes as usize
 }
-pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
+pub(crate) unsafe fn sift_f2s_par_begin(
     storage_ptr: *const CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
     cfg_ptr: *const CScopeCfgFull,

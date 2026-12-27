@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
         ptr::write_bytes(t, 0, 1);
     }
 }
-pub(crate) unsafe extern "C" fn sift_smonth_sort(ct: *const SiftScopeMonthTableC) {
+pub(crate) unsafe fn sift_smonth_sort(ct: *const SiftScopeMonthTableC) {
     unsafe {
         let t = &mut *ct.cast_mut();
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.month_id);

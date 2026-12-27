@@ -650,7 +650,7 @@ pub(crate) unsafe extern "C" fn sift_sbld_key_reset_cb(arg: *mut c_void) {
         sift_f2a_sbld_end_close_files(arg, ptr::null_mut(), ptr::null());
     }
 }
-pub(crate) unsafe extern "C" fn sift_scope_build_abort(b: *mut crate::cube::abi::RustScopeBuild) {
+pub(crate) unsafe fn sift_scope_build_abort(b: *mut crate::cube::abi::RustScopeBuild) {
     if b.is_null() {
         return;
     }

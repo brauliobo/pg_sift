@@ -98,7 +98,7 @@ pub unsafe extern "C" fn sift_plan_recheck(
 ) -> bool {
     unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck(a0.cast(), a1) }
 }
-pub unsafe extern "C" fn sift_plan_recheck_needed(a0: *const core::ffi::c_void) -> bool {
+pub unsafe fn sift_plan_recheck_needed(a0: *const core::ffi::c_void) -> bool {
     unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck_needed(a0.cast()) }
 }
 pub unsafe extern "C" fn sift_rank_begin(

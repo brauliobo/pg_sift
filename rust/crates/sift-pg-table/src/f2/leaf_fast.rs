@@ -35,6 +35,7 @@ use sift_pg_base::abi::consts::{
 use sift_pg_base::abi::consts_shared::PG_LOG;
 pub static SIFT_TBL_LOAD_FROM_COPY: AtomicBool = AtomicBool::new(false);
 pub static SIFT_TBL_COALESCE: AtomicBool = AtomicBool::new(false);
+use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 unsafe extern "C" {
     static IsBinaryUpgrade: bool;
     static IsUnderPostmaster: bool;
@@ -42,7 +43,6 @@ unsafe extern "C" {
     static TopMemoryContext: *mut sift_abi::HostMemCtx;
     static CurrentMemoryContext: *mut sift_abi::HostMemCtx;
     static max_parallel_maintenance_workers: c_int;
-    static sift_dead_rewrite_pct: c_int;
     static sift_async_maintenance: bool;
     static mut sift_vacuum_parallel_workers: c_int;
     static sift_tbl_max_segments: c_int;

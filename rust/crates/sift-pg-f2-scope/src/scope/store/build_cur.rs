@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
         Ok(())
     }
 }
-pub(crate) extern "C" fn sift_rs_f2b_apportion_pages(pages: u64, g: u32, ng: u32) -> u64 {
+pub(crate) fn sift_rs_f2b_apportion_pages(pages: u64, g: u32, ng: u32) -> u64 {
     apportion_granule_pages(pages, g, ng)
 }
 #[derive(Copy, Clone, Debug, Default)]

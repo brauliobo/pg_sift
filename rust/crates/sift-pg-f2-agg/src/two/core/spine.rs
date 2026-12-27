@@ -121,7 +121,7 @@ fn plan_mult_invariant(plan: *const CSiftTwoCellsPlan) -> bool {
     }
     two_plan_mult_invariant(&srcs[..na])
 }
-pub(crate) unsafe extern "C" fn two_preagg_joins_ok(
+pub(crate) unsafe fn two_preagg_joins_ok(
     ctx: *mut CTwoPreaggCtx,
     u: *const CTwoUnRun,
     plan: *const CSiftTwoCellsPlan,

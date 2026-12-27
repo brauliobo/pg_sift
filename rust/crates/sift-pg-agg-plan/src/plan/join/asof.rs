@@ -136,7 +136,7 @@ pub unsafe fn sift_asof_stats(s_ptr: *const CSiftAsofStream) -> *const CSiftAsof
     unsafe { &raw const (*s_ptr).st }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_asof_match_arrays(
+pub unsafe fn sift_asof_match_arrays(
     spec: CSiftAsofSpec,
     dim_ptr: *const CSiftAsofArrays,
     nfact: u32,

@@ -13,13 +13,13 @@ use sift_host::{BlockNo, ExtentRange, SiftError};
 pub fn sift_fsm_class_floor(nblocks: u64) -> i32 {
     class_floor(nblocks.max(1)) as i32
 }
-pub unsafe extern "C" fn sift_fsm_build_root(page: *mut u8, slab_start: u32) {
+pub unsafe fn sift_fsm_build_root(page: *mut u8, slab_start: u32) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_fsm_build_root") } {
         let root = FsmRootPage::build_initial(BlockNo::new(slab_start));
         let _ = root.encode_into(buf, true);
     }
 }
-pub(crate) unsafe extern "C" fn sift_fsm_list_page_ok(page: *const u8, size_class: u16) -> bool {
+pub(crate) unsafe fn sift_fsm_list_page_ok(page: *const u8, size_class: u16) -> bool {
     let Ok(buf) = (unsafe { page_ref(page, "sift_fsm_list_page_ok") }) else {
         return false;
     };
@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_fsm_release_guard_check_batch(
     }
     release_guard_check_batch(&ranges)
 }
-pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
+pub unsafe fn sift_rs_fsm_coalesce_and_cut(
     in_ext: *const SiftFsmExtent,
     n: usize,
     out_ext: *mut SiftFsmExtent,

@@ -149,7 +149,7 @@ fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
         d.peak_bytes = d.peak_bytes.max(d.bytes);
     }
 }
-pub unsafe extern "C" fn sift_star_dense_reserve(
+pub unsafe fn sift_star_dense_reserve(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
 ) -> bool {

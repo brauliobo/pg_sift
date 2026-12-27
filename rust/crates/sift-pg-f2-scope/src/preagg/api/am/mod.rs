@@ -138,6 +138,7 @@ use crate::f2::consts::{
     SIFT_PARTHDR_VERSION_2_4, SIFT_PREAGG_GLOBAL,
 };
 use crate::f2::consts::{SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_MAGIC};
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_DERIVED_LIST_REFS,
     SIFT_DERIVED_SRC_PATCHED, SIFT_PAG_COND_VERSION, SIFT_PREAGG_GRANULE, SIFT_SEC_FLAG_COMPRESSED,
@@ -151,6 +152,7 @@ use crate::f2::preagg::part::{
     preagg_wire_layout_buf as sift_preagg_wire_layout_buf,
     sift_f2d_f24_ext_write_allowed as f24_cell_counts_write_allowed,
 };
+use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub(crate) use crate::host::sift_part_read_section_bytes;
 use crate::host::{
     host_alloc_bytes, sift_lookup_plan_part, sift_part_section, sift_preagg_sec_gran_cells,
@@ -195,12 +197,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_derived::record::is_synthetic_gen;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
-unsafe extern "C" {
-    static sift_format_write_ceiling: c_int;
-    static sift_format_version: c_int;
-}
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use sift_pg_base::pg::externs::{sift_format_version, sift_format_write_ceiling};
 #[inline]
 pub(crate) unsafe fn sift_col_meta_read(
     rel: *mut HostRel,

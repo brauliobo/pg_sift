@@ -306,7 +306,7 @@ pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -
     }
     ok
 }
-pub(crate) unsafe extern "C" fn sift_preagg_mark_global_members(
+pub(crate) unsafe fn sift_preagg_mark_global_members(
     build: *mut SiftDerivedBuildPrefix,
     mark_members: bool,
     skip_synthetic: bool,
@@ -342,7 +342,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_mark_global_members(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
+pub(crate) unsafe fn sift_preagg_contrib_tree_finish(
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
     previous: *const SiftDerivedLedger,

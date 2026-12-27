@@ -163,11 +163,7 @@ pub unsafe fn sift_like_verify(nd: *const SiftLikeNeedle, at: *const u8) -> bool
         a.iter().zip(b.iter()).all(|(&x, &y)| ascii_lower(x) == y)
     }
 }
-pub unsafe extern "C" fn sift_like_find_twoway(
-    nd: *const SiftLikeNeedle,
-    hay: *const u8,
-    hlen: usize,
-) -> i64 {
+pub unsafe fn sift_like_find_twoway(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     unsafe {
         if nd.is_null() {
             return -1;

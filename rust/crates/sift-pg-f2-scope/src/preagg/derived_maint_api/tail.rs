@@ -181,7 +181,7 @@ unsafe fn live_tail_part(
         ptr::null()
     }
 }
-pub(crate) unsafe extern "C" fn sift_derived_part_touches_tail(
+pub(crate) unsafe fn sift_derived_part_touches_tail(
     p: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     pwant: *mut u64,

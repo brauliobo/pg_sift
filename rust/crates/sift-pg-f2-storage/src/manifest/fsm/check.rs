@@ -65,7 +65,7 @@ where
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_is_meta_block(
+pub unsafe fn sift_rs_fsm_is_meta_block(
     rel: *mut HostRel,
     blk: u32,
     out: *mut bool,
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_rs_fsm_is_meta_block(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_slab_rehome_start(
+pub unsafe fn sift_rs_fsm_slab_rehome_start(
     rel: *mut HostRel,
     end: u32,
     out: *mut u32,
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_rs_fsm_slab_rehome_start(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_rehome_cut(
+pub unsafe fn sift_rs_fsm_rehome_cut(
     rel: *mut HostRel,
     top: u32,
     end: u32,
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_rs_fsm_rehome_cut(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_rehome_ready(
+pub unsafe fn sift_rs_fsm_rehome_ready(
     rel: *mut HostRel,
     top: u32,
     cut: u32,
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_fsm_rehome_ready(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_meta_used_from(
+pub unsafe fn sift_rs_fsm_meta_used_from(
     rel: *mut HostRel,
     from: u32,
     out: *mut u32,
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_rs_fsm_meta_used_from(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_meta_short_below(
+pub unsafe fn sift_rs_fsm_meta_short_below(
     rel: *mut HostRel,
     from: u32,
     for_move: bool,
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_fsm_meta_short_below(
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_fsm_meta_move_short_below(
+pub(crate) unsafe fn sift_rs_fsm_meta_move_short_below(
     rel: *mut HostRel,
     cut: u32,
     pages: u32,
@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_fsm_tail_blocks_and_slab(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_effective_high_water(
+pub unsafe fn sift_rs_fsm_effective_high_water(
     rel: *mut HostRel,
     hw: u32,
     nblocks: u32,
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_rs_fsm_effective_high_water(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_reusable_blocks(
+pub unsafe fn sift_rs_fsm_reusable_blocks(
     rel: *mut HostRel,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_rs_fsm_reusable_blocks(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_tail_coarse(
+pub unsafe fn sift_rs_fsm_tail_coarse(
     rel: *mut HostRel,
     hw: u32,
     nblocks: u32,
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_rs_fsm_tail_coarse(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_fsm_quarantine_backpressure_eval(
+pub unsafe fn sift_rs_fsm_quarantine_backpressure_eval(
     rel: *mut HostRel,
     nblocks: u32,
     min_blocks: u64,

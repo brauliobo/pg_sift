@@ -372,7 +372,7 @@ pub(crate) unsafe fn derived_ledger_write_cost(
         sift_maint_page_write_cost(index, 4 + chain_pages + 5 * releases)
     }
 }
-pub(crate) unsafe extern "C" fn sift_derived_ledger_write_below(
+pub(crate) unsafe fn sift_derived_ledger_write_below(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
@@ -435,7 +435,7 @@ pub(crate) unsafe fn derived_dir_touched_pages(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_derived_dir_write(
+pub(crate) unsafe fn sift_derived_dir_write(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,

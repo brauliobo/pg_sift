@@ -52,7 +52,7 @@ pub struct CHybridParTotals {
     pub heap_vet_rows: u64,
     pub workers_ran: u64,
 }
-pub extern "C" fn sift_hybrid_point_type(typid: u32) -> bool {
+pub fn sift_hybrid_point_type(typid: u32) -> bool {
     hybrid_point_type(typid)
 }
 #[inline]

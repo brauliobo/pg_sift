@@ -330,7 +330,7 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
+pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
     let mut r = 0u64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

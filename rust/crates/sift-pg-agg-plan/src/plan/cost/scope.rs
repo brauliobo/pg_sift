@@ -125,7 +125,7 @@ pub unsafe fn sift_rs_star_pass_cost(
         true
     }
 }
-pub extern "C" fn sift_rs_scope_readiness_refusal(readiness: u8) -> u32 {
+pub fn sift_rs_scope_readiness_refusal(readiness: u8) -> u32 {
     let r = match readiness {
         0 => ScopeReadiness::Ready,
         1 => ScopeReadiness::Stale,

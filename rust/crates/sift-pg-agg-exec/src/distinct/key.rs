@@ -39,7 +39,7 @@ pub fn sift_distinct_type_ok(typid: u32) -> bool {
 pub fn sift_dkey_datum_type(typid: u32) -> bool {
     matches!(typid, NUMERICOID | UUIDOID | BYTEAOID)
 }
-pub extern "C" fn sift_distinct_f64_bits(v: f64) -> u64 {
+pub fn sift_distinct_f64_bits(v: f64) -> u64 {
     canon_f64_bits(v)
 }
 pub unsafe fn sift_dkey_init(k: *mut CSiftBytes, cx: *mut sift_abi::HostMemCtx) {

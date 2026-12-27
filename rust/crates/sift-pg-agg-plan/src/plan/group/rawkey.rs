@@ -18,7 +18,7 @@ pub unsafe fn sift_rs_rawkeys_presize(m: *mut SiftRsRawKeys, n: u32) {
         rk.0.presize(n);
     }
 }
-pub unsafe extern "C" fn sift_rs_rawkeys_code(
+pub unsafe fn sift_rs_rawkeys_code(
     m: *mut SiftRsRawKeys,
     p: *const c_void,
     len: u32,

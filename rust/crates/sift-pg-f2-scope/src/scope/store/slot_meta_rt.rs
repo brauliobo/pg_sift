@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_f2s_granule_gone(
 ) -> u32 {
     unsafe { granule_excl_mode(p, s, g, rows, true) }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_preagg_single_day(
+pub(crate) unsafe fn sift_f2s_preagg_single_day(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,

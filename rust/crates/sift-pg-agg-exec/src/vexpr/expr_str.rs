@@ -42,10 +42,10 @@ pub struct CSiftVxOut {
 }
 #[cfg(feature = "host-pg")]
 pub fn sift_vx_str_init() {}
-pub unsafe extern "C" fn sift_vx_utf8_len(p: *const u8, len: u32) -> u32 {
+pub unsafe fn sift_vx_utf8_len(p: *const u8, len: u32) -> u32 {
     utf8_char_len(unsafe { opt_slice(p, len as usize) }) as u32
 }
-pub unsafe extern "C" fn sift_vx_fold_ascii_upper(src: *const u8, dst: *mut u8, len: usize) {
+pub unsafe fn sift_vx_fold_ascii_upper(src: *const u8, dst: *mut u8, len: usize) {
     unsafe {
         if len == 0 || src.is_null() || dst.is_null() {
             return;
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_vx_fold_ascii_upper(src: *const u8, dst: *mut u8, 
         }
     }
 }
-pub unsafe extern "C" fn sift_vx_url_host(
+pub unsafe fn sift_vx_url_host(
     p: *const u8,
     len: u32,
     host: *mut *const u8,

@@ -522,7 +522,7 @@ pub unsafe fn sift_scope_absorbed_delta(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_scope_absorbed_set_cells(
+pub(crate) unsafe fn sift_scope_absorbed_set_cells(
     a: *mut SiftScopeAbsorbedC,
     part_gen: u64,
     cells: *const SiftScopeAbsorbedCellC,
@@ -604,7 +604,7 @@ pub(crate) unsafe extern "C" fn sift_scope_absorbed_set_cells(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_scope_absorbed_cells(
+pub(crate) unsafe fn sift_scope_absorbed_cells(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
     granule: u32,

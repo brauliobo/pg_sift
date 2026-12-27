@@ -508,7 +508,7 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut sift_abi::HostRel) -> Result<(
         res
     }
 }
-pub unsafe extern "C" fn sift_fsm_reclaim_maintenance(rel: *mut sift_abi::HostRel) {
+pub unsafe fn sift_fsm_reclaim_maintenance(rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || reclaim_maintenance_inner(rel));
 }
 pub(crate) fn reclaim_locked_inner(c: &mut CFsmCtx, new_hw: *mut u32) -> Result<u64, SiftError> {

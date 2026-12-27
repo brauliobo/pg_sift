@@ -196,7 +196,7 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         true
     }
 }
-pub unsafe extern "C" fn sift_gpu_chunk_key(
+pub unsafe fn sift_gpu_chunk_key(
     loc: *const CRelFileLocator,
     part_id: u32,
     part_gen: u64,

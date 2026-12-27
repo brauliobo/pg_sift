@@ -135,7 +135,7 @@ use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub(crate) fn cd_equal(a: SiftPreaggCdDigestC, b: SiftPreaggCdDigestC) -> bool {
     a.h0 == b.h0 && a.h1 == b.h1
 }
-pub(crate) unsafe extern "C" fn sift_preagg_cd_begin(
+pub(crate) unsafe fn sift_preagg_cd_begin(
     cd_map: *const c_void,
     ng: u32,
 ) -> *mut SiftPreaggCdDigestC {

@@ -14,7 +14,7 @@ pub static sift_agg_force: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_foreign_probes: AtomicU64 = AtomicU64::new(0);
-pub extern "C" fn sift_agg_forced(c: f64) -> f64 {
+pub fn sift_agg_forced(c: f64) -> f64 {
     if sift_agg_force.load(Ordering::Relaxed) {
         c * FORCE_SCALE
     } else {

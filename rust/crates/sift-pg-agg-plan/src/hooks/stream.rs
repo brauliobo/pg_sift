@@ -32,7 +32,7 @@ pub use sift_pg_agg_exec::compat::agg_core_b_ffi::stream_plan::stream_host_rs;
 pub unsafe extern "C" fn sift_ht_presize(a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT, a1: u32) {
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_presize(a0, a1) }
 }
-pub unsafe extern "C" fn sift_ht_upsert_batch(
+pub unsafe fn sift_ht_upsert_batch(
     a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT,
     a1: *const u64,
     a2: *const sift_pg_agg_abi::acc_group_fast::CSiftInlineKey16,

@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_part_read_section(
         })
     }
 }
-pub unsafe extern "C" fn sift_part_view_section(
+pub unsafe fn sift_part_view_section(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,

@@ -583,7 +583,7 @@ pub unsafe fn sift_star_lazy_same(a: *const c_void, b: *const c_void) -> bool {
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe extern "C" fn sift_star_lazy_same_pay(
+pub unsafe fn sift_star_lazy_same_pay(
     a: *const c_void,
     pa: c_int,
     b: *const c_void,

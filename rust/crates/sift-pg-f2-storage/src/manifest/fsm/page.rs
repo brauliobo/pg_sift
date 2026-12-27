@@ -10,12 +10,12 @@ use sift_f2_fsm::wire::{
     SiftFsmExtent, SiftFsmMetaPageData, SiftFsmRootV2, SiftFsmSlab, high_water_check,
 };
 use sift_host::{BlockNo, ExtentRange};
-pub(crate) unsafe extern "C" fn sift_fsm_root_seal(page: *mut u8) {
+pub(crate) unsafe fn sift_fsm_root_seal(page: *mut u8) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_fsm_root_seal") } {
         seal_root_page_buf(buf);
     }
 }
-pub(crate) unsafe extern "C" fn sift_fsm_slab_page_seal(page: *mut u8) {
+pub(crate) unsafe fn sift_fsm_slab_page_seal(page: *mut u8) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_fsm_slab_page_seal") } {
         seal_chain_page_buf(buf);
     }
@@ -28,7 +28,7 @@ pub unsafe fn sift_rs_fsm_init_chain_page(
     let buf = unsafe { page_mut(page, "sift_rs_fsm_init_chain_page") }?;
     init_chain_page_buf(buf, BlockNo::new(start), nblocks)
 }
-pub unsafe extern "C" fn sift_rs_fsm_init_list_page(
+pub unsafe fn sift_rs_fsm_init_list_page(
     page: *mut u8,
     size_class: u16,
     flags: u16,

@@ -1,10 +1,10 @@
 use crate::f2::storage::abi::base::{CColIn, CColPred};
 use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict, CGranuleView,
-    CStringInfoData,
 };
 use crate::shred::SiftLikeNeedle;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::SiftErrBuf;
 pub use sift_abi::agg::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
     SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
@@ -23,7 +23,6 @@ pub use sift_abi::col::{
 pub use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS,
 };
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_pg_col::host::types::{
     CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
     CFsstPredCache, CGranVecCursor, CR3ColDef, CR3DictEnc, CR3DictPredCache, CSiftVec, CStrMemo,
@@ -335,14 +334,6 @@ pub use sift_pg_col::gran::host::{
 unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]
     fn sift_cfstr_memo_active_raw() -> *const c_void;
-    pub fn sift_r3_col_put_unwrapped_inline_hook(
-        s: *mut CStringInfoData,
-        sp: *mut CChunkSplices,
-        col: *const CColIn,
-        n: c_int,
-        ref_out: *mut CChunkRef,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 pub use crate::host::{sift_cc_close, sift_cc_rs_handle};
 #[inline]

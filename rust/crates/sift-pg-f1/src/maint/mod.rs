@@ -44,7 +44,7 @@ pub static sift_test_col_rollup_panic_armed: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_refresh_sleep_armed: AtomicI32 = AtomicI32::new(0);
-pub(crate) unsafe extern "C" fn sift_rs_maint_part_kb_for(
+pub(crate) unsafe fn sift_rs_maint_part_kb_for(
     bytes: u64,
     vac_cap: u64,
     vac_limit_mb: c_int,

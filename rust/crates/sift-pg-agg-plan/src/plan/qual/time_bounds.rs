@@ -22,7 +22,7 @@ pub struct CSiftTimeBound {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
-pub unsafe extern "C" fn sift_agg_time_bound_zone_safe(
+pub unsafe fn sift_agg_time_bound_zone_safe(
     tb_ptr: *const CSiftTimeBound,
     zmin: i64,
     zmax: i64,

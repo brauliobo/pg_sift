@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_pb_cte_driver_drop(drv: *mut c_void) {
         unsafe { drop(Box::from_raw(drv.cast::<CteDriverWithCsv>())) };
     }
 }
-pub unsafe extern "C" fn sift_rs_pb_cte_driver_begin(
+pub unsafe fn sift_rs_pb_cte_driver_begin(
     drv: *mut CteDriverWithCsv,
     ir: *const SiftRsQueryIr,
     cat: *const SiftRsStoreCatalog,
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_begin(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_rs_pb_cte_driver_feed(
+pub unsafe fn sift_rs_pb_cte_driver_feed(
     drv: *mut CteDriverWithCsv,
     summary: *const SiftRsPbStmtSummary,
     step_out: *mut SiftRsPbCteStep,

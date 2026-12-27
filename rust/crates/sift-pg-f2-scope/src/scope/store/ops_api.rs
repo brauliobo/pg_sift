@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_f2s_part_shape(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_diff_parts_with_mode(
+pub(crate) unsafe fn sift_f2s_diff_parts_with_mode(
     rel: *mut sift_abi::HostRel,
     old: *const crate::cube::abi::SiftScopeMetaC,
     mr: *const c_void,
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_f2s_mem_slab(
     }
     ret_val
 }
-pub(crate) unsafe extern "C" fn sift_f2s_absorb(
+pub(crate) unsafe fn sift_f2s_absorb(
     p: *mut crate::scope::store::structs::CScopeParts,
     rel: *mut sift_abi::HostRel,
     diff: *const CSiftF2PartDiff,
@@ -221,7 +221,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_absorb(
     }
     ret_val
 }
-pub(crate) unsafe extern "C" fn sift_f2s_parts_meta(
+pub(crate) unsafe fn sift_f2s_parts_meta(
     p: *mut crate::scope::store::structs::CScopeParts,
     meta: *const c_void,
 ) {
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_f2s_gran_counted(
     }
     ret_val
 }
-pub(crate) unsafe extern "C" fn sift_f2s_diff_deltas(
+pub(crate) unsafe fn sift_f2s_diff_deltas(
     rel: *mut sift_abi::HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     sc: *const c_void,

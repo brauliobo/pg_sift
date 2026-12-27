@@ -27,7 +27,7 @@ pub unsafe fn sift_agg_derived_col(
 pub unsafe fn sift_agg_doc_nulls_as_presence(p: *mut c_void, e: *mut c_void) -> *mut c_void {
     pl_call(11, &[p2u(p), p2u(e)]) as usize as *mut c_void
 }
-pub unsafe extern "C" fn sift_agg_gen_raises(a: *mut c_void) -> bool {
+pub unsafe fn sift_agg_gen_raises(a: *mut c_void) -> bool {
     pl_call(12, &[p2u(a)]) != 0
 }
 pub unsafe extern "C" fn sift_agg_pg_derived_col(
@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_agg_pg_derived_col(
 ) -> bool {
     pl_call(13, &[p2u(p), p2u(e), u64::from(k), p2u(c)]) != 0
 }
-pub unsafe extern "C" fn sift_agg_piped_keeps_fact(p: *mut c_void) -> bool {
+pub unsafe fn sift_agg_piped_keeps_fact(p: *mut c_void) -> bool {
     pl_call(14, &[p2u(p)]) != 0
 }
 pub unsafe fn sift_agg_plan_column(

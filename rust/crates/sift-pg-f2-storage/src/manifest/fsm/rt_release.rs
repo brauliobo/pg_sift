@@ -60,11 +60,7 @@ use crate::f2::storage::part::preferred::sift_part_discard_preferred;
 const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
 use crate::f2::manifest::fm::{sift_r3_hold_interrupts, sift_r3_resume_interrupts};
 /* ---- Remaining ffi_bridge & release.c exports ---- */
-pub unsafe extern "C" fn sift_fsm_rehome_cut(
-    rel: *mut sift_abi::HostRel,
-    top: u32,
-    end: u32,
-) -> u32 {
+pub unsafe fn sift_fsm_rehome_cut(rel: *mut sift_abi::HostRel, top: u32, end: u32) -> u32 {
     pg_call_res(rel, || {
         sift_f2_pg_phase_visit(11);
         sift_pg_base::guard::host_out(top, |output, eb| unsafe {

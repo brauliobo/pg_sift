@@ -8,7 +8,7 @@ pub unsafe extern "C" fn sift_agg_pct_positions(fraction: f64, n: i64, lo: *mut 
         *hi = h as i64;
     }
 }
-pub extern "C" fn sift_agg_pct_disc_pos(fraction: f64, n: i64) -> i64 {
+pub fn sift_agg_pct_disc_pos(fraction: f64, n: i64) -> i64 {
     pct_disc_position(fraction, n.max(1) as usize) as i64
 }
 pub fn sift_agg_pct_interpolate(

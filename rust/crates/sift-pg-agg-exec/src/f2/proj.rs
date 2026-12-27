@@ -360,7 +360,7 @@ fn matches_order(
 ///
 /// # Safety
 /// `order` and `q` must be valid readable pointers.
-pub unsafe extern "C" fn sift_agg_sort_use(
+pub unsafe fn sift_agg_sort_use(
     order: *const CSiftProjSpec,
     q: *const CSiftAggProjQuery,
 ) -> CSiftAggSortUse {
@@ -656,7 +656,7 @@ fn sort_cost(
 ///
 /// # Safety
 /// `input` and `cols` and their referenced arrays must be valid.
-pub unsafe extern "C" fn sift_agg_proj_choose(
+pub unsafe fn sift_agg_proj_choose(
     input: *const CSiftAggProjInput,
     cols: *const CSiftProjColumns,
 ) -> CSiftAggProjChoice {

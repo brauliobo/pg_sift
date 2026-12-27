@@ -147,11 +147,7 @@ pub unsafe fn sift_r3_part_write_version(
     unsafe { *out = part_write_version_impl(rel, fmt21_flags)? };
     Ok(())
 }
-pub unsafe extern "C" fn sift_part_write_cost(
-    p_0: *mut sift_abi::HostRel,
-    p_1: u64,
-    p_2: u32,
-) -> u64 {
+pub unsafe fn sift_part_write_cost(p_0: *mut sift_abi::HostRel, p_1: u64, p_2: u32) -> u64 {
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_part_write_cost(p_0, p_1, p_2, out)) }
 }
 pub unsafe fn sift_r3_part_write_cost(

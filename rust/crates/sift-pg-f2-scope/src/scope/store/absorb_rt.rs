@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_pg_dv_granule(dv: *const CScopeDv, g: u32) -> *const C
 
 /* ---- Direct C-ABI trampolines moved from f2_scope_pg_absorb.c ---- */
 
-pub(crate) unsafe extern "C" fn sift_f2s_diff_parts(
+pub(crate) unsafe fn sift_f2s_diff_parts(
     rel: *mut HostRel,
     o: *const crate::cube::abi::SiftScopeMetaC,
     mr: *const c_void,
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_f2s_without_absorbed(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_f2s_view_source(
+pub(crate) unsafe fn sift_f2s_view_source(
     p: *mut crate::scope::store::structs::CScopeParts,
     v: i32,
 ) -> crate::scope::store::types::CScopeGranSource {

@@ -16,6 +16,7 @@
   7. naming: reject arbitrary numeric/part/letter/ext/aux/misc/util/common/rs
      filename suffixes and parent-directory prefix duplication (`dir/dir_*.rs`).
   8. Reject growth in pointer encodings and retired planner dispatch functions.
+  9. Private extern C functions must be exported or referenced as function values.
 
   scripts/check/rust-hygiene.py                    the gate
   scripts/check/rust-hygiene.py --update-baseline  lower baseline rows (never raises)
@@ -90,6 +91,7 @@ class Source:
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
         self.c_functions = set()
+        self.private_c_functions = {}
         self.retired_dispatchers = []
         is_abi = path.startswith("rust/crates/sift-abi/src/")
         is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-agg-exec", "pg-sys", "pg-base", "pg-bm25", "pg-col", "pg-core", "pg-table", "pg-f1", "pg-f2-storage", "pg-f2-scope", "pg-f2-agg")))
@@ -200,6 +202,10 @@ class Source:
                 name = words[i + 1]
                 if words[i - 2:i] == ["extern", '"C"']:
                     self.c_functions.add(name)
+                    prefix = words[max(0, i - 4):i - 2]
+                    public = prefix[-1:] == ["pub"] or prefix == ["pub", "unsafe"]
+                    if not public and not no_mangle and export_name is None:
+                        self.private_c_functions[name] = lines[i + 1]
                 if name in RETIRED_DISPATCHERS:
                     self.retired_dispatchers.append((lines[i + 1], name))
                 if extern_c_depth is not None and depth == extern_c_depth:
@@ -499,6 +505,25 @@ def check_hygiene(tree, paths, sources):
             if name in ffi_exports and src.path.startswith(SELF_FFI_CRATES) and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
                 print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which the workspace exports; call it directly via Rust module path", file=sys.stderr)
                 ok = False
+    private = defaultdict(dict)
+    for src in sources:
+        for name, line in src.private_c_functions.items():
+            private[src.path.split("/")[2]][name] = (src.path, line)
+    for src in sources:
+        candidates = private[src.path.split("/")[2]]
+        importing = False
+        for i, word in enumerate(src.words):
+            if word in ("use", ";"):
+                importing = word == "use"
+            elif word in candidates:
+                following = src.words[i + 1:i + 2]
+                if following == ["as"] or (not importing and following != ["("]):
+                    del candidates[word]
+    for candidates in private.values():
+        for name, (path, line) in sorted(candidates.items()):
+            print(f"{path}:{line}: use the Rust ABI for {name} unless it is exported or passed as a callback",
+                  file=sys.stderr)
+            ok = False
     callbacks = {key: fn for src in sources for key, fn in src.callbacks.items()}
     c_functions = {(src.path.split("/")[2], fn) for src in sources for fn in src.c_functions}
     for src in sources:
@@ -610,13 +635,22 @@ def selftest():
         w("postgres/pg19.c", "")
         w("include/bm25.h", "")
         w("rust/crates/demo-safe/src/f2.rs", "")
-        w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[1])\n")
         callback = "pub static sift_vtbl_demo: FnTable<1> = FnTable([demo as *const ::core::ffi::c_void]);\n"
+        w(b, 'mod inner { pub(crate) unsafe extern "C" fn helper() {} }\n'
+             'use inner::helper; fn call() { unsafe { helper() } }')
+        ok, err = run()
+        assert not ok and "use the Rust ABI for helper" in err, err
+        w(b, '#[unsafe(no_mangle)] extern "C" fn exported() {}\n'
+             '#[unsafe(export_name = "symbol")] unsafe extern "C" fn named() {}')
+        w("postgres/callbacks/demo.h", "")
+        ok, err = run()
+        assert ok, err
+        w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[1])\n")
         w(b, "pub fn demo() {}\n" + callback)
         ok, err = run()
         assert not ok and "reconcile demo" in err and "remove unused callback demo" in err, err
         assert "requires an extern C function" in err, err
-        w(b, 'pub extern "C" fn demo() {}\n' + callback)
+        w(b, 'extern "C" fn demo() {}\n' + callback)
         w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[0])\n")
         ok, err = run()
         assert ok, err

@@ -653,7 +653,7 @@ pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: &mut u32, 
         };
     }
 }
-pub(crate) unsafe extern "C" fn sift_post_fmt11_bytes(c: *const CSiftPostingCursor) -> u64 {
+pub(crate) unsafe fn sift_post_fmt11_bytes(c: *const CSiftPostingCursor) -> u64 {
     unsafe {
         if !(*c).stream.is_null() {
             sift_rs_ps_fmt11_bytes((*c).stream)

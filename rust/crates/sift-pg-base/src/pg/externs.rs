@@ -278,6 +278,9 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub fn sift_test_phase_wait(phase: c_int);
     pub fn sift_xid_unassignable() -> bool;
+    pub static sift_dead_rewrite_pct: c_int;
+    pub static sift_format_version: c_int;
+    pub static sift_format_write_ceiling: c_int;
     pub static mut work_mem: c_int;
     pub static mut maintenance_work_mem: c_int;
     pub static mut autovacuum_work_mem: c_int;
@@ -313,7 +316,6 @@ unsafe extern "C" {
     pub static mut pg_global_prng_state: [u64; 2];
     pub static mut pgBufferUsage: CBufferUsageHead;
     pub static mut pgWalUsage: CWalUsageHead;
-    pub static mut MyBgworkerEntry: *mut c_void;
 }
 #[cfg(feature = "testing")]
 std::thread_local! {

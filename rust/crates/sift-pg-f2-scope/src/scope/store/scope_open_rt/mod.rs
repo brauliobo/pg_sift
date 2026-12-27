@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_f2s_cfg_rings_of(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_base_bins_match(
+pub(crate) unsafe fn sift_f2s_base_bins_match(
     base_ptr: *const CScopeCfgFull,
     meta_ptr: *const SiftScopeMetaC,
 ) -> bool {

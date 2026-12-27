@@ -89,7 +89,7 @@ pub unsafe fn sift_rs_scopedir_read(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_scopedir_from(
+pub unsafe fn sift_rs_scopedir_from(
     rel: *mut HostRel,
     lo: u32,
     out: *mut bool,

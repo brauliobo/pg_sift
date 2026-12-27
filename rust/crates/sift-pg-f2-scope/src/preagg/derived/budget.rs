@@ -35,9 +35,7 @@ pub(crate) fn sift_derived_step_cap(
         step_spent,
     )
 }
-pub(crate) unsafe extern "C" fn sift_derived_budget_hit(
-    build: *const SiftDerivedBuildPrefix,
-) -> bool {
+pub(crate) unsafe fn sift_derived_budget_hit(build: *const SiftDerivedBuildPrefix) -> bool {
     let Some(b) = (unsafe { build.as_ref() }) else {
         return false;
     };
