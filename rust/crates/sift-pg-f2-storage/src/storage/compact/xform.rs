@@ -6,13 +6,11 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::xform_wire::{
     RootParseErr, XformEvCache, compact_par_share_slices, parse_root_bytes_layout,
 };
-
-use crate::ffi_guard;
-use crate::guard::{opt_slice, opt_slice_mut};
 
 thread_local! {
     static EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
@@ -87,7 +85,7 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
     ver_out: *mut u16,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `raw` holds `len` bytes.
         let bytes = unsafe { opt_slice(raw.cast_const(), len as usize) };
         let (rc, ver) = match parse_root_bytes_layout(bytes) {
@@ -132,7 +130,8 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
             ver_out.write(ver);
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// C-ABI descriptor for one parallel share slice (`share_of` in `par.c`).
@@ -161,7 +160,7 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
     n_out: *mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let n = nin.max(0) as usize;
         // SAFETY: `granule_counts` holds `n` readable elements.
         let counts = unsafe { opt_slice(granule_counts, n) };
@@ -180,5 +179,6 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
         // SAFETY: `n_out` is writable.
         unsafe { n_out.write(slices.len() as c_int) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

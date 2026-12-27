@@ -34,7 +34,7 @@ pub(super) const SIFT_TOMB_DELETES: i32 = 1;
 
 #[inline]
 pub fn status_from_res(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, { res })
+    unsafe { crate::guard::run_ffi(err, || res) }
 }
 
 #[inline]

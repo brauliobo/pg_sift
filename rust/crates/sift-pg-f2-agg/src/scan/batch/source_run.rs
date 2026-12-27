@@ -40,7 +40,7 @@ unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool
             && ((*c).b.part.is_null()
                 || (*c).guard.part_gen != (*(*c).b.part.cast::<CSiftPartDesc>()).part_gen)
         {
-            let _ = sift_pg_base::guard::run_ffi(err, || {
+            let _ = crate::guard::run_ffi(err, || {
                 sift_rs_vis_f2_desc(ptr::addr_of_mut!((*c).guard), (*c).b.part)
             });
             return_on_error!(err, false);

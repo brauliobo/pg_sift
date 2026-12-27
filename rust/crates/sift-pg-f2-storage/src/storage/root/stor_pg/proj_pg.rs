@@ -63,7 +63,7 @@ pub(super) struct ProjBuildSpec {
 pub unsafe extern "C" fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
     let mut res: c_int = 0;
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+        crate::guard::run_ffi(ptr::null_mut(), || {
             sift_rs_proj_oid_orderable(typid, &mut res)
         })
     };
@@ -162,7 +162,7 @@ unsafe fn derived_proj_spec_inner(
         }
         let mut uniq = true;
         let _ = unsafe {
-            sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+            crate::guard::run_ffi(ptr::null_mut(), || {
                 sift_rs_proj_leaves_unique(
                     kl.as_ptr(),
                     spec.nkeys,
@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
     };
     let mut ok = false;
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+        crate::guard::run_ffi(ptr::null_mut(), || {
             sift_rs_proj_part_reusable(!old_ptr.is_null(), source.patched, settled, sparse, &mut ok)
         })
     };
@@ -552,7 +552,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
         {
             let pbs = unsafe { &*opaque.cast::<ProjBuildSpec>() };
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_proj_merge_lineage_ok(
                         true,
                         prev.n,

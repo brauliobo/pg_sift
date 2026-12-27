@@ -47,12 +47,13 @@ pub unsafe fn sift_agg_root_pg_cb(
     out: *mut u64,
     err: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let v = root_pg_call(op, a, b, c)?;
         // SAFETY: caller provides 8 writable `u64` slots in `out`.
         unsafe { core::ptr::copy_nonoverlapping(v.as_ptr(), out, 8) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Forwards `PgAstHost` methods from a newtype wrapper `$ty(PgAstBridge)` to `self.0`.

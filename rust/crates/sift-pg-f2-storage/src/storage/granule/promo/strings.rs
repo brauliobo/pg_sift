@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_promo_strs(
     len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `c` is valid.
         let cr = unsafe { &*c };
         if (cr.body_len as usize) < 16 {
@@ -391,5 +391,6 @@ pub unsafe fn sift_rs_promo_strs(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -14,6 +14,7 @@ use sift_f2_fsm::coalesce::release_guard_check_unheld;
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_host::{BlockNo, ExtentRange, SiftError};
 
+use super::{INVALID_BLOCK_NUMBER, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
 use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm_core::sift_rs_fsm_release_guard_check_batch;
 use crate::f2::manifest::fsm_rt_release::{
@@ -23,9 +24,6 @@ use crate::f2::manifest::fsm_rt_release::{
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::fsm_tree::{collect_held, release_quiet};
 use crate::f2::manifest::pg_io::sift_f2_pg_rel_locator;
-use crate::ffi_guard;
-
-use super::{INVALID_BLOCK_NUMBER, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
 
 const SIFT_UNCOMMITTED_EXT_INLINE: usize = 8;
 const SIFT_UNCOMMITTED_PART_INLINE: usize = 4;
@@ -379,7 +377,7 @@ pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
     part_id: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if g.is_null() || d.is_null() {
             return Ok(());
         }
@@ -405,7 +403,8 @@ pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
         }
         guard.nparts += 1;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

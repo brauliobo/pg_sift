@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
     let mut nrecs = 0;
     let mut ok = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
                 rows, sbufs, &mut nrecs, &mut ok,
             )
@@ -160,7 +160,7 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
     };
     let mut admitted = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_l0_slab_write_part(rel, part_id, spec, rb, &mut d, adm_p, &mut admitted)
         })
     };

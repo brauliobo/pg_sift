@@ -295,10 +295,13 @@ unsafe fn verify_key_cube(
                     "Unit {u} of key group {k} has no chunk of {nrows} rows for leaf {c}, which its cube reads."
                 )));
             }
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: decodes chunk into `val_vecs[c][at..]`.
-                unsafe { sift_r3_cchunk_decode(&ch, val_vecs[c][at as usize..].as_mut_ptr(), eb) }
-            })?;
+                sift_pg_base::host_result!(sift_r3_cchunk_decode(
+                    &ch,
+                    val_vecs[c][at as usize..].as_mut_ptr()
+                ))
+            }?;
             let words = nrows.div_ceil(64) as usize;
             for (dst, src) in [(&mut null_vecs[c], ch.nulls), (&mut ovf_vecs[c], ch.ovf)] {
                 // SAFETY: each non-null chunk bitmap covers the validated row count.

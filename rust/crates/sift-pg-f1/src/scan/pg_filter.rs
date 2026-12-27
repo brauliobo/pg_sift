@@ -23,8 +23,6 @@ use crate::core::ctest::SiftCTestC;
 use crate::core::enc::sift_rs_cunit_encode;
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SiftCChunkC, SiftCZoneC, SiftColImageC};
-use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::host::{sift_cseg_lens_find, sift_cseg_lens_keep};
 use crate::host::{sift_rs_cc_drop, sift_rs_cc_get, sift_rs_cc_open};
 use crate::scan::source::ops::sift_col_sel_count;
@@ -74,7 +72,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let chr = &*ch;
         let cr = unsafe { &*c };
         let nw = chr.n.div_ceil(64) as usize;
@@ -155,7 +153,8 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
             sift_cpg_pfree(bytes.cast());
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 struct RunProbe<'a> {
@@ -188,10 +187,10 @@ impl RunProbe<'_> {
         }
         let mut k = 0i64;
         if !self.cc.is_null() {
-            host_try(|eb| unsafe { sift_rs_cc_get(self.cc, ord, &mut k, eb) })?;
+            unsafe { sift_pg_base::host_result!(sift_rs_cc_get(self.cc, ord, &mut k)) }?;
             return Ok(k);
         }
-        host_try(|eb| unsafe { sift_rs_cchunk_decode_sel(self.c, &ord, 1, &mut k, eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_rs_cchunk_decode_sel(self.c, &ord, 1, &mut k)) }?;
         Ok(k)
     }
 
@@ -279,17 +278,16 @@ pub(crate) unsafe fn filter_run_window_try(
     };
     let mut cc = ptr::null_mut();
     if cr.enc == SIFT_COLENC_CC {
-        host_try(|eb| unsafe {
-            sift_rs_cc_open(
+        unsafe {
+            sift_pg_base::host_result!(sift_rs_cc_open(
                 cr.payload,
                 cr.paylen as usize,
                 false,
                 true,
                 cr.n,
-                &mut cc,
-                eb,
-            )
-        })?;
+                &mut cc
+            ))
+        }?;
     }
     let rp = RunProbe {
         c: cr,
@@ -348,7 +346,7 @@ pub(crate) unsafe fn unit_group_pg_try(
     group: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let cur = unsafe { &mut *cu };
         let g = unsafe { &mut *cur.grp.add(group as usize) };
         let arena = unsafe { *cs_ptr::<*mut HostMemCtx>(cur.src, CS_OFF_ARENA) };
@@ -362,18 +360,22 @@ pub(crate) unsafe fn unit_group_pg_try(
         let cap_eoff = ((n as usize + 16) & !15) + 16;
         let mut lead_raw = ptr::null_mut();
         let mut eoff_raw = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_cpg_palloc(
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_palloc(
                 arena,
                 cap_counts * size_of::<u32>(),
                 true,
-                &mut lead_raw,
-                eb,
-            )
-        })?;
-        host_try(|eb| unsafe {
-            sift_cpg_palloc(arena, cap_eoff * size_of::<u32>(), true, &mut eoff_raw, eb)
-        })?;
+                &mut lead_raw
+            ))
+        }?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_palloc(
+                arena,
+                cap_eoff * size_of::<u32>(),
+                true,
+                &mut eoff_raw
+            ))
+        }?;
         let lead = lead_raw.cast::<u32>();
         g.counts = unsafe { lead.add(1) };
         g.eoff = eoff_raw.cast::<u32>();
@@ -440,7 +442,8 @@ pub(crate) unsafe fn unit_group_pg_try(
             g.ready = true;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 ///
@@ -453,7 +456,7 @@ pub(crate) unsafe fn load_stored_pg_try(
     next_kept: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let (cur, cr) = unsafe { (&mut *cu, &*c) };
         let src = cur.src;
         let seg = cr.seg;
@@ -512,7 +515,8 @@ pub(crate) unsafe fn load_stored_pg_try(
         })?;
         cur.loaded = ld.cast();
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 ///
@@ -523,7 +527,7 @@ pub(crate) unsafe fn load_memory_pg_try(
     m: *const ColMemC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let (cur, mr) = unsafe { (&mut *cu, &*m) };
         let b = mr.b;
         let br = unsafe { &mut *b };
@@ -537,7 +541,9 @@ pub(crate) unsafe fn load_memory_pg_try(
                     maxlen: 0,
                     cursor: 0,
                 };
-                host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut buf).cast(), eb) })?;
+                unsafe {
+                    sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))
+                }?;
                 let im_raw = host_out(ptr::null_mut(), |output, err| unsafe {
                     sift_cpg_palloc(
                         ptr::null_mut(),
@@ -638,5 +644,6 @@ pub(crate) unsafe fn load_memory_pg_try(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

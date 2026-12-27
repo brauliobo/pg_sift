@@ -119,7 +119,7 @@ pub(crate) unsafe fn pull_index_begin(
         *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) = (*f).key_leaf;
         let prune = p.byte_add(OFF_PRUNE);
         let spec = p.byte_add(OFF_SPEC);
-        let _ = sift_pg_base::guard::run_ffi(err, || {
+        let _ = crate::guard::run_ffi(err, || {
             sift_rs_f2_pull_prune_begin(prune, index.cast(), spec)
         });
     }
@@ -306,7 +306,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
             *pull_field_mut::<*mut CSiftColDeltaPartMap>(p, OFF_CD) = cd;
             let prune = p.byte_add(OFF_PRUNE);
             let stats = p.byte_add(OFF_STATS);
-            let _ = sift_pg_base::guard::run_ffi(err, || {
+            let _ = crate::guard::run_ffi(err, || {
                 sift_rs_f2_pull_prune_open(prune, index.cast(), pin.cast(), cd.cast(), stats)
             });
         }
@@ -527,7 +527,7 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
         !px.is_null() && !tix.is_null() && unsafe { pdel_may_hit(px, tix.add(g as usize)) };
     let mut rows_pass = false;
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2_pull_prune_all(prune_ptr.cast_mut(), g, &mut rows_pass)
         })
     };
@@ -816,7 +816,7 @@ pub(crate) unsafe fn pull_patch_col(
                 cnt,
                 err,
             };
-            let _ = sift_pg_base::guard::run_ffi(err, || {
+            let _ = crate::guard::run_ffi(err, || {
                 sift_rs_cdi_walk_group(pt, patch_col_grp_cb, ptr::from_mut(&mut ctx).cast())
             });
             !err_failed(err)
@@ -924,7 +924,7 @@ pub(crate) unsafe fn pull_patch_mask(
                 bits: mb.add(j >> 6),
                 bit: 1u64 << (j & 63),
             };
-            let _ = sift_pg_base::guard::run_ffi(err, || {
+            let _ = crate::guard::run_ffi(err, || {
                 sift_rs_cdi_walk_group(pt, patch_mask_grp_cb, ptr::from_mut(&mut ctx).cast())
             });
             !err_failed(err)

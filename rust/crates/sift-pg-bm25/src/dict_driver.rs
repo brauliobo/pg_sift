@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::guard::opt_slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::dict::block::DecodedTermMeta;
 use sift_bm25::dict::driver::{
@@ -11,9 +12,6 @@ use sift_bm25::dict::driver::{
     TermMatcherState,
 };
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-use crate::guard::opt_slice;
 
 use super::{SiftTermInfo, cb_call_bytes, cb_call_interrupts, cb_missing, cb_status_ok};
 
@@ -486,7 +484,7 @@ pub unsafe extern "C" fn sift_rs_dr_visit_block(
     cont_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller provides valid pointers.
         let (dr, ops_v) = unsafe { (&(*d).0, *ops) };
         let mcb = match_try.ok_or_else(|| SiftError::Invariant {
@@ -543,7 +541,8 @@ pub unsafe extern "C" fn sift_rs_dr_visit_block(
         // SAFETY: `cont_out` is writable.
         unsafe { *cont_out = cont };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Opens a `RsDictIter` positioned at `lo[..lolen]` (or start if `lo` is null).
@@ -719,7 +718,7 @@ pub unsafe extern "C" fn sift_rs_tm_drop(m: *mut RsTermMatcher) {
     }
 }
 
-fn write_opt_cstr(opt: Option<&[u8]>, ptr_out: *mut *const c_char, len_out: *mut c_int) {
+fn write_opt_cstr(opt: Option<&[u8]>, ptr_out: *mut *const c_char, len_out: &mut c_int) {
     // SAFETY: caller provides writable `ptr_out` and `len_out`.
     unsafe {
         match opt {
@@ -748,8 +747,8 @@ pub unsafe extern "C" fn sift_rs_tm_bounds(
 ) {
     // SAFETY: `m` and output pointers are valid.
     let tm = unsafe { &(*m).0 };
-    write_opt_cstr(Some(tm.lo.as_slice()), lo_out, lolen_out);
-    write_opt_cstr(tm.hi.as_deref(), hi_out, hilen_out);
+    write_opt_cstr(Some(tm.lo.as_slice()), lo_out, unsafe { &mut *(lolen_out) });
+    write_opt_cstr(tm.hi.as_deref(), hi_out, unsafe { &mut *(hilen_out) });
 }
 
 /// Returns `field` byte and `skips` flag of `RsTermMatcher`.
@@ -819,6 +818,6 @@ pub unsafe extern "C" fn sift_rs_tm_finish_skip(
         return false;
     }
     let res = tm.finish_skip(tbytes, dead as usize);
-    write_opt_cstr(res, next_out, nextlen_out);
+    write_opt_cstr(res, next_out, unsafe { &mut *(nextlen_out) });
     true
 }

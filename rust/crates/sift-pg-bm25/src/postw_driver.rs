@@ -4,14 +4,12 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::bitmap::ContainerType;
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::{SiftTermInfo, cb_call_bytes, cb_call_unit, cb_missing, cb_status_ok};
 
@@ -548,7 +546,7 @@ pub unsafe extern "C" fn sift_rs_pw_end_term(
     info_out: *mut SiftTermInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `w` and `ops` are valid.
         let (d, ops_v) = unsafe { (&mut (*w).0, *ops) };
         let mut host = PwHost { ctx, ops: ops_v };
@@ -563,7 +561,8 @@ pub unsafe extern "C" fn sift_rs_pw_end_term(
             unsafe { *info_out = meta_to_c(&meta, inl_pos) };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Encodes the current term in memory and copies the blob via `alloc_cb` (`sift_postw_end_term_mem`).

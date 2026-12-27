@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     let fallback = |eb: &mut SiftErrBuf| -> Result<(), SiftError> {
         // SAFETY: delegates to our own `sift_rs_f2b_pack_or_reuse_subs`.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_f2b_pack_or_reuse_subs(
                     raw_obj,
                     start,

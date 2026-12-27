@@ -491,11 +491,13 @@ pub unsafe fn sift_r3_dv_read_coverage(
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ok = dv_read_coverage_impl(rel, d, bits_out, nwords_out, stream_len_out)?;
-        *ok_out = ok;
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let ok = dv_read_coverage_impl(rel, d, bits_out, nwords_out, stream_len_out)?;
+            *ok_out = ok;
+            Ok(())
+        })
+    }
 }
 
 /// # Safety

@@ -162,7 +162,7 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     });
     let nul = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::f1::sift_rs_colw_test(
                 def,
                 coltype,

@@ -21,12 +21,10 @@ use sift_f2_fsm::wire::{
 use sift_f2_fsm::{FsmEngine, NoopLifecycle};
 use sift_host::{BlockNo, ExtentRange, SiftError};
 
-use crate::c_host::CAbiHost;
-use crate::ffi_guard;
-
 use super::{
     CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, require_rel, write_out_slice,
 };
+use crate::c_host::CAbiHost;
 
 /// C-ABI mirror of `EmptyVictim` in `src/core/f2/fsm/slab_reclaim.c`.
 #[repr(C)]
@@ -122,32 +120,35 @@ where
     G: FnOnce(&FsmRootPage) -> bool,
     P: FnOnce(&SlabDirectory, &FsmRootPage, usize) -> Vec<T>,
 {
-    ffi_guard!(err, {
-        let rel_h = require_rel(rel, fn_name)?;
-        let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
-        let root = eng.read_root()?;
-        if !should_scan(&root) {
-            // SAFETY: caller passes valid `out_n` and optional `out_scanned`.
+    {
+        let _f = || {
+            let rel_h = require_rel(rel, fn_name)?;
+            let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
+            let root = eng.read_root()?;
+            if !should_scan(&root) {
+                // SAFETY: caller passes valid `out_n` and optional `out_scanned`.
+                unsafe {
+                    write_out_slice::<T>(&[], out, cap as usize, out_n, fn_name)?;
+                    if let Some(sc) = out_scanned.as_mut() {
+                        *sc = false;
+                    }
+                }
+                return Ok(());
+            }
+            // Load slab chain directly without re-reading Block 0 (caller holds Block 0 exclusively in FsmCtx).
+            let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, max_pages.max(16))?;
+            let items = plan_fn(&dir, &root, cap as usize);
+            // SAFETY: caller passes valid `out[0..cap]`, `out_n`, and optional `out_scanned`.
             unsafe {
-                write_out_slice::<T>(&[], out, cap as usize, out_n, fn_name)?;
+                write_out_slice(&items, out, cap as usize, out_n, fn_name)?;
                 if let Some(sc) = out_scanned.as_mut() {
-                    *sc = false;
+                    *sc = true;
                 }
             }
-            return Ok(());
-        }
-        // Load slab chain directly without re-reading Block 0 (caller holds Block 0 exclusively in FsmCtx).
-        let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, max_pages.max(16))?;
-        let items = plan_fn(&dir, &root, cap as usize);
-        // SAFETY: caller passes valid `out[0..cap]`, `out_n`, and optional `out_scanned`.
-        unsafe {
-            write_out_slice(&items, out, cap as usize, out_n, fn_name)?;
-            if let Some(sc) = out_scanned.as_mut() {
-                *sc = true;
-            }
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Live `slab_free_class` backed by `sift_f2_fsm::slab::slab_free_class`.

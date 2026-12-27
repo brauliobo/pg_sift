@@ -101,10 +101,13 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
     (*out).track_ctid = tctid;
     if major != COL_FORMAT2_MAJOR && !tctid {
         let mut key: i16 = 0;
-        crate::try_status!(crate::ffi_guard!(err, {
-            key = unsafe { crate::host::f1::row_key_attno_impl(index, heap) }?;
-            Ok(())
-        }));
+        crate::try_status!({
+            let _f = || {
+                key = unsafe { crate::host::f1::row_key_attno_impl(index, heap) }?;
+                Ok(())
+            };
+            unsafe { crate::guard::run_ffi(err, _f) }
+        });
         if key > 0 {
             let hinfo = unsafe { cm_rel_info(heap) };
             let aq = unsafe { attribute_info(hinfo.desc, key) };
@@ -221,14 +224,14 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     let mut ok = false;
     let mut why = 0;
     let mut st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::table::sift_rs_jrnl_vouches(heap, index, stamp.cast(), snap, &mut why)
         })
     };
     if st == SiftStatus::Ok && why == SIFT_CONN_OK {
         let mut ins = 0u64;
         st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::host::table::sift_rs_jrnl_inserted_rows(
                     heap,
                     index,
@@ -241,7 +244,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
         if st == SiftStatus::Ok && ins == 0 {
             let mut keys = crate::scope::journal::SiftConnKeysC::default();
             st = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     crate::host::table::sift_rs_jrnl_changed(
                         heap,
                         index,
@@ -294,7 +297,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     };
     let mut deaf_str = ptr::null();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::track::swap::sift_rs_col_track_deaf(parent.cast(), &mut deaf_str)
         })
     };

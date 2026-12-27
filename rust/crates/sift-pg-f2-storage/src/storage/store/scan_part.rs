@@ -422,9 +422,9 @@ pub(crate) fn part_release_granule(p: *mut CSiftStorePart) {
     }
 }
 
-fn part_next_granule_id(p: *mut CSiftStorePart) -> Result<Option<u32>, SiftError> {
+fn part_next_granule_id(p: &mut CSiftStorePart) -> Result<Option<u32>, SiftError> {
     // SAFETY: `p` and `p.r` are valid.
-    let r = unsafe { &mut *(*p).r };
+    let r = unsafe { &mut *p.r };
     if !r.order.is_null() {
         if r.next == r.norder {
             return Ok(None);
@@ -459,11 +459,11 @@ fn part_next_granule_id(p: *mut CSiftStorePart) -> Result<Option<u32>, SiftError
     Ok(None)
 }
 
-fn granule_wanted(p: *const CSiftStorePart, g: u32) -> Result<bool, SiftError> {
+fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     // SAFETY: `p`, `p.s`, `p.pin` are valid.
     let (s, o, pin, has_cd) = unsafe {
-        let s = &*(*p).s;
-        (s, &*s.o, (*p).pin, (*p).has_col_delta)
+        let s = &*p.s;
+        (s, &*s.o, p.pin, p.has_col_delta)
     };
     let gd = unsafe { &*pin_gdir(pin, g) };
     let wanted = if o.bridge.is_null() {
@@ -536,11 +536,11 @@ unsafe extern "C" fn part_replay_cb(
     });
 }
 
-fn part_handed_over(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
+fn part_handed_over(p: &mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     // SAFETY: `p`, `p.s`, `p.pin` are valid.
     let (s, o, pin, rel, px, has_cd) = unsafe {
-        let s = &*(*p).s;
-        (s, &*s.o, (*p).pin, (*s.o).rel, (*p).px, (*p).has_col_delta)
+        let s = &*p.s;
+        (s, &*s.o, p.pin, (*s.o).rel, p.px, p.has_col_delta)
     };
     if o.pinwin.is_null() || s.replaying {
         return Ok(false);
@@ -567,18 +567,18 @@ fn part_handed_over(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         o.pinwin,
         rel,
         unsafe { (*s.store).schema.cast() },
-        unsafe { (*p).e.cast_mut().cast() },
+        p.e.cast_mut().cast(),
         pin.cast(),
         (part_replay_cb as *const ()).cast_mut().cast(),
         u64::from(g),
         eligible,
-        unsafe { (*p).s.cast() },
+        p.s.cast(),
     )
 }
 
-fn bound_excludes(p: *const CSiftStorePart, g: u32) -> Result<bool, SiftError> {
+fn bound_excludes(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     // SAFETY: `p`, `p.s`, `p.r`, `p.pin` are valid.
-    let (s, o, pr, pin) = unsafe { (&*(*p).s, &*(*(*p).s).o, &*(*p).r, (*p).pin) };
+    let (s, o, pr, pin) = unsafe { (&*p.s, &*(*p.s).o, &*p.r, p.pin) };
     if o.bound.is_null() || !unsafe { (*o.bound).active } {
         return Ok(false);
     }
@@ -600,13 +600,13 @@ fn bound_excludes(p: *const CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     if !unsafe { sift_f2_bound_excludes(o.bound.cast(), z, has_exc) } {
         return Ok(false);
     }
-    if s.delta.is_null() && unsafe { (*p).has_col_delta } {
+    if s.delta.is_null() && p.has_col_delta {
         return Ok(false);
     }
     if s.delta.is_null() {
         return Ok(true);
     }
-    let patch_p = pg_col_delta_granule(s.delta, unsafe { (*p).e }, pin, g)?;
+    let patch_p = pg_col_delta_granule(s.delta, p.e, pin, g)?;
     if patch_p.is_null() {
         return Ok(true);
     }
@@ -640,7 +640,7 @@ pub(crate) fn granule_load(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftE
             unsafe { crate::guard::opt_slice(mask, nrows.div_ceil(64)) },
             nrows,
         ))
-        || bound_excludes(p, g)?
+        || bound_excludes(unsafe { &*(p) }, g)?
     {
         return Ok(false);
     }
@@ -659,7 +659,7 @@ pub(crate) fn granule_load(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftE
         // SAFETY: `o.grans` is writable.
         unsafe { (*o.grans).scanned += 1 };
     }
-    if mask.is_null() && part_handed_over(p, g)? {
+    if mask.is_null() && part_handed_over(unsafe { &mut *(p) }, g)? {
         return Ok(false);
     }
     let gbo_buffer =
@@ -684,7 +684,7 @@ fn part_load_granule(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
     }
     let mut loaded = false;
     while !unsafe { (*p).r.is_null() } {
-        let Some(g) = part_next_granule_id(p)? else {
+        let Some(g) = part_next_granule_id(unsafe { &mut *(p) })? else {
             break;
         };
         pg_check_interrupts()?;
@@ -699,7 +699,7 @@ fn part_load_granule(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
         if !unsafe { (*p).remote_pf.is_null() } {
             super::op_dispatch_scan::prefetch_advance(p.cast(), g)?;
         }
-        if granule_wanted(p, g)? && granule_load(p, g)? {
+        if granule_wanted(unsafe { &*(p) }, g)? && granule_load(p, g)? {
             loaded = true;
             break;
         }

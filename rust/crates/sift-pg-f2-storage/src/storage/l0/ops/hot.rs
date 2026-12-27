@@ -124,20 +124,17 @@ fn hot_entry(
     } else {
         let mut entry = [0u64; 24];
         let mut matches = false;
-        if let Err(e) = crate::guard::host_try(|eb| {
+        if let Err(e) = unsafe {
             // SAFETY: checks manifest route under `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_l0_manifest_route_check_try(
-                    rel,
-                    part_id,
-                    key_lo,
-                    key_hi,
-                    entry.as_mut_ptr().cast(),
-                    &mut matches,
-                    eb,
-                )
-            }
-        }) {
+            sift_pg_base::host_result!(sift_r3_l0_manifest_route_check_try(
+                rel,
+                part_id,
+                key_lo,
+                key_hi,
+                entry.as_mut_ptr().cast(),
+                &mut matches
+            ))
+        } {
             unhold(shm);
             return Err(e);
         }
@@ -395,7 +392,7 @@ pub unsafe fn sift_r3_l0_settle(
     out: &mut i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let t = unsafe { sift_r3_l0_hot_table_try_c() };
         if t.is_null() {
@@ -458,7 +455,8 @@ pub unsafe fn sift_r3_l0_settle(
         }
         *out = SIFT_L0_HOT;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

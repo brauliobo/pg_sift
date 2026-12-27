@@ -60,7 +60,7 @@ unsafe extern "C" fn gran_set_gone(arg: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_void {
     let mut out = ptr::null_mut();
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
+    sift_pg_base::ffi_catch_or!((), {
         let mut bx = Box::new(TwoGranSetBox {
             cb: CMemoryContextCallback {
                 func: Some(gran_set_gone),
@@ -75,7 +75,6 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
         // SAFETY: `cx` is a valid `MemoryContext` and `cb` lives until reset callback frees it.
         unsafe { sift_f2pg_two_mcxt_reg_cb(cx, &raw mut (*leaked).cb) };
         out = leaked.cast::<c_void>();
-        Ok(())
     });
     out
 }

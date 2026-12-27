@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
     mut out: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let f = unsafe { &mut *arg.cast::<JoinFill>() };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -409,5 +409,6 @@ pub unsafe extern "C" fn sift_r3_join_fill(
             n -= take;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -476,7 +476,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                             ok = false;
                             break;
                         }
-                        let rs = sift_pg_base::guard::run_ffi(eb, || {
+                        let rs = crate::guard::run_ffi(eb, || {
                             sift_rs_f2b_preagg_decode_gran(
                                 gran.cells.cast(),
                                 gran.ncells,

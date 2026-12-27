@@ -136,10 +136,10 @@ pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
         None
     });
     if let Some(count) = overflow {
-        return crate::guard::host_try(|eb| {
+        return unsafe {
             // SAFETY: raises `SIFT_INVARIANT` inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_unnamed_invariant(count, eb) }
-        });
+            sift_pg_base::host_result!(sift_f2b_hook_unnamed_invariant(count))
+        };
     }
     Ok(())
 }

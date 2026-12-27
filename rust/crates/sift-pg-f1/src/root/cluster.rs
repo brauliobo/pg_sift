@@ -106,12 +106,12 @@ unsafe fn col_zone_point_impl(
     nseg: c_int,
     c: c_int,
     units: i64,
-    point_out: *mut f64,
+    point_out: &mut f64,
 ) -> Result<bool, SiftError> {
     let segs = unsafe { crate::guard::opt_slice(segs_ptr, nseg as usize) };
     let lc = leaf_clustering_impl(segs, c, units, 0.01)?;
     if lc.has_range {
-        unsafe { *point_out = lc.point };
+        *point_out = lc.point;
         Ok(true)
     } else {
         Ok(false)
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
     point_out: &mut f64,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let ok = unsafe { col_zone_point_impl(segs_ptr, nseg, c, units, point_out)? };
+    let ok = unsafe { col_zone_point_impl(segs_ptr, nseg, c, units, &mut *(point_out))? };
     *ok_out = ok;
     Ok(())
 }

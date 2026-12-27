@@ -53,8 +53,8 @@ pub struct SiftColVecC {
     pub nrows: u32,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
+#[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColWTestC {
     pub verdict: c_int,

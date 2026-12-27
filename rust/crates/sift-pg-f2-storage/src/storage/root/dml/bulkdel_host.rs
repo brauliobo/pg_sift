@@ -1,7 +1,5 @@
 //! Rust-owned `ambulkdelete` orchestration and CIC validation lifecycle
 //! (split from `write_host.rs`).
-
-use crate::guard::host_try;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -162,7 +160,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             let mut replaced = false;
             let mut def = false;
             sift_f2s3_write_set_cic_scope_rs(true, ptr::null_mut());
-            let vr = host_try(|eb| f2e_bulk_validate(irel.cast(), &mut replaced, eb));
+            let vr = sift_pg_base::host_result!(f2e_bulk_validate(irel.cast(), &mut replaced));
             sift_f2s3_write_set_cic_scope_rs(false, &mut def);
             vr?;
             guard.scope_replaced = replaced;

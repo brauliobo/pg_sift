@@ -435,12 +435,12 @@ unsafe fn ord_next_group(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<bool, S
 
 unsafe fn ord_pair_open(
     scan: *mut sift_abi::HostIndexScan,
-    so: *mut ColScanOpaqueC,
+    so: &mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     // SAFETY: `scan` and `so` are valid.
     unsafe {
-        let o = (*so).ord as *mut ColOrd;
+        let o = so.ord as *mut ColOrd;
         check_status(allocset_create(
             (*o).cxt,
             c"sift_col ordered groups".as_ptr(),
@@ -551,7 +551,7 @@ unsafe fn ord_open(
             if (*o).pair {
                 (*o).gleaf = *(*so).first.add(1);
                 (*o).kleaf = *(*so).first.add(2);
-                return ord_pair_open(scan, so, err);
+                return ord_pair_open(scan, &mut *(so), err);
             }
             (*o).g = ordm_open_from_impl(
                 ptr::null_mut(),

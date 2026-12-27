@@ -95,24 +95,24 @@ pub fn sift_par_budget_chunks() -> u32 {
     sift_rs_par_budget_chunks(lim)
 }
 
-unsafe fn coord_reset_parts(c: *mut CSiftParCoord) -> Result<(), SiftError> {
+unsafe fn coord_reset_parts(c: &mut CSiftParCoord) -> Result<(), SiftError> {
     // SAFETY: `c` is a valid aligned `CSiftParCoord`.
     unsafe {
-        (*c).next_part.store(0, Ordering::Relaxed);
-        (*c).next_free_chunk.store(0, Ordering::Relaxed);
-        (*c).total_rows_scanned.store(0, Ordering::Relaxed);
-        (*c).total_groups_out.store(0, Ordering::Relaxed);
-        let bar = (*c).phase_barrier.as_mut_ptr().cast::<c_void>();
+        c.next_part.store(0, Ordering::Relaxed);
+        c.next_free_chunk.store(0, Ordering::Relaxed);
+        c.total_rows_scanned.store(0, Ordering::Relaxed);
+        c.total_groups_out.store(0, Ordering::Relaxed);
+        let bar = c.phase_barrier.as_mut_ptr().cast::<c_void>();
         c_try(|| BarrierInit(bar, 0))?;
         let no_head = (u64::from(SIFT_RADIX_NO_CHUNK)) << 32;
-        for p in 0..((*c).n_parts as usize) {
-            (*c).parts[p].head.store(no_head, Ordering::Relaxed);
-            (*c).parts[p].est_rows.store(0, Ordering::Relaxed);
-            (*c).parts[p].spilled.store(0, Ordering::Relaxed);
+        for p in 0..(c.n_parts as usize) {
+            c.parts[p].head.store(no_head, Ordering::Relaxed);
+            c.parts[p].est_rows.store(0, Ordering::Relaxed);
+            c.parts[p].spilled.store(0, Ordering::Relaxed);
         }
         for w in 0..SIFT_RADIX_MAX_WORKERS {
-            (*c).spill_dir[w].r#fn = -1;
-            (*c).spill_dir[w].off = 0;
+            c.spill_dir[w].r#fn = -1;
+            c.spill_dir[w].off = 0;
         }
     }
     Ok(())
@@ -155,7 +155,7 @@ unsafe fn coord_init(
             c.parts[p].est_rows.store(0, Ordering::Relaxed);
             c.parts[p].spilled.store(0, Ordering::Relaxed);
         }
-        coord_reset_parts(aligned)?;
+        coord_reset_parts(&mut *(aligned))?;
         let sfs = c.spill_files.as_mut_ptr().cast::<c_void>();
         c_try(|| SharedFileSetInit(sfs, seg))?;
     }
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
             let sfs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
             c_try(|| SharedFileSetDeleteAll(sfs))?;
             (*c).rescan_gen = (*c).rescan_gen.wrapping_add(1);
-            coord_reset_parts(c)?;
+            coord_reset_parts(&mut *(c))?;
             let mq = morsel_of(c);
             let np = (*c).n_participants;
             c_try(|| sift_morsel_init(mq.cast(), 1, &raw const one, np))?;

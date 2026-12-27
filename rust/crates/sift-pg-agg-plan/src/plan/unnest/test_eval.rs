@@ -311,7 +311,7 @@ unsafe extern "C" fn eval_step_cb(
     chunk: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to `SiftAggElemEval`.
         unsafe {
             let ee = &mut *arg.cast::<SiftAggElemEval>();
@@ -385,7 +385,8 @@ unsafe extern "C" fn eval_step_cb(
             }
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub unsafe fn elem_eval_inner(
@@ -587,7 +588,7 @@ unsafe extern "C" fn eval_part_cb(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to `SiftAggRowTests`.
         unsafe {
             let t = &*arg.cast::<SiftAggRowTests>();
@@ -601,7 +602,8 @@ unsafe extern "C" fn eval_part_cb(
             }
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn eval_or_arm_cb(
@@ -614,7 +616,7 @@ unsafe extern "C" fn eval_or_arm_cb(
     any: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to `SiftAggRowTests`.
         unsafe {
             let t = &*arg.cast::<SiftAggRowTests>();
@@ -624,7 +626,8 @@ unsafe extern "C" fn eval_or_arm_cb(
             }
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn eval_dim_cb(
@@ -639,7 +642,7 @@ unsafe extern "C" fn eval_dim_cb(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to `SiftAggRowTests`.
         unsafe {
             let t = &mut *arg.cast::<SiftAggRowTests>();
@@ -663,7 +666,8 @@ unsafe extern "C" fn eval_dim_cb(
             }
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Exported C-ABI replacement for `sift_agg_row_tests_eval_mask`.

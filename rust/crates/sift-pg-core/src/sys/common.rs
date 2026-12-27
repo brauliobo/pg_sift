@@ -46,8 +46,8 @@ pub struct CFullTransactionId {
 }
 
 /// Shared DSA attachment request.
-#[cfg(feature = "host-pg")]
 #[repr(C)]
+#[cfg(feature = "host-pg")]
 #[derive(Debug)]
 pub struct DsaAttachReq {
     pub shared: *mut c_void,

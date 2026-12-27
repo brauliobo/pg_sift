@@ -1,17 +1,9 @@
 //! Rust test harnesses replacing `src/col/granule/{framed_chunk_test,point_test}.c`.
-
-use crate::guard::host_try;
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::host_result;
 
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_abi::format::{SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::ffi_guard;
 use crate::host::f2_part::sift_rs_granule_encode;
 use crate::host::types::StringInfoDataC;
 use crate::{
@@ -26,6 +18,10 @@ use crate::{
 use crate::{host::types::CColIn, host::types::CGranuleDesc};
 use crate::{host::types::CGranuleIn, host::types::CGranuleView};
 use crate::{pg_prim::sift_cpg_pfree, pg_prim::sift_cpg_strinfo_init};
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::format::{SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::{
     abi::CSiftStrCell as CStrCell, abi::SiftChunkRef as CChunkRef,
     abi::SiftGranuleDict as CGranuleDict,
@@ -102,9 +98,13 @@ fn encode_and_open(
     unsafe { host_result!(sift_cpg_strinfo_init((&raw mut out).cast())) }?;
     let mut desc = MaybeUninit::<CGranuleDesc>::zeroed();
     // SAFETY: encodes granule into `out`.
-    let enc_res = host_try(|eb| unsafe {
-        sift_rs_granule_encode((&raw mut out).cast(), &gin, desc.as_mut_ptr(), eb)
-    });
+    let enc_res = unsafe {
+        sift_pg_base::host_result!(sift_rs_granule_encode(
+            (&raw mut out).cast(),
+            &gin,
+            desc.as_mut_ptr()
+        ))
+    };
     if let Err(e) = enc_res {
         // SAFETY: frees `out.data`.
         unsafe { sift_cpg_pfree(out.data.cast()) };
@@ -577,7 +577,7 @@ pub unsafe extern "C" fn sift_rs_test_granule_point(
     failures_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
             return Err(SiftError::InvalidParam {
                 msg: format!("rows must be 1 to {SIFT_GRANULE_ROWS}"),
@@ -596,5 +596,6 @@ pub unsafe extern "C" fn sift_rs_test_granule_point(
         // SAFETY: `failures_out` is writable.
         unsafe { *failures_out = failures };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

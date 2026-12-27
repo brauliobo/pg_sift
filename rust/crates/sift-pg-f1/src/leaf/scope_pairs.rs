@@ -247,7 +247,7 @@ unsafe fn sc_hop(
 unsafe fn sc_pair_vals_palloc(
     pairs: &[CSiftScopePair],
     key: bool,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut i64, SiftStatus> {
     let cnt = pairs.len();
@@ -269,7 +269,7 @@ unsafe fn sc_pair_vals_palloc(
         unsafe { *v.add(i) = if key { p.key } else { p.member } };
     }
     let uniq = unsafe { sift_conn_keys_sort_unique(v, cnt as u32) };
-    unsafe { *n_out = uniq };
+    *n_out = uniq;
     Ok(v)
 }
 
@@ -460,7 +460,7 @@ pub(crate) unsafe fn scope_groups_try(
     if st != SiftStatus::Ok {
         return st;
     }
-    match unsafe { sc_pair_vals_palloc(&g.out, false, n, err) } {
+    match unsafe { sc_pair_vals_palloc(&g.out, false, &mut *(n), err) } {
         Ok(p) => {
             unsafe { *out = p };
             SiftStatus::Ok
@@ -486,7 +486,7 @@ pub(crate) unsafe fn scope_members_try(
         Ok(v) => v,
         Err(st) => return st,
     };
-    match unsafe { sc_pair_vals_palloc(&pairs, false, n, err) } {
+    match unsafe { sc_pair_vals_palloc(&pairs, false, &mut *(n), err) } {
         Ok(p) => {
             unsafe { *out = p };
             SiftStatus::Ok

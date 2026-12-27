@@ -1,7 +1,5 @@
 //! Direct Rust orchestration and C-ABI entrypoints for `SEC_ROW_PACK` reading/checking
 //! and Format 2 row state / MVCC / sysattr / latest-TID / index-delete (`table_row_bridge.c`).
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -139,10 +137,16 @@ pub fn row_pack_read_block_rs(
     let ncols = sec_io.i0;
     let hdr_sz = size_of::<SiftRowPackHdrC>();
     if sec_len < hdr_sz as u64 {
-        host_try(|eb| {
+        unsafe {
             // SAFETY: raises standardized corrupt-header error.
-            unsafe { sift_rs_row_pack_validate_head(ptr::null(), 0, ncols, sec_len, blk, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_rs_row_pack_validate_head(
+                ptr::null(),
+                0,
+                ncols,
+                sec_len,
+                blk
+            ))
+        }?;
     }
     let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
     let hdr_bytes =
@@ -166,12 +170,16 @@ pub fn row_pack_read_block_rs(
     }
     let mut head = vec![0u8; head_len];
     read_sec_bytes(rel, part, se, 0, &mut head)?;
-    host_try(|eb| {
+    unsafe {
         // SAFETY: validates header + column table + CRC.
-        unsafe {
-            sift_rs_row_pack_validate_head(head.as_ptr(), head.len(), ncols, sec_len, blk, eb)
-        }
-    })?;
+        sift_pg_base::host_result!(sift_rs_row_pack_validate_head(
+            head.as_ptr(),
+            head.len(),
+            ncols,
+            sec_len,
+            blk
+        ))
+    }?;
     let mut ev2 = crate::row::pack::SiftRowPackBlockEntryV2C::default();
     if v2 {
         let esz = size_of::<SiftRowPackBlockEntryV2C>();

@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_derived_refresh_now(
         let sync = !derived_async_build_rs(index.cast());
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
-            crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 let _ = sift_derived_refresh(
                     heap,
                     index,

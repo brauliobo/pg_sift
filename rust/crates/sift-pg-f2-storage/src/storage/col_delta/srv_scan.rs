@@ -471,7 +471,7 @@ unsafe fn point_map_impl(
     let mut ceb = SiftErrBuf::zeroed();
     // SAFETY: creates collector in current PG context.
     let cst = unsafe {
-        sift_pg_base::guard::run_ffi(&mut ceb, || sift_rs_col_delta_collector_new(&mut collector))
+        crate::guard::run_ffi(&mut ceb, || sift_rs_col_delta_collector_new(&mut collector))
     };
     if cst != SiftStatus::Ok {
         return Err(err_from_buf(cst, &ceb));
@@ -510,7 +510,7 @@ unsafe fn point_map_impl(
     let mut teb = SiftErrBuf::zeroed();
     // SAFETY: materializes part map from collector.
     let tst = unsafe {
-        sift_pg_base::guard::run_ffi(&mut teb, || {
+        crate::guard::run_ffi(&mut teb, || {
             sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map)
         })
     };
@@ -821,8 +821,7 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
             let gm = sift_cdi_map_granule(map, g);
             if !gm.is_null() {
                 let mut reb = SiftErrBuf::zeroed();
-                let st =
-                    sift_pg_base::guard::run_ffi(&mut reb, || sift_rs_cdi_remap_tids(gm, tids, n));
+                let st = crate::guard::run_ffi(&mut reb, || sift_rs_cdi_remap_tids(gm, tids, n));
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &reb));
                 }
@@ -853,7 +852,7 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
             }
             if gran_remaps(gm) {
                 let mut reb = SiftErrBuf::zeroed();
-                let rst = sift_pg_base::guard::run_ffi(&mut reb, || {
+                let rst = crate::guard::run_ffi(&mut reb, || {
                     sift_rs_cdi_remap_tids(gm, tids, (*dir.add(g as usize)).nrows as c_int)
                 });
                 if rst != SiftStatus::Ok {

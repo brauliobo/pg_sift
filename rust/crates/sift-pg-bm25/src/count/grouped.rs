@@ -366,7 +366,7 @@ unsafe fn count_group_grouped(
                                     (k * 64 + bits.trailing_zeros() as usize + 1) as u16,
                                 );
                                 verify_and_count_group_tid(
-                                    cc.plan,
+                                    &mut *(cc.plan),
                                     verify,
                                     arg,
                                     &mut tid,
@@ -408,7 +408,7 @@ pub(crate) unsafe fn load_seg_attr_col(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn verify_and_count_group_tid(
-    plan: *mut CSiftPlan,
+    plan: &mut CSiftPlan,
     verify: GroupVerifyFn,
     arg: *mut c_void,
     tid: &mut CItemPointerData,
@@ -422,7 +422,7 @@ unsafe fn verify_and_count_group_tid(
     let mut ok = false;
     // SAFETY: `plan`, `tid`, `gc`, `err` are valid.
     unsafe {
-        (*plan).stats.candidates += 1;
+        plan.stats.candidates += 1;
         status_ok(eval_call_group_verify(
             verify,
             arg,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                         (*it).mpos += 1;
                         let mut tid = sift_key_to_tid(key);
                         verify_and_count_group_tid(
-                            plan,
+                            &mut *(plan),
                             verify,
                             arg,
                             &mut tid,
@@ -671,7 +671,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                                 (k * 64 + bits.trailing_zeros() as usize + 1) as u16,
                             );
                             verify_and_count_group_tid(
-                                plan,
+                                &mut *(plan),
                                 verify,
                                 arg,
                                 &mut tid,

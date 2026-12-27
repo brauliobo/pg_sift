@@ -162,49 +162,52 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pg: *mut c_void = ptr::null_mut();
-    let _ = crate::ffi_guard!(err, {
-        // SAFETY: pointers validated by caller.
-        unsafe {
-            let u = &*(*m).u;
-            let x = &*u.x;
-            let nin = sift_pg_map_list_len(vars.cast());
-            *nin_out = nin;
-            let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
-            for c in 0..(nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
-                let v = sift_pg_map_list_nth(vars.cast(), c as c_int);
-                let ridx = (sift_pg_map_var_attno(v) - 1) as usize;
-                if !map_dim_bind_rcol_in_rs(
-                    m,
-                    src_kind.add(c),
-                    pay.add(c),
-                    &x.rcol[ridx],
-                    (*u.pipe).rslot[ridx],
-                    &mut pin[c],
-                ) {
-                    sift_pg_map_list_free(vars.cast());
-                    return Ok(());
+    let _ = {
+        let _f = || {
+            // SAFETY: pointers validated by caller.
+            unsafe {
+                let u = &*(*m).u;
+                let x = &*u.x;
+                let nin = sift_pg_map_list_len(vars.cast());
+                *nin_out = nin;
+                let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
+                for c in 0..(nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
+                    let v = sift_pg_map_list_nth(vars.cast(), c as c_int);
+                    let ridx = (sift_pg_map_var_attno(v) - 1) as usize;
+                    if !map_dim_bind_rcol_in_rs(
+                        m,
+                        src_kind.add(c),
+                        pay.add(c),
+                        &x.rcol[ridx],
+                        (*u.pipe).rslot[ridx],
+                        &mut pin[c],
+                    ) {
+                        sift_pg_map_list_free(vars.cast());
+                        return Ok(());
+                    }
+                    if !uses_elem0.is_null() && *src_kind.add(c) == MJ_SRC_ELEM0 {
+                        *uses_elem0 = true;
+                    }
                 }
-                if !uses_elem0.is_null() && *src_kind.add(c) == MJ_SRC_ELEM0 {
-                    *uses_elem0 = true;
-                }
+                let _ = crate::source::qual_dim::sift_r3_rs_map_dim_open_pgexpr(
+                    (*m).spec.cast(),
+                    e,
+                    vars,
+                    nin,
+                    pin.as_ptr().cast(),
+                    cache_slot,
+                    ncache,
+                    idx,
+                    owned_out,
+                    &mut pg,
+                    err,
+                );
+                sift_pg_map_list_free(vars.cast());
             }
-            let _ = crate::source::qual_dim::sift_r3_rs_map_dim_open_pgexpr(
-                (*m).spec.cast(),
-                e,
-                vars,
-                nin,
-                pin.as_ptr().cast(),
-                cache_slot,
-                ncache,
-                idx,
-                owned_out,
-                &mut pg,
-                err,
-            );
-            sift_pg_map_list_free(vars.cast());
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     // SAFETY: `out` and `err` are valid.
     unsafe { finish_out(out, err, pg) }
 }

@@ -6,7 +6,7 @@ pub unsafe fn vac_io_try(
     io_p: *mut CVacIo,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let io = unsafe { &mut *io_p };
         if op <= 9 {
             let vs = unsafe { &mut *ctx.cast::<VacStageCtx>() };
@@ -530,5 +530,6 @@ pub unsafe fn vac_io_try(
             vac_io_run_op(ctx, op, io)?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

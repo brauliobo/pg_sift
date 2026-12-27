@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
     let old = unsafe { sift_pg_mcxt_switch(pcx) };
     let mut ok = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_tid_granules(
                 p_ptr,
                 s_ptr,
@@ -695,7 +695,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
     crate::try_status!(unsafe { sift_host_pg_mcxt_reset(cx, err) });
     let old = unsafe { sift_pg_mcxt_switch(cx) };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_granule_cells(p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx)
         })
     };

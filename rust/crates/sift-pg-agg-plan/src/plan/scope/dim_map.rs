@@ -4,14 +4,6 @@
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
-use sift_host::SiftError;
-use sift_scope_plan::dim_core::{
-    DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind, LayoutDimDesc,
-    LayoutRollupDesc, compile_dim_filter_pred, compile_dim_qual_pred, finalize_dims,
-    find_layout_dim, is_dim_col, make_dim_fclause, pack_dims, unpack_dims,
-};
-
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopePlan, CScopeSpec, CSiftScopeLayout,
@@ -30,6 +22,12 @@ use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::pg_leaf::{
     expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, list_nth, list_nth_int, p2u,
     scope_pg_call, tag, u2p,
+};
+use sift_host::SiftError;
+use sift_scope_plan::dim_core::{
+    DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind, LayoutDimDesc,
+    LayoutRollupDesc, compile_dim_filter_pred, compile_dim_qual_pred, finalize_dims,
+    find_layout_dim, is_dim_col, make_dim_fclause, pack_dims, unpack_dims,
 };
 
 pub fn layout_dims_vec(layout: &CSiftScopeLayout) -> Vec<LayoutDimDesc> {
@@ -63,31 +61,29 @@ pub unsafe fn sift_agg_scope_find_layout_dim(
     kind: u8,
 ) -> c_int {
     let mut res = -1;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    {
         if let Some(plan) = unsafe { p.as_ref() } {
             let dims = layout_dims_vec(&plan.layout);
             res = find_layout_dim(&dims, col, path, kind);
         }
-        Ok(())
-    });
+    }
     res
 }
 
 pub unsafe fn sift_agg_scope_is_dim_col(p: *const CScopePlan, col: c_int) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    {
         if let Some(plan) = unsafe { p.as_ref() } {
             let dims = layout_dims_vec(&plan.layout);
             ok = is_dim_col(&dims, col);
         }
-        Ok(())
-    });
+    }
     ok
 }
 
 pub unsafe fn sift_agg_scope_add_dim_group(p: *mut CScopePlan) -> c_int {
     let mut slot = 0;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    {
         if let Some(plan) = unsafe { p.as_mut() } {
             unsafe {
                 pg_regrow_array(
@@ -100,8 +96,7 @@ pub unsafe fn sift_agg_scope_add_dim_group(p: *mut CScopePlan) -> c_int {
             slot = plan.spec.ngroup_dims;
             plan.spec.ngroup_dims += 1;
         }
-        Ok(())
-    });
+    }
     slot
 }
 
@@ -115,7 +110,7 @@ pub unsafe extern "C" fn sift_agg_scope_add_dim_filter(
     flt: CScopeDimFilter,
 ) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    sift_pg_base::ffi_catch_or!((), {
         if let Some(plan) = unsafe { p.as_mut() } {
             unsafe {
                 pg_regrow_array(
@@ -134,7 +129,6 @@ pub unsafe extern "C" fn sift_agg_scope_add_dim_filter(
             }
             ok = true;
         }
-        Ok(())
     });
     ok
 }
@@ -145,7 +139,7 @@ pub unsafe fn sift_agg_scope_compile_dim_out_group(p: *mut CScopePlan, g: *mut c
 
 pub unsafe fn sift_agg_scope_compile_dim_joins(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -189,13 +183,13 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(p: *mut CScopePlan) -> bool {
         plan.spec.ndim_joins = plan.ndim_rels;
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -254,7 +248,7 @@ pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
         }
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -415,7 +409,7 @@ pub unsafe fn sift_agg_scope_compile_dim_filter(
     fclause_out: *mut c_int,
 ) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let (Some(plan), Some(fc_slot)) = (unsafe { p.as_mut() }, unsafe { fclause_out.as_mut() })
         else {
             return Ok(());
@@ -449,13 +443,13 @@ pub unsafe fn sift_agg_scope_compile_dim_filter(
         }
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_compile_dim_qual(p: *mut CScopePlan, clause: *mut c_void) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if tag(p2u(clause))? == 5 {
             ok = unsafe { sift_agg_scope_compile_dim_set(p.cast(), clause) };
             return Ok(());
@@ -486,13 +480,13 @@ pub unsafe fn sift_agg_scope_compile_dim_qual(p: *mut CScopePlan, clause: *mut c
         };
         ok = unsafe { sift_agg_scope_add_dim_filter(p, flt) };
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -538,13 +532,13 @@ pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut c_voi
         }
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_dim_join_paths(p: *mut CScopePlan) -> *mut c_void {
     let mut paths = 0u64;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
         };
@@ -553,6 +547,6 @@ pub unsafe fn sift_agg_scope_dim_join_paths(p: *mut CScopePlan) -> *mut c_void {
             paths = lappend(paths, p2u(path))?;
         }
         Ok(())
-    });
+    })();
     u2p(paths)
 }

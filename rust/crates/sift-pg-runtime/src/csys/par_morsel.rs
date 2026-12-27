@@ -854,7 +854,7 @@ pub unsafe extern "C" fn sift_rs_par_run(
                 return free_q_and_status(run.q.cast(), st);
             }
         }
-        return finish_morsel_q(run.q.cast(), out_ok, false);
+        return finish_morsel_q(run.q.cast(), unsafe { &mut *(out_ok) }, false);
     }
 
     if let Some(finish_fn) = run.ops.finish {
@@ -864,7 +864,7 @@ pub unsafe extern "C" fn sift_rs_par_run(
             return free_q_and_status(run.q.cast(), st);
         }
     }
-    finish_morsel_q(run.q.cast(), out_ok, true)
+    finish_morsel_q(run.q.cast(), unsafe { &mut *(out_ok) }, true)
 }
 
 #[inline]
@@ -877,8 +877,8 @@ fn free_q_and_status(q: *mut c_void, st: SiftStatus) -> SiftStatus {
 }
 
 #[inline]
-fn finish_morsel_q(q: *mut c_void, out_ok: *mut bool, ok: bool) -> SiftStatus {
+fn finish_morsel_q(q: *mut c_void, out_ok: &mut bool, ok: bool) -> SiftStatus {
     // SAFETY: caller provided writable `out_ok`.
-    unsafe { *out_ok = ok };
+    *out_ok = ok;
     free_q_and_status(q, SiftStatus::Ok)
 }

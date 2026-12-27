@@ -280,7 +280,7 @@ fn fsst_each_dense(
         };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cc_filter_live(lens_rs, nd.elen as i64, hi, ptr::null(), probe.as_mut_ptr())
             })
         };
@@ -294,7 +294,7 @@ fn fsst_each_dense(
         if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let st2 = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr())
                 })
             };

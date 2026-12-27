@@ -20,8 +20,6 @@ use crate::cd::dir_cov_pg::{
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
-use crate::ffi_guard;
-
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
 
@@ -360,7 +358,7 @@ pub unsafe fn sift_rs_col_delta_index_pages(
     added: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if sift_cache_limit_bytes() == 0 {
             return Ok(());
         }
@@ -387,7 +385,8 @@ pub unsafe fn sift_rs_col_delta_index_pages(
             cur = next;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Entrypoint for `sift_col_delta_data_head`.

@@ -9,7 +9,6 @@ use sift_agg_exec::topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TOURN_NO_TIE};
 use sift_host::{SiftError, check_interrupts};
 
 use crate::c_host::{CAbiHost, sift_host_buffile_read_exact, sift_host_buffile_seek};
-use crate::ffi_guard;
 use crate::plan::order::tournament::{
     MAX_ALLOC_SIZE, SEEK_SET, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION,
     SiftRsTournament, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec,
@@ -32,7 +31,7 @@ pub unsafe extern "C" fn sift_rs_tourn_create(
     out: *mut *mut SiftRsTournament,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid `spec` and `out`.
         let sp = unsafe { spec.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_tourn_create: null spec".to_owned(),
@@ -67,7 +66,8 @@ pub unsafe extern "C" fn sift_rs_tourn_create(
         let t = SiftRsTournament::new(*sp, k, max_tie_rows);
         *out_slot = Box::into_raw(Box::new(t));
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Drops a `SiftRsTournament`.
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_rs_tourn_merge(
     theta_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid handles.
         let d = unsafe { dst.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_tourn_merge: null dst".to_owned(),
@@ -309,7 +309,8 @@ pub unsafe extern "C" fn sift_rs_tourn_merge(
             *th = best_th;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn host_call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {

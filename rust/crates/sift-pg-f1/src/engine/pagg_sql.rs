@@ -17,7 +17,6 @@ use crate::col::pg_prim::{
     sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name,
     sift_cpg_srf_init, sift_cpg_table_close, sift_cpg_table_open,
 };
-use crate::guard::host_try;
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC};
 use crate::pagg::unit::{sift_rs_pagg_seg_hist, sift_rs_pagg_unit_preagg_ok};
@@ -122,8 +121,8 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
         nl[6] = !minmax;
         nl[7] = !minmax;
         if minmax {
-            host_try(|eb| unsafe { (cb.key_text)(index, def, a.min, &mut v[6], eb) })?;
-            host_try(|eb| unsafe { (cb.key_text)(index, def, a.max, &mut v[7], eb) })?;
+            unsafe { sift_pg_base::host_result!((cb.key_text)(index, def, a.min, &mut v[6])) }?;
+            unsafe { sift_pg_base::host_result!((cb.key_text)(index, def, a.max, &mut v[7])) }?;
         }
         nl[8] = !a.has_sums;
         nl[9] = !a.has_sums;
@@ -133,10 +132,17 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
             } else {
                 c_int::from(def.scale)
             };
-            host_try(|eb| unsafe { (cb.w128_numeric)(a.sum.lo, a.sum.hi, scale, &mut v[8], eb) })?;
-            host_try(|eb| unsafe {
-                (cb.w128_numeric)(a.sumsq.lo, a.sumsq.hi, 2 * scale, &mut v[9], eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!((cb.w128_numeric)(a.sum.lo, a.sum.hi, scale, &mut v[8]))
+            }?;
+            unsafe {
+                sift_pg_base::host_result!((cb.w128_numeric)(
+                    a.sumsq.lo,
+                    a.sumsq.hi,
+                    2 * scale,
+                    &mut v[9]
+                ))
+            }?;
             nl[9] = (a.flags & SIFT_CAGG_SUMSQ_OVF) != 0;
         }
         nl[10] = !is_float;
@@ -213,7 +219,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                         ))
                     }?;
                 } else {
-                    host_try(|eb| unsafe { (cb.key_text)(index, dd, kg, &mut v[3], eb) })?;
+                    unsafe { sift_pg_base::host_result!((cb.key_text)(index, dd, kg, &mut v[3])) }?;
                 }
             }
             v[4] = unsafe { *hd.count.add(g) } as usize;
@@ -228,9 +234,11 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                 if !hd.sum[su].is_null() {
                     let sv = unsafe { *hd.sum[su].add(g) };
                     let scale = md.map_or(0, |m| c_int::from(m.scale));
-                    host_try(|eb| unsafe {
-                        (cb.w128_numeric)(sv.lo, sv.hi, scale, &mut v[6], eb)
-                    })?;
+                    unsafe {
+                        sift_pg_base::host_result!((cb.w128_numeric)(
+                            sv.lo, sv.hi, scale, &mut v[6]
+                        ))
+                    }?;
                 }
                 if !hd.sumf[su].is_null() {
                     v[7] = unsafe { sift_cpg_f8_datum(*hd.sumf[su].add(g)) };
@@ -244,15 +252,15 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
 
 fn find_leaf_rs(
     index: *mut HostRel,
-    sc: *const SiftColSchema,
+    sc: &SiftColSchema,
     desc: *mut c_void,
     name_p: *const c_char,
     scalar: bool,
 ) -> Result<c_int, SiftError> {
     let want = unsafe { core::ffi::CStr::from_ptr(name_p) }.to_bytes();
-    let ncols = unsafe { (*sc).ncols.max(0) as usize };
+    let ncols = sc.ncols.max(0) as usize;
     for c in 0..ncols {
-        let def = unsafe { &*(*sc).cols.add(c) };
+        let def = unsafe { &*sc.cols.add(c) };
         if scalar && def.kind != SIFT_COLK_SCALAR {
             continue;
         }
@@ -270,9 +278,14 @@ fn find_leaf_rs(
     let iname = unsafe { core::ffi::CStr::from_ptr(sift_cpg_rel_name(index)) }.to_string_lossy();
     let nstr = String::from_utf8_lossy(want);
     let msg = format!("index \"{iname}\" has no leaf \"{nstr}\"\0");
-    host_try(|eb| unsafe {
-        sift_cpg_ereport_msg(PG_ERROR, msg.as_ptr().cast(), ptr::null(), ptr::null(), eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_ereport_msg(
+            PG_ERROR,
+            msg.as_ptr().cast(),
+            ptr::null(),
+            ptr::null()
+        ))
+    }?;
     Ok(-1)
 }
 
@@ -323,22 +336,30 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
             )
         })?;
         let run = (|| -> Result<(), SiftError> {
-            host_try(|eb| unsafe {
-                sift_rs_col_begin_zones(src, ptr::null(), 0, ptr::null(), 0, 0, u32::MAX, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_rs_col_begin_zones(
+                    src,
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    0,
+                    0,
+                    u32::MAX
+                ))
+            }?;
             let n1 = host_out(ptr::null_mut(), |output, err| unsafe {
                 sift_cpg_arg_cstr(fcinfo, 1, output, err)
             })?;
             if !is_hist {
-                let leaf = find_leaf_rs(index, sc, desc, n1, false)?;
+                let leaf = find_leaf_rs(index, unsafe { &*(sc) }, desc, n1, false)?;
                 unsafe { sift_rs_col_unit_aggs_sql(rsi, index, src.cast(), sc, leaf, cbs) }
             } else {
-                let dim = find_leaf_rs(index, sc, desc, n1, true)?;
+                let dim = find_leaf_rs(index, unsafe { &*(sc) }, desc, n1, true)?;
                 let meas = if !unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
                     let n2 = host_out(ptr::null_mut(), |output, err| unsafe {
                         sift_cpg_arg_cstr(fcinfo, 2, output, err)
                     })?;
-                    find_leaf_rs(index, sc, desc, n2, true)?
+                    find_leaf_rs(index, unsafe { &*(sc) }, desc, n2, true)?
                 } else {
                     -1
                 };

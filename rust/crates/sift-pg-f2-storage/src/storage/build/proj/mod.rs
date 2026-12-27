@@ -15,8 +15,6 @@ use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
-use crate::ffi_guard;
-
 pub(crate) unsafe fn sift_r3_proj_unown(slot: *mut c_void) {
     unsafe { sift_rs_owned_drop(slot) };
 }
@@ -35,11 +33,13 @@ pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
 ) -> SiftStatus {
     let sp = unsafe { &*spec.cast::<crate::f2::storage::l0::rowbuf::CPartSpec>() };
     if !sp.parent.is_null() {
-        return ffi_guard!(err, {
-            Err(SiftError::invariant(
-                "the rows of a projection part hold no arrays",
-            ))
-        });
+        return unsafe {
+            crate::guard::run_ffi(err, || {
+                Err(SiftError::invariant(
+                    "the rows of a projection part hold no arrays",
+                ))
+            })
+        };
     }
     SiftStatus::Ok
 }

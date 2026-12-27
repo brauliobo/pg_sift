@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/wbuf.c`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -208,10 +207,14 @@ pub unsafe fn sift_rs_wbuf_encode_row(
     let mut tmp = Vec::<u8>::with_capacity(128);
     // SAFETY: `schema` and `row` are valid.
     let (ovf, jn) = unsafe { encode_row_vec(&mut tmp, &*schema, &*row) };
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: appends encoded bytes to PG `StringInfo`.
-        unsafe { sift_host_stringinfo_append(buf.cast(), tmp.as_ptr(), tmp.len(), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_host_stringinfo_append(
+            buf.cast(),
+            tmp.as_ptr(),
+            tmp.len()
+        ))
+    }?;
     // SAFETY: `jnull` and `out` are valid.
     unsafe {
         *jnull = jn;
@@ -427,7 +430,15 @@ pub(crate) unsafe fn wbuf_refresh_impl(
     // SAFETY: `index` is valid.
     let format = unsafe { wbuf_new_format(index) };
     // SAFETY: refreshes active lane via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h, eb) })?;
+    unsafe {
+        sift_pg_base::host_result!(lane_refresh_try(
+            index,
+            schema.hash,
+            wbuf_hs(format),
+            format,
+            h
+        ))
+    }?;
     // SAFETY: records buffer written by this backend.
     unsafe { wbuf_note_written_impl(index, h.seg_gen) };
     Ok(())
@@ -543,10 +554,16 @@ pub(super) unsafe fn lock_lane_tail_ref(
         // SAFETY: flags REFBUF format on directory entry.
         unsafe { wbuf_flag_ref_impl(index, href)? };
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: locks lane tail buffer via `SIFT_HOST_TRY`.
-        unsafe { lane_lock_tail_try(index, href.seg_gen, href.tail.as_ptr(), lane, tailbuf, eb) }
-    })?;
+        sift_pg_base::host_result!(lane_lock_tail_try(
+            index,
+            href.seg_gen,
+            href.tail.as_ptr(),
+            lane,
+            tailbuf
+        ))
+    }?;
     if *tailbuf != 0 {
         return Ok(true);
     }

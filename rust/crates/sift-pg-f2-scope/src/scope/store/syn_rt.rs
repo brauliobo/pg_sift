@@ -115,14 +115,14 @@ pub(crate) unsafe fn ctree_verify_part(
     // SAFETY: checks whether `part` has `SEC_SCOPE_DELTA_JOURNAL`.
     if unsafe { !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() } {
         // SAFETY: direct Rust call to `sift_rs_f2b_dj_verify`.
-        return unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_dj_verify(rel, part)) };
+        return unsafe { crate::guard::run_ffi(err, || sift_rs_f2b_dj_verify(rel, part)) };
     }
     let part_gen = unsafe { (*part.cast::<PartHdrPrefix>()).part_gen };
     let mut m: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut opened = false;
     // SAFETY: opens `part` into `m`.
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast::<c_void>(), 0, &mut opened)
         })
     });
@@ -159,7 +159,7 @@ pub(crate) unsafe fn ctree_verify_part(
         let n = (SIFT_SCOPE_CHUNK_BYTES as u64).min(r.rawlen - off);
         // SAFETY: reads `n` bytes directly via `sift_rs_f2b_ctree_read`.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f2b_ctree_read(r, off, n, buf.as_mut_ptr().cast())
             })
         };

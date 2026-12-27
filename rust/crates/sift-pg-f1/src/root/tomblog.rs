@@ -595,7 +595,7 @@ pub unsafe fn sift_rs_col_log(
 }
 
 pub unsafe fn sift_rs_col_log_create(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, { col_log_create_impl(index) })
+    unsafe { crate::guard::run_ffi(eb, || col_log_create_impl(index)) }
 }
 
 pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut i64) {

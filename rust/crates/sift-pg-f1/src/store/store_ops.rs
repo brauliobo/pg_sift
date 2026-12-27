@@ -236,7 +236,7 @@ pub fn lock_meta_rs(
         buf_out,
         err,
         |p, used| unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_check_meta_payload(
                     index,
                     p,
@@ -375,7 +375,7 @@ pub fn dir_read_rs(
         let mut chain: CSiftDirChain = unsafe { core::mem::zeroed() };
         let mut n = 0i32;
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_dirchain_read(
                     index,
                     root,
@@ -415,7 +415,7 @@ pub fn dir_read_rs(
         };
     } else if root != 0 {
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_dirchain_entries(index, root, u64::from(version), &mut ents)
             })
         };

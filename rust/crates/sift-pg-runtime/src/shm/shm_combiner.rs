@@ -172,23 +172,23 @@ unsafe fn pool_claim(pool: *mut CCombPool) -> i32 {
     }
 }
 
-unsafe fn pool_release(pool: *mut CCombPool, idx: u32) {
+unsafe fn pool_release(pool: &mut CCombPool, idx: u32) {
     let iu = idx as usize;
     // SAFETY: returns slot bit to its shard.
-    unsafe {
-        (*pool).shard[iu / SIFT_COMB_POOL_SLOTS]
+    {
+        pool.shard[iu / SIFT_COMB_POOL_SLOTS]
             .free_mask
             .fetch_or(1u64 << (iu % SIFT_COMB_POOL_SLOTS), Ordering::AcqRel);
     }
 }
 
-unsafe fn push(qv: &CCombQueueView, slot: *mut CCombHdr, idx: u32) -> u32 {
+unsafe fn push(qv: &CCombQueueView, slot: &mut CCombHdr, idx: u32) -> u32 {
     // SAFETY: Treiber stack push onto `wait_head`.
     unsafe {
         let wh = &*qv.wait_head;
         let mut head = wh.load(Ordering::Relaxed);
         loop {
-            (*slot).next = head;
+            slot.next = head;
             match wh.compare_exchange_weak(head, idx, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => return head,
                 Err(cur) => head = cur,
@@ -294,7 +294,7 @@ unsafe fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
                 kept += 1;
                 continue;
             }
-            if push(qv, s, ld.idx[i]) == SIFT_COMB_NONE && bottom && *qv.appliers == 0 {
+            if push(qv, &mut *(s), ld.idx[i]) == SIFT_COMB_NONE && bottom && *qv.appliers == 0 {
                 fence(Ordering::Release);
                 (*s).state.store(SIFT_COMB_LEAD, Ordering::Relaxed);
                 ld.handoff = (*s).procno;
@@ -325,7 +325,7 @@ unsafe fn end_apply(a: &CCombArena, ld: &mut CombLead) {
     }
 }
 
-unsafe fn wait_slot(slot: *mut CCombHdr, interruptible: bool) {
+unsafe fn wait_slot(slot: &mut CCombHdr, interruptible: bool) {
     let mut waited = false;
     // SAFETY: waits until slot leaves WAITING/APPLYING/CANCELLED/APPLIED states.
     unsafe {
@@ -333,7 +333,7 @@ unsafe fn wait_slot(slot: *mut CCombHdr, interruptible: bool) {
             sift_shm_host_hold_interrupts();
         }
         loop {
-            let st = (*slot).state.load(Ordering::Relaxed);
+            let st = slot.state.load(Ordering::Relaxed);
             if st != SIFT_COMB_WAITING
                 && st != SIFT_COMB_APPLYING
                 && st != SIFT_COMB_CANCELLED
@@ -342,7 +342,7 @@ unsafe fn wait_slot(slot: *mut CCombHdr, interruptible: bool) {
                 break;
             }
             if interruptible && st == SIFT_COMB_WAITING && sift_shm_host_interrupts_pending() {
-                let _ = (*slot).state.compare_exchange(
+                let _ = slot.state.compare_exchange(
                     SIFT_COMB_WAITING,
                     SIFT_COMB_CANCELLED,
                     Ordering::AcqRel,
@@ -375,8 +375,8 @@ pub(crate) extern "C" fn sift_rs_comb_lead_exit() {
             }
             end_apply(&arena, &mut ld);
             if own != SIFT_COMB_NONE {
-                wait_slot(slot_at(&arena, own), false);
-                pool_release(arena.pool, own);
+                wait_slot(&mut *(slot_at(&arena, own)), false);
+                pool_release(&mut *(arena.pool), own);
                 ld.own = SIFT_COMB_NONE;
             }
         }
@@ -497,8 +497,8 @@ unsafe fn run_leader(
             resolve(a, &mut ld, key_idx);
             end_apply(a, &mut ld);
             if !ok && !key_local {
-                wait_slot(key, false);
-                pool_release(a.pool, key_idx);
+                wait_slot(&mut *(key), false);
+                pool_release(&mut *(a.pool), key_idx);
             }
             ld.own = SIFT_COMB_NONE;
         });
@@ -544,7 +544,7 @@ unsafe fn leader_parked(
         } else {
             sift_shm_host_lwlock_rel(qv.lock);
         }
-        wait_slot(slot, true);
+        wait_slot(&mut *(slot), true);
         true
     }
 }
@@ -584,7 +584,7 @@ unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: 
                 Ordering::Relaxed,
             );
             sift_shm_host_lwlock_rel(qv.lock);
-            wait_slot(slot, false);
+            wait_slot(&mut *(slot), false);
         }
     }
 }
@@ -610,14 +610,14 @@ unsafe fn park(
         (*slot).out = 0;
         (*slot).state.store(SIFT_COMB_WAITING, Ordering::Relaxed);
         fence(Ordering::Release);
-        let mut lead = push(&qv, slot, idx) == SIFT_COMB_NONE;
+        let mut lead = push(&qv, &mut *(slot), idx) == SIFT_COMB_NONE;
         loop {
             if lead {
                 if !leader_parked(a, q, ops, ctx, slot, idx, saved_err) {
                     return None;
                 }
             } else {
-                wait_slot(slot, true);
+                wait_slot(&mut *(slot), true);
             }
             lead = true;
             let took_lead = (*slot).state.load(Ordering::Relaxed) == SIFT_COMB_LEAD
@@ -737,11 +737,11 @@ pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
                 break;
             }
             if sift_shm_host_interrupts_pending() {
-                pool_release(arena.pool, uidx);
+                pool_release(&mut *(arena.pool), uidx);
                 return COMB_SUBMIT_CHECK_INTERRUPTS;
             }
             if retries >= SIFT_COMB_MAX_RETRIES {
-                pool_release(arena.pool, uidx);
+                pool_release(&mut *(arena.pool), uidx);
                 if !lock_for_lead(&qv) {
                     return COMB_SUBMIT_CHECK_INTERRUPTS;
                 }
@@ -757,7 +757,7 @@ pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
         let slot = slot_at(arena, uidx);
         (*req).result = (*slot).result;
         (*req).out = (*slot).out;
-        pool_release(arena.pool, uidx);
+        pool_release(&mut *(arena.pool), uidx);
         COMB_SUBMIT_OK
     }
 }

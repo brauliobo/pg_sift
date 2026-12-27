@@ -21,8 +21,6 @@ use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
-use crate::ffi_guard;
-
 const CC_ALG_ZSTD: c_int = 2;
 const CC_ALG_ZSTD_DICT: u32 = 3;
 const CC_STRS_HDR_WORD: u32 = (CC_STRS_MAGIC as u32) | ((CC_VERSION as u32) << 8);
@@ -394,7 +392,7 @@ pub unsafe fn sift_rs_cc_decode_bits(
     words: *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if blob.is_null() || ((blob as usize) & 7) != 0 {
             return Err(corrupt_data("invalid column chunk: bad bit vector header"));
         }
@@ -408,5 +406,6 @@ pub unsafe fn sift_rs_cc_decode_bits(
             unsafe { slice::from_raw_parts_mut(words, nw) }
         };
         decode_bits(raw, nbits, dst, &CAbiHost)
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

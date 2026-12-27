@@ -31,13 +31,14 @@ pub unsafe extern "C" fn sift_rs_cseg_super_fan(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: loads superunit header.
         let h = unsafe { super_header(seg)? };
         // SAFETY: `out` is valid.
         unsafe { *out = if h.is_null() { 0 } else { (*h).fan } };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -368,13 +369,14 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_super_cube(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `seg` and `len` are valid.
         let p = unsafe { super_blob(seg, k, SuperPart::Merged, len)? };
         // SAFETY: `out` is valid.
         unsafe { *out = p };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// FFI entrypoint for `sift_cseg_super_extra`.
@@ -388,13 +390,14 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_super_extra(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `seg` and `len` are valid.
         let p = unsafe { super_blob(seg, k, SuperPart::Extra, len)? };
         // SAFETY: `out` is valid.
         unsafe { *out = p };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

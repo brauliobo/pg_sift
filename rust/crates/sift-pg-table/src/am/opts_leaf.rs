@@ -332,9 +332,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     let mut eb = SiftErrBuf::zeroed();
                     err_st(
                         unsafe {
-                            sift_pg_base::guard::run_ffi(&mut eb, || {
-                                sift_rs_f2_kll_validate(io.cp0)
-                            })
+                            crate::guard::run_ffi(&mut eb, || sift_rs_f2_kll_validate(io.cp0))
                         },
                         &eb,
                     )?;
@@ -374,7 +372,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 let mut eb = SiftErrBuf::zeroed();
                 err_st(
                     unsafe {
-                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                        crate::guard::run_ffi(&mut eb, || {
                             sift_rs_f2_kll_columns(rel.cast(), ptr::null(), io.cp0, ptr::null_mut())
                         })
                     },

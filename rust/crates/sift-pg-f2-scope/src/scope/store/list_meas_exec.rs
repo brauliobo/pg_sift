@@ -334,24 +334,21 @@ impl ListInferHost for PgListInferHost {
         let mut bad: Vec<bool> = cands.iter().map(|c| c.bad).collect();
         let mut exact: Vec<bool> = cands.iter().map(|c| c.exact).collect();
         let mut slice_ref: &mut [EnumCandSet] = cands;
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-            unsafe {
-                (self.scan_cb)(
-                    self.ctx,
-                    part_idx,
-                    parent_leaf,
-                    val_leaf,
-                    leaves.as_ptr(),
-                    leaves.len() as u32,
-                    bad.as_mut_ptr(),
-                    exact.as_mut_ptr(),
-                    (&mut slice_ref as *mut &mut [EnumCandSet]).cast(),
-                    add_enum_val_trampoline,
-                    eb,
-                )
-            }
-        })?;
+            sift_pg_base::host_result!((self.scan_cb)(
+                self.ctx,
+                part_idx,
+                parent_leaf,
+                val_leaf,
+                leaves.as_ptr(),
+                leaves.len() as u32,
+                bad.as_mut_ptr(),
+                exact.as_mut_ptr(),
+                (&mut slice_ref as *mut &mut [EnumCandSet]).cast(),
+                add_enum_val_trampoline
+            ))
+        }?;
         for (i, ec) in cands.iter_mut().enumerate() {
             ec.bad |= bad[i];
             ec.exact &= exact[i];

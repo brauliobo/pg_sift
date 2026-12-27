@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_r3_bs_del_route_try(
     let mut blk = 0u32;
     // SAFETY: forwards directly to Rust `sift_r3_del_route`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_del_route(index, part_id, key_lo, recs, nrecs, spec.cast(), &mut blk)
         })
     }
@@ -123,9 +123,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_version_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write_version`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_r3_part_write_version(rel, fmt21_flags, out))
-    }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, fmt21_flags, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_granule_chunk_put_buf_try(
@@ -149,7 +147,7 @@ pub(crate) unsafe fn sift_r3_bs_granule_assemble_buf_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_granule_assemble_buf`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_granule_assemble_buf(enc, gi, bodies, refs, out)
         })
     }
@@ -247,7 +245,7 @@ pub(crate) unsafe fn sift_r3_bs_part_encode_schema_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_encode_schema`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_part_encode_schema(
                 schema,
                 nc,
@@ -285,7 +283,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write`.
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
@@ -423,7 +421,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
         let mut ext_ign = ptr::null_mut();
         let _ = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 crate::f2::manifest::core_ext_vis::sift_rs_extlist_read(
                     rel,
                     extlist_blk,
@@ -493,7 +491,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     let mut nb = 0;
     let mut blocks = ptr::null_mut();
     if unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut blocks)
         })
     } != SiftStatus::Ok

@@ -163,9 +163,13 @@ fn pair_index(
     if rc == 0 {
         return Ok(chosen);
     }
-    crate::guard::host_try(|eb| unsafe {
-        super::host_a2::pair_btree_err(spec.cast_mut(), i64::from(path), i64::from(rc), eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(super::host_a2::pair_btree_err(
+            spec.cast_mut(),
+            i64::from(path),
+            i64::from(rc)
+        ))
+    }?;
     Ok(0)
 }
 
@@ -234,9 +238,13 @@ fn path_index(
     let idx_oid = unsafe { sift_cpg_rel_oid(index) };
     let bt = recorded_btree(idx_oid, (*rel_out).cast(), *a_out, *b_out)?;
     if bt == 0 {
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a2::no_recorded_err(index.cast(), spec.cast_mut(), i64::from(path), eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(super::host_a2::no_recorded_err(
+                index.cast(),
+                spec.cast_mut(),
+                i64::from(path)
+            ))
+        }?;
     }
     Ok(bt)
 }
@@ -434,7 +442,7 @@ pub unsafe fn sift_rs_scope_resolve(
                             heb,
                         )
                     } else {
-                        sift_pg_base::guard::run_ffi(heb, || {
+                        crate::guard::run_ffi(heb, || {
                             sift_rs_scope_journal_index(
                                 rels[h].cast(),
                                 atts[h][0],
@@ -501,7 +509,7 @@ pub unsafe fn sift_rs_scope_alter(
     index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         let mut has_stamp = false;
         unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
         if has_stamp {
@@ -510,7 +518,8 @@ pub unsafe fn sift_rs_scope_alter(
         unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
         unsafe { sift_rs_scope_journal_drop_unused() }?;
         unsafe { sift_rs_scope_start(index, false) }
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 /// `sift_scope_time_leaf` in Rust.
@@ -619,7 +628,7 @@ pub unsafe fn sift_rs_scope_leaves(
     out_n: &mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         *nscope_out = 0;
         let nsp = specs_count(index)?;
         let lim = max.min(SIFT_COL_MAX_COLS as c_int);
@@ -629,9 +638,14 @@ pub unsafe fn sift_rs_scope_leaves(
         let first = n_in;
         let mut n = n_in;
         for c in 0..nsp {
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a3::init_scope_leaf(index, defs, i64::from(c), i64::from(n), eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(super::host_a3::init_scope_leaf(
+                    index,
+                    defs,
+                    i64::from(c),
+                    i64::from(n)
+                ))
+            }?;
             unsafe { *leaf.add(c as usize) = n };
             n += 1;
         }
@@ -679,7 +693,8 @@ pub unsafe fn sift_rs_scope_leaves(
         }
         *out_n = n;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 /// `sift_scope_pairs_multiset` in Rust.

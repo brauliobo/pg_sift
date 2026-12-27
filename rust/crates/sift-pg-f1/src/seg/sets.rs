@@ -606,7 +606,7 @@ unsafe fn set_open(
                     + (pv.pagg_end as u64)
                     + sl.dir_off
                     + u64::from(s.nsb + 1) * 8;
-                let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+                let st = crate::guard::run_ffi(&mut eb, || {
                     sift_r3_seg_read(seg, off, sl.bytes as usize, or.blobs.cast())
                 });
                 check_host_st(st, &eb)?;

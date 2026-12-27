@@ -159,7 +159,7 @@ unsafe extern "C" fn pm_get_pos_rs(
 
 unsafe fn phrase_match_rs(
     c: *mut CPosCtx,
-    ph: *const CPhraseCheck,
+    ph: &CPhraseCheck,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -168,13 +168,13 @@ unsafe fn phrase_match_rs(
     }
     // SAFETY: `c` and `ph` are valid.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_phrase_match_eval(
                 c.cast::<c_void>(),
-                (*ph).nterms,
-                (*ph).order,
-                (*ph).leaf,
-                (*ph).offs,
+                ph.nterms,
+                ph.order,
+                ph.leaf,
+                ph.offs,
                 Some(pm_get_pos_rs),
                 ok_out,
             )
@@ -204,7 +204,7 @@ pub(crate) unsafe extern "C" fn phrases_hold(
             let ph = (*p).phr.add(i as usize);
             if (*ph).required && *(*p).phok.add((s * nphr + i) as usize) {
                 let mut ok = false;
-                let st = phrase_match_rs(c, ph, &mut ok, &mut eb);
+                let st = phrase_match_rs(c, &*(ph), &mut ok, &mut eb);
                 raise_r3_if_err(st, &eb);
                 if !ok {
                     return false;
@@ -230,7 +230,7 @@ unsafe extern "C" fn phrase_pred_rs(
         (*ctx).page = page;
         (*ctx).off = off;
         let mut matched = false;
-        let st = phrase_match_rs(ctx, (*pc).ph, &mut matched, err);
+        let st = phrase_match_rs(ctx, &*((*pc).ph), &mut matched, err);
         *ok = matched;
         st
     }
@@ -291,7 +291,7 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
             *(*ctx).wrank.add(leaf) = 0;
         }
         let mut pctx = PhrasePredCtx { ctx, ph };
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_phrase_filter_group(
                 g,
                 (*pc).c.buf,

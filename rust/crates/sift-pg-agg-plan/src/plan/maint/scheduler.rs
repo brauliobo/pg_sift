@@ -1,6 +1,4 @@
 //! Extended maintenance orchestration FFI exports (`f1_step`, `vacuum_merge`, and `sched_pg.c` cfg/launcher).
-
-use crate::guard::host_try;
 use crate::plan::maint::orch::SIFT_JOB_MERGE;
 use crate::plan::maint::orch::SIFT_JOB_PROMOTE;
 use core::cell::RefCell;
@@ -67,10 +65,14 @@ pub unsafe fn sift_rs_mops_f1_step(
     // SAFETY: promotes up to 1 sealed segment.
     unsafe { sift_rs_mops_promote(ops, index, false, 1, errctx_buf, &mut promoted) }?;
     if promoted > 0 {
-        host_try(|eb| {
+        unsafe {
             // SAFETY: records worker success for promote.
-            unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_PROMOTE, began, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_maint_host_worker_ok_try(
+                index,
+                SIFT_JOB_PROMOTE,
+                began
+            ))
+        }?;
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
             *o = SIFT_MSTEP_MORE;

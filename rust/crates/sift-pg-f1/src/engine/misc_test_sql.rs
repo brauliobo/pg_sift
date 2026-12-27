@@ -18,7 +18,6 @@ use crate::col::pg_prim::{
 #[cfg(feature = "testing")]
 use crate::engine::misc_orch::sift_rs_eng_group_tids_by_block;
 #[cfg(feature = "testing")]
-use crate::guard::host_try;
 #[cfg(feature = "testing")]
 use sift_pg_base::host_result;
 
@@ -102,9 +101,14 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     },
                 ];
                 let nulls = [false; 7];
-                host_try(|heb| unsafe {
-                    sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out_d, heb)
-                })?;
+                unsafe {
+                    sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
+                        fcinfo,
+                        vals.as_ptr(),
+                        nulls.as_ptr(),
+                        out_d
+                    ))
+                }?;
             }
             1 => {
                 let (desc, nf, k) = unsafe {

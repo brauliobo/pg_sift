@@ -1,6 +1,4 @@
 //! Live C-ABI cutover for `src/col/f1/scan/prune.c`.
-
-use crate::guard::host_try;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
@@ -97,9 +95,11 @@ unsafe fn range_hint(
             // SAFETY: queries gorder count via `SIFT_HOST_TRY`.
             let col = unsafe { (*preds.add(i)).col };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_count_try`.
-            host_try(|eb| unsafe {
-                cseg_gorder_count_try(c.seg, col, false, rc.l[i], rc.h[i], &mut cnt, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(cseg_gorder_count_try(
+                    c.seg, col, false, rc.l[i], rc.h[i], &mut cnt
+                ))
+            }?;
             best = best.min(cnt);
         }
     }
@@ -299,9 +299,11 @@ unsafe fn prune_set_meets(
             }
             t.fold_valid = false;
             // SAFETY: prunes segment units via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(cseg_prune_full_try(
+                    seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
+                ))
+            }?;
         }
     }
     Ok(())
@@ -472,9 +474,11 @@ unsafe fn prune_preds(
             unsafe { num_test(src, def, preds, i, sig, &mut t)? };
         }
         // SAFETY: prunes segment units with set summaries enabled.
-        host_try(|eb| unsafe {
-            cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(cseg_prune_full_try(
+                seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
+            ))
+        }?;
     }
     if !pr.top.is_null() {
         // SAFETY: prunes grouped range TIDs.
@@ -520,9 +524,11 @@ unsafe fn prune_preds(
         }
         if n > 1 && t.lo <= t.hi {
             // SAFETY: prunes set summaries on merged range via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                cseg_prune_sets_try(seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(cseg_prune_sets_try(
+                    seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut
+                ))
+            }?;
         }
         if !pr.top.is_null() && !gdone[i] {
             // SAFETY: prunes global-order range TIDs.

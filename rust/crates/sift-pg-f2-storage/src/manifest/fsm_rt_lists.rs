@@ -278,7 +278,7 @@ unsafe extern "C" fn pick_read_chain_cb(
     out_page: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `ctx` is a valid `&SlabPickCtx`.
         let pc = unsafe { &*ctx.cast::<SlabPickCtx>() };
         // SAFETY: checks whether `blk` is already registered in `pc.x`.
@@ -292,7 +292,8 @@ unsafe extern "C" fn pick_read_chain_cb(
             unsafe { ptr::copy_nonoverlapping(buf.page, out_page, BLCKSZ) };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub(crate) unsafe fn slab_pick_inner(

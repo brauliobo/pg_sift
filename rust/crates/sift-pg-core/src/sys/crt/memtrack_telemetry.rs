@@ -1,17 +1,18 @@
 //! Thin C-ABI FFI shim for `src/core/memtrack_test.c`, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::memtrack_telemetry`.
 
+use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::iter;
+use sift_pg_base::host_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{MemKinds, MemMark, MemTelemetry, parse_rss_anon_kb};
 use sift_host::SiftError;
 
 use super::{copy_cstr, cstr_or_empty};
-use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 
 thread_local! {
     static TELEMETRY: RefCell<MemTelemetry> = RefCell::new(MemTelemetry::default());
@@ -170,7 +171,7 @@ fn emit_named(
     let (mut s, mut k) = (scope.into_bytes(), kind.into_bytes());
     s.push(0);
     k.push(0);
-    host_try(|eb| emit(s.as_ptr().cast(), k.as_ptr().cast(), eb))
+    host_result!(emit(s.as_ptr().cast(), k.as_ptr().cast()))
 }
 
 /// Iterates trace rows (`emit_cb(ctx, scope, seq, kind, bytes, err)`) guarded by `SIFT_HOST_TRY`.
@@ -189,7 +190,7 @@ pub unsafe extern "C" fn sift_rs_memt_dump_trace(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let rows = mark_rows(|m| {
             let samples = m.trace.iter().flat_map(|tr| &tr.samples);
             let rows = samples.flat_map(|s| {
@@ -209,7 +210,8 @@ pub unsafe extern "C" fn sift_rs_memt_dump_trace(
             })?;
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(err, _f) }
 }
 
 /// Iterates tree-kinds rows (`emit_cb(ctx, scope, kind, count, bytes, err)`) guarded by `SIFT_HOST_TRY`.
@@ -228,7 +230,7 @@ pub unsafe extern "C" fn sift_rs_memt_dump_kinds(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let rows = mark_rows(|m| {
             let Some(k) = m.tree_kinds.as_ref().filter(|_| m.tree_peak != 0) else {
                 return Vec::new();
@@ -247,7 +249,8 @@ pub unsafe extern "C" fn sift_rs_memt_dump_kinds(
             })?;
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(err, _f) }
 }
 
 /// Async-signal-safe parser for `RssAnon:` inside `/proc/self/status` bytes.

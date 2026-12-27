@@ -79,9 +79,9 @@ unsafe fn stripe_of(loc: *const RelFileLocator, part_id: u64) -> usize {
 }
 
 #[inline]
-unsafe fn proc_active(p: *const CFastProc) -> bool {
+unsafe fn proc_active(p: &CFastProc) -> bool {
     // SAFETY: `p` points to a valid `CFastProc`.
-    unsafe { (*p).used.iter().any(|u| u.load(Ordering::Relaxed) != 0) }
+    p.used.iter().any(|u| u.load(Ordering::Relaxed) != 0)
 }
 
 unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32) {
@@ -101,7 +101,7 @@ unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32
         let st = stripe_of(&loc, pid);
 
         if before == 0 && mode != 0 {
-            if !proc_active(p) {
+            if !proc_active(&*(p)) {
                 active.fetch_or(proc_bit, Ordering::AcqRel);
             }
             (*v.fast_active[shard].add(st)).fetch_add(1, Ordering::AcqRel);
@@ -111,7 +111,7 @@ unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32
         if before != 0 && mode == 0 {
             used.store(used.load(Ordering::Relaxed) & !bit, Ordering::Relaxed);
             (*v.fast_active[shard].add(st)).fetch_sub(1, Ordering::AcqRel);
-            if !proc_active(p) {
+            if !proc_active(&*(p)) {
                 active.fetch_and(!proc_bit, Ordering::AcqRel);
             }
         }
@@ -127,10 +127,10 @@ unsafe fn mine_proc(v: &CFastLayoutView) -> *mut CFastProc {
     }
 }
 
-unsafe fn free_slot(p: *const CFastProc) -> i32 {
+unsafe fn free_slot(p: &CFastProc) -> i32 {
     // SAFETY: `p` is valid.
-    unsafe {
-        for (w, u) in (*p).used.iter().enumerate() {
+    {
+        for (w, u) in p.used.iter().enumerate() {
             let free = !u.load(Ordering::Relaxed);
             if free != 0 {
                 return (w * 64 + free.trailing_zeros() as usize) as i32;
@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_rs_fast_intent_set(
             return -1;
         }
         if slot < 0 {
-            slot = free_slot(p);
+            slot = free_slot(&*(p));
             if slot < 0 {
                 return -1;
             }

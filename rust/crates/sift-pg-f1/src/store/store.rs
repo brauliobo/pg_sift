@@ -2,7 +2,6 @@
 //! of `src/core/f1/store/store.c` (both deleted), backed by `sift-f1-store`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::guard::opt_slice;
 use crate::store::shims::{
     sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register,
@@ -29,7 +28,6 @@ use sift_host::SiftError;
 use crate::common::err_from_buf;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
-use crate::ffi_guard;
 use crate::store::types::CSiftSegEntry;
 
 const DIR_MEMO_SIZE: usize = 8;
@@ -201,9 +199,13 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
                 });
                 if let Some(b) = bytes {
                     // SAFETY: copies cached snapshot bytes into CurrentMemoryContext.
-                    host_try(|eb| unsafe {
-                        sift_f1c_dir_snap_copy_bytes_try(b.as_ptr(), b.len(), snap_out, eb)
-                    })?;
+                    unsafe {
+                        sift_pg_base::host_result!(sift_f1c_dir_snap_copy_bytes_try(
+                            b.as_ptr(),
+                            b.len(),
+                            snap_out
+                        ))
+                    }?;
                     return Ok(());
                 }
             }
@@ -505,7 +507,7 @@ pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
     used: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `page` points to an 8 KiB PG page.
         let pg = unsafe { slice::from_raw_parts(page, SIFT_BLCKSZ) };
         let data = &pg[SIFT_PAGE_DATA_OFFSET..];
@@ -539,7 +541,8 @@ pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Direct C export: `sift_dir_cap`.
@@ -577,7 +580,14 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_peek(
     written_out: *mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: peeks metapage hash/flags under SIFT_HOST_TRY.
-    host_try(|eb| unsafe { sift_f1c_meta_peek_try(index, hash_out, flags_out, written_out, eb) })
+    unsafe {
+        sift_pg_base::host_result!(sift_f1c_meta_peek_try(
+            index,
+            hash_out,
+            flags_out,
+            written_out
+        ))
+    }
 }
 
 /// # Safety
@@ -613,8 +623,9 @@ pub unsafe fn sift_rs_f1_store_new_gen(
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: reserves next generation atomically under SIFT_HOST_TRY.
         unsafe { host_result!(sift_f1c_new_gen_try(index, gen_out)) }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

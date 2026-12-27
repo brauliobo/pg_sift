@@ -22,7 +22,6 @@ use crate::core::unit_read::{
     sift_rs_cunit_page_offmask_at,
 };
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC};
-use crate::ffi_guard;
 use crate::scan::pg_filter::cs_ptr;
 use crate::scan::source::ops::sift_col_sel_count;
 use crate::scan::unit::seg::{
@@ -118,7 +117,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
     out_b: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let (cur, sr) = unsafe { (&mut *cu, &mut *sel) };
         let filter = filter_p.cast::<SiftFilter>();
         let mut fs = if cur.v.keyed {
@@ -297,7 +296,8 @@ pub(crate) unsafe fn filter_tids_pg_try(
             *out_b = sift_col_sel_count(sel) > 0;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 struct VetCursor {
@@ -359,7 +359,7 @@ pub(crate) unsafe fn vet_pg_try(
     out_b: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let cu = unsafe { (*unit).priv_ptr.cast::<ColUnitC>() };
         let cur = unsafe { &mut *cu };
         let src = cur.src;
@@ -534,5 +534,6 @@ pub(crate) unsafe fn vet_pg_try(
         }
         unsafe { *out_b = sift_col_sel_count(sel) > 0 };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

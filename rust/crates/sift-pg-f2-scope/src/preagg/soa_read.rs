@@ -141,7 +141,7 @@ unsafe fn finish_empty_or_budget(
     raw_ptr: *mut u8,
     spec: *const SiftPreaggReadSpec,
     cells_out: *mut *mut c_void,
-    ncells_out: *mut u32,
+    ncells_out: &mut u32,
     pruned_all_out: *mut bool,
     #[cfg(feature = "testing")] blocks_decoded: u32,
     #[cfg(feature = "testing")] blocks_pruned: u32,
@@ -157,7 +157,7 @@ unsafe fn finish_empty_or_budget(
             unsafe { *cells_out = ptr::null_mut() };
         }
         // SAFETY: caller guarantees `ncells_out` is writable.
-        unsafe { *ncells_out = 0 };
+        *ncells_out = 0;
         if !spec.is_null() {
             // SAFETY: `spec` is valid.
             let be = unsafe { (*spec).budget_exceeded };
@@ -182,7 +182,7 @@ unsafe fn finish_empty_or_budget(
             unsafe { *cells_out = ptr::null_mut() };
         }
         // SAFETY: caller guarantees `ncells_out` is writable.
-        unsafe { *ncells_out = 0 };
+        *ncells_out = 0;
         if pruned_all && !pruned_all_out.is_null() {
             // SAFETY: caller guarantees `pruned_all_out` is writable.
             unsafe { *pruned_all_out = true };
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                 raw_ptr,
                 spec,
                 cells_out,
-                ncells_out,
+                &mut *(ncells_out),
                 pruned_all_out,
                 #[cfg(feature = "testing")]
                 res.stats.blocks_decoded,
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                 ptr::null_mut(),
                 spec,
                 cells_out,
-                ncells_out,
+                &mut *(ncells_out),
                 pruned_all_out,
                 #[cfg(feature = "testing")]
                 res.stats.blocks_decoded,

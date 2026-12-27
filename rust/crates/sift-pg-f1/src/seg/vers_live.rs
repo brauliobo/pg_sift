@@ -400,7 +400,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
     })();
     let mut eb2 = SiftErrBuf::zeroed();
     // SAFETY: always closes keystore even on error.
-    let close_st = unsafe { sift_pg_base::guard::run_ffi(&mut eb2, || sift_r3_keystore_close(ks)) };
+    let close_st = unsafe { crate::guard::run_ffi(&mut eb2, || sift_r3_keystore_close(ks)) };
     read_res?;
     check_host_st(close_st, &eb2)?;
 

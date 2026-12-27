@@ -8,15 +8,13 @@ use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
-use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
-use crate::ffi_guard;
-
 use super::super::col_delta_core::{CSiftColDeltaChain, CSiftColDeltaPageData};
 use super::super::{
     SIFT_FIB64, page_get_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
     sift_tid_block_bit, try_alloc,
 };
 use super::*;
+use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
 
 /* ---- remap map ---- */
 
@@ -141,7 +139,7 @@ pub unsafe fn sift_rs_cd_remap_build(
     out: &mut *mut CSiftCdRemapMap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut v: Vec<CSiftCdRemap> = Vec::new();
         let mut seq = 0u32;
         let mut recs = Box::<CSiftColDeltaRecs>::new_uninit();
@@ -222,7 +220,8 @@ pub unsafe fn sift_rs_cd_remap_build(
             *out = map_ptr;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Direct C-ABI export replacing `sift_cd_remap_free`.

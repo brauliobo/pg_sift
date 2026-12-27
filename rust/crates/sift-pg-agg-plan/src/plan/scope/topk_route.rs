@@ -5,10 +5,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_scope_plan::plan_core::{is_int_oid, topk_refusal_why};
-use sift_scope_plan::scope_drivers::{ScopeTopkHost, drive_topk_paths};
-
-use crate::ffi_guard;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::keys_cube::keys::{
     key_bound, key_filter, pairs_col, route_find, route_match_query,
@@ -24,6 +20,8 @@ use crate::plan::scope::plan_path::{
     plan_topk_precheck, plan_topk_step,
 };
 use crate::plan::scope::refusals::sift_rs_scope_plan_topk_why;
+use sift_scope_plan::plan_core::{is_int_oid, topk_refusal_why};
+use sift_scope_plan::scope_drivers::{ScopeTopkHost, drive_topk_paths};
 
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 
@@ -225,39 +223,42 @@ struct KeyRouteArg {
 
 unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
-        let k = unsafe { &*arg.cast::<KeyRouteArg>() };
-        let _ = crate::plan::pb::scope::scope_open_rs(p.cast());
-        let count = cat(5, p2u(p), 2, 3, &[])?[0] as i32;
-        for o in 0..count {
-            if ok {
-                break;
-            }
-            unsafe { reset_plan_spec(p, o) };
-            let pl = unsafe { &*p };
-            let direct = unsafe { sift_agg_scope_matches(p, o) }
-                && is_int_oid(pl.spec.key_type)
-                && fact_attno(p, pl.layout.member_col)? == k.fact_att
-                && pairs_col(p, k.pairs_att)? == pl.leg.member
-                && key_filter(p)?
-                && pl.spec.key_given
-                && plan_int_keys_expr(pl.key_expr)?;
-            if direct {
-                unsafe {
-                    *k.ord = o;
-                    *k.keys = (*p).key_expr;
+    let _: Result<(), sift_host::SiftError> = sift_pg_base::ffi_catch_or!(
+        Ok(()),
+        (|| {
+            let k = unsafe { &*arg.cast::<KeyRouteArg>() };
+            let _ = crate::plan::pb::scope::scope_open_rs(p.cast());
+            let count = cat(5, p2u(p), 2, 3, &[])?[0] as i32;
+            for o in 0..count {
+                if ok {
+                    break;
                 }
-                ok = true;
-            } else if !pl.pairs_raw.is_null()
-                && route_match_query(p, o, k.fact_att, k.pairs_att, k.keys)?
-            {
-                unsafe { *k.ord = o };
-                ok = true;
+                unsafe { reset_plan_spec(p, o) };
+                let pl = unsafe { &*p };
+                let direct = unsafe { sift_agg_scope_matches(p, o) }
+                    && is_int_oid(pl.spec.key_type)
+                    && fact_attno(p, pl.layout.member_col)? == k.fact_att
+                    && pairs_col(p, k.pairs_att)? == pl.leg.member
+                    && key_filter(p)?
+                    && pl.spec.key_given
+                    && plan_int_keys_expr(pl.key_expr)?;
+                if direct {
+                    unsafe {
+                        *k.ord = o;
+                        *k.keys = (*p).key_expr;
+                    }
+                    ok = true;
+                } else if !pl.pairs_raw.is_null()
+                    && route_match_query(p, o, k.fact_att, k.pairs_att, k.keys)?
+                {
+                    unsafe { *k.ord = o };
+                    ok = true;
+                }
             }
-        }
-        let _ = cat(5, p2u(p), 1, 4, &[])?;
-        Ok(())
-    });
+            let _ = cat(5, p2u(p), 1, 4, &[])?;
+            Ok(())
+        })()
+    );
     ok
 }
 

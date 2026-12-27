@@ -25,7 +25,7 @@ use super::pg_io::{
 };
 use super::{CSiftFsmStats, CSiftPartTailView};
 use crate::f2::manifest::fsm_quarantine::sift_rs_fsm_shrink_block;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 
 pub(crate) use crate::abi::consts::{SIFT_API_COL, SIFT_API_TABLE};
 use crate::abi::consts::{SIFT_API_PROJ, SIFT_API_SCOPE};
@@ -386,9 +386,14 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         sp.tail_blocks = tail_blks as i64;
         let mut eff_hw = meta.high_water;
         if meta.high_water > rel_blks {
-            host_try(|eb| unsafe {
-                sift_rs_fsm_effective_high_water(rel, meta.high_water, rel_blks, &mut eff_hw, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_rs_fsm_effective_high_water(
+                    rel,
+                    meta.high_water,
+                    rel_blks,
+                    &mut eff_hw
+                ))
+            }?;
         }
         sp.high_water = i64::from(eff_hw);
         let mut cow_dead = 0u64;

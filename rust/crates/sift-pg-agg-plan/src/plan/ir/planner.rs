@@ -6,6 +6,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
+use crate::plan::common::{req_mut, req_ref};
+use crate::plan::cost::model::SiftRsPbCostParams;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_plan_ir::{
     CteIr, CteMaterialize, CustomPathSpec, ExistingPathSummary, HookStage, IndexId, PathCost,
@@ -16,10 +18,6 @@ use sift_plan_ir::{
 use sift_planner::{
     CteTrialDriver, CteVariantId, DriverStep, PlannedStmtSummary, PlannerConfig, plan_query,
 };
-
-use crate::ffi_guard;
-use crate::plan::common::{req_mut, req_ref};
-use crate::plan::cost::model::SiftRsPbCostParams;
 
 pub use crate::plan::abi::ir::SiftRsQueryIr;
 
@@ -616,7 +614,7 @@ pub unsafe extern "C" fn sift_rs_pb_plan_query(
     out: *mut *mut PlannerDecisionWithRefusals,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid `ir`, `cat`, `out`.
         let q = unsafe { req_ref(ir, "sift_rs_pb_plan_query ir") }?;
         // SAFETY: caller passes valid `cat`.
@@ -640,7 +638,8 @@ pub unsafe extern "C" fn sift_rs_pb_plan_query(
             refusal_details,
         }));
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Drops a `PlannerDecisionWithRefusals`.
@@ -825,7 +824,7 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_begin(
     step_out: *mut SiftRsPbCteStep,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid `drv`, `ir`, `cat`, `step_out`.
         let d = unsafe { req_mut(drv, "sift_rs_pb_cte_driver_begin driver") }?;
         // SAFETY: caller passes valid `ir`.
@@ -837,7 +836,8 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_begin(
         let step = d.inner.begin(&q.inner, &c.inner);
         write_cte_step(d, step, out);
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Feeds a PG `PlannedStmt` summary into `drv`, returning the next variant or final winner.
@@ -850,7 +850,7 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_feed(
     step_out: *mut SiftRsPbCteStep,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid `drv`, `summary`, `step_out`.
         let d = unsafe { req_mut(drv, "sift_rs_pb_cte_driver_feed driver") }?;
         // SAFETY: caller passes valid `summary`.
@@ -879,7 +879,8 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_feed(
         let step = d.inner.feed(ps);
         write_cte_step(d, step, out);
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 // Keep `c_int` imported cleanly.

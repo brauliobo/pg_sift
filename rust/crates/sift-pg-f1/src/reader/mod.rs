@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/reader.c`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -462,9 +461,14 @@ pub(crate) unsafe fn sift_rs_f1_idx_tids(
             }
         }
         // SAFETY: `r.unit`, `ords`, `tids` are valid.
-        host_try(|eb| unsafe {
-            sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_rs_col_row_tids(
+                &r.unit,
+                ords.as_ptr(),
+                cnt as u32,
+                tids
+            ))
+        }?;
     } else {
         // SAFETY: `r.unit`, `rows`, `tids` are valid.
         unsafe { host_result!(sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids)) }?;

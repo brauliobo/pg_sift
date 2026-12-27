@@ -15,10 +15,11 @@ unsafe fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, sift_host::Sif
     // SAFETY: only the outer PostgreSQL entrypoint raises after Rust cleanup.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), T::default(), |out, err| {
-            crate::ffi_guard!(err, {
+            let _f = || {
                 *out = f()?;
                 Ok(())
-            })
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
         })
     }
 }

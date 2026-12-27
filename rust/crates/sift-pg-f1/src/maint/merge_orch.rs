@@ -2,7 +2,6 @@
 //! view open, and merge-pick loops (`f1_pg_merge.c`, `f1_pg_merge_ext.c`, `f1_pg_maint.c`).
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -784,9 +783,11 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                         host_result!(members_cb(sf, s as c_int, b, &mut members[s]))?;
                     }
                     if !is_sample {
-                        host_try(|eb| {
-                            sift_cpg_mem_assert(c"col_scope_refill".as_ptr(), cx, budget, eb)
-                        })?;
+                        sift_pg_base::host_result!(sift_cpg_mem_assert(
+                            c"col_scope_refill".as_ptr(),
+                            cx,
+                            budget
+                        ))?;
                     }
                     let nrows = (*b).nrows;
                     let st = (nrows / 256).max(1);

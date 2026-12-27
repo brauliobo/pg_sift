@@ -559,7 +559,7 @@ unsafe fn tuple_map_hash_one(
     isnull: *const bool,
     spec: &JournalMapSpec,
     covered_out: *mut bool,
-    hash_out: *mut i64,
+    hash_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
@@ -640,7 +640,7 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
             isnull,
             &*spec,
             covered_out,
-            hash_out,
+            &mut *(hash_out),
             err,
         ) {
             Ok(ok) => {

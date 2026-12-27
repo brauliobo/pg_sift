@@ -47,7 +47,7 @@ const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
 }
 
 unsafe fn pred_zone_all_true(
-    s: *const CAggScan,
+    s: &CAggScan,
     b: *const F2ScanBatch,
     pred: *const CSiftPred,
     err: *mut SiftErrBuf,
@@ -56,9 +56,9 @@ unsafe fn pred_zone_all_true(
     unsafe {
         let mut leaf: c_int = 0;
         if !sift_agg_filter_pred_zone_leaf(
-            (*s).spec.cast(),
-            (*s).first,
-            (*s).defs,
+            s.spec.cast(),
+            s.first,
+            s.defs,
             -1,
             pred.cast(),
             &mut leaf,
@@ -84,7 +84,7 @@ unsafe fn pred_zone_all_true(
             return false;
         }
         sift_agg_filter_pred_zone_match(
-            (*s).defs.add(leaf as usize),
+            s.defs.add(leaf as usize),
             leaf,
             pred.cast(),
             &z,
@@ -109,7 +109,7 @@ unsafe fn clause_zone_all_true(
     for p in 0..n {
         groups[p] = cl.pred[p].group;
         // SAFETY: `s`, `b`, `cl.pred[p]` are valid.
-        ok[p] = unsafe { pred_zone_all_true(s, b, ptr::addr_of!(cl.pred[p]), err) };
+        ok[p] = unsafe { pred_zone_all_true(&*(s), b, ptr::addr_of!(cl.pred[p]), err) };
         return_on_error!(err, false);
     }
     clause_groups_all_true(&groups[..n], &ok[..n])
@@ -487,13 +487,13 @@ unsafe fn conds_raising(
 }
 
 #[inline]
-unsafe fn col_lazy_jexpr(s: *const CAggScan, k: c_int) -> bool {
+unsafe fn col_lazy_jexpr(s: &CAggScan, k: c_int) -> bool {
     // SAFETY: `k` is bounds-checked.
     unsafe {
         k >= 0
-            && (*(*s).cols.add(k as usize)).jmember > 0
-            && !(*(*s).cols.add(k as usize)).member.is_null()
-            && (*(*(*s).cols.add(k as usize)).member).length
+            && (*s.cols.add(k as usize)).jmember > 0
+            && !(*s.cols.add(k as usize)).member.is_null()
+            && (*(*s.cols.add(k as usize)).member).length
     }
 }
 
@@ -509,7 +509,7 @@ unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_v
     // SAFETY: `arg` points to `LateRow`; `pg_rs_call` propagates any PG error cleanly.
     unsafe {
         let lr = &*arg.cast::<LateRow>();
-        if !col_lazy_jexpr(lr.s, k) {
+        if !col_lazy_jexpr(&*(lr.s), k) {
             return ptr::null_mut();
         }
         let mut out = ptr::null_mut();
@@ -567,18 +567,18 @@ unsafe extern "C" fn scan_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_in
     }
 }
 
-unsafe fn join_derive(s: *const CAggScan, joined: &mut [bool], slot: c_int) {
+unsafe fn join_derive(s: &CAggScan, joined: &mut [bool], slot: c_int) {
     // SAFETY: `s.derived` covers `s.nderived`.
     unsafe {
-        let nc = (*s).ncols;
-        let nd = (*s).nderived;
+        let nc = s.ncols;
+        let nd = s.nderived;
         let mut dv = if slot >= nc && slot < nc + nd {
-            (*s).derived.add((slot - nc) as usize)
+            s.derived.add((slot - nc) as usize)
         } else {
             ptr::null()
         };
         while !dv.is_null() {
-            let idx = dv.offset_from((*s).derived) as usize;
+            let idx = dv.offset_from(s.derived) as usize;
             if idx < joined.len() {
                 joined[idx] = true;
             }
@@ -601,18 +601,18 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
         for d in 0..(x.ndims.max(0) as usize) {
             for k in 0..(x.dim[d].nkeys.max(0) as usize) {
                 if xdim_key_is_col(&x.dim[d], k) {
-                    join_derive(s, &mut joined, p.fslot[d][k]);
+                    join_derive(&*(s), &mut joined, p.fslot[d][k]);
                 }
             }
         }
         for c in 0..(x.nrcol.max(0) as usize) {
-            join_derive(s, &mut joined, p.rslot[c]);
+            join_derive(&*(s), &mut joined, p.rslot[c]);
         }
         let fvec = spec_fvec(spec);
         for c in 0..(spec.nfcols.max(0) as usize) {
             let slot = *p.arg_slot.add(fvec + c);
             if slot >= 0 {
-                join_derive(s, &mut joined, slot);
+                join_derive(&*(s), &mut joined, slot);
             }
         }
         for k in 0..nd {
@@ -732,7 +732,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 if k < 0 {
                     continue;
                 }
-                if !col_lazy_jexpr(s, k) {
+                if !col_lazy_jexpr(&*(s), k) {
                     gcol = k;
                     break;
                 }

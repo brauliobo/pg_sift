@@ -5,9 +5,9 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 unsafe fn rewrite_granule_run(
     index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
+    base: &CDerivedBase,
     spec: *const CPreaggIndexSpec,
-    desc: *const SiftPartDesc,
+    desc: &SiftPartDesc,
     base_part: *const CPart,
     dir: *const CSiftGranuleDesc,
     lin: *const CSiftCompactLineageView,
@@ -98,7 +98,7 @@ unsafe fn rewrite_granule_run(
                 if base_ref {
                     let mut unmapped = false;
                     let mut ncodes = 0u32;
-                    let bd = sift_preagg_index_dictionary((*base).rel, base_part.cast(), leaf);
+                    let bd = sift_preagg_index_dictionary(base.rel, base_part.cast(), leaf);
                     *base_dicts.add(ul) = bd;
                     if bd.is_null() {
                         break 'work;
@@ -197,7 +197,7 @@ unsafe fn rewrite_granule_run(
             };
             let mut pin = MaybeUninit::<CPartIn>::zeroed().assume_init();
             pin.part_id = SIFT_DERIVED_PART_ID;
-            pin.level = u16::from((*desc).level);
+            pin.level = u16::from(desc.level);
             pin.ncols = ncols as u16;
             pin.nrows = rows;
             pin.ngranules = (*run).span;
@@ -336,7 +336,7 @@ unsafe fn rewrite_granule_run(
             }
             pin.sections = sec.as_ptr();
             let mut out = (*run).rec;
-            out.link.src_gen = (*desc).part_gen;
+            out.link.src_gen = desc.part_gen;
             out.link.src_dv_gen = 0;
             out.link.src_ndead = 0;
             out.link.flags &= !(SIFT_DERIVED_RETAINED
@@ -461,7 +461,7 @@ unsafe fn fallback_corr_run(
             if clean
                 && rewrite_granule_run(
                     index,
-                    base,
+                    &*(base),
                     spec,
                     &(*src_part).part,
                     base_part,
@@ -523,9 +523,9 @@ unsafe extern "C" fn rewrite_stage_cb(
                 let mut out_rec = (*r).out_rec;
                 if !rewrite_granule_run(
                     ctx.index,
-                    ctx.base,
+                    &*(ctx.base),
                     ctx.spec,
-                    ctx.desc,
+                    &*(ctx.desc),
                     ctx.base_part,
                     ctx.dir,
                     ctx.lin,

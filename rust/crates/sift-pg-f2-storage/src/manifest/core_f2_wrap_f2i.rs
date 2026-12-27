@@ -243,7 +243,7 @@ unsafe fn part_dirty_granules_rs(
     part: *mut sift_pg_col::host::types::CSiftPart,
     ng: u32,
     pend_px: *const c_void,
-    out_dirty: *mut u32,
+    out_dirty: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -344,7 +344,15 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
         *out_nsec = a.i0 as i32;
         *out_stream_bytes = a.u0;
         *out_ngranules = a.n1;
-        part_dirty_granules_rs(rel, d, a.p2.cast(), a.n1, pend_px, out_dirty_granules, err)
+        part_dirty_granules_rs(
+            rel,
+            d,
+            a.p2.cast(),
+            a.n1,
+            pend_px,
+            &mut *(out_dirty_granules),
+            err,
+        )
     }
 }
 
@@ -363,7 +371,7 @@ pub(crate) unsafe fn sift_f2i_pg_part_dirty_remote_try(
             ptr::null_mut(),
             (*d).ngranules,
             pend_px,
-            out_dirty,
+            &mut *(out_dirty),
             err,
         )
     }

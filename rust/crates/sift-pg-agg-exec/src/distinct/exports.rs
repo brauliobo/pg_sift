@@ -85,9 +85,12 @@ impl BsortGuard {
         let (mut rptr, mut rlen, mut has_row) = (ptr::null(), 0u32, false);
         // SAFETY: streams next sorted record from active `CSiftBlockSort`.
         unsafe {
-            crate::guard::host_try(|err| {
-                sift_rs_bsort_next_raw(self.0, &mut rptr, &mut rlen, &mut has_row, err)
-            })
+            sift_pg_base::host_result!(sift_rs_bsort_next_raw(
+                self.0,
+                &mut rptr,
+                &mut rlen,
+                &mut has_row
+            ))
         }?;
         if !has_row {
             return Ok(None);

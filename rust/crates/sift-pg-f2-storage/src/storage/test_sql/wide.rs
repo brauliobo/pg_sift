@@ -190,7 +190,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                     let mut reb = SiftErrBuf::zeroed();
                     // SAFETY: `sift_rs_dyn_reconstruct_jsonb` returns `SiftStatus`.
                     let rst = unsafe {
-                        sift_pg_base::guard::run_ffi(&mut reb, || {
+                        crate::guard::run_ffi(&mut reb, || {
                             sift_rs_dyn_reconstruct_jsonb(
                                 dp,
                                 0,
@@ -328,9 +328,9 @@ fn corrupt_sec_offset(
     Ok(true)
 }
 
-fn find_blocked_sec(p: *const CSiftPart) -> Option<CSecDirEntry> {
+fn find_blocked_sec(p: &CSiftPart) -> Option<CSecDirEntry> {
     // SAFETY: `p` is a valid opened `CSiftPart`.
-    let (nsec, secdir) = unsafe { ((*p).hdr.nsec as usize, (*p).secdir) };
+    let (nsec, secdir) = (p.hdr.nsec as usize, p.secdir);
     if nsec == 0 || secdir.is_null() {
         return None;
     }
@@ -384,7 +384,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             // SAFETY: `p` is a valid opened `CSiftPart`.
             let has_wide = unsafe { !(*p).wide.is_null() };
             if is_blocked {
-                let Some(bsec) = find_blocked_sec(p) else {
+                let Some(bsec) = find_blocked_sec(unsafe { &*(p) }) else {
                     continue;
                 };
                 if has_wide {

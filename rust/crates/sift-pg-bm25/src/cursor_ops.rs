@@ -11,8 +11,6 @@ use sift_bm25::bitmap::combinator::{
     peek_gid_lim, seek_eq,
 };
 use sift_host::SiftError;
-
-use crate::ffi_guard;
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use super::cursor::{
@@ -647,18 +645,21 @@ unsafe fn run_cur_seek<E: Into<SiftError>>(
     err: *mut SiftErrBuf,
     f: impl FnOnce(&mut FfiCurHost, usize) -> Result<bool, E>,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` is valid.
-        let ops_v = unsafe { *ops };
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: ptr::null_mut(),
+    {
+        let _f = || {
+            // SAFETY: `ops` is valid.
+            let ops_v = unsafe { *ops };
+            let mut host = FfiCurHost {
+                ops: ops_v,
+                tids_out: ptr::null_mut(),
+            };
+            let ok = f(&mut host, c as usize).map_err(Into::into)?;
+            // SAFETY: `out_grp` is writable and `c->g` is valid when `ok`.
+            unsafe { *out_grp = if ok { &(*c).g } else { ptr::null() } };
+            Ok(())
         };
-        let ok = f(&mut host, c as usize).map_err(Into::into)?;
-        // SAFETY: `out_grp` is writable and `c->g` is valid when `ok`.
-        unsafe { *out_grp = if ok { &(*c).g } else { ptr::null() } };
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Drives GROUPED cursor seek (in-memory or windowed/streamed).

@@ -76,9 +76,15 @@ pub fn sift_index_beginscan(
     }
     let mut out = Default::default();
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_index_beginscan(hp, ix, snap, nkeys as _, &raw mut out, err)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_ap_index_beginscan(
+            hp,
+            ix,
+            snap,
+            nkeys as _,
+            &raw mut out
+        ))
+    }?;
     Ok(out)
 }
 
@@ -100,9 +106,15 @@ pub fn sift_table_beginscan(
     }
     let mut out = Default::default();
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_table_beginscan(hp, snap, nkeys as _, keys, &raw mut out, err)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_ap_table_beginscan(
+            hp,
+            snap,
+            nkeys as _,
+            keys,
+            &raw mut out
+        ))
+    }?;
     Ok(out)
 }
 
@@ -191,12 +203,9 @@ pub fn sift_att_notnull_validated(relid: u64, att: i64) -> Result<bool, SiftErro
             err: *mut sift_abi::SiftErrBuf,
         ) -> sift_abi::SiftStatus;
     }
-    let mut out = Default::default();
-    // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_att_notnull_validated(relid as _, att as _, &raw mut out, err)
-    })?;
-    Ok(out)
+    sift_pg_base::guard::host_out(false, |out, err| unsafe {
+        sift_ap_att_notnull_validated(relid as _, att as _, out, err)
+    })
 }
 
 pub fn sift_pg_catalog_opname(opno: u64, opfuncid: u64) -> Result<*mut c_void, SiftError> {
@@ -208,12 +217,9 @@ pub fn sift_pg_catalog_opname(opno: u64, opfuncid: u64) -> Result<*mut c_void, S
             err: *mut sift_abi::SiftErrBuf,
         ) -> sift_abi::SiftStatus;
     }
-    let mut out = Default::default();
-    // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_pg_catalog_opname(opno as _, opfuncid as _, &raw mut out, err)
-    })?;
-    Ok(out)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
+        sift_ap_pg_catalog_opname(opno as _, opfuncid as _, out, err)
+    })
 }
 
 pub fn sift_budget_check(
@@ -234,9 +240,15 @@ pub fn sift_budget_check(
         ) -> sift_abi::SiftStatus;
     }
     // SAFETY: the host receives live planner arguments for this call.
-    crate::guard::host_try(|err| unsafe {
-        sift_ap_budget_check(bytes, limit_kb as _, what, setting, hint, err)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_ap_budget_check(
+            bytes,
+            limit_kb as _,
+            what,
+            setting,
+            hint
+        ))
+    }?;
     Ok(())
 }
 

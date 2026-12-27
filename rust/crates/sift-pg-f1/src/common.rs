@@ -386,7 +386,11 @@ pub(crate) fn put_row<const N: usize>(
     vals: [usize; N],
     nulls: [bool; N],
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| unsafe {
-        crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb)
-    })
+    unsafe {
+        sift_pg_base::host_result!(crate::col::pg_prim::sift_cpg_srf_put(
+            rsi,
+            vals.as_ptr(),
+            nulls.as_ptr()
+        ))
+    }
 }

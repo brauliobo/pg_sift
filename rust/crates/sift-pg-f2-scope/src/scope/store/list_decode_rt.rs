@@ -284,7 +284,7 @@ unsafe fn decode_one_list(
         }
     }
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_list_fold_granule(
                 r.n,
                 at,

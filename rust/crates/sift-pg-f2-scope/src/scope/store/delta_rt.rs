@@ -191,7 +191,7 @@ unsafe fn alloc_cache_blob(
     sz: usize,
     cx_out: *mut *mut HostMemCtx,
     copy_out: *mut *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(*mut HostMemCtx, *mut c_void)>, SiftStatus> {
     unsafe {
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
             sz,
             cx_out,
             copy_out,
-            ok_out,
+            &mut *(ok_out),
             err,
         )
     } {
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
             sz,
             cx_out,
             copy_out,
-            ok_out,
+            &mut *(ok_out),
             err,
         )
     };

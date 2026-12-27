@@ -312,13 +312,14 @@ pub unsafe fn sift_r3_dict_pred_prepare(
     out: *mut *mut CR3DictPredCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid pointers.
         let dc = dict_pred_prepare_impl(unsafe { &*p }, n, off, bytes)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = dc };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -330,13 +331,14 @@ pub unsafe fn sift_r3_cfilt_compile(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid pointers.
         let ok = cfilt_compile_impl(unsafe { &mut *cp }, unsafe { &*def }, unsafe { &*p })?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *ok_out = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -347,13 +349,14 @@ pub unsafe fn sift_r3_fsst_pred_prepare(
     out: *mut *mut CFsstPredCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid pointers.
         let fc = fsst_pred_prepare_impl(fsst, unsafe { &*p })?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = fc };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -397,7 +400,7 @@ pub unsafe fn sift_r3_granule_filter_compressed_live(
     let m = unsafe { sift_cfstr_memo_active() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_granule_filter_ex(
                 m,
                 v,
@@ -428,7 +431,7 @@ pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
     let m = unsafe { sift_cfstr_memo_active() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_granule_filter_ex(m, v, cp, live, out_mask, recheck_mask, has_recheck, res_out)
         })
     }
@@ -451,7 +454,7 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
     unsafe {
         let mut tag = 0u8;
         let ok = run_in_arena(a, err, false, |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_cf_cc_filter_live(
                     sift_cc_rs_handle(cc),
                     t.cast(),
@@ -507,7 +510,7 @@ pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     // SAFETY: delegates to pure Rust `sift_r3_granule_filter_ex` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_r3_granule_filter_ex(
                     memo,
                     v,

@@ -4,8 +4,6 @@
 //! and index-only scan state transitions live in Rust; PG catalog, parser, lock,
 //! tuplestore, and visibility-map operations go through `SIFT_HOST_TRY`-guarded
 //! hooks.
-
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
@@ -14,7 +12,6 @@ use sift_pg_base::host_result;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use sift_pg_core::c_host::sift_host_free;
 
 const SIFT_DSM_NAME_LEN: usize = 40;
@@ -108,9 +105,11 @@ pub unsafe fn sift_rs_cache_stats(
     }
     if !all && shared {
         // SAFETY: checks stats-reader privilege under `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_require_stats_reader(c"sift.cache_stats('shared')".as_ptr(), eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_r3_require_stats_reader(
+                c"sift.cache_stats('shared')".as_ptr()
+            ))
+        }?;
     }
     // SAFETY: initializes materialized SRF and checks tuple descriptor.
     unsafe { host_result!(sift_r3_cache_stats_init(fcinfo)) }?;
@@ -186,7 +185,11 @@ pub unsafe fn sift_rs_shared_memory(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: checks stats-reader privilege and initializes materialized SRF.
-    host_try(|eb| unsafe { sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr(), eb) })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_require_stats_reader(
+            c"sift.shared_memory()".as_ptr()
+        ))
+    }?;
     // SAFETY: initializes materialized SRF.
     unsafe { crate::pg_prim::init_srf(fcinfo) }?;
     let mut copy = [CR3ShmNote {
@@ -216,9 +219,16 @@ pub unsafe fn sift_rs_shared_memory(
             }
         }
         // SAFETY: emits DSM row to tuplestore.
-        host_try(|eb| unsafe {
-            sift_r3_shm_put_row(fcinfo, dname.as_ptr().cast(), true, size, true, reason, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_r3_shm_put_row(
+                fcinfo,
+                dname.as_ptr().cast(),
+                true,
+                size,
+                true,
+                reason
+            ))
+        }?;
     }
     for j in 0..ncopy {
         if listed[j] {
@@ -274,7 +284,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
     out_sql: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: resolves and qualifies `source_oid` under `SIFT_HOST_TRY`.
         let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -314,9 +324,14 @@ pub unsafe fn sift_rs_col_projection_index_sql(
             };
             let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
             // SAFETY: validates single index element via PG `raw_parser`.
-            host_try(|eb| unsafe {
-                sift_r3_proj_validate_stmt(probe.as_ptr().cast(), 1, false, false, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_r3_proj_validate_stmt(
+                    probe.as_ptr().cast(),
+                    1,
+                    false,
+                    false
+                ))
+            }?;
             if i > 0 {
                 sql.push_str(", ");
             }
@@ -370,7 +385,9 @@ pub unsafe fn sift_rs_col_projection_index_sql(
             *out_sql = dst;
         }
         Ok(())
-    })
+    };
+    // SAFETY: caller upholds `err` contract.
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 // =========================================================================
@@ -519,9 +536,17 @@ pub unsafe fn sift_rs_ixscan_next(
         return Ok(());
     }
     // SAFETY: extracts `att[0]` and `att[1]` from `slot`.
-    host_try(|eb| unsafe {
-        sift_r3_ixscan_slot_pair(slot.cast(), (*s).att[0], (*s).att[1], a, na, b, nb, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_ixscan_slot_pair(
+            slot.cast(),
+            (*s).att[0],
+            (*s).att[1],
+            a,
+            na,
+            b,
+            nb
+        ))
+    }?;
     // SAFETY: `found_out` is writable.
     unsafe { *found_out = true };
     Ok(())

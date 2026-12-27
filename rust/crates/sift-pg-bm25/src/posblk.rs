@@ -4,13 +4,11 @@
 use core::slice;
 use sift_abi::varint::put_varint;
 
+use crate::{SiftPosBlk, SiftPosBytes};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk::{SIFT_POS_EVERY, br_get, br_load64, br_unary, posblk_put};
 use sift_bm25::varint::get_varint_u32;
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-use crate::{SiftPosBlk, SiftPosBytes};
 
 const BLK_WIDTH_MASK: u8 = 0x3F;
 const BLK_MULTI: u8 = 0x40;
@@ -298,7 +296,7 @@ pub unsafe extern "C" fn sift_rs_posblk_encode(
     out_cap: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if p.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_posblk_encode: null pointer".to_owned(),
@@ -319,7 +317,8 @@ pub unsafe extern "C" fn sift_rs_posblk_encode(
             *out_cap = bcap;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Frees a Rust `Vec<u8>` buffer returned by `sift_rs_posblk_encode` or `sift_rs_posblk_record_vec`.

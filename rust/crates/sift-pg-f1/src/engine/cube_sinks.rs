@@ -2,7 +2,6 @@
 //! `KtabState`, `DictCountState`, `ZoneTests`, distinct merges, and coverage helpers).
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
@@ -103,9 +102,14 @@ impl SegCountState {
                 n: rows as i64,
                 ..AggAccC::default()
             };
-            host_try(|heb| unsafe {
-                sift_cpg_f1_agg_merge_cells(self.group.get(), ptr::null(), &acc, 1, heb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_cpg_f1_agg_merge_cells(
+                    self.group.get(),
+                    ptr::null(),
+                    &acc,
+                    1
+                ))
+            }?;
         }
         unsafe { sift_cpg_f1_stats_add(self.stats, 0, 1, 0, 0, 0, 0) };
         Ok(true)
@@ -425,9 +429,16 @@ pub(super) unsafe extern "C" fn cube_zone_verdict_cb(arg: *mut c_void, i: c_int)
     let pred = unsafe { x.preds.add(i as usize) };
     let mut z = zero_unit_agg();
     let mut ok = false;
-    if let Err(e) = host_try(|eb| unsafe {
-        sift_cpg_f1rd_unit_agg(x.rd, x.src, x.unit, (*pred).leaf, &mut z, &mut ok, eb)
-    }) {
+    if let Err(e) = unsafe {
+        sift_pg_base::host_result!(sift_cpg_f1rd_unit_agg(
+            x.rd,
+            x.src,
+            x.unit,
+            (*pred).leaf,
+            &mut z,
+            &mut ok
+        ))
+    } {
         x.err = Some(e);
         return -1;
     }

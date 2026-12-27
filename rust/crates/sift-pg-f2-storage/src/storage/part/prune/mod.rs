@@ -18,17 +18,15 @@ use crate::f2::storage::abi::base::{
     CColPred, CPartHeaderData, CSecDirEntry, INVALID_BLOCK_NUMBER, SIFT_CHINT_NUM64, pg_alloc,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
 };
+use crate::f2::storage::abi::consts::{
+    SIFT_F2_MAX_RANGES, SIFT_KEY_BYTES_MAX, SIFT_MANIFEST_TIME_COLS,
+};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{
     CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::common::{err_from_buf, oom_err};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use crate::ffi_guard;
-
-use crate::f2::storage::abi::consts::{
-    SIFT_F2_MAX_RANGES, SIFT_KEY_BYTES_MAX, SIFT_MANIFEST_TIME_COLS,
-};
 const SIFT_HOT_WINDOW_DAYS: i64 = 30;
 use crate::f2::consts::SIFT_EPOCH_NONE;
 
@@ -337,7 +335,7 @@ pub unsafe fn sift_rs_f2_key_set(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: zeroes `ks`.
         unsafe { ptr::write_bytes(ks, 0, 1) };
         // SAFETY: `SiftF2Rel.spec` is at offset 136.
@@ -368,7 +366,8 @@ pub unsafe fn sift_rs_f2_key_set(
         // SAFETY: `ok_out` is writable.
         unsafe { *ok_out = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

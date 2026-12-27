@@ -37,15 +37,14 @@ use crate::seg::test_set_damage::TEST_VALS;
 
 pub use sift_pg_col::host::types::SiftTestDamageC;
 
-fn cube_sound(sc: *const SiftColSchema, h: &SiftCHistC) -> bool {
+fn cube_sound(sc: &SiftColSchema, h: &SiftCHistC) -> bool {
     for d in 0..(h.ndims as usize) {
         let hd = &h.dim[d];
         if hd.leaf >= SIFT_PAGG_CAL {
             let lim = hd.ngroups - u32::from(hd.has_null);
             // SAFETY: `hd.leaf % SIFT_PAGG_CAL` is a valid column index in `sc`.
-            let col_type = unsafe {
-                c_int::from((*(*sc).cols.add((hd.leaf % SIFT_PAGG_CAL) as usize)).col_type)
-            };
+            let col_type =
+                unsafe { c_int::from((*sc.cols.add((hd.leaf % SIFT_PAGG_CAL) as usize)).col_type) };
             let grain = hd.leaf / SIFT_PAGG_CAL;
             for g in 0..(lim as usize) {
                 // SAFETY: `g < hd.ngroups`.
@@ -163,7 +162,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
             if unsafe { sift_cpagg_decode(sc, copy.as_ptr(), len, cx, h.as_mut_ptr()) } {
                 let hv = unsafe { h.assume_init() };
                 r.accepted += 1;
-                if !cube_sound(sc, &hv) {
+                if !cube_sound(unsafe { &*(sc) }, &hv) {
                     r.unsound += 1;
                 }
             }
@@ -328,7 +327,7 @@ fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftStatus> {
     Ok(())
 }
 
-fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: *const SiftColSchema) -> bool {
+fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: resets scratch context and switches into it.
     let _ = unsafe { sift_host_pg_mcxt_reset(d.cx, eb.as_mut_ptr()) };
@@ -400,7 +399,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: *const SiftColSchema) -> bo
                 d.needed = p.len() as u32;
                 // SAFETY: compares parsed schema against `orig`.
                 unsafe {
-                    let on = (*orig).ncols;
+                    let on = orig.ncols;
                     let sn = (*s).ncols;
                     for i in 0..(sn as usize) {
                         if (i as c_int) >= on {
@@ -408,7 +407,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: *const SiftColSchema) -> bo
                             break;
                         }
                         let a = &*(*s).cols.add(i);
-                        let b = &*(*orig).cols.add(i);
+                        let b = &*orig.cols.add(i);
                         d.sound &= a.id == b.id
                             && a.parent == b.parent
                             && a.kind == b.kind
@@ -443,7 +442,7 @@ fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, 
     let mut copy = vec![0u8; blob.len() + SIFT_COL_PAD];
     t[0] += 1;
     copy[..blob.len()].copy_from_slice(blob);
-    if damage_read(d, &copy[..blob.len()], orig) && d.sound {
+    if damage_read(d, &copy[..blob.len()], unsafe { &*(orig) }) && d.sound {
         t[1] += 1;
     } else {
         t[6] += 1;
@@ -454,7 +453,7 @@ fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, 
         copy.fill(0);
         copy[..l as usize].copy_from_slice(&blob[..l as usize]);
         t[2] += 1;
-        if damage_read(d, &copy[..l as usize], orig) {
+        if damage_read(d, &copy[..l as usize], unsafe { &*(orig) }) {
             t[3] += 1;
             if l < needed || !d.sound {
                 t[6] += 1;
@@ -479,7 +478,7 @@ fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, 
             copy[..blob.len()].copy_from_slice(blob);
             copy[iu] = v;
             t[4] += 1;
-            if damage_read(d, &copy[..blob.len()], orig) {
+            if damage_read(d, &copy[..blob.len()], unsafe { &*(orig) }) {
                 t[5] += 1;
                 if !d.sound {
                     t[6] += 1;

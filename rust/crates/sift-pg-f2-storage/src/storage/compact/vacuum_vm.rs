@@ -8,8 +8,6 @@ use core::{ptr, slice};
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
 
 use crate::c_host::sift_host_free;
-use crate::ffi_guard;
-
 use crate::f2::storage::common::pg_alloc_cur;
 
 /// C-ABI mirror of `SiftVmDirtySet` in `src/col/f2/vacuum/ffi.h` (32 bytes).
@@ -108,24 +106,27 @@ unsafe fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool 
 /// `ds` must point to writable `CVmDirtySet` storage.
 pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
     let init = |err| {
-        ffi_guard!(err, {
-            let nwords = vm_words(u64::from(nheap_blocks));
-            let ne_words = vm_words(nwords as u64);
-            let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
-            let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
-            // SAFETY: `ds` is valid writable storage per caller contract.
-            unsafe {
-                ds.write(CVmDirtySet {
-                    nheap_blocks,
-                    _pad0: 0,
-                    blocks,
-                    nonempty,
-                    all_dirty: false,
-                    _pad1: [0; 7],
-                });
-            }
-            Ok(())
-        })
+        {
+            let _f = || {
+                let nwords = vm_words(u64::from(nheap_blocks));
+                let ne_words = vm_words(nwords as u64);
+                let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
+                let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
+                // SAFETY: `ds` is valid writable storage per caller contract.
+                unsafe {
+                    ds.write(CVmDirtySet {
+                        nheap_blocks,
+                        _pad0: 0,
+                        blocks,
+                        nonempty,
+                        all_dirty: false,
+                        _pad1: [0; 7],
+                    });
+                }
+                Ok(())
+            };
+            unsafe { crate::guard::run_ffi(err, _f) }
+        }
     };
     // SAFETY: allocation failures are raised after the initializer returns.
     unsafe { crate::storage::common::pg_rs_call(ptr::null_mut(), init) };

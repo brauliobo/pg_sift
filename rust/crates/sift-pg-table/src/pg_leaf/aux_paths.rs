@@ -1,5 +1,4 @@
 use super::*;
-use crate::guard::host_try;
 use sift_pg_base::host_result;
 
 struct PthCollectCtx {
@@ -287,9 +286,13 @@ pub unsafe fn pth_ready_try(
     let snap = unsafe { sift_plan_cache_get(rel, cur) };
     let x = unsafe { &mut *tbl_extra(store_p) };
     if x.path_parts.is_null() {
-        host_try(|eb| unsafe {
-            sift_host_mcxt_register_cb(store.cx, sift_rs_f2_path_ready_drop, store_p.cast(), eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_host_mcxt_register_cb(
+                store.cx,
+                sift_rs_f2_path_ready_drop,
+                store_p.cast()
+            ))
+        }?;
         x.path_parts = store_p.cast();
     }
     let s = unsafe { &*snap };

@@ -416,12 +416,16 @@ unsafe fn lookup_raw_remap_inner(
                 ptr::null_mut(),
                 0,
             );
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: wraps `sift_preagg_gran_read` in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_raw_gran_read_try(src_source.cast(), spa, k as c_int, g, &mut gran, eb)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_r3_raw_gran_read_try(
+                    src_source.cast(),
+                    spa,
+                    k as c_int,
+                    g,
+                    &mut gran
+                ))
+            }?;
             let nbytes = (gran.ncells as usize) * csize;
             if nbytes > 0 && !gran.cells.is_null() {
                 // SAFETY: `gran.cells` holds `nbytes` readable bytes.
@@ -520,12 +524,14 @@ unsafe fn lookup_raw_remap_inner(
                     fks.push(in_cell.keys[m.fk_dim as usize]);
                 }
             }
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: wraps `sift_derived_cache_prefetch_fks` in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_raw_prefetch_fks_try(cache, fks.as_mut_ptr(), fks.len() as c_int, eb)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_r3_raw_prefetch_fks_try(
+                    cache,
+                    fks.as_mut_ptr(),
+                    fks.len() as c_int
+                ))
+            }?;
         }
 
         let mut ht: HashMap<RemapGroupKey, u32> = HashMap::with_capacity(raw_ncells as usize);

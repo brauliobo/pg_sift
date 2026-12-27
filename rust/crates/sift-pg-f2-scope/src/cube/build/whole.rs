@@ -19,7 +19,7 @@ pub(super) unsafe fn close_ref(
 
 unsafe fn tail_offer(
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     ring: u32,
     t: &[SiftScopeTailC],
     gidx: u32,
@@ -29,7 +29,7 @@ unsafe fn tail_offer(
         return;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rq = unsafe { (*k).ring.add(ring as usize) };
+    let rq = unsafe { k.ring.add(ring as usize) };
     for ti in t {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_topk_offer_excl(rq, ti.time, gidx, ti.row_ord, excl) };
@@ -396,7 +396,7 @@ pub(super) unsafe fn granule_whole(
                     unsafe {
                         tail_offer(
                             sp,
-                            k,
+                            &mut *(k),
                             r,
                             &tail[r as usize][..(nt[r as usize] as usize)],
                             gidx,

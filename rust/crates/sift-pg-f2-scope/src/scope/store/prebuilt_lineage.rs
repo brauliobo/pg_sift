@@ -506,10 +506,12 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
         *ok_out = false;
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: verifies lossless coverage via inline events + lineage log.
-        unsafe { sift_f2b_hook_lineage_retired_lossless_run(rel, diff, parts, ok_out, eb) }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_lineage_retired_lossless_run(
+            rel, diff, parts, ok_out
+        ))
+    }
 }
 
 pub(crate) use super::lineage_rt::sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents;

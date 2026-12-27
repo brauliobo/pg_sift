@@ -18,7 +18,6 @@ use sift_bm25::{
 use sift_host::SiftError;
 
 use crate::analyze::RsAnalyzer;
-use crate::ffi_guard;
 use crate::query::{bytes_to_pg_wchars, u32_to_qkind};
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 
@@ -82,20 +81,23 @@ pub unsafe extern "C" fn sift_rs_query_leaf_match(
     out_match: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `leaf`.
-        let node = unsafe { leaf.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_query_leaf_match: null leaf".to_owned(),
-        })?;
-        // SAFETY: caller guarantees `term` holds `len` readable bytes.
-        let bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
-        let m = leaf_match_inner(node, bytes, utf8)?;
-        if !out_match.is_null() {
-            // SAFETY: caller guarantees `out_match` is writable.
-            unsafe { *out_match = m };
-        }
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: caller guarantees valid `leaf`.
+            let node = unsafe { leaf.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
+                msg: "sift_query_leaf_match: null leaf".to_owned(),
+            })?;
+            // SAFETY: caller guarantees `term` holds `len` readable bytes.
+            let bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
+            let m = leaf_match_inner(node, bytes, utf8)?;
+            if !out_match.is_null() {
+                // SAFETY: caller guarantees `out_match` is writable.
+                unsafe { *out_match = m };
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Returns bytes of the shortest prefix of `term` that no extension can match (`sift_query_leaf_dead_prefix`).
@@ -539,50 +541,53 @@ pub unsafe extern "C" fn sift_rs_doc_leaf_tf(
     out_tf: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `d` and `leaf`.
-        let (Some(doc), Some(node)) = (unsafe { d.as_mut() }, unsafe { leaf.as_ref() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_doc_leaf_tf: null argument".to_owned(),
-            });
-        };
-        let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
-        doc.ensure_grouped();
-        let mut best = 0usize;
-        let utf8 = doc.utf8;
-        if let Some(ref map) = doc.grouped {
-            for (word, indices) in map {
-                let matched = if node.field > 0
-                    && u32_to_qkind(node.kind) != QKind::Term
-                    && 1 + word.len() > lim
-                {
-                    let enc = term_encode_field_lim(node.field, word, utf8, lim);
-                    leaf_match_inner(node, &enc[1..], utf8)?
-                } else {
-                    leaf_match_inner(node, word, utf8)?
-                };
-                if !matched {
-                    continue;
-                }
-                let n = if node.field == 0 {
-                    indices.len()
-                } else {
-                    indices
-                        .iter()
-                        .filter(|&&ti| doc.toks[ti].sec + 1 == node.field)
-                        .count()
-                };
-                if n > best {
-                    best = n;
+    {
+        let _f = || {
+            // SAFETY: caller guarantees valid `d` and `leaf`.
+            let (Some(doc), Some(node)) = (unsafe { d.as_mut() }, unsafe { leaf.as_ref() }) else {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_doc_leaf_tf: null argument".to_owned(),
+                });
+            };
+            let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
+            doc.ensure_grouped();
+            let mut best = 0usize;
+            let utf8 = doc.utf8;
+            if let Some(ref map) = doc.grouped {
+                for (word, indices) in map {
+                    let matched = if node.field > 0
+                        && u32_to_qkind(node.kind) != QKind::Term
+                        && 1 + word.len() > lim
+                    {
+                        let enc = term_encode_field_lim(node.field, word, utf8, lim);
+                        leaf_match_inner(node, &enc[1..], utf8)?
+                    } else {
+                        leaf_match_inner(node, word, utf8)?
+                    };
+                    if !matched {
+                        continue;
+                    }
+                    let n = if node.field == 0 {
+                        indices.len()
+                    } else {
+                        indices
+                            .iter()
+                            .filter(|&&ti| doc.toks[ti].sec + 1 == node.field)
+                            .count()
+                    };
+                    if n > best {
+                        best = n;
+                    }
                 }
             }
-        }
-        if !out_tf.is_null() {
-            // SAFETY: caller guarantees `out_tf` is writable.
-            unsafe { *out_tf = best as c_int };
-        }
-        Ok(())
-    })
+            if !out_tf.is_null() {
+                // SAFETY: caller guarantees `out_tf` is writable.
+                unsafe { *out_tf = best as c_int };
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 unsafe fn run_doc_bool<T>(
@@ -594,21 +599,24 @@ unsafe fn run_doc_bool<T>(
     fn_name: &'static str,
     f: impl FnOnce(&mut RsDoc, &T, usize) -> Result<bool, SiftError>,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `d` and `arg`.
-        let (Some(doc), Some(val)) = (unsafe { d.as_mut() }, unsafe { arg.as_ref() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: format!("{fn_name}: null argument"),
-            });
+    {
+        let _f = || {
+            // SAFETY: caller guarantees valid `d` and `arg`.
+            let (Some(doc), Some(val)) = (unsafe { d.as_mut() }, unsafe { arg.as_ref() }) else {
+                return Err(SiftError::InvalidParam {
+                    msg: format!("{fn_name}: null argument"),
+                });
+            };
+            let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
+            let m = f(doc, val, lim)?;
+            if !out_match.is_null() {
+                // SAFETY: caller guarantees `out_match` is writable.
+                unsafe { *out_match = m };
+            }
+            Ok(())
         };
-        let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
-        let m = f(doc, val, lim)?;
-        if !out_match.is_null() {
-            // SAFETY: caller guarantees `out_match` is writable.
-            unsafe { *out_match = m };
-        }
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Evaluates a single `SiftQNode` against `d` (`sift_doc_match` backend).

@@ -10,8 +10,6 @@ use sift_host::SiftError;
 use sift_shred::{ShredNode, ShredSpec, SpecLimits, parse_spec_with_limits};
 
 use crate::c_host::{sift_host_alloc, sift_host_limit_get};
-use crate::ffi_guard;
-
 pub use sift_pg_col::host::types::{
     CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec,
 };
@@ -272,7 +270,7 @@ pub unsafe fn sift_rs_shred_spec_parse(
     out_spec: *mut *mut CSiftShredSpec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if out_spec.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_shred_spec_parse: null output pointer".to_owned(),
@@ -327,5 +325,6 @@ pub unsafe fn sift_rs_shred_spec_parse(
         // SAFETY: `out_spec` checked non-null.
         unsafe { *out_spec = c_spec };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

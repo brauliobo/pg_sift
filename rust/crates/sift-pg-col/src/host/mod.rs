@@ -20,7 +20,7 @@ macro_rules! host_group {
         /// The contract of the registered target.
         #[inline]
         pub unsafe fn $name($($arg: $ty),*) -> Result<(), sift_host::SiftError> {
-            sift_pg_base::guard::host_try(|err| unsafe { (crate::host::get().$group.$name)($($arg,)* err) })
+            unsafe { sift_pg_base::host_result!((crate::host::get().$group.$name)($($arg),*)) }
         }
     };
     (@ptr safe $args:tt $(-> $ret:ty)?) => { host_group!(@fn [] $args $(-> $ret)?) };

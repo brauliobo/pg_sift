@@ -4,6 +4,11 @@
 
 use core::ffi::{c_int, c_void};
 
+use crate::guard::opt_slice;
+use crate::host::part_buf_append;
+use crate::shared::SiftPartBuf;
+use crate::shared::SiftPreaggCubeDesc;
+use crate::shared::SiftPreaggDistRef;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::merge_exec::{MergeGroupsState, pack_subtracted_cells};
 use sift_f2_preagg::merge_runs_exec::{
@@ -12,13 +17,6 @@ use sift_f2_preagg::merge_runs_exec::{
 };
 use sift_f2_preagg::wire::{PreaggDistRef, PreaggSketchSpec, SIFT_DERIVED_LEAF_BASE};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-use crate::guard::opt_slice;
-use crate::host::part_buf_append;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggCubeDesc;
-use crate::shared::SiftPreaggDistRef;
 
 use super::distinct::SiftDictEnc;
 use super::fold::c_cube_to_rust;
@@ -122,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_groups_new(
     out_handle: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `cd` and `sketches[..nsketches]` are readable.
         let state = unsafe {
             let cd_r = c_cube_to_rust(&*cd);
@@ -148,7 +146,8 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_groups_new(
             *out_handle = boxed;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Drops a `MergeGroupsState` handle.
@@ -186,7 +185,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `handle` is live; `cells_raw` covers `ncells * cell_size` bytes.
         let st = unsafe { &mut *handle.cast::<MergeGroupsState>() };
         let total = (ncells as usize) * st.cd.cell_size();
@@ -244,7 +243,8 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
             *ok_out = ok;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Emits accumulated groups from `MergeGroupsState` into `cells` and `dist` and resets `handle`.

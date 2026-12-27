@@ -332,7 +332,7 @@ pub unsafe fn cds_point_read_try(
     };
     let mut meta = SiftColMetaPageData::default();
     let cacheable = if ver != 0 && snap_ty == SNAPSHOT_MVCC && !v.serializable {
-        host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_f2_pg_col_meta_read_try(rel, &mut meta)) }?;
         meta.manifest_version == ver
     } else {
         false

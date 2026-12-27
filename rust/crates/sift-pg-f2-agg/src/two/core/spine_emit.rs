@@ -364,50 +364,53 @@ pub unsafe extern "C" fn sift_rs_two_preagg_const_keys(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        if ctx.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `ctx` checked non-null.
-        unsafe {
-            let cr = &mut *ctx;
-            if cr.ext.is_null() {
+    let _ = {
+        let _f = || {
+            if ctx.is_null() {
                 return Ok(());
             }
-            let nkeys = (*cr.outer_spec).nkeys as usize;
-            for i in 0..nkeys {
-                let kp = (*cr.ext).keys[i];
-                if kp.kind == TWO_KEY_CONST {
-                    let c = (*cr.ext).consts[kp.idx as usize];
-                    let mut valid = 0u64;
-                    let mut key = *cr.keyvec[i];
-                    key.data = (&raw mut cr.sp.const_key[i]).cast::<c_void>();
-                    key.valid = &raw mut valid;
-                    let mut isnull = false;
-                    let typid = (*(*cr.outer_spec).key.add(i)).typid;
-                    sift_f2pg_two_eval_expr(
-                        cr,
-                        1,
-                        0,
-                        c as *mut c_void,
-                        ptr::null_mut(),
-                        ptr::null(),
-                        &mut isnull,
-                        ptr::null_mut(),
-                        &raw mut key,
-                        0,
-                        typid,
-                        err,
-                    );
-                    return_on_error!(err, Ok(()));
-                    if !isnull {
-                        cr.sp.const_valid |= 1u32 << (i as u32);
+            // SAFETY: `ctx` checked non-null.
+            unsafe {
+                let cr = &mut *ctx;
+                if cr.ext.is_null() {
+                    return Ok(());
+                }
+                let nkeys = (*cr.outer_spec).nkeys as usize;
+                for i in 0..nkeys {
+                    let kp = (*cr.ext).keys[i];
+                    if kp.kind == TWO_KEY_CONST {
+                        let c = (*cr.ext).consts[kp.idx as usize];
+                        let mut valid = 0u64;
+                        let mut key = *cr.keyvec[i];
+                        key.data = (&raw mut cr.sp.const_key[i]).cast::<c_void>();
+                        key.valid = &raw mut valid;
+                        let mut isnull = false;
+                        let typid = (*(*cr.outer_spec).key.add(i)).typid;
+                        sift_f2pg_two_eval_expr(
+                            cr,
+                            1,
+                            0,
+                            c as *mut c_void,
+                            ptr::null_mut(),
+                            ptr::null(),
+                            &mut isnull,
+                            ptr::null_mut(),
+                            &raw mut key,
+                            0,
+                            typid,
+                            err,
+                        );
+                        return_on_error!(err, Ok(()));
+                        if !isnull {
+                            cr.sp.const_valid |= 1u32 << (i as u32);
+                        }
                     }
                 }
             }
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 

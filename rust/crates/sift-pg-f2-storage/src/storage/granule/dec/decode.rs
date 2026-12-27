@@ -109,7 +109,7 @@ pub(crate) fn chunk_strs_own_impl(
                 let code = scope_alloc_t::<u32>(cc_cap32(nn as u32), false)?;
                 // SAFETY: `code` has `cc_cap32(nn)` slots.
                 let st = unsafe {
-                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                    crate::guard::run_ffi(&mut eb, || {
                         sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code)
                     })
                 };
@@ -216,7 +216,7 @@ pub(crate) fn chunk_strs_own_impl(
                 let rs = unsafe { sift_cc_rs_handle(lane) };
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let st = unsafe {
-                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                    crate::guard::run_ffi(&mut eb, || {
                         sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp)
                     })
                 };
@@ -356,7 +356,7 @@ pub(crate) fn chunk_str_one_impl(
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `cc` is valid.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code)
             })
         };

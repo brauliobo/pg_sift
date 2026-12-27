@@ -105,7 +105,7 @@ pub unsafe fn sift_merge_irreducible(
 
 unsafe fn merge_immutables(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
-    pol: *const SiftMergePolicy,
+    pol: &SiftMergePolicy,
     q: *mut SiftMergeQueue,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -126,7 +126,7 @@ unsafe fn merge_immutables(
             eb
         ));
         (*q).order = raw.cast::<*const SiftSegEntry>();
-        sift_rs_merge_immutables(segs, nsegs, (*pol).max_merge_bytes, q, &mut comps);
+        sift_rs_merge_immutables(segs, nsegs, pol.max_merge_bytes, q, &mut comps);
         #[cfg(all(feature = "testing", feature = "host-pg"))]
         update_merge_work(|m| {
             m.visits += i64::from(nsegs);
@@ -166,22 +166,22 @@ pub unsafe fn sift_merge_replace(
 
 unsafe fn merge_pick_dead_inner(
     index: *mut HostRel,
-    pol: *const SiftMergePolicy,
-    q: *mut SiftMergeQueue,
-    sel: *mut SiftSegEntry,
+    pol: &SiftMergePolicy,
+    q: &mut SiftMergeQueue,
+    sel: &mut SiftSegEntry,
     picked_out: &mut c_int,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: iterates merge queue checking dead threshold.
     unsafe {
-        for i in 0..(*q).n {
-            let e = *(*q).order.add(i as usize);
+        for i in 0..q.n {
+            let e = *q.order.add(i as usize);
             let mut is_dead = false;
-            let st = if let Some(cb) = (*pol).mostly_dead {
+            let st = if let Some(cb) = pol.mostly_dead {
                 pg_call_mostly_dead_try(cb, index, e, &mut is_dead, eb)
             } else {
-                let pct = if (*pol).dead_pct != 0 {
-                    (*pol).dead_pct
+                let pct = if pol.dead_pct != 0 {
+                    pol.dead_pct
                 } else {
                     SIFT_MERGE_DEAD_PCT
                 };
@@ -191,7 +191,7 @@ unsafe fn merge_pick_dead_inner(
                 return st;
             }
             if is_dead {
-                (*q).first = i;
+                q.first = i;
                 *sel = *e;
                 *picked_out = 1;
                 return SiftStatus::Ok;
@@ -219,11 +219,18 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
     // SAFETY: builds temporary queue, picks dead segment, frees queue order.
     let st = unsafe {
         let qp = q.as_mut_ptr();
-        let st1 = merge_immutables(snap, pol, qp, &mut eb);
+        let st1 = merge_immutables(snap, &*(pol), qp, &mut eb);
         if st1 != SiftStatus::Ok {
             st1
         } else {
-            let st2 = merge_pick_dead_inner(index, pol, qp, sel, &mut picked, &mut eb);
+            let st2 = merge_pick_dead_inner(
+                index,
+                &*(pol),
+                &mut *(qp),
+                &mut *(sel),
+                &mut picked,
+                &mut eb,
+            );
             pg_pfree((*qp).order);
             st2
         }
@@ -258,12 +265,19 @@ pub unsafe extern "C" fn sift_merge_pick(
         };
         let mut st = SiftStatus::Ok;
         if (*q).order.is_null() {
-            st = merge_immutables(snap, pol, q, &mut eb);
+            st = merge_immutables(snap, &*(pol), q, &mut eb);
         }
         if st == SiftStatus::Ok {
             picked = sift_rs_merge_pick_plan(pol, q, force, sel);
             if picked < 0 {
-                st = merge_pick_dead_inner(index, pol, q, sel, &mut picked, &mut eb);
+                st = merge_pick_dead_inner(
+                    index,
+                    &*(pol),
+                    &mut *(q),
+                    &mut *(sel),
+                    &mut picked,
+                    &mut eb,
+                );
             }
         }
         if (*pol).queue.is_null() && !(*q).order.is_null() {

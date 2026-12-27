@@ -154,7 +154,7 @@ fn read_state_inner(
             let mut dvg = ptr::null();
             let mut eb = SiftErrBuf::zeroed();
             err_st(
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id(), &mut dvg)
                 }),
                 &eb,
@@ -176,7 +176,7 @@ fn read_state_inner(
         let mut log = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
         err_st(
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_pend_del_log(
                     rel,
                     (&raw const loc.entry).cast(),
@@ -461,7 +461,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     let (mut xn, mut cn, mut found) = (0u32, 0u32, false);
                     let mut eb = SiftErrBuf::zeroed();
                     err_st(
-                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                        crate::guard::run_ffi(&mut eb, || {
                             sift_r3_stage_find_insert(
                                 io.p0.cast(),
                                 io.u64_0,
@@ -590,7 +590,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             let mut eb = SiftErrBuf::zeroed();
             err_st(
                 unsafe {
-                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                    crate::guard::run_ffi(&mut eb, || {
                         sift_r3_stage_holds_in(io.p0.cast(), tid, tid, &mut held)
                     })
                 },

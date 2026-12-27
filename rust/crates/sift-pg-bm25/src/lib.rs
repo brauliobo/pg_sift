@@ -2,7 +2,7 @@
 
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
-pub(crate) use sift_pg_base::{c_host, ffi_guard, guard, try_status};
+pub(crate) use sift_pg_base::{c_host, guard, try_status};
 
 pub mod bm25_host;
 pub mod bm25_kern;

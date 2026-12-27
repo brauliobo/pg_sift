@@ -22,7 +22,6 @@ use crate::core::{
     SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SiftCChunkC, bit_test,
     codec_paylen, codec_valid, swar_popcount64, tags_bytes, words_of,
 };
-use crate::ffi_guard;
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
 use crate::table::host_helpers::host_alloc;
 
@@ -194,7 +193,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
     bytes_out: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if c.is_null() || off_out.is_null() || bytes_out.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_cchunk_strs: null pointer".to_owned(),
@@ -230,7 +229,8 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
             *bytes_out = bytes_ptr.cast::<c_char>();
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust backend for `sift_cchunk_istr_codes` (zero `longjmp` through Rust frames).
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if c.is_null() || dict_out.is_null() || out.is_null() || hit_out.is_null() {
             return Ok(());
         }
@@ -326,7 +326,8 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
             *hit_out = true;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Validates and parses a Format 1 chunk view (`sift_cchunk_parse`).

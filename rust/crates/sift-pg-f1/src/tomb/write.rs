@@ -3,7 +3,6 @@
 //! `sift-maint::tomb_ops`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::store::shims::{
     sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
     sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try,
@@ -155,9 +154,10 @@ fn rewrite_dv_inner(
         let old_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old_ptr.is_null() {
             sift_f1tw_unlock(rel, false);
-            host_try(|eb| {
-                sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr(), eb)
-            })?;
+            sift_pg_base::host_result!(sift_f1tw_tomb_corrupt_try(
+                rel,
+                c"There is no tombstone segment.".as_ptr()
+            ))?;
             unreachable!();
         }
         let old = unsafe { *old_ptr };
@@ -209,9 +209,11 @@ fn rewrite_dv_inner(
             page_ents.clear();
             while !ent.is_null() {
                 if !dec {
-                    host_try(|eb| unsafe {
-                        sift_f1tw_rewrite_keep_try(keep, keep_dv, ent, nrec, arg, &mut kpg, eb)
-                    })?;
+                    unsafe {
+                        sift_pg_base::host_result!(sift_f1tw_rewrite_keep_try(
+                            keep, keep_dv, ent, nrec, arg, &mut kpg
+                        ))
+                    }?;
                 }
                 if kpg && page_ents.len() + nrec as usize > SIFT_TOMB_CAP {
                     dec = true;
@@ -280,9 +282,10 @@ fn rewrite_dv_inner(
         let old2_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old2_ptr.is_null() {
             sift_f1tw_unlock(rel, true);
-            host_try(|eb| {
-                sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr(), eb)
-            })?;
+            sift_pg_base::host_result!(sift_f1tw_tomb_corrupt_try(
+                rel,
+                c"There is no tombstone segment.".as_ptr()
+            ))?;
             unreachable!();
         }
         let old2 = unsafe { *old2_ptr };

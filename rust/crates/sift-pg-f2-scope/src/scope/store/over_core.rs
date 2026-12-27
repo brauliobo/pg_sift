@@ -283,10 +283,10 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
     } else {
         let at = i64::from(scope_day_of(t)) - i64::from(sink.d_lo);
         if at < 0 || at >= i64::from(sink.nd) {
-            return crate::guard::host_try(|eb| {
+            return unsafe {
                 // SAFETY: raises `SIFT_INVARIANT`.
-                unsafe { sift_f2b_hook_sink_day_invariant(at, sink.nd, eb) }
-            });
+                sift_pg_base::host_result!(sift_f2b_hook_sink_day_invariant(at, sink.nd))
+            };
         }
         // SAFETY: `at < sink.nd`.
         let slot = unsafe { sink.day.add(at as usize) };

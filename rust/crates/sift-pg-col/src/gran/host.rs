@@ -141,7 +141,7 @@ pub unsafe fn part_buf_append(
     data: *const c_void,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::host_try(|err| unsafe { sift_r3_part_buf_append(buf, data, len, err) })
+    unsafe { sift_pg_base::host_result!(sift_r3_part_buf_append(buf, data, len)) }
 }
 
 pub unsafe fn sift_r3_part_buf_append(

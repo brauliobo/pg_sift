@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_host_par_collect_links(
                     .cast::<c_void>()
             };
             let st = unsafe {
-                crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                     for j in 0..n {
                         let rec = recs.add(j);
                         sift_derived_append(build.cast(), rec);
@@ -268,7 +268,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
         if lv_bytes > 0 {
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let lv = unsafe {
-                crate::f2::preagg::host_try::host_try(&mut eb, || {
+                sift_pg_f2_storage::host::host_try(&mut eb, || {
                     sift_derived_list_view_unpack(
                         sh.byte_add(sh_sz).cast(),
                         lv_bytes,
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                     let gcx = guard_cx_of(build);
                     let mut eb = sift_abi::SiftErrBuf::zeroed();
                     let st = unsafe {
-                        crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             let mut wplan =
                                 crate::host::sift_plan_cache_get(base.rel, gcx).cast::<c_void>();
                             crate::host::sift_plan_ensure_hydrated(base.rel, &raw mut wplan, gcx);
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                 }
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
                 let st = unsafe {
-                    crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                    sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                         sift_rs_derived_par_worker_exec(
                             sh,
                             w_parts,
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
             part_res?;
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let st = unsafe {
-                crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                     sift_rs_derived_par_worker_finish(sh, build);
                 })
             };
@@ -545,7 +545,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                 if live {
                     let mut eb = sift_abi::SiftErrBuf::zeroed();
                     let st = unsafe {
-                        crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             if shape.nranges > 0 {
                                 sift_rs_derived_par_leader_range(
                                     sh, ldr_parts, heap, index, base, preagg, build,
@@ -572,7 +572,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     let launched = lf[4] as i32;
                     let pid = derived_part_id_rs(index.cast());
                     let st2 = unsafe {
-                        crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             if shape.nranges > 0 {
                                 sift_rs_derived_par_collect_ranges(
                                     sh, ldr_parts, index, preagg, pid, build,

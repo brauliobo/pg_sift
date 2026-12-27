@@ -71,7 +71,6 @@ struct PacerDbSlot {
     w: PacerWorker,
 }
 
-#[repr(C)]
 struct PacerRelWrite {
     lock: AtomicBool,
     db: AtomicU32,

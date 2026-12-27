@@ -15,7 +15,7 @@ use sift_host::SiftError;
 use crate::SiftSegEntry;
 use crate::analyze::sift_term_hash;
 use crate::eval_abi::CSiftWbufDoc;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::index_access::doc::keys_unique_impl;
 use crate::index_access::host_system::{
     Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, bm25a_am_scan_get_key,
@@ -527,7 +527,9 @@ fn unique_check_impl(
         unsafe { unique_lock_tid_rs(p.index, lock_blk, lock_off, true) }?;
     }
     if duplicated && (check == UNIQUE_CHECK_YES || check == UNIQUE_CHECK_EXISTING) {
-        host_try(|eb| unsafe { unique_raise_dup_rs(p.heap, p.index, values, isnull, false, eb) })?;
+        unsafe {
+            sift_pg_base::host_result!(unique_raise_dup_rs(p.heap, p.index, values, isnull, false))
+        }?;
     }
     Ok(!duplicated)
 }
@@ -603,10 +605,10 @@ impl UniqueBuilder {
             (budget / 1024).max(64) as c_int
         };
         let (mut desc, mut sort, mut put) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        with_mcxt(cx, || {
-            host_try(|eb| unsafe {
-                bm25a_unique_tsort_begin_try(work_kb, &mut desc, &mut sort, &mut put, eb)
-            })
+        with_mcxt(cx, || unsafe {
+            sift_pg_base::host_result!(bm25a_unique_tsort_begin_try(
+                work_kb, &mut desc, &mut sort, &mut put
+            ))
         })?;
         Ok(Self {
             heap,
@@ -619,9 +621,15 @@ impl UniqueBuilder {
     }
 
     pub(crate) fn add(&mut self, blk: u32, off: u16, key: u64) -> Result<(), SiftError> {
-        host_try(|eb| unsafe {
-            bm25a_unique_tsort_put_try(self.sort, self.put.cast(), key as i64, blk, off, eb)
-        })
+        unsafe {
+            sift_pg_base::host_result!(bm25a_unique_tsort_put_try(
+                self.sort,
+                self.put.cast(),
+                key as i64,
+                blk,
+                off
+            ))
+        }
     }
 
     pub(crate) fn finish(&mut self) -> Result<(), SiftError> {
@@ -673,16 +681,15 @@ impl UniqueBuilder {
                             let (tblk, toff) = unpack_tid(twin);
                             let out = p.probe_row(tblk, toff, values.as_ptr(), isnull.as_ptr())?;
                             if out.status != 0 {
-                                host_try(|eb| unsafe {
-                                    unique_raise_dup_rs(
+                                unsafe {
+                                    sift_pg_base::host_result!(unique_raise_dup_rs(
                                         p.heap,
                                         p.index,
                                         values.as_ptr(),
                                         isnull.as_ptr(),
-                                        true,
-                                        eb,
-                                    )
-                                })?;
+                                        true
+                                    ))
+                                }?;
                             }
                         }
                     }

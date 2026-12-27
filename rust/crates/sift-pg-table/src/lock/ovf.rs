@@ -460,7 +460,7 @@ unsafe fn remove_from_root(
     area: *mut c_void,
     r: &mut COvfRoot,
     e: *mut RowLockEntry,
-    tag: *mut u8,
+    tag: &mut u8,
 ) {
     let e_in_tbl = in_table_ptr(v, e);
     let last_cid = r.nchunks - 1;
@@ -551,7 +551,7 @@ pub unsafe fn sift_rowlock_remove_tagged(
         let c: *mut CSiftRowLockChunk = if head != 0 {
             let p = dsa_addr::<c_void>(area.cast(), head);
             if is_root(p) {
-                remove_from_root(t, si, &v, area, &mut *p.cast::<COvfRoot>(), e, tag);
+                remove_from_root(t, si, &v, area, &mut *p.cast::<COvfRoot>(), e, &mut *(tag));
                 return;
             }
             p.cast::<CSiftRowLockChunk>()

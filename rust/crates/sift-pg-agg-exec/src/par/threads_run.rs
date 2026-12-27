@@ -161,15 +161,15 @@ pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
 /* ---- SiftParOps callbacks for SiftAggParScan ---- */
 
 #[inline]
-unsafe fn scan_kind(p: *const CSiftAggParScan) -> &'static CParKind {
+unsafe fn scan_kind(p: &CSiftAggParScan) -> &'static CParKind {
     // SAFETY: `p->sh.kind` points to a static `CParKind`.
-    unsafe { &*(*p).sh.kind.cast::<CParKind>() }
+    unsafe { &*p.sh.kind.cast::<CParKind>() }
 }
 
 unsafe fn op_partial(p: *const CSiftAggParScan) -> bool {
     // SAFETY: checks pending count and kind capabilities.
     unsafe {
-        let k = scan_kind(p);
+        let k = scan_kind(&*(p));
         (*p).npending > 0 && (k.drains || k.partial.is_some())
     }
 }
@@ -178,7 +178,7 @@ unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
     // SAFETY: leader-thread feed callback.
     unsafe {
         let p = &mut *vp.cast::<CSiftAggParScan>();
-        let k = scan_kind(p);
+        let k = scan_kind(&*(p));
         let jobs = sift_pin_win_items(p.win);
         let mut job = p.next_job;
         if let Some(skip_fn) = k.skip {
@@ -222,7 +222,9 @@ unsafe extern "C" fn op_p1(
     // SAFETY: worker-thread phase 1.
     unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        ((*scan_kind(p).ops).phase1.unwrap_or_else(|| unreachable!()))(p.op, t, l, h, s, d, e)
+        ((*scan_kind(&*(p)).ops)
+            .phase1
+            .unwrap_or_else(|| unreachable!()))(p.op, t, l, h, s, d, e)
     }
 }
 
@@ -230,7 +232,7 @@ unsafe extern "C" fn op_prep(vp: *mut c_void, t: c_int, e: *mut CSiftErr) -> boo
     // SAFETY: worker-thread prepare.
     unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        ((*scan_kind(p).ops)
+        ((*scan_kind(&*(p)).ops)
             .prepare
             .unwrap_or_else(|| unreachable!()))(p.op, t, e)
     }
@@ -244,7 +246,7 @@ unsafe extern "C" fn op_seal(vp: *mut c_void, np: *mut u32, e: *mut CSiftErr) ->
         if op_partial(p) {
             return true;
         }
-        match (*scan_kind(p).ops).seal {
+        match (*scan_kind(&*(p)).ops).seal {
             None => true,
             Some(f) => f((*p).op, np, e),
         }
@@ -261,7 +263,9 @@ unsafe extern "C" fn op_p2(
     // SAFETY: worker-thread phase 2.
     unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        ((*scan_kind(p).ops).phase2.unwrap_or_else(|| unreachable!()))(p.op, t, pt, w, e)
+        ((*scan_kind(&*(p)).ops)
+            .phase2
+            .unwrap_or_else(|| unreachable!()))(p.op, t, pt, w, e)
     }
 }
 
@@ -269,7 +273,7 @@ unsafe extern "C" fn op_fin(vp: *mut c_void) {
     // SAFETY: leader-thread finish.
     unsafe {
         let p = vp.cast::<CSiftAggParScan>();
-        let k = scan_kind(p);
+        let k = scan_kind(&*(p));
         (*p).finishing = true;
         if op_partial(p) {
             if let Some(part_fn) = k.partial {
@@ -302,7 +306,7 @@ unsafe extern "C" fn op_ovf(vp: *mut c_void, l: *const c_void, nl: u32) {
     // SAFETY: leader-thread overflow drain.
     unsafe {
         let p = vp.cast::<CSiftAggParScan>();
-        let k = scan_kind(p);
+        let k = scan_kind(&*(p));
         if k.drains {
             ((*k.ops).overflow_drain.unwrap_or_else(|| unreachable!()))((*p).op, l, nl);
         }
@@ -399,7 +403,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
                     parg,
                 )
             })?;
-            if let Some(setup_fn) = scan_kind(p).setup {
+            if let Some(setup_fn) = scan_kind(&*(p)).setup {
                 c_try(|| setup_fn(p))?;
             }
             Ok(p)
@@ -413,12 +417,12 @@ pub unsafe extern "C" fn sift_agg_par_window(p: *mut CSiftAggParScan) -> *mut c_
     unsafe { (*p).win }
 }
 
-unsafe fn run_replay_from(p: *mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
+unsafe fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
     // SAFETY: replays handed-over granules from `first..items`.
     unsafe {
-        let items = sift_pin_win_items((*p).win);
+        let items = sift_pin_win_items(p.win);
         for j in first..items {
-            let win = (*p).win;
+            let win = p.win;
             c_try(|| sift_pin_win_replay(win, j))?;
         }
     }
@@ -439,7 +443,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                 if items == 0 {
                     return Ok(());
                 }
-                let kind = scan_kind(p);
+                let kind = scan_kind(&*(p));
                 let nt = fit_threads(
                     &raw const (*p).sh,
                     (*(*p).spec).groups_est,
@@ -464,7 +468,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                             (*stats).rows
                         ),
                     )?;
-                    run_replay_from(p, 0)?;
+                    run_replay_from(&mut *(p), 0)?;
                     return Ok(());
                 }
                 let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par".as_ptr()))?;
@@ -514,7 +518,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                 };
                 if (*p).op.is_null() {
                     c_try(|| MemoryContextDelete(cx.cast()))?;
-                    run_replay_from(p, 0)?;
+                    run_replay_from(&mut *(p), 0)?;
                     return Ok(());
                 }
                 let folded = if done {
@@ -523,14 +527,14 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     kind.drains
                 };
                 if !folded {
-                    run_replay_from(p, 0)?;
+                    run_replay_from(&mut *(p), 0)?;
                 } else if !done || (*p).npending > 0 {
                     for i in 0..((*p).npending as usize) {
                         let job = *(*p).pending.add(i);
                         let win = (*p).win;
                         c_try(|| sift_pin_win_replay(win, job))?;
                     }
-                    run_replay_from(p, (*p).next_job)?;
+                    run_replay_from(&mut *(p), (*p).next_job)?;
                 } else if let Some(done_fn) = kind.done {
                     c_try(|| done_fn(p))?;
                 }
@@ -580,15 +584,15 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
 
 /* ---- 2. par_kind_group ---- */
 
-unsafe fn grp_agg_words(a: *const CSiftAggCall) -> i32 {
+unsafe fn grp_agg_words(a: &CSiftAggCall) -> i32 {
     // SAFETY: reads `a` and `sift_agg_exact_float`.
-    unsafe {
+    {
         sift_rs_par_grp_agg_words(
-            (*a).kind,
-            (*a).arg.typid,
-            (*a).fclause != 0,
-            (*a).nxcols,
-            (*a).arg.derive != 0,
+            a.kind,
+            a.arg.typid,
+            a.fclause != 0,
+            a.nxcols,
+            a.arg.derive != 0,
             agg_exact_float(),
         )
     }
@@ -625,7 +629,7 @@ unsafe extern "C" fn grp_shape(
                         let a = &*(*sp).agg.add(a_idx);
                         let mut word = 0i32;
                         for j in 0..a_idx {
-                            word += grp_agg_words((*sp).agg.add(j));
+                            word += grp_agg_words(&*((*sp).agg.add(j)));
                         }
                         if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
                             (*sh).gs.order = 0;

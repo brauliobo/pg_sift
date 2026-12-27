@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_rs_f1_test_sql(
     out_isnull: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         unsafe {
             *out_d = 0;
             *out_isnull = false;
@@ -299,7 +299,8 @@ pub unsafe extern "C" fn sift_rs_f1_test_sql(
         };
         unsafe { *out_d = d };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 fn dispatch_store(

@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
         unsafe { sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut eb2) }
     } else {
         unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb2, || {
+            crate::guard::run_ffi(&mut eb2, || {
                 sift_rs_f1_tomb_key_next(&mut h.walk, &mut rec_p)
             })
         }
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_conn_enable(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_conn_enable(heap, index, read_after, tag_att, out)
             })
         })

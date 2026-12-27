@@ -233,7 +233,7 @@ pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
             let mut is_dir = false;
             let mut eb = SiftErrBuf::zeroed();
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, l0_head, &mut is_dir)
                 })
             };
@@ -304,7 +304,7 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let mut walked = CChainStamp::default();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked)
         })
     };
@@ -312,7 +312,7 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
 
     let mut is_dir = false;
     let st2 = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, tv.l0_head, &mut is_dir)
         })
     };
@@ -514,7 +514,7 @@ pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_fsm_walk_list` returns `SiftStatus`.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_fsm_walk_list(
                 rel.raw(),
                 qhead,

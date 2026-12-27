@@ -595,13 +595,17 @@ pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
-    let _ = crate::ffi_guard!(err, {
-        if !arg.is_null() && !o.is_null() {
-            // SAFETY: checked non-null.
-            ok = unsafe { two_preagg_try_granule_rs(&mut *arg.cast::<CTwoPreaggCtx>(), o, err) };
-        }
-        Ok(())
-    });
+    let _ = {
+        let _f = || {
+            if !arg.is_null() && !o.is_null() {
+                // SAFETY: checked non-null.
+                ok =
+                    unsafe { two_preagg_try_granule_rs(&mut *arg.cast::<CTwoPreaggCtx>(), o, err) };
+            }
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     // SAFETY: `out` and `err` are valid.
     unsafe { finish_out(out, err, ok) }
 }

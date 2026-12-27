@@ -833,7 +833,7 @@ pub unsafe fn read_cube(
     let mut served = false;
     let mut has = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::scope::store::delta_range::sift_rs_f2b_scope_range_cube(
                 sc,
                 key,

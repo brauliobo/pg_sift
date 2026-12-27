@@ -51,19 +51,19 @@ pub(crate) use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_elem_eval_co
 
 #[inline]
 unsafe fn col_dim_rs(
-    m: *const CMapPreagg,
+    m: &CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    pb: *const CMapBind,
+    pb: &CMapBind,
     c: c_int,
 ) -> c_int {
     // SAFETY: `m`, `o`, `cd`, `pb` valid.
     unsafe {
         let leaf = crate::two::fill::derived::sift_derived_list_elem_leaf(
-            (*m).u.cast(),
-            (*m).list_ext.cast(),
+            m.u.cast(),
+            m.list_ext.cast(),
             o,
-            (*pb).derived.cast(),
+            pb.derived.cast(),
             c,
         );
         sift_agg_preagg_find_dim(cd, leaf)
@@ -72,20 +72,20 @@ unsafe fn col_dim_rs(
 
 #[inline]
 unsafe fn dist_notnull_rs(
-    m: *const CMapPreagg,
-    o: *const CSiftF2GranOffer,
+    m: &CMapPreagg,
+    o: &CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     fclause: c_int,
     dist_mode: u8,
-    nn_out: *mut c_int,
+    nn_out: &mut c_int,
 ) -> bool {
     // SAFETY: `m`, `o`, `cd`, `nn_out` valid.
     unsafe {
-        let nn_slot = sift_pg_map_dist_notnull_elem((*m).spec, fclause);
+        let nn_slot = sift_pg_map_dist_notnull_elem(m.spec, fclause);
         if nn_slot < 0 {
             return true;
         }
-        let nn_leaf = (*o).offer_leaf((*(*(*m).spec).ext).elem.col_leaf[nn_slot as usize]);
+        let nn_leaf = o.offer_leaf((*(*m.spec).ext).elem.col_leaf[nn_slot as usize]);
         let cdr = &*cd;
         if cdr.bin_meas > 0 && c_int::from(cdr.meas_leaf[(cdr.bin_meas - 1) as usize]) == nn_leaf {
             return true;
@@ -158,7 +158,7 @@ pub(crate) unsafe fn bind_aggs_rs(
                 -1
             };
             let d = if c >= 0 {
-                col_dim_rs(m, o, cd, pb, c)
+                col_dim_rs(&*(m), o, cd, &*(pb), c)
             } else {
                 -1
             };
@@ -209,12 +209,12 @@ pub(crate) unsafe fn bind_aggs_rs(
                 *pbr.dist_str.add(j) = is_str;
                 if a.fclause > 0
                     && !dist_notnull_rs(
-                        m,
-                        o,
+                        &*(m),
+                        &*(o),
                         cd,
                         a.fclause,
                         *pbr.dist_mode.add(j),
-                        pbr.dist_nn_meas.add(j),
+                        &mut *(pbr.dist_nn_meas.add(j)),
                     )
                 {
                     return false;
@@ -298,7 +298,7 @@ pub(crate) unsafe fn bind_dims_rs(
             } else {
                 SIFT_PDIM_INT64
             };
-            let d = col_dim_rs(m, o, cd, pb, c as c_int);
+            let d = col_dim_rs(&*(m), o, cd, &*(pb), c as c_int);
             pbr.cdim[c] = d;
             if d < 0 && ((mr.fonly >> c) & 1) != 0 {
                 continue;
@@ -344,7 +344,7 @@ pub(crate) unsafe fn bind_dims_rs(
             return false;
         }
         if is_map {
-            pbr.key_dim = col_dim_rs(m, o, cd, pb, 0);
+            pbr.key_dim = col_dim_rs(&*(m), o, cd, &*(pb), 0);
             if (mr.has_count_rows || mr.dim_ctx.kdim >= 0)
                 && (pbr.key_dim < 0 || cdr.dim_kind[pbr.key_dim as usize] != SIFT_PDIM_DICT32)
             {

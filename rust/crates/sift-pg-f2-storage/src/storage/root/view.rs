@@ -341,7 +341,7 @@ unsafe fn sparse_codes(
     rows: *const u16,
     nrows: c_int,
     sn: *mut bool,
-    cv: *mut CColView,
+    cv: &mut CColView,
 ) -> bool {
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
@@ -354,8 +354,8 @@ unsafe fn sparse_codes(
             return false;
         }
         scatter(rows, sc, nrows, dc, n);
-        (*cv).dcode = dc.cast_const();
-        (*cv).dict = d;
+        cv.dcode = dc.cast_const();
+        cv.dict = d;
         true
     }
 }
@@ -423,7 +423,7 @@ unsafe fn sparse_view(
             (*cv).i = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_ints);
         } else if kind == SIFT_CELL_F8 {
             (*cv).f = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_f8);
-        } else if !codes || !sparse_codes(v, c, n, rows, nrows, sn, cv) {
+        } else if !codes || !sparse_codes(v, c, n, rows, nrows, sn, &mut *(cv)) {
             #[cfg(feature = "testing")]
             {
                 sift_exec_dict_stats.str_view_allocs =

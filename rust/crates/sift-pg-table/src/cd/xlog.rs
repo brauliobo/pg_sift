@@ -1,6 +1,4 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/{xlog,cddir_xlog}.c`.
-
-use crate::guard::host_try;
 use crate::host::{sift_part_append_counter, sift_part_cd_append_counter};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -228,9 +226,15 @@ pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_h
             ));
         }
         // SAFETY: host callback replays page buffers inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_cdxl_redo_apply_try(r, true, xid, rec_ptr, ptr::null(), eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_r3_cdxl_redo_apply_try(
+                r,
+                true,
+                xid,
+                rec_ptr,
+                ptr::null()
+            ))
+        }?;
         return Ok(());
     }
     if (len as usize) < size_of::<CSiftXlCdAppend>() {
@@ -452,9 +456,11 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
         ptr::null()
     };
     // SAFETY: host callback replays directory & tail buffers inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_cdxl_cddir_redo_apply_try(r, &rec, nh_ptr, ents, cov, ncov, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_cdxl_cddir_redo_apply_try(
+            r, &rec, nh_ptr, ents, cov, ncov
+        ))
+    }?;
     Ok(())
 }
 

@@ -290,17 +290,17 @@ unsafe fn put_input(
     unsafe { put_val(inp, row, d, err) }
 }
 
-unsafe fn flush_fold(f: *mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn flush_fold(f: &mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: f points to a valid TwoFold.
     unsafe {
-        let n = (*f).n;
+        let n = f.n;
         if n == 0 {
             return SiftStatus::Ok;
         }
-        for i in 0..(*f).ninputs as usize {
-            let inp = &mut *(*f).inp.add(i);
+        for i in 0..f.ninputs as usize {
+            let inp = &mut *f.inp.add(i);
             let datum = inp.vtype == (SVEC_DATUM as i32);
-            *(*f).vec.add(i) = SiftVec {
+            *f.vec.add(i) = SiftVec {
                 data: inp.data,
                 valid: if inp.all_valid {
                     ptr::null_mut()
@@ -318,16 +318,9 @@ unsafe fn flush_fold(f: *mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
             };
         }
         crate::try_status!(sift_r3_tf_flush(
-            (*f).group,
-            (*f).bs,
-            n,
-            (*f).keyvec,
-            (*f).argvec,
-            (*f).bcx,
-            (*f).econtext,
-            err,
+            f.group, f.bs, n, f.keyvec, f.argvec, f.bcx, f.econtext, err,
         ));
-        (*f).n = 0;
+        f.n = 0;
         SiftStatus::Ok
     }
 }
@@ -390,7 +383,7 @@ pub unsafe fn sift_two_fold_partials(f: *mut TwoFold, disjoint: u32) {
 }
 
 unsafe fn eval_spine_slot(
-    f: *mut TwoFold,
+    f: &mut TwoFold,
     inp: &TwoDirectInput,
     idx: usize,
     spine: *mut c_void,
@@ -409,10 +402,10 @@ unsafe fn eval_spine_slot(
         let mut isnull = true;
         if inp.spine_expr {
             (*d_out, isnull) = match eval_fold_expr(
-                (*f).econtext,
+                f.econtext,
                 ptr::null_mut(),
                 if reset_ecxt { spine } else { ptr::null_mut() },
-                (*(*f).inp.add(idx)).expr,
+                (*f.inp.add(idx)).expr,
                 reset_ecxt,
             ) {
                 Ok(pair) => pair,
@@ -448,7 +441,7 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
         let inp = &*inputs.add(input as usize);
         let mut nonnull = false;
         crate::try_status!(eval_spine_slot(
-            f,
+            &mut *(f),
             inp,
             input as usize,
             spine,
@@ -483,7 +476,7 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(
         if n == 0 {
             return SiftStatus::Ok;
         }
-        crate::try_status!(flush_fold(f, err));
+        crate::try_status!(flush_fold(&mut *(f), err));
         crate::try_status!(if distinct >= 0 {
             sift_r3_tf_merge_dist((*f).group, distinct, keyvec, dist_arg, n, err)
         } else {
@@ -523,7 +516,7 @@ unsafe fn fold_row_in_bcx(
         (*f).cells += 1;
         (*f).n += 1;
         if (*f).n as usize == SIFT_VEC_LEN {
-            return flush_fold(f, err);
+            return flush_fold(&mut *(f), err);
         }
         SiftStatus::Ok
     }
@@ -546,7 +539,7 @@ pub unsafe fn sift_rs_two_fold_values(
             let inp = &*inputs.add(i);
             let mut nonnull = false;
             crate::try_status!(eval_spine_slot(
-                f,
+                &mut *(f),
                 inp,
                 i,
                 spine,
@@ -608,7 +601,7 @@ pub unsafe fn sift_rs_two_fold_finish(
 ) -> SiftStatus {
     // SAFETY: f points to a valid TwoFold.
     unsafe {
-        crate::try_status!(flush_fold(f, err));
+        crate::try_status!(flush_fold(&mut *(f), err));
         crate::try_status!(sift_r3_tf_group_finish((*f).group, err));
         *out_group = (*f).group;
         SiftStatus::Ok

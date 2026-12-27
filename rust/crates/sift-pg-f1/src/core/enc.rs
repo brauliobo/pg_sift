@@ -23,7 +23,6 @@ use crate::core::{
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SCAN_INLINE, SiftCChunkC, SiftCValsC, SiftCZoneC,
     SiftColBatchC, bit_test, codec_paylen, codec_valid, str_prefix, tags_bytes, words_of,
 };
-use crate::ffi_guard;
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_cdict_find};
 use crate::table::col::dict_ser::{
     SiftCcPolicyC, SiftCcScanSumC, load_cenc_scan_hook, policy_from_c,
@@ -181,7 +180,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_zone(
     z: *mut SiftCZoneC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if c.is_null() || z.is_null() {
             return Ok(());
         }
@@ -204,7 +203,8 @@ pub unsafe extern "C" fn sift_rs_cchunk_zone(
         // SAFETY: `z` is writable.
         unsafe { *z = out };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn codec_choose(span: u64, n: u32) -> (u8, u8) {
@@ -721,7 +721,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
     zones: *mut SiftCZoneC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if b.is_null() || out.is_null() || start.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_cunit_encode: null pointer".to_owned(),
@@ -866,5 +866,6 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             });
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

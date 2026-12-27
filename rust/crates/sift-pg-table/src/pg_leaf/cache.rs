@@ -66,8 +66,6 @@ use crate::types::{
     sift_host_mcxt_register_cb,
 };
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::host_try;
-
 const SIFT_F2_GATE_CD_LOG: c_int = 38;
 const PD_PROBE_LOAD: c_int = -2;
 use crate::common::SIFT_PAGE_HDR_SIZE;
@@ -447,9 +445,13 @@ unsafe fn make_unkept_cx(
     cb: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, SiftError> {
     let cx = crate::pg_leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx().cast() }, name)?;
-    host_try(|eb| unsafe {
-        sift_host_mcxt_register_cb(cx.cast::<HostMemCtx>(), cb, ptr::null_mut(), eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_host_mcxt_register_cb(
+            cx.cast::<HostMemCtx>(),
+            cb,
+            ptr::null_mut()
+        ))
+    }?;
     Ok(cx)
 }
 

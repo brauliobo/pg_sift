@@ -344,7 +344,7 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(
                 index,
                 f.cast(),

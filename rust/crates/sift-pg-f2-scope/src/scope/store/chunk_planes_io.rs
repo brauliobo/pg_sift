@@ -17,8 +17,6 @@ use super::{
     SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_META_MAGIC, SIFT_SCOPE_SECTIONS_CAP,
     SIFT_SEC_FOOTER_OFF64, SIFT_SEC_TOPK_BLOCKS, SIFT_SMETA_TOPK_WIDE,
 };
-use crate::ffi_guard;
-
 const L0_SLICE_ENTRY_SIZE: u32 = 32;
 use crate::f2::consts::{L1_NODE_SIZE, L2_ROOT_SIZE};
 const TOPK_ENTRY_SIZE: u32 = 12;
@@ -352,8 +350,9 @@ pub unsafe fn sift_rs_f2b_ctree_verify(
     part: *const sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `sift_f2b_hook_ctree_verify_part` runs inside `SIFT_HOST_TRY`.
         unsafe { host_result!(sift_f2b_hook_ctree_verify_part(rel, part)) }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

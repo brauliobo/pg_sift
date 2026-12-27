@@ -2,41 +2,37 @@ use super::*;
 use sift_abi::ffi::CItemPointerData;
 
 unsafe fn cand_cmp(
-    g: *const SiftOrdMergeC,
+    g: &SiftOrdMergeC,
     a: *const OrdMergeCurC,
-    b: *const OrdMergeCurC,
+    b: &OrdMergeCurC,
     text: bool,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     // SAFETY: `g`, `a`, `b` are valid.
     unsafe {
-        if (*a).cls != (*b).cls {
-            return Ok(if (*a).cls < (*b).cls { -1 } else { 1 });
+        if (*a).cls != b.cls {
+            return Ok(if (*a).cls < b.cls { -1 } else { 1 });
         }
         if text && (*a).cls == 1 {
             let mut c = 0;
             check_status(cgord_str_order_try(
                 (*a).str_buf.as_ptr() as *const c_char,
                 (*a).slen,
-                (*b).str_buf.as_ptr() as *const c_char,
-                (*b).slen,
-                (*g).collid,
+                b.str_buf.as_ptr() as *const c_char,
+                b.slen,
+                g.collid,
                 &mut c,
                 err,
             ))?;
             if c != 0 {
-                return Ok(if (c < 0) != (*g).desc { -1 } else { 1 });
+                return Ok(if (c < 0) != g.desc { -1 } else { 1 });
             }
-        } else if (*a).k != (*b).k {
-            return Ok(if ((*a).k < (*b).k) != (*g).desc {
-                -1
-            } else {
-                1
-            });
+        } else if (*a).k != b.k {
+            return Ok(if ((*a).k < b.k) != g.desc { -1 } else { 1 });
         }
-        Ok(if (*a).tid < (*b).tid {
+        Ok(if (*a).tid < b.tid {
             -1
-        } else if (*a).tid > (*b).tid {
+        } else if (*a).tid > b.tid {
             1
         } else {
             0
@@ -58,7 +54,7 @@ unsafe fn text_before(
         if !(*b).have {
             return Ok(true);
         }
-        Ok(cand_cmp(g, a, b, (*g).collid != 0, err)? < 0)
+        Ok(cand_cmp(&*(g), a, &*(b), (*g).collid != 0, err)? < 0)
     }
 }
 
@@ -133,7 +129,7 @@ unsafe fn text_tournament(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result
 
 unsafe fn gord_next_tree(
     g: *mut SiftOrdMergeC,
-    key: *mut i64,
+    key: &mut i64,
     isnull: *mut bool,
     tid: *mut CItemPointerData,
     err: *mut SiftErrBuf,
@@ -208,7 +204,7 @@ unsafe fn gord_pick(
         if (*g).ncur == 2 {
             let a = *(*g).cur;
             let b = *(*g).cur.add(1);
-            let best = if !(*b).have || ((*a).have && cand_cmp(g, a, b, false, err)? < 0) {
+            let best = if !(*b).have || ((*a).have && cand_cmp(&*(g), a, &*(b), false, err)? < 0) {
                 a
             } else {
                 b
@@ -218,7 +214,7 @@ unsafe fn gord_pick(
         let mut best = (*g).prev;
         let need_scan = best.is_null()
             || !(*best).have
-            || (!(*g).runner.is_null() && cand_cmp(g, best, (*g).runner, false, err)? >= 0);
+            || (!(*g).runner.is_null() && cand_cmp(&*(g), best, &*((*g).runner), false, err)? >= 0);
         if need_scan {
             best = ptr::null_mut();
             (*g).runner = ptr::null_mut();
@@ -227,10 +223,12 @@ unsafe fn gord_pick(
                 if !(*c).have {
                     continue;
                 }
-                if best.is_null() || cand_cmp(g, c, best, false, err)? < 0 {
+                if best.is_null() || cand_cmp(&*(g), c, &*(best), false, err)? < 0 {
                     (*g).runner = best;
                     best = c;
-                } else if (*g).runner.is_null() || cand_cmp(g, c, (*g).runner, false, err)? < 0 {
+                } else if (*g).runner.is_null()
+                    || cand_cmp(&*(g), c, &*((*g).runner), false, err)? < 0
+                {
                     (*g).runner = c;
                 }
             }
@@ -256,7 +254,7 @@ pub(crate) unsafe fn ordm_next_impl(
                 && !(*g).gm
                 && !(*g).short_)
         {
-            return gord_next_tree(g, key, isnull, tid, err);
+            return gord_next_tree(g, &mut *(key), isnull, tid, err);
         }
         if !(*g).started {
             for i in 0..(*g).ncur as usize {

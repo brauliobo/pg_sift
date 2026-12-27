@@ -680,13 +680,16 @@ pub unsafe fn sift_r3_put_cc_ints(
     out_enc: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let e = put_cc_ints_impl(unsafe { &mut *s }, vals, n, unsafe { &*opt })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_enc = e };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: caller passes valid pointers.
+            let e = put_cc_ints_impl(unsafe { &mut *s }, vals, n, unsafe { &*opt })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *out_enc = e };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

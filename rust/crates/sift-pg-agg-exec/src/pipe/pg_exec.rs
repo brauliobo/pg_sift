@@ -524,7 +524,7 @@ pub unsafe fn sift_du64g_add_batch(
 }
 
 unsafe fn du64g_emit_u32_u64(
-    d: *mut CSiftDu64G,
+    d: &mut CSiftDu64G,
     func: *const c_void,
     arg: *mut c_void,
     pairs: bool,
@@ -535,9 +535,9 @@ unsafe fn du64g_emit_u32_u64(
     pg_run_void(|| unsafe {
         let mut inner_eb = sift_abi::SiftErrBuf::zeroed();
         let st = if pairs {
-            sift_rs_du64g_pairs_prepare((*d).rs, lim, stats.cast(), &mut inner_eb)
+            sift_rs_du64g_pairs_prepare(d.rs, lim, stats.cast(), &mut inner_eb)
         } else {
-            sift_rs_du64g_groups_prepare((*d).rs, lim, stats.cast(), &mut inner_eb)
+            sift_rs_du64g_groups_prepare(d.rs, lim, stats.cast(), &mut inner_eb)
         };
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &inner_eb));
@@ -546,9 +546,9 @@ unsafe fn du64g_emit_u32_u64(
         let mut gid = 0u32;
         let mut val = 0u64;
         while if pairs {
-            sift_rs_du64g_pairs_next((*d).rs, &mut cursor, &mut gid, &mut val)
+            sift_rs_du64g_pairs_next(d.rs, &mut cursor, &mut gid, &mut val)
         } else {
-            sift_rs_du64g_groups_next((*d).rs, &mut cursor, &mut gid, &mut val)
+            sift_rs_du64g_groups_next(d.rs, &mut cursor, &mut gid, &mut val)
         } {
             let mut a = SiftCoreBArgs {
                 p0: func.cast_mut(),
@@ -569,7 +569,7 @@ unsafe fn du64g_emit_u32_u64(
 /// `d` and `func` must be valid.
 pub unsafe fn sift_du64g_groups(d: *mut CSiftDu64G, func: *const c_void, arg: *mut c_void) {
     // SAFETY: delegates to shared emitter.
-    unsafe { du64g_emit_u32_u64(d, func, arg, false) };
+    unsafe { du64g_emit_u32_u64(&mut *(d), func, arg, false) };
 }
 
 /// Emits every distinct `(gid, value)` pair (`sift_du64g_pairs`).
@@ -578,7 +578,7 @@ pub unsafe fn sift_du64g_groups(d: *mut CSiftDu64G, func: *const c_void, arg: *m
 /// `d` and `func` must be valid.
 pub unsafe fn sift_du64g_pairs(d: *mut CSiftDu64G, func: *const c_void, arg: *mut c_void) {
     // SAFETY: delegates to shared emitter.
-    unsafe { du64g_emit_u32_u64(d, func, arg, true) };
+    unsafe { du64g_emit_u32_u64(&mut *(d), func, arg, true) };
 }
 
 /// Drops and frees `d` (`sift_du64g_free`).

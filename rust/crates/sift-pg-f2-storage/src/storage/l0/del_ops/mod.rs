@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
     let mut ignored = false;
     // SAFETY: delegates to Rust `sift_r3_l0_slab_flush_at`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
                 rel,
                 part_id,

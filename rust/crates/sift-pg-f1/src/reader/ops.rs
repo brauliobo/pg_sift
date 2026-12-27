@@ -269,10 +269,14 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
 
 unsafe fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
     if r.hcx.is_null() {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: `r.cxt` is valid.
-            unsafe { allocset_create(r.cxt, c"sift f1 histogram".as_ptr(), &mut r.hcx, eb) }
-        })?;
+            sift_pg_base::host_result!(allocset_create(
+                r.cxt,
+                c"sift f1 histogram".as_ptr(),
+                &mut r.hcx
+            ))
+        }?;
     }
     // SAFETY: `r.hcx` is non-null.
     unsafe { sift_r3_mcxt_reset(r.hcx) };
@@ -426,12 +430,14 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
     bridge: *const c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: caller provides valid pointers.
-        unsafe {
-            col_unit_bridge_may_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, bridge, out, eb)
-        }
-    })?;
+        sift_pg_base::host_result!(col_unit_bridge_may_try(
+            &(*(impl_ptr as *const SiftF1IdxC)).unit,
+            bridge,
+            out
+        ))
+    }?;
     Ok(())
 }
 
@@ -499,10 +505,18 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
         unsafe { *out = false };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: `r.unit`, `range`, `cx`, `rows`, `read`, `out` are valid.
-        unsafe { sift_rs_col_unit_seg_range(&r.unit, leaf, range.cast(), cx, rows, read, out, eb) }
-    })?;
+        sift_pg_base::host_result!(sift_rs_col_unit_seg_range(
+            &r.unit,
+            leaf,
+            range.cast(),
+            cx,
+            rows,
+            read,
+            out
+        ))
+    }?;
     Ok(())
 }
 

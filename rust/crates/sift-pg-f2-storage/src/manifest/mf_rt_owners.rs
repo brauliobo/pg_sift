@@ -1,7 +1,5 @@
 //! Format 2 Manifest PackOwners tree rewrite/walk, CommitCombiner batch publisher,
 //! and ManifestBatch public entrypoints (split from `mf_rt_write.rs`).
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -143,17 +141,27 @@ impl OwnerSpillHost for RsOwnerSpill {
         })
     }
     fn write_run(&mut self, run: &mut Self::Run, data: &[u8]) -> Result<(), SiftError> {
-        host_try(|eb| unsafe {
-            sift_mf_pg_owner_spill_op_try(1, run, data.as_ptr().cast_mut(), data.len(), eb)
-        })
+        unsafe {
+            sift_pg_base::host_result!(sift_mf_pg_owner_spill_op_try(
+                1,
+                run,
+                data.as_ptr().cast_mut(),
+                data.len()
+            ))
+        }
     }
     fn rewind_run(&mut self, run: &mut Self::Run) -> Result<(), SiftError> {
         unsafe { host_result!(sift_mf_pg_owner_spill_op_try(2, run, ptr::null_mut(), 0)) }
     }
     fn read_run(&mut self, run: &mut Self::Run, dst: &mut [u8]) -> Result<(), SiftError> {
-        host_try(|eb| unsafe {
-            sift_mf_pg_owner_spill_op_try(3, run, dst.as_mut_ptr(), dst.len(), eb)
-        })
+        unsafe {
+            sift_pg_base::host_result!(sift_mf_pg_owner_spill_op_try(
+                3,
+                run,
+                dst.as_mut_ptr(),
+                dst.len()
+            ))
+        }
     }
     fn close_run(&mut self, mut run: Self::Run) {
         let mut eb = SiftErrBuf::zeroed();

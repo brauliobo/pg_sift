@@ -683,7 +683,7 @@ pub(super) fn read_granule_into_impl(
             }
         } else {
             unsafe {
-                sift_pg_base::guard::run_ffi(eb, || {
+                crate::guard::run_ffi(eb, || {
                     sift_r3_gp_part_read_bytes_try(rel, part, base, prefix as u64, rec.cast())
                 })
             }

@@ -499,9 +499,11 @@ pub unsafe fn sift_r3_part_stream_finish(
                 let hdr_ver = sift_pg_base::guard::host_out(0u16, |output, eb| {
                     sift_r3_bs_part_write_version_try(*w.rel(), fmt21_flags, output, eb)
                 })?;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec, eb)
-                })?;
+                sift_pg_base::host_result!(sift_r3_bs_preagg_cell_counts_try(
+                    hdr_ver,
+                    secs.as_mut_ptr(),
+                    &mut nsec
+                ))?;
                 let fixed = SIFT_PART_HDR_SIZE as u32
                     + (nsec as u32) * (core::mem::size_of::<CSecDirEntry>() as u32);
                 let mut pin = make_part_in(

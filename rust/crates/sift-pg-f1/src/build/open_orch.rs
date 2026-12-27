@@ -34,7 +34,6 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create, sift_cbatch_release};
 use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
 use crate::core::order_bound::sift_colk_unit_rows;
-use crate::guard::host_try;
 use crate::maint::merge_orch::begin_colw_gen;
 use crate::order::merge::sift_rs_colk_merge;
 use crate::order::sift_rs_colk_write;
@@ -267,7 +266,7 @@ unsafe fn finish_writer(
     w: *mut ColSegWriter,
     wcxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { (env.room_cb)(env.room_ctx, 1, eb) })?;
+    unsafe { sift_pg_base::host_result!((env.room_cb)(env.room_ctx, 1)) }?;
     if let Some(cb) = env.peak_cb {
         unsafe { cb() };
     }
@@ -396,9 +395,13 @@ unsafe fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
             }
         }
         if step.is_ok() && close_err.is_ok() {
-            host_try(|eb| unsafe {
-                sift_cpg_wt_release(env.wt, rel_ext.as_ptr(), rel_ext.len() as c_int, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_cpg_wt_release(
+                    env.wt,
+                    rel_ext.as_ptr(),
+                    rel_ext.len() as c_int
+                ))
+            }?;
             let mut keep = 0usize;
             let mut j = 0usize;
             for i in 0..(cur_nsegs as usize) {

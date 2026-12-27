@@ -341,8 +341,7 @@ pub(super) fn run_test_churn(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
         "read"
     } else if op < 94 {
         let mut n = 0;
-        let st =
-            unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_f1_recycle(idx.cast(), &mut n)) };
+        let st = unsafe { crate::guard::run_ffi(err, || sift_rs_f1_recycle(idx.cast(), &mut n)) };
         if !st.is_ok() {
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
             return Err(st);

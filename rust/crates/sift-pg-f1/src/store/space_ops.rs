@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
         }
         budget = budget.saturating_sub(moved);
         total += moved;
-        crate::guard::host_try(|eb3| sift_f1s_check_interrupts_try(eb3))?;
+        sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
     }
     if total > 0 {
         sift_cut_say_relocated(rel, elevel, total);
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_f1_space_rounds(
                 break;
             }
             SPACE_RESUME.with(|c| c.set(round_copied > 0));
-            crate::guard::host_try(|eb| sift_f1s_check_interrupts_try(eb))?;
+            sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
         }
         Ok(())
     })();

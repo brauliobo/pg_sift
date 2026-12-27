@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
     out_plan: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let bp4 = pg(12, p2u(best), 0, 4)?;
         let bp2 = pg(12, p2u(best), 0, 2)?;
         let scopes = list_nth(bp4[1], 0)?;
@@ -610,7 +610,8 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
         }
         unsafe { *out_plan = u2p(plan) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 #[allow(unused)]

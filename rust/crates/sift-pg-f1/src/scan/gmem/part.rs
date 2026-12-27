@@ -282,9 +282,9 @@ unsafe fn gpart_slot(p: *const GOrdPart, val: i64) -> usize {
 }
 
 #[inline]
-unsafe fn gpart_isnull(v: *const SiftCValsC, r: u32) -> bool {
+unsafe fn gpart_isnull(v: &SiftCValsC, r: u32) -> bool {
     // SAFETY: `v` is valid.
-    unsafe { bit_test((*v).nulls, r) }
+    unsafe { bit_test(v.nulls, r) }
 }
 
 unsafe fn gpart_build(
@@ -347,7 +347,7 @@ unsafe fn gpart_build(
                     {
                         return Ok(ptr::null_mut());
                     }
-                    if gpart_isnull(gv, r) {
+                    if gpart_isnull(&*(gv), r) {
                         *row.add(at) = u32::MAX;
                         at += 1;
                         continue;
@@ -361,7 +361,7 @@ unsafe fn gpart_build(
                     }
                     let gid = *(*p).gid.add(s) - 1;
                     *row.add(at) = gid;
-                    if gpart_isnull(v, r) {
+                    if gpart_isnull(&*(v), r) {
                         *cn.add(gid as usize) += 1;
                     } else {
                         *cv.add(gid as usize) += 1;
@@ -396,7 +396,7 @@ unsafe fn gpart_build(
                         continue;
                     }
                     let kr = *b.keys.add(r as usize);
-                    if gpart_isnull(v, r) {
+                    if gpart_isnull(&*(v), r) {
                         let dst = *cn.add(gid as usize) as usize;
                         *cn.add(gid as usize) += 1;
                         *(*p).pn.add(dst) = GOrdPairC { key: 0, tid: kr };

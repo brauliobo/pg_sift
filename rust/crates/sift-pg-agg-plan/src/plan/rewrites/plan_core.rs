@@ -8,15 +8,13 @@ use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
 
+use crate::hooks::sift_store_ops_may_own;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_vec::cte_plan_ops::plan_core::{compile_keys_finish, should_fuse_plan_paths};
-
-use crate::ffi_guard;
-use crate::hooks::sift_store_ops_may_own;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_vec::cte_plan_ops::plan_core::{compile_keys_finish, should_fuse_plan_paths};
 
 use super::path_build::{postgres_join_path_impl, spec_collect_params_impl};
 pub use super::plan_compile::{compile_agg_native_impl, compile_sort_key_impl, plan_rel_impl};
@@ -353,7 +351,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
     out_plan: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let (ru, bu) = (p2u(root), p2u(best));
         let cs = crate::plan::host::pg_leaf::make_or_copy(22, core::ptr::null_mut())? as u64;
         let b0 = node_get(51, bu, 0);
@@ -482,7 +480,8 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             unsafe { *out_plan = u2p(cs) };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 #[unsafe(no_mangle)]

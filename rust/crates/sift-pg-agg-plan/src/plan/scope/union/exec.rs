@@ -445,7 +445,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         match op {
             0 => {
                 // plan_union_semi_probe(root=a, rel=b, best=c, tlist=d, clauses=e, custom_plans=f)
@@ -641,5 +641,6 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
             _ => {}
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

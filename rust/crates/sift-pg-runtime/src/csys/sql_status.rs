@@ -684,11 +684,11 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_lag(
 fn inspect_rel_flag(
     relid: u32,
     which: c_int,
-    out_res: *mut bool,
+    out_res: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides writable `out_res`.
-    unsafe { *out_res = false };
+    *out_res = false;
     let mut may = false;
     // SAFETY: checks ACL visibility.
     let st = unsafe { sift_sql_host_may_inspect(relid, &mut may, err) };
@@ -714,7 +714,7 @@ fn inspect_rel_flag(
     unsafe { sift_sql_host_relation_close_share(rel) };
     if st == SiftStatus::Ok {
         // SAFETY: caller provided writable `out_res`.
-        unsafe { *out_res = res };
+        *out_res = res;
     }
     st
 }
@@ -728,7 +728,7 @@ pub(crate) unsafe extern "C" fn sift_rs_table_options_unapplied(
     out_res: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    inspect_rel_flag(relid, 0, out_res, err)
+    inspect_rel_flag(relid, 0, unsafe { &mut *(out_res) }, err)
 }
 
 /// Core FFI entry for `sift.l0_backlog_due(rel)`.
@@ -740,5 +740,5 @@ pub(crate) unsafe extern "C" fn sift_rs_l0_backlog_due(
     out_res: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    inspect_rel_flag(relid, 1, out_res, err)
+    inspect_rel_flag(relid, 1, unsafe { &mut *(out_res) }, err)
 }

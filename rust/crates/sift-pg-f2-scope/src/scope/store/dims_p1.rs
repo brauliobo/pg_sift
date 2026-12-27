@@ -511,10 +511,10 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
                     )
                 };
                 if code < 0 {
-                    return crate::guard::host_try(|eb| {
+                    return unsafe {
                         // SAFETY: raises `SIFT_INVARIANT`.
-                        unsafe { sift_f2b_hook_dims_flag_invariant(eb) }
-                    });
+                        sift_pg_base::host_result!(sift_f2b_hook_dims_flag_invariant())
+                    };
                 }
                 c.desc.flag_codes[b] = code as u32;
             }

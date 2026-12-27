@@ -523,7 +523,7 @@ pub fn part_read_granule_rs(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_part_read_granule_cols` with `want = null` reads the full granule.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_r3_part_read_granule_cols(rel, part, g, ptr::null(), &mut gd, &mut rec)
         })
     };
@@ -550,7 +550,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
     let mut ptr_out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_part_blocks(part, &mut n, &mut ptr_out))
+        crate::guard::run_ffi(&mut eb, || sift_r3_part_blocks(part, &mut n, &mut ptr_out))
     };
     check_st(st, &eb)?;
     let out = if n > 0 && !ptr_out.is_null() {
@@ -572,7 +572,7 @@ pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_part_write` returns `SiftStatus`.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>())
         })
     };
@@ -592,7 +592,7 @@ pub fn part_write_rows_rs(
     let mut out: CSiftPartDesc = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_r3_part_write_rows(
                 rel,
                 part_id,
@@ -615,9 +615,7 @@ pub fn part_dicts_rs(
 ) -> Result<*const CPartDicts, SiftError> {
     let mut out = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_part_dicts(rel, part, &mut out))
-    };
+    let st = unsafe { crate::guard::run_ffi(&mut eb, || sift_r3_part_dicts(rel, part, &mut out)) };
     check_st(st, &eb)?;
     Ok(out)
 }
@@ -796,7 +794,7 @@ pub fn open_part_granule_rs(
     let mut v: CGranuleView = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)
         })
     };
@@ -901,7 +899,7 @@ pub fn dv_read_stream_rs(
     // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus`.
     check_st(
         unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
                     rel,
                     (&raw const *d).cast::<CPartDesc>(),

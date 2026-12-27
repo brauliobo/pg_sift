@@ -50,19 +50,15 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use crate::consts::FMGR_INFO_SIZE;
 pub use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 
-unsafe fn tournament_rows(
-    params: *mut c_void,
-    spec: *const CSiftAggTopNSpec,
-    rows: *mut u64,
-) -> bool {
+unsafe fn tournament_rows(params: *mut c_void, spec: &CSiftAggTopNSpec, rows: *mut u64) -> bool {
     let mut limit = 0i64;
     let mut offset = 0i64;
     // SAFETY: reads limit/offset values and checks tournament budget fit.
     unsafe {
-        if !sift_agg_topn_count_value(params, (*spec).limit, &raw mut limit) {
+        if !sift_agg_topn_count_value(params, spec.limit, &raw mut limit) {
             return false;
         }
-        let _ = sift_agg_topn_count_value(params, (*spec).offset, &raw mut offset);
+        let _ = sift_agg_topn_count_value(params, spec.offset, &raw mut offset);
         sift_rs_topn_tournament_rows(limit, offset, rows)
             && sift_tourn_fits(*rows, (work_mem as u64) * 1024 / 4)
     }
@@ -70,24 +66,24 @@ unsafe fn tournament_rows(
 
 unsafe fn topn_tournament(
     cxt: *mut HostMemCtx,
-    spec: *const CSiftAggTopNSpec,
+    spec: &CSiftAggTopNSpec,
     src: *mut CSiftAggTopNSource,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: creates, seeds, runs, and finishes `SiftTournament`.
     unsafe {
         let ts = CSiftTournSpec {
-            nkeys: (*spec).nkeys as u8,
-            keys: (*spec).order,
+            nkeys: spec.nkeys as u8,
+            keys: spec.order,
             _pad0: [0; 7],
             offset: 0,
-            limit: (*spec).rows,
-            with_ties: (*spec).with_ties,
+            limit: spec.rows,
+            with_ties: spec.with_ties,
             _pad1: [0; 7],
         };
         let bgt = (work_mem as u64) * 1024 / 4;
         let t =
             c_try(|| sift_tourn_create(cxt.cast(), (&raw const ts).cast(), bgt, ptr::null_mut()))?;
-        if (*spec).rows != 0 {
+        if spec.rows != 0 {
             let seed_fn = (*src).seed.unwrap_or_else(|| unreachable!());
             let s = (*src).src;
             let ops = &raw const (*src).ops;
@@ -672,7 +668,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
             quals_buf.as_ptr().cast::<c_void>()
         };
         let opened = if let Some(open_fn) = topn_open_fn {
-            tournament_rows(params, spec, &raw mut (*spec).rows)
+            tournament_rows(params, &*(spec), &raw mut (*spec).rows)
                 && c_try(|| {
                     open_fn(
                         estate,
@@ -697,7 +693,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
             let _ = pg_op(12, &[p_u64(source), (*spec).rows])?;
         }
         c_try(|| sift_agg_source_close(source, (*spec).is_table, 0))?;
-        st.tourn = topn_tournament(st.cx, spec, &raw mut st.src)?;
+        st.tourn = topn_tournament(st.cx, &*(spec), &raw mut st.src)?;
         c_try(|| sift_topn_win_batch_init(&raw mut st.win_batch, st.cx))?;
         if report {
             let ft_res = fast(5, 17, 0, 0) as i32;

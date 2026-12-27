@@ -313,7 +313,7 @@ pub unsafe fn scope_key_cube(
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_key_cube(
                 sc,
                 key,
@@ -342,7 +342,7 @@ pub unsafe fn scope_window_cube(
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_window_cube(
                 sc,
                 key,

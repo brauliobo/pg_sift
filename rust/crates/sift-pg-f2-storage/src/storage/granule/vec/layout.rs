@@ -547,10 +547,13 @@ pub unsafe fn sift_r3_vec_cursor_open(
     cur: *mut CGranVecCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `v` is valid and properly aligned per caller contract.
-        vec_cursor_open_impl(unsafe { &*v }, col, vtype, unsafe { &mut *cur })
-    })
+    {
+        let _f = || {
+            // SAFETY: `v` is valid and properly aligned per caller contract.
+            vec_cursor_open_impl(unsafe { &*v }, col, vtype, unsafe { &mut *cur })
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -563,16 +566,19 @@ pub unsafe fn sift_r3_vec_cursor_decode(
     exc_out: *mut *const CVariantExcStream,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `cur` is valid and properly aligned per caller contract.
-        vec_cursor_decode_impl(
-            unsafe { &mut *cur },
-            row_off,
-            nrows,
-            unsafe { &mut *dst },
-            exc_out,
-        )
-    })
+    {
+        let _f = || {
+            // SAFETY: `cur` is valid and properly aligned per caller contract.
+            vec_cursor_decode_impl(
+                unsafe { &mut *cur },
+                row_off,
+                nrows,
+                unsafe { &mut *dst },
+                exc_out,
+            )
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -605,39 +611,42 @@ pub unsafe fn sift_r3_granule_dict_views(
     out: *mut *mut SiftStrView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `dict` is valid and properly aligned per caller contract.
-        let d = unsafe { &*dict };
-        let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` with aligned allocation.
-        let sv = unsafe {
-            crate::c_host::sift_host_alloc(
-                cx.cast(),
-                ptr::null_mut(),
-                bytes,
-                SIFT_VEC_ALIGN,
-                false,
-                &mut eb,
-            )
-        }
-        .cast::<SiftStrView>();
-        if sv.is_null() {
-            return Err(err_from_buf(
-                crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
-                &eb,
-            ));
-        }
-        for i in 0..d.n as usize {
-            // SAFETY: `d.off.add` is valid and within bounds per caller contract.
-            let (o0, o1) = unsafe { (*d.off.add(i), *d.off.add(i + 1)) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `vstr_make`.
-            unsafe { *sv.add(i) = vstr_make(d.bytes.add(o0 as usize), o1 - o0) };
-        }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = sv };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: `dict` is valid and properly aligned per caller contract.
+            let d = unsafe { &*dict };
+            let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` with aligned allocation.
+            let sv = unsafe {
+                crate::c_host::sift_host_alloc(
+                    cx.cast(),
+                    ptr::null_mut(),
+                    bytes,
+                    SIFT_VEC_ALIGN,
+                    false,
+                    &mut eb,
+                )
+            }
+            .cast::<SiftStrView>();
+            if sv.is_null() {
+                return Err(err_from_buf(
+                    crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
+                    &eb,
+                ));
+            }
+            for i in 0..d.n as usize {
+                // SAFETY: `d.off.add` is valid and within bounds per caller contract.
+                let (o0, o1) = unsafe { (*d.off.add(i), *d.off.add(i + 1)) };
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `vstr_make`.
+                unsafe { *sv.add(i) = vstr_make(d.bytes.add(o0 as usize), o1 - o0) };
+            }
+            // SAFETY: `out` is valid and within bounds per caller contract.
+            unsafe { *out = sv };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -671,10 +680,13 @@ pub unsafe fn sift_r3_array_layout_from_lengths(
     out: *mut CArrayLayout,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `out` is valid and properly aligned per caller contract.
-        array_layout_from_lengths_impl(len, isnull, n, unsafe { &mut *out })
-    })
+    {
+        let _f = || {
+            // SAFETY: `out` is valid and properly aligned per caller contract.
+            array_layout_from_lengths_impl(len, isnull, n, unsafe { &mut *out })
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -685,10 +697,13 @@ pub unsafe fn sift_r3_vec_cursor_open_key_present(
     cur: *mut CGranVecCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `v` is valid and properly aligned per caller contract.
-        vec_cursor_open_key_present_impl(unsafe { &*v }, col, unsafe { &mut *cur })
-    })
+    {
+        let _f = || {
+            // SAFETY: `v` is valid and properly aligned per caller contract.
+            vec_cursor_open_key_present_impl(unsafe { &*v }, col, unsafe { &mut *cur })
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -701,13 +716,16 @@ pub unsafe fn sift_r3_vec_cursor_key_present(
     st_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `cur` is valid and properly aligned per caller contract.
-        let st = vec_cursor_key_present_impl(unsafe { &mut *cur }, row_off, nrows, out_mask)?;
-        // SAFETY: `st_out` is valid and within bounds per caller contract.
-        unsafe { *st_out = st };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: `cur` is valid and properly aligned per caller contract.
+            let st = vec_cursor_key_present_impl(unsafe { &mut *cur }, row_off, nrows, out_mask)?;
+            // SAFETY: `st_out` is valid and within bounds per caller contract.
+            unsafe { *st_out = st };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

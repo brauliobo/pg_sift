@@ -64,8 +64,8 @@ unsafe fn varlena_size_any(p: *const u8) -> usize {
 }
 
 #[inline]
-unsafe fn varlena_is_extended(p: *const u8) -> bool {
-    let b0 = unsafe { *p };
+unsafe fn varlena_is_extended(p: &u8) -> bool {
+    let b0 = *p;
     (b0 & 1) != 0 || (b0 & 2) != 0
 }
 
@@ -87,7 +87,7 @@ unsafe fn dyn_decode_jsonb(
     if unsafe { varlena_size_any(jbuf.as_ptr()) } > l {
         return Ok(ptr::null_mut());
     }
-    if !unsafe { varlena_is_extended(jbuf.as_ptr()) } {
+    if !unsafe { varlena_is_extended(&*(jbuf.as_ptr())) } {
         return Ok(jbuf.as_mut_ptr().cast());
     }
     unsafe { sift_r3_mcxt_switch(row_cx) };
@@ -386,7 +386,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         let mut v = unsafe { core::mem::zeroed::<CGranuleView>() };
         host_try(|eb| unsafe {
             if has_dicts {
-                sift_pg_base::guard::run_ffi(eb, || {
+                crate::guard::run_ffi(eb, || {
                     sift_rs_granule_open_part(
                         rel,
                         tmp_part.cast(),
@@ -397,7 +397,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     )
                 })
             } else {
-                sift_pg_base::guard::run_ffi(eb, || {
+                crate::guard::run_ffi(eb, || {
                     sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v)
                 })
             }

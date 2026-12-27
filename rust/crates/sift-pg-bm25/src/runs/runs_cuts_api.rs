@@ -30,7 +30,7 @@ use crate::seg_abi::CSiftScoreRef;
 use crate::writer::CSiftSegmentWriter;
 
 unsafe fn open_samples(
-    io: *mut CRunIO,
+    io: &mut CRunIO,
     win: *mut u8,
     run: *mut CSiftRun,
     pool: *mut c_void,
@@ -42,16 +42,16 @@ unsafe fn open_samples(
         let _ = plan;
         let mut sp = ptr::null_mut();
         crate::try_status!(run_open_read_status(run, &mut sp, eb));
-        (*io).buf = win;
-        (*io).cap = 2048;
+        io.buf = win;
+        io.cap = 2048;
         crate::try_status!(pg_spool_seek(sp, (*run).trailer, eb));
         if !sift_pg_core::sys::runtime::spool::sift_spool_spilled(sp) {
-            (*io).spool = sp;
-            (*io).phys_off = (*run).trailer;
+            io.spool = sp;
+            io.phys_off = (*run).trailer;
             return SiftStatus::Ok;
         }
-        (*io).spool = pool;
-        (*io).phys_off = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
+        io.spool = pool;
+        io.phys_off = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
         let mut left = (*run).storage.len - (*run).trailer;
         while left > 0 {
             let n = (left as usize).min(2048);
@@ -62,7 +62,7 @@ unsafe fn open_samples(
                 return ist;
             }
         }
-        (*io).slice_end = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
+        io.slice_end = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
         #[cfg(feature = "testing")]
         {
             (*plan).peak = (*plan).peak.max(pg_mcxt_allocated(pg_mcxt_current()));
@@ -125,16 +125,16 @@ pub unsafe fn sift_runs_cuts(
                 let run_list = sift_pg_base::guard::opt_slice(runs, nruns as usize);
                 for (i, &run) in run_list.iter().enumerate() {
                     crate::try_status!(open_samples(
-                        ios.add(i),
+                        &mut *(ios.add(i)),
                         wins.add(i * 2048),
                         run,
                         pool,
                         plan,
-                        &mut eb,
+                        &mut eb
                     ));
                 }
                 crate::try_status!(pg_spool_rewind(pool, &mut eb));
-                crate::try_status!(sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::try_status!(crate::guard::run_ffi(&mut eb, || {
                     sift_rs_r3_runs_cuts(
                         ios,
                         nruns,
@@ -271,7 +271,7 @@ pub unsafe fn sift_runs_write_range(
                     &mut rd,
                     &mut eb,
                 ));
-                crate::try_status!(sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::try_status!(crate::guard::run_ffi(&mut eb, || {
                     sift_rs_r3_runs_seek_range(rd, nruns, starts, lo)
                 }));
                 let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();

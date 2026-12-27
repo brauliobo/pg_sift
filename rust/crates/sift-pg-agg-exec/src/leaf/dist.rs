@@ -518,9 +518,11 @@ pub unsafe fn register_owned_wrap(
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let mut owned = ptr::null_mut();
-    let result = crate::guard::host_try(|err| unsafe {
-        super::direct_q::sift_leaf_own(cx, wrap, drop_fn, &mut owned, err)
-    });
+    let result = unsafe {
+        sift_pg_base::host_result!(super::direct_q::sift_leaf_own(
+            cx, wrap, drop_fn, &mut owned
+        ))
+    };
     if let Err(error) = result {
         unsafe { drop_fn(wrap) };
         return Err(error);

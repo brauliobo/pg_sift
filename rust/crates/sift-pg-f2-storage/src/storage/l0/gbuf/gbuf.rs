@@ -438,7 +438,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_decode(
     kind: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, { gbuf_decode_impl(CGbufPtr(gb_p.cast()), phys, kind) })
+    unsafe { crate::guard::run_ffi(err, || gbuf_decode_impl(CGbufPtr(gb_p.cast()), phys, kind)) }
 }
 
 /// # Safety
@@ -453,7 +453,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
     out_decoded: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let gb = CGbufPtr(gb_p.cast());
         // SAFETY: binds `view.dict_rel` and borrows `cell` for output.
         let (c, lazy, is_dec, point_reads) = unsafe {
@@ -543,7 +543,8 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
             *out_decoded = decoded;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub unsafe fn sift_r3_pin_granule_tids(

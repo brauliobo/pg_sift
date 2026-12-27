@@ -28,7 +28,6 @@ use crate::col_am::preds_core::{
 };
 use crate::common::SK_SEARCHARRAY;
 use crate::common::{pg_alloc_in, pg_strdup_in};
-use crate::ffi_guard;
 use crate::types::SiftColPred;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
@@ -219,7 +218,7 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
     out_kind: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let pat_bytes = if pat.is_null() || len <= 0 {
             &[]
         } else {
@@ -283,7 +282,8 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
             *out_pat = ptr::null_mut();
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Entrypoint for `sift_col_eq_pred`.
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if nkeys <= 0 {
             // SAFETY: caller provides writable `out_ok`.
             unsafe { *out_ok = true };
@@ -589,12 +589,15 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     }
                     // SAFETY: `elems` has `count` entries.
                     let el = unsafe { *elems.add(j) };
-                    crate::guard::host_try(|eb| {
+                    unsafe {
                         // SAFETY: `vals.add(m)` is within allocation.
-                        unsafe {
-                            sift_r3_pred_key_value_try(elemtype, kv.typmod, el, vals.add(m), eb)
-                        }
-                    })?;
+                        sift_pg_base::host_result!(sift_r3_pred_key_value_try(
+                            elemtype,
+                            kv.typmod,
+                            el,
+                            vals.add(m)
+                        ))
+                    }?;
                     if key_is_float(elemtype) {
                         // SAFETY: float constant stored in `v.f`.
                         has_nan |= unsafe { (*vals.add(m)).v.f }.is_nan();
@@ -669,12 +672,15 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     p.vals = v.cast_const();
                     continue;
                 }
-                crate::guard::host_try(|eb| {
+                unsafe {
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_r3_pred_key_value_try(kv.argtype, kv.typmod, kv.sk_argument, v, eb)
-                    }
-                })?;
+                    sift_pg_base::host_result!(sift_r3_pred_key_value_try(
+                        kv.argtype,
+                        kv.typmod,
+                        kv.sk_argument,
+                        v
+                    ))
+                }?;
                 if kv.sk_strategy == COL_STRAT_LIKE || kv.sk_strategy == COL_STRAT_STARTS_WITH {
                     like_pred_impl(k, p, v, kv.sk_strategy == COL_STRAT_STARTS_WITH, k.infix)?;
                     continue;
@@ -693,5 +699,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
         // SAFETY: caller provides writable `out_ok`.
         unsafe { *out_ok = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

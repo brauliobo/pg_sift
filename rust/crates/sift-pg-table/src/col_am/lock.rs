@@ -1,6 +1,4 @@
 //! Live C-ABI cutover for `src/col/am/lock.c`, backed by `sift-col-am::rel`.
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
@@ -16,8 +14,6 @@ use crate::common::{
     INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
     err_from_buf, raise_pg_err,
 };
-use crate::ffi_guard;
-
 pub use sift_pg_col::host::types::{CParentKey, CVxidConflict};
 
 const LOCKMODE_SHARE: c_int = 5;
@@ -251,7 +247,7 @@ pub unsafe fn sift_rs_col_drain_writers(
     mode: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut items = ptr::null_mut();
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         let count: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
@@ -278,9 +274,13 @@ pub unsafe fn sift_rs_col_drain_writers(
             unsafe { sift_cpg_pfree(items.cast()) };
             let c_detail = CString::new(detail).unwrap_or_default();
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                sift_r3_lock_log_waiting_try(relid, count, c_detail.as_ptr(), eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_r3_lock_log_waiting_try(
+                    relid,
+                    count,
+                    c_detail.as_ptr()
+                ))
+            }?;
         } else if !items.is_null() {
             // SAFETY: frees host-allocated array.
             unsafe { sift_cpg_pfree(items.cast()) };
@@ -288,7 +288,8 @@ pub unsafe fn sift_rs_col_drain_writers(
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { host_result!(sift_r3_lock_wait_for_lockers_try(relid, mode)) }?;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Entrypoint for `sift_col_build_lock`.
@@ -299,7 +300,7 @@ pub unsafe fn sift_rs_col_build_lock(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut is_evtrig = false;
         // SAFETY: checks `CALLED_AS_EVENT_TRIGGER(fcinfo)` and extracts parsetree.
         let parse = unsafe { sift_r3_lock_evtrig_parsetree(fcinfo, &mut is_evtrig) };
@@ -318,7 +319,8 @@ pub unsafe fn sift_rs_col_build_lock(
             lock_build_heap_impl(stmt)?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 use crate::types::sift_cpg_pfree;

@@ -261,7 +261,7 @@ unsafe fn resolve_off64(
     id: u32,
     lo: u32,
     is_off64: bool,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let val = if is_off64 {
@@ -276,7 +276,7 @@ unsafe fn resolve_off64(
         u64::from(lo)
     };
     // SAFETY: `out` is valid.
-    unsafe { *out = val };
+    *out = val;
     SiftStatus::Ok
 }
 
@@ -303,7 +303,7 @@ pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
             slice_id,
             sr.cube_off,
             mr.l0_off64,
-            out,
+            &mut *(out),
             err,
         )
     }
@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_f2a_scope_l1_base(
             nr.node_id,
             nr.ref_off,
             (nr.flags & SIFT_L1_REL_OFF) != 0,
-            out,
+            &mut *(out),
             err,
         )
     }

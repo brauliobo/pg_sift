@@ -18,9 +18,9 @@ use crate::core::store_card::SiftSrcLeafC;
 use crate::reader::sift_f1_idx_colsource;
 
 #[inline]
-unsafe fn int_leaf(s: *const SiftF1SrcC, slot: c_int) -> *const SiftSrcLeafC {
+unsafe fn int_leaf(s: &SiftF1SrcC, slot: c_int) -> *const SiftSrcLeafC {
     // SAFETY: `s` is a valid `SiftF1Src` and `slot` indexes `col_leaf`.
-    let l = unsafe { (*s).col_leaf[slot as usize] };
+    let l = s.col_leaf[slot as usize];
     if l.is_null() {
         return ptr::null();
     }
@@ -99,7 +99,7 @@ unsafe fn set_entry(
         let mut n: c_int = 0;
         for b in bd.iter().take(nb.max(0) as usize) {
             // SAFETY: `s` is valid.
-            let l = unsafe { int_leaf(s, b.slot) };
+            let l = unsafe { int_leaf(&*(s), b.slot) };
             if !l.is_null() {
                 // SAFETY: `l` is valid.
                 let lr = unsafe { &*l };
@@ -163,9 +163,9 @@ unsafe fn set_entry(
     Ok(nranges > 0)
 }
 
-unsafe fn bind_bound(s: *mut SiftF1SrcC, scan: &SiftF1ScanC) {
+unsafe fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
     // SAFETY: `s` points to a valid `SiftF1Src`.
-    let lay = unsafe { (*s).lay };
+    let lay = s.lay;
     // SAFETY: `lay` is non-null.
     let nleaves = unsafe { (*lay).nleaves } as usize;
     for i in 0..nleaves {
@@ -181,7 +181,7 @@ unsafe fn bind_bound(s: *mut SiftF1SrcC, scan: &SiftF1ScanC) {
         {
             // SAFETY: `s->src` is a valid `SiftF1Idx*`.
             unsafe {
-                sift_col_set_bound(sift_f1_idx_colsource((*s).src), l.id, scan.bound.cast());
+                sift_col_set_bound(sift_f1_idx_colsource(s.src), l.id, scan.bound.cast());
             }
             return;
         }
@@ -221,7 +221,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
     let mut np: c_int = 0;
     for b in bound.iter().take(nb.max(0) as usize) {
         // SAFETY: `sp` is valid.
-        let l = unsafe { int_leaf(sp, b.slot) };
+        let l = unsafe { int_leaf(&*(sp), b.slot) };
         if !l.is_null() {
             // SAFETY: `l` is valid and `np < cap`.
             let e = unsafe { bound_entry(&*l, b.has_lo, b.lo, b.has_hi, b.hi, b.nvals, b.vals)? };
@@ -248,7 +248,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
         }
         if !scan.bound.is_null() {
             // SAFETY: `sp` and `scan` are valid.
-            unsafe { bind_bound(sp, scan) };
+            unsafe { bind_bound(&mut *(sp), scan) };
         }
     }
     // SAFETY: `sp` points to a valid `SiftF1Src`.

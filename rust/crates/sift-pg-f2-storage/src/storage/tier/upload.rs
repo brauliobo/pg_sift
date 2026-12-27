@@ -193,10 +193,15 @@ fn same_bytes(
 ) -> Result<c_int, SiftError> {
     let mut want = vec![0u8; n as usize];
     let mut got = vec![0u8; n as usize];
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: wraps `src->read` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_tier_src_read_try(src, off, n, want.as_mut_ptr().cast(), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_tier_src_read_try(
+            src,
+            off,
+            n,
+            want.as_mut_ptr().cast()
+        ))
+    }?;
     let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
         unsafe {
@@ -497,10 +502,14 @@ pub unsafe fn sift_rs_tier_upload_opts(
     let use_multipart = obj.src_len > single_max && has_multipart;
     let mut hex_buf = [0u8; 65];
     if !use_multipart {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: wraps `sift_tier_obj_digest` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_tier_obj_digest_try(&mut obj, &mut crc, sha.as_mut_ptr(), eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_tier_obj_digest_try(
+                &mut obj,
+                &mut crc,
+                sha.as_mut_ptr()
+            ))
+        }?;
         let hex = hex_encode(&sha);
         hex_buf[..64].copy_from_slice(hex.as_bytes());
     }

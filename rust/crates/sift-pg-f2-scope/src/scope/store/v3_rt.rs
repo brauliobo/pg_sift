@@ -171,7 +171,7 @@ pub(super) unsafe fn v3_scan(
     let (mut nb, mut nruns, mut dp, mut sp, mut dn) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut sr, mut snp) = (0u64, 0u64);
     crate::check_status(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_v3_scan_plan(
                 pd.as_ptr(),
                 npd as u32,

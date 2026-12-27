@@ -121,7 +121,7 @@ unsafe fn x_cube(
     let mut b = ptr::null();
     // SAFETY: reads exception cube blob.
     seg_try(seg, |eb| unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_xcube(seg, u, &mut n, &mut b))
+        crate::guard::run_ffi(eb, || sift_rs_cseg_xcube(seg, u, &mut n, &mut b))
     })?;
     if b.is_null() {
         return Ok(None);
@@ -150,7 +150,7 @@ unsafe fn x_rollup(
     let mut e = ptr::null();
     // SAFETY: reads exception element cube blob.
     seg_try(seg, |eb| unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_xecube(seg, u, &mut elen, &mut e))
+        crate::guard::run_ffi(eb, || sift_rs_cseg_xecube(seg, u, &mut elen, &mut e))
     })?;
     if e.is_null() {
         return Ok(false);
@@ -237,7 +237,7 @@ unsafe fn seg_hist(
         } else {
             // SAFETY: reads unit dim cube blob.
             seg_try(seg, |eb| unsafe {
-                sift_pg_base::guard::run_ffi(eb, || {
+                crate::guard::run_ffi(eb, || {
                     sift_rs_cseg_dim_cube(seg, u, dim, &mut len, &mut blob)
                 })
             })?;
@@ -245,9 +245,7 @@ unsafe fn seg_hist(
     } else if list < 0 {
         // SAFETY: reads net cube blob.
         seg_try(seg, |eb| unsafe {
-            sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_cseg_net_blob(seg, u, 0, &mut len, &mut blob)
-            })
+            crate::guard::run_ffi(eb, || sift_rs_cseg_net_blob(seg, u, 0, &mut len, &mut blob))
         })?;
     } else {
         // SAFETY: reads net list rollup blob.
@@ -337,7 +335,7 @@ pub unsafe fn sift_rs_col_unit_agg(
         let seg = seg_raw;
         // SAFETY: reads super-unit agg.
         seg_try(seg, |eb| unsafe {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_super_agg(seg, col, u, a, out))
+            crate::guard::run_ffi(eb, || sift_rs_cseg_super_agg(seg, col, u, a, out))
         })?;
         return Ok(());
     }
@@ -352,13 +350,13 @@ pub unsafe fn sift_rs_col_unit_agg(
     // SAFETY: checks net-dead path.
     if unsafe { sift_col_unit_net_dead(unit) } != 0 {
         seg_try(seg, |eb| unsafe {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_net_agg(seg, col, u, a, out))
+            crate::guard::run_ffi(eb, || sift_rs_cseg_net_agg(seg, col, u, a, out))
         })?;
         return Ok(());
     }
     // SAFETY: reads unit agg and checks overflow flag.
     seg_try(seg, |eb| unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_agg(seg, col, u, a))
+        crate::guard::run_ffi(eb, || sift_rs_cseg_agg(seg, col, u, a))
     })?;
     // SAFETY: `a` and `out` are valid pointers.
     unsafe { *out = ((*a).zflags & SIFT_COLZ_OVERFLOW) == 0 };
@@ -400,7 +398,7 @@ pub unsafe fn col_unit_src_presence(
     // SAFETY: switches into `mcxt` while reading presence arrays, then restores context.
     let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
     let res = seg_try(seg, |eb| unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_cseg_presence(seg, col, u, cp.as_mut_ptr(), &mut has)
         })
     });
@@ -451,7 +449,7 @@ pub unsafe fn sift_rs_col_unit_hll(
     let mut b = ptr::null();
     // SAFETY: reads unit HLL blob.
     seg_try(seg, |eb| unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_hll(seg, col, u, &mut len, &mut b))
+        crate::guard::run_ffi(eb, || sift_rs_cseg_hll(seg, col, u, &mut len, &mut b))
     })?;
     // SAFETY: `blob` and `out` are writable.
     unsafe {
@@ -614,7 +612,7 @@ pub unsafe fn sift_rs_col_unit_rollup(
     } else {
         // SAFETY: reads unit rollup blob.
         seg_try(seg, |eb| unsafe {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_cseg_rollup(seg, u, list, &mut len, &mut blob)
             })
         })?;

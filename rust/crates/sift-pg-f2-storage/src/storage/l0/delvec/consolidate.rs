@@ -170,7 +170,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
         // SAFETY: writes settled DV via Rust `sift_r3_dv_write`.
         let st6 = unsafe {
             (*settled).dv_gen = new_gen;
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)
             })
         };

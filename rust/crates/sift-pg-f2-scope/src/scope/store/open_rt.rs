@@ -104,7 +104,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_pin(
 ) -> SiftStatus {
     let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel)
         })
     }
@@ -119,7 +119,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
 ) -> SiftStatus {
     let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n)
         })
     }
@@ -135,7 +135,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
 ) -> SiftStatus {
     let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
                 p.cast(),
                 cx,
@@ -630,13 +630,13 @@ pub(crate) unsafe fn sift_f2b_open_translate_stored(
         )
     };
     // SAFETY: records translation result on `o`, `fits`, and `n`.
-    unsafe { finish_translate(o, ok, fits, n) }
+    unsafe { finish_translate(o, ok, &mut *(fits), n) }
 }
 
 unsafe fn finish_translate(
     o: &mut F2bScopeOpen,
     ok: bool,
-    fits: *mut bool,
+    fits: &mut bool,
     n: *mut u32,
 ) -> SiftStatus {
     // SAFETY: `o.p`, `o.sc`, `fits`, and `n` are valid caller pointers.
@@ -669,5 +669,5 @@ pub(crate) unsafe fn sift_f2b_open_translate_transient(
         )
     };
     // SAFETY: records translation result on `o`, `fits`, and `n`.
-    unsafe { finish_translate(o, ok, fits, n) }
+    unsafe { finish_translate(o, ok, &mut *(fits), n) }
 }

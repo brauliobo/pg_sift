@@ -548,7 +548,7 @@ pub(super) unsafe fn prune_gorder_tids_with(
         primary(limit, &mut tids, &mut n, output, err)
     })?;
     if !ok {
-        crate::guard::host_try(|eb| fallback(limit, &mut tids, &mut n, &mut ok, eb))?;
+        sift_pg_base::host_result!(fallback(limit, &mut tids, &mut n, &mut ok))?;
     }
     if !ok {
         return Ok(false);

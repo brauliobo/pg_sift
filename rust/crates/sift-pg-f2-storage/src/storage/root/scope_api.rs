@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
     let mut cap = 0usize;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_chunk_put_tids(
                 tid,
                 n,

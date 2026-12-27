@@ -138,13 +138,13 @@ unsafe fn span_cell_matches(
     rpay: *const c_int,
     nkeys: c_int,
     match_rows: *mut u32,
-    nmatch: *mut u32,
+    nmatch: &mut u32,
 ) -> bool {
     let mut nm = 0u32;
     // SAFETY: `dim` and `match_rows` are valid.
     let straddle = unsafe { match_range_span(dim, m_lo, m_hi, true, match_rows, &mut nm) };
     // SAFETY: `nmatch` is valid.
-    unsafe { *nmatch = nm };
+    *nmatch = nm;
     if straddle {
         return false;
     }
@@ -183,7 +183,7 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
             rpay,
             nkeys,
             match_rows,
-            nmatch,
+            &mut *(nmatch),
         )
     }
 }
@@ -226,7 +226,16 @@ pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
         };
         // SAFETY: delegates to `span_cell_matches`.
         return unsafe {
-            span_cell_matches(dim, day, day, distinct_pay, rpay, nkeys, match_rows, nmatch)
+            span_cell_matches(
+                dim,
+                day,
+                day,
+                distinct_pay,
+                rpay,
+                nkeys,
+                match_rows,
+                &mut *(nmatch),
+            )
         };
     }
     // SAFETY: `cd` and `grp` are valid.

@@ -14,7 +14,7 @@ use sift_maint::orch::{
     self_promote_threshold, should_self_promote,
 };
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::hooks::pg_alloc_u8 as pg_alloc;
 use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::abi::engine::CSiftSegEntry;
@@ -251,10 +251,12 @@ unsafe fn with_step_lock_progress<R>(
     unsafe { sift_maint_host_errctx_push(errctx_buf, index) };
     let mut began = false;
     let res = (|| -> Result<R, SiftError> {
-        host_try(|eb| {
+        unsafe {
             // SAFETY: starts progress reporting for `job` / `phase`.
-            unsafe { sift_maint_host_progress_begin_try(index, job, phase, &mut began, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_maint_host_progress_begin_try(
+                index, job, phase, &mut began
+            ))
+        }?;
         f()
     })();
     // SAFETY: always releases progress, errctx, and lock.
@@ -531,10 +533,12 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
     unsafe { sift_maint_host_errctx_push(errctx_buf, index) };
     let mut why = ptr::null();
     let mut all = true;
-    let due_res = host_try(|eb| {
+    let due_res = unsafe {
         // SAFETY: checks `ops->rewrite_due` and `ops->rewrite_all`.
-        unsafe { sift_maint_host_rewrite_due_try(ops, index, &mut why, &mut all, eb) }
-    });
+        sift_pg_base::host_result!(sift_maint_host_rewrite_due_try(
+            ops, index, &mut why, &mut all
+        ))
+    };
     if due_res.is_err() || why.is_null() {
         // SAFETY: pops errctx and unlocks.
         unsafe {
@@ -568,13 +572,16 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
         if let Some(po) = unsafe { promoted_out.as_mut() } {
             *po = sealed;
         }
-        host_try(|eb| {
-            // SAFETY: updates progress phase to merge.
-            unsafe {
-                let mut dummy = false;
-                sift_maint_host_progress_begin_try(index, -1, c"merge".as_ptr(), &mut dummy, eb)
-            }
-        })?;
+        let mut dummy = false;
+        // SAFETY: updates progress phase to merge.
+        unsafe {
+            host_result!(sift_maint_host_progress_begin_try(
+                index,
+                -1,
+                c"merge".as_ptr(),
+                &mut dummy
+            ))
+        }?;
         loop {
             let mut busy = 0u64;
             let mut r = SIFT_STEP_IDLE;
@@ -583,14 +590,12 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
             } else {
                 SIFT_GOAL_ANY
             };
-            let step_res = host_try(|eb| {
+            let step_res = unsafe {
                 // SAFETY: runs one rewrite merge step.
-                unsafe {
-                    sift_maint_host_merge_next_try(
-                        ops, index, false, goal, true, &mut busy, &mut r, eb,
-                    )
-                }
-            });
+                sift_pg_base::host_result!(sift_maint_host_merge_next_try(
+                    ops, index, false, goal, true, &mut busy, &mut r
+                ))
+            };
             // SAFETY: releases errctx and lock between steps.
             unsafe {
                 sift_maint_host_errctx_pop(errctx_buf);
@@ -616,13 +621,16 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
             locked = true;
         }
         if n > 0 {
-            host_try(|eb| {
-                // SAFETY: updates progress phase to space.
-                unsafe {
-                    let mut dummy = false;
-                    sift_maint_host_progress_begin_try(index, -1, c"space".as_ptr(), &mut dummy, eb)
-                }
-            })?;
+            let mut dummy = false;
+            // SAFETY: updates progress phase to space.
+            unsafe {
+                host_result!(sift_maint_host_progress_begin_try(
+                    index,
+                    -1,
+                    c"space".as_ptr(),
+                    &mut dummy
+                ))
+            }?;
             // SAFETY: cuts free end after rewrite.
             unsafe { host_result!(sift_maint_host_cut_free_end_try(ops, index, true)) }?;
         }

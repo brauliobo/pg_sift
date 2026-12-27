@@ -1,6 +1,4 @@
 //! Live C-ABI cutover for keyed dimension probe caching (replaces `src/host_pg/agg_exec_dim_keyed.c`).
-
-use crate::guard::host_try;
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::host_result;
@@ -405,22 +403,37 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
         }
         11 => {
             // SAFETY: The row is copied into scratch before the probe is released.
-            host_try(|eb| unsafe {
-                sift_keyed_restore(k.scratch, a.bytes_a, a.u32_a, k.hit_slot.cast(), eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_keyed_restore(
+                    k.scratch,
+                    a.bytes_a,
+                    a.u32_a,
+                    k.hit_slot.cast()
+                ))
+            }?;
             a.ptr_a = k.hit_slot;
         }
         12 => {
             // SAFETY: The key slot matches the validated inner parameters.
-            host_try(|eb| unsafe {
-                sift_keyed_rescan(k.loop_ps, k.inner, k.key_slot, &mut a.ptr_a, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_keyed_rescan(
+                    k.loop_ps,
+                    k.inner,
+                    k.key_slot,
+                    &mut a.ptr_a
+                ))
+            }?;
             a.flag_b = !k.shm_active && !k.ent.is_null() && unsafe { (*k.ent).dead };
             if slot_has_row(a.ptr_a.cast()) && !a.flag_b {
                 // SAFETY: The scan owns the result slot and tuple scratch context.
-                host_try(|eb| unsafe {
-                    sift_keyed_flatten(a.ptr_a, k.scratch, &mut a.bytes_a, &mut a.u32_a, eb)
-                })?;
+                unsafe {
+                    sift_pg_base::host_result!(sift_keyed_flatten(
+                        a.ptr_a,
+                        k.scratch,
+                        &mut a.bytes_a,
+                        &mut a.u32_a
+                    ))
+                }?;
             }
         }
         13 => {
@@ -459,15 +472,24 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
         }
         17 => {
             // SAFETY: the plan and wrapper array stay live for this probe.
-            host_try(|eb| unsafe {
-                sift_keyed_start(k.loop_ps, k.wrappers.as_ptr(), k.wrappers.len(), eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_keyed_start(
+                    k.loop_ps,
+                    k.wrappers.as_ptr(),
+                    k.wrappers.len()
+                ))
+            }?;
         }
         18 => {
             // SAFETY: the loop owns the two returned slots.
-            host_try(|eb| unsafe {
-                sift_keyed_outer(k.loop_ps, k.hit_slot, &mut a.ptr_a, &mut a.ptr_b, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_keyed_outer(
+                    k.loop_ps,
+                    k.hit_slot,
+                    &mut a.ptr_a,
+                    &mut a.ptr_b
+                ))
+            }?;
             a.flag_a = slot_has_row(a.ptr_a.cast());
         }
         19 => {

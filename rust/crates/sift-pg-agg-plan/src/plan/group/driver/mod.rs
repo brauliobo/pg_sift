@@ -27,8 +27,7 @@ use sift_agg_vexpr::group_ops::{
 use sift_host::SiftError;
 use sift_simd::agg::hash1;
 
-use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_rs_group_ext_merge;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_pg_agg_abi::acc::CAggAcc;
@@ -353,10 +352,10 @@ pub unsafe fn group_merge_acc_run(
         return host_op(GOP_GEN_COMBINE, &mut ha);
     }
     if is_ext_call(call.kind, call.arg.typid) {
-        return host_try(|eb| {
+        return unsafe {
             // SAFETY: delegates directly to `sift_rs_group_ext_merge`.
-            unsafe { sift_rs_group_ext_merge(g.cast(), a.cast(), d, s, eb) }
-        });
+            sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s))
+        };
     }
     let op = classify_acc_op(call.kind, call.arg.typid, call.arg.derive, exact_float());
     let nmask = nan_mask(agg_nan_op_index(call.kind, call.arg.typid));
@@ -407,10 +406,13 @@ pub unsafe fn sift_rs_group_fold_row(
     r: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller upholds C-ABI pointer invariants.
-        unsafe { group_fold_row_run(g, a, acc, v, v2, r) }
-    })
+    {
+        let _f = || {
+            // SAFETY: caller upholds C-ABI pointer invariants.
+            unsafe { group_fold_row_run(g, a, acc, v, v2, r) }
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 pub unsafe fn sift_rs_group_append_key_str(
@@ -419,10 +421,13 @@ pub unsafe fn sift_rs_group_append_key_str(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller upholds C-ABI pointer invariants.
-        unsafe { group_append_key_str_run(g, p, len) }
-    })
+    {
+        let _f = || {
+            // SAFETY: caller upholds C-ABI pointer invariants.
+            unsafe { group_append_key_str_run(g, p, len) }
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 pub unsafe fn sift_rs_group_update_set(
@@ -433,10 +438,13 @@ pub unsafe fn sift_rs_group_update_set(
     argvec: *const *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller upholds C-ABI pointer invariants.
-        unsafe { group_update_set_run(g, only, bs, keyvec.cast(), argvec.cast()) }
-    })
+    {
+        let _f = || {
+            // SAFETY: caller upholds C-ABI pointer invariants.
+            unsafe { group_update_set_run(g, only, bs, keyvec.cast(), argvec.cast()) }
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 pub unsafe fn sift_rs_group_merge_acc(
@@ -446,8 +454,11 @@ pub unsafe fn sift_rs_group_merge_acc(
     s: *const CAggAcc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller upholds C-ABI pointer invariants.
-        unsafe { group_merge_acc_run(g, a, d, s) }
-    })
+    {
+        let _f = || {
+            // SAFETY: caller upholds C-ABI pointer invariants.
+            unsafe { group_merge_acc_run(g, a, d, s) }
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }

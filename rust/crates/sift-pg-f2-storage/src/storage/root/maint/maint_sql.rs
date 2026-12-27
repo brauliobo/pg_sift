@@ -161,7 +161,15 @@ pub(crate) unsafe fn emit_fields(
     fs: &[F2eField],
 ) -> Result<usize, SiftError> {
     let mut result_out = 0;
-    unsafe { host_try(|eb| f2e_emit(fcinfo, rsi, fs.as_ptr(), fs.len(), &mut result_out, eb)) }?;
+    unsafe {
+        sift_pg_base::host_result!(f2e_emit(
+            fcinfo,
+            rsi,
+            fs.as_ptr(),
+            fs.len(),
+            &mut result_out
+        ))
+    }?;
     Ok(result_out)
 }
 
@@ -170,7 +178,7 @@ unsafe fn srf_init(
     check_kind: i32,
 ) -> Result<*mut c_void, SiftError> {
     let mut result_out = ptr::null_mut();
-    unsafe { host_try(|eb| f2e_srf(fcinfo, check_kind, &mut result_out, eb)) }?;
+    unsafe { sift_pg_base::host_result!(f2e_srf(fcinfo, check_kind, &mut result_out)) }?;
     Ok(result_out)
 }
 
@@ -194,7 +202,7 @@ unsafe fn open_f2(
 ) -> Result<RelCloseGuard, SiftError> {
     let mut index_out = ptr::null_mut();
     let mut blocks = 0;
-    unsafe { host_try(|eb| f2e_open(fcinfo, mode, &mut index_out, &mut blocks, eb)) }?;
+    unsafe { sift_pg_base::host_result!(f2e_open(fcinfo, mode, &mut index_out, &mut blocks)) }?;
     Ok(RelCloseGuard {
         rel: index_out.cast(),
         is_index: mode == 0,
@@ -413,7 +421,8 @@ pub(super) unsafe fn insp_granules_run_rs(
                     f2e_guard(rel, true, &mut guarded, output, eb)
                 })?;
 
-                let res = host_try(|eb| f2e_derived_parts(rel, emit_derived_granules, rsi, eb));
+                let res =
+                    sift_pg_base::host_result!(f2e_derived_parts(rel, emit_derived_granules, rsi));
 
                 f2e_unguard(rel, guarded);
                 res?;
@@ -918,7 +927,7 @@ pub(super) unsafe fn maint_verify_rs(
             let check_heap = sift_pg_base::guard::host_out(false, |output, eb| {
                 f2e_diagnostic_open(fcinfo, 0, errctx.as_mut_ptr().cast(), &mut idx, output, eb)
             })?;
-            let res = host_try(|eb| f2e_verify(idx, check_heap, eb));
+            let res = sift_pg_base::host_result!(f2e_verify(idx, check_heap));
             f2e_close(idx, true, errctx.as_mut_ptr().cast());
             res
         })

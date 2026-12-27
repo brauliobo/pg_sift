@@ -247,7 +247,7 @@ pub(super) unsafe fn cell_acc(
 }
 
 #[inline]
-unsafe fn put_image(v: *mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: usize) {
+unsafe fn put_image(v: &mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: usize) {
     // SAFETY: `dict` and `v` are valid.
     unsafe {
         let gd = &(*dict).d;
@@ -256,8 +256,8 @@ unsafe fn put_image(v: *mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: 
         let len = (*gd.off.add(code as usize + 1) as usize) - off;
         let image = gd.bytes.add(off).cast::<u8>();
         let bytes = core::slice::from_raw_parts(image, len);
-        if (*v).r#type == SVEC_UUID {
-            *(*v).data.cast::<[u64; 2]>().add(row) = uuid_be_words(bytes);
+        if v.r#type == SVEC_UUID {
+            *v.data.cast::<[u64; 2]>().add(row) = uuid_be_words(bytes);
         } else {
             let (prefix, tail, is_inline) = strview_pack_inline(bytes);
             let sv = CSiftStrView {
@@ -271,7 +271,7 @@ unsafe fn put_image(v: *mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: 
                     }
                 },
             };
-            *(*v).data.cast::<CSiftStrView>().add(row) = sv;
+            *v.data.cast::<CSiftStrView>().add(row) = sv;
         }
     }
 }
@@ -343,7 +343,7 @@ pub(super) unsafe fn kb_put(
                     *(*v.kb_data.add(i)).cast::<u32>().add(r) =
                         dict_code(gr.keys[du], &(*v.dict.add(du)).d);
                 } else if kt == SVEC_UUID || kt == SVEC_STRVIEW {
-                    put_image(v.kb_vec.add(i), v.dict.add(du), gr.keys[du], r);
+                    put_image(&mut *(v.kb_vec.add(i)), v.dict.add(du), gr.keys[du], r);
                 } else if sift_f2e_pg_cells_has_bin_out(pa, i as c_int)
                     && cd.dim_kind[du] == SIFT_PDIM_MONTH
                 {
@@ -592,7 +592,7 @@ pub(super) unsafe fn dist_put_val(
     unsafe {
         let r = *v.kb_n as usize;
         if kind == SIFT_PDIM_IMAGE32 {
-            put_image(v.dvec, kd, val, r);
+            put_image(&mut *(v.dvec), kd, val, r);
         } else {
             sift_agg_preagg_dict_str_vec(v.dvec, kd, val, r as u32);
         }

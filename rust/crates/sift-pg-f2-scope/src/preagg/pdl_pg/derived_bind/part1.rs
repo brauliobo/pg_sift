@@ -333,7 +333,7 @@ pub(super) fn sync_partition(
         if !partitioned {
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let nr = unsafe {
-                crate::f2::preagg::host_try::host_try(&mut eb, || {
+                sift_pg_f2_storage::host::host_try(&mut eb, || {
                     sift_derived_needs_refresh(heap.cast(), index.cast())
                 })
             };

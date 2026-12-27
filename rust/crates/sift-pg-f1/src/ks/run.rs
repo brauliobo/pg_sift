@@ -18,7 +18,6 @@ use sift_keystore::view::RunKey;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::common::{corrupt_other_err, err_from_buf};
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ks::view::{
     KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop,
@@ -233,29 +232,32 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut rel = ptr::null_mut();
-        // SAFETY: opens relation and creates view MemoryContext under SIFT_HOST_TRY.
-        let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_ks_open_rel_try(store, lock, &mut rel, output, err)
-        })?;
-        let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: registers cleanup callback on `view_cx` so abort drops `RsKeyStore`.
-        let st2 = unsafe { sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2) };
-        if st2 != SiftStatus::Ok {
-            // SAFETY: callback registration failed; drop Box and close relation.
-            unsafe {
-                sift_rs_ks_view_drop(ks);
-                let mut eb3 = SiftErrBuf::zeroed();
-                let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
+    {
+        let _f = || {
+            let mut rel = ptr::null_mut();
+            // SAFETY: opens relation and creates view MemoryContext under SIFT_HOST_TRY.
+            let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_ks_open_rel_try(store, lock, &mut rel, output, err)
+            })?;
+            let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
+            let mut eb2 = SiftErrBuf::zeroed();
+            // SAFETY: registers cleanup callback on `view_cx` so abort drops `RsKeyStore`.
+            let st2 = unsafe { sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2) };
+            if st2 != SiftStatus::Ok {
+                // SAFETY: callback registration failed; drop Box and close relation.
+                unsafe {
+                    sift_rs_ks_view_drop(ks);
+                    let mut eb3 = SiftErrBuf::zeroed();
+                    let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
+                }
+                return Err(err_from_buf(st2, &eb2));
             }
-            return Err(err_from_buf(st2, &eb2));
-        }
-        // SAFETY: `out` is writable.
-        unsafe { *out = ks };
-        Ok(())
-    })
+            // SAFETY: `out` is writable.
+            unsafe { *out = ks };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -351,132 +353,136 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
     room_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-        let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-        let nw = nwords as usize;
-        // SAFETY: `words` holds `nwords` entries.
-        let word_slice = unsafe { opt_slice(words, nw) };
-        let mut matched = vec![false; nw];
-        let mut hits = 0u32;
-        // SAFETY: queries `sift_test_member_hash_bits` (0 in non-testing builds).
-        let bits = unsafe { sift_ks_member_hash_bits() };
-        let mut room = true;
-        // SAFETY: increments backend visit counter.
-        unsafe { sift_ks_visit(KS_VISIT_WORD_CODES) };
-        if !ks.has_runs {
-            let snap = refresh_view(ks)?;
-            // SAFETY: frees snapshot.
-            unsafe { sift_ks_dir_free(snap.snap) };
-        }
-        let nruns = ks.runs.len();
-        for i in 0..nruns {
-            if !room || nw == 0 {
-                break;
+    {
+        let _f = || {
+            // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
+            let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
+            let nw = nwords as usize;
+            // SAFETY: `words` holds `nwords` entries.
+            let word_slice = unsafe { opt_slice(words, nw) };
+            let mut matched = vec![false; nw];
+            let mut hits = 0u32;
+            // SAFETY: queries `sift_test_member_hash_bits` (0 in non-testing builds).
+            let bits = unsafe { sift_ks_member_hash_bits() };
+            let mut room = true;
+            // SAFETY: increments backend visit counter.
+            unsafe { sift_ks_visit(KS_VISIT_WORD_CODES) };
+            if !ks.has_runs {
+                let snap = refresh_view(ks)?;
+                // SAFETY: frees snapshot.
+                unsafe { sift_ks_dir_free(snap.snap) };
             }
-            let e = ks.runs[i];
-            let d = load_run(ks, &e)?;
-            let mut info = CDictInfo {
-                mcxt: ptr::null_mut(),
-                n: 0,
-                stored_order: false,
-                nbytes: 0,
-            };
-            // SAFETY: reads `d->mcxt` and `d->n`.
-            unsafe { sift_ks_cdict_info(d, &mut info) };
-            let cap_slots = word_slot_capacity(info.n);
-            let bytes = cap_slots * size_of::<u32>();
+            let nruns = ks.runs.len();
+            for i in 0..nruns {
+                if !room || nw == 0 {
+                    break;
+                }
+                let e = ks.runs[i];
+                let d = load_run(ks, &e)?;
+                let mut info = CDictInfo {
+                    mcxt: ptr::null_mut(),
+                    n: 0,
+                    stored_order: false,
+                    nbytes: 0,
+                };
+                // SAFETY: reads `d->mcxt` and `d->n`.
+                unsafe { sift_ks_cdict_info(d, &mut info) };
+                let cap_slots = word_slot_capacity(info.n);
+                let bytes = cap_slots * size_of::<u32>();
 
-            let pinned = ks.pinned_words();
-            let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
-            let mut kept_in_pin = pinned.is_some() && !slots.is_null() && cached_bits == bits;
-            let dict_hash = |c: u32| -> u64 {
-                let mut slen = 0u32;
-                // SAFETY: `d` is valid and `c < info.n`.
-                unsafe {
-                    let s = sift_cdict_str(d, c, &mut slen);
-                    sift_member_hash_bytes(s, slen)
-                }
-            };
-            if !kept_in_pin {
-                // SAFETY: checks backend cache room.
-                let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
-                if !slots.is_null() {
-                    // SAFETY: zeroes existing table of `cap_slots` u32s.
-                    unsafe { opt_slice_mut(slots, cap_slots).fill(0) };
-                } else {
-                    let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
-                    // SAFETY: allocates open-addressed slot array in PG context.
-                    slots = unsafe { pg_alloc(target_cx, bytes, true) }?.cast::<u32>();
-                }
-                // SAFETY: `slots` holds `cap_slots` writable u32s.
-                build_word_slots(
-                    unsafe { opt_slice_mut(slots, cap_slots) },
-                    info.n,
-                    dict_hash,
-                );
-                if keep {
-                    // SAFETY: resyncs cache budget and commits.
-                    if unsafe { sift_ks_cache_resync_commit(info.mcxt) } {
-                        ks.set_pinned_words(slots, bits);
-                        kept_in_pin = true;
-                    } else {
-                        ks.set_pinned_words(ptr::null_mut(), 0);
-                    }
-                }
-            }
-
-            // SAFETY: `slots` holds `cap_slots` readable u32s.
-            let slots_sl = unsafe { opt_slice(slots, cap_slots) };
-            let probe_res = probe_word_slots(
-                slots_sl,
-                e.sum_dl,
-                word_slice,
-                &mut matched,
-                &mut hits,
-                dict_hash,
-                |global_code| -> Result<bool, sift_host::SiftError> {
-                    // SAFETY: output counters and buffer pointers are valid.
+                let pinned = ks.pinned_words();
+                let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
+                let mut kept_in_pin = pinned.is_some() && !slots.is_null() && cached_bits == bits;
+                let dict_hash = |c: u32| -> u64 {
+                    let mut slen = 0u32;
+                    // SAFETY: `d` is valid and `c < info.n`.
                     unsafe {
-                        let nout = *nout_ptr;
-                        if nout >= limit {
-                            return Ok(false);
-                        }
-                        let cap = *cap_ptr;
-                        if nout == cap {
-                            let new_cap = cap * 2;
-                            let new_buf: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-                                sift_ks_repalloc_try(
-                                    (*out_ptr).cast::<c_void>(),
-                                    (new_cap as usize) * size_of::<i64>(),
-                                    output,
-                                    err,
-                                )
-                            })?;
-                            *out_ptr = new_buf.cast::<i64>();
-                            *cap_ptr = new_cap;
-                        }
-                        *(*out_ptr).add(nout as usize) = global_code;
-                        *nout_ptr = nout + 1;
+                        let s = sift_cdict_str(d, c, &mut slen);
+                        sift_member_hash_bytes(s, slen)
                     }
-                    Ok(true)
-                },
-            );
-            if !kept_in_pin {
-                // SAFETY: frees temporary uncached `slots`.
-                unsafe { pg_free(slots) };
+                };
+                if !kept_in_pin {
+                    // SAFETY: checks backend cache room.
+                    let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
+                    if !slots.is_null() {
+                        // SAFETY: zeroes existing table of `cap_slots` u32s.
+                        unsafe { opt_slice_mut(slots, cap_slots).fill(0) };
+                    } else {
+                        let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
+                        // SAFETY: allocates open-addressed slot array in PG context.
+                        slots = unsafe { pg_alloc(target_cx, bytes, true) }?.cast::<u32>();
+                    }
+                    // SAFETY: `slots` holds `cap_slots` writable u32s.
+                    build_word_slots(
+                        unsafe { opt_slice_mut(slots, cap_slots) },
+                        info.n,
+                        dict_hash,
+                    );
+                    if keep {
+                        // SAFETY: resyncs cache budget and commits.
+                        if unsafe { sift_ks_cache_resync_commit(info.mcxt) } {
+                            ks.set_pinned_words(slots, bits);
+                            kept_in_pin = true;
+                        } else {
+                            ks.set_pinned_words(ptr::null_mut(), 0);
+                        }
+                    }
+                }
+
+                // SAFETY: `slots` holds `cap_slots` readable u32s.
+                let slots_sl = unsafe { opt_slice(slots, cap_slots) };
+                let probe_res = probe_word_slots(
+                    slots_sl,
+                    e.sum_dl,
+                    word_slice,
+                    &mut matched,
+                    &mut hits,
+                    dict_hash,
+                    |global_code| -> Result<bool, sift_host::SiftError> {
+                        // SAFETY: output counters and buffer pointers are valid.
+                        unsafe {
+                            let nout = *nout_ptr;
+                            if nout >= limit {
+                                return Ok(false);
+                            }
+                            let cap = *cap_ptr;
+                            if nout == cap {
+                                let new_cap = cap * 2;
+                                let new_buf: *mut c_void =
+                                    host_out(ptr::null_mut(), |output, err| {
+                                        sift_ks_repalloc_try(
+                                            (*out_ptr).cast::<c_void>(),
+                                            (new_cap as usize) * size_of::<i64>(),
+                                            output,
+                                            err,
+                                        )
+                                    })?;
+                                *out_ptr = new_buf.cast::<i64>();
+                                *cap_ptr = new_cap;
+                            }
+                            *(*out_ptr).add(nout as usize) = global_code;
+                            *nout_ptr = nout + 1;
+                        }
+                        Ok(true)
+                    },
+                );
+                if !kept_in_pin {
+                    // SAFETY: frees temporary uncached `slots`.
+                    unsafe { pg_free(slots) };
+                }
+                if !probe_res? {
+                    room = false;
+                }
             }
-            if !probe_res? {
-                room = false;
+            // SAFETY: output pointers are valid.
+            unsafe {
+                *all_matched_out = hits == nwords;
+                *room_out = room;
             }
-        }
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *all_matched_out = hits == nwords;
-            *room_out = room;
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[unsafe(no_mangle)]

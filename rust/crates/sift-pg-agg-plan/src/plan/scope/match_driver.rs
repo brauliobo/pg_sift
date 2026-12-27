@@ -5,12 +5,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_scope_plan::match_core::{
-    check_union_arms_why, check_union_header_why, decide_union_arms,
-};
-use sift_scope_plan::scope_drivers::{ScopeMatchHost, drive_scope_matches};
-
-use crate::ffi_guard;
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix};
 use crate::plan::scope::matching::pairs::{
     joined_by_member, match_covers, match_folded_semi_target, match_is_semi_or_written,
@@ -24,6 +18,10 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, neste
 use crate::plan::scope::pg_leaf::{bms_next, cat, expr_eq, list_len, p2u, pg, rel_at, u2p};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
+use sift_scope_plan::match_core::{
+    check_union_arms_why, check_union_header_why, decide_union_arms,
+};
+use sift_scope_plan::scope_drivers::{ScopeMatchHost, drive_scope_matches};
 
 struct DirectMatchHost {
     p: *mut CScopePlan,
@@ -175,22 +173,17 @@ impl ScopeMatchHost for DirectMatchHost {
 /// # Safety
 /// `p` must be a valid writable `CScopePlan`.
 pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
-    let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
-        let legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut host = DirectMatchHost { p, legs };
-        ok = drive_scope_matches(&mut host, ord);
-        Ok(())
-    });
-    ok
+    let legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut host = DirectMatchHost { p, legs };
+    drive_scope_matches(&mut host, ord)
 }
 
 pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         ok = match_is_semi_or_written(p2u(root), rti)?;
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -199,7 +192,7 @@ pub unsafe fn sift_agg_scope_folded_semi(
     rels: *mut c_void,
 ) -> u32 {
     let mut found = 0u32;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let (semi, m) = match_folded_semi_target(p2u(root), p2u(rels))?;
         if semi == 0 {
             return Ok(());
@@ -216,7 +209,7 @@ pub unsafe fn sift_agg_scope_folded_semi(
             g = bms_next(p2u(rels), g)?;
         }
         Ok(())
-    });
+    })();
     found
 }
 
@@ -243,7 +236,7 @@ pub unsafe fn sift_agg_scope_match_two_paths(
     why: *mut *const c_char,
 ) -> *mut c_void {
     let mut res = ptr::null_mut();
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if let Some(wslot) = unsafe { why.as_mut() } {
             *wslot = ptr::null();
         }
@@ -307,13 +300,13 @@ pub unsafe fn sift_agg_scope_match_two_paths(
         }
         res = u2p(match_union_build_one_path(&arm_ctx, &legs_arr)?);
         Ok(())
-    });
+    })();
     res
 }
 
 pub unsafe fn sift_agg_scope_pairs_joined(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -324,13 +317,13 @@ pub unsafe fn sift_agg_scope_pairs_joined(p: *mut CScopePlan) -> bool {
         plan.outer = has_outer;
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_pairs_ok(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -345,6 +338,6 @@ pub unsafe fn sift_agg_scope_pairs_ok(p: *mut CScopePlan) -> bool {
         plan.pairs_raw = u2p(pr);
         ok = pq != 0 || pr != 0;
         Ok(())
-    });
+    })();
     ok
 }

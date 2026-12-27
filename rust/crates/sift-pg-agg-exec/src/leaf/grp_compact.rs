@@ -167,9 +167,12 @@ pub(crate) unsafe fn sets_fold_into_rs(
                 sift_ht_ext_ptr(&(*to).ht, slot).cast::<CAggAcc>()
             };
             for j in 0..naggs {
-                crate::guard::host_try(|err| {
-                    sift_rs_group_merge_acc(g, (*(*g).spec).agg.add(j), dst.add(j), src.add(j), err)
-                })?;
+                sift_pg_base::host_result!(sift_rs_group_merge_acc(
+                    g,
+                    (*(*g).spec).agg.add(j),
+                    dst.add(j),
+                    src.add(j)
+                ))?;
             }
             n = n.wrapping_add(1);
             if (n & 31) == 0 {
@@ -187,11 +190,11 @@ pub(crate) unsafe fn sets_fold_into_rs(
 }
 
 unsafe fn in_group_context(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     run: impl FnOnce() -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_switch((*g).cx);
+        let old = sift_r3_mcxt_switch(g.cx);
         let result = run();
         sift_r3_mcxt_switch(old);
         result
@@ -207,7 +210,7 @@ pub(crate) unsafe fn group_sets_settle_rs(
             return Ok(());
         }
         (*g).fold_owed = false;
-        in_group_context(g, || {
+        in_group_context(&mut *(g), || {
             let fine = (*g).set.add((*g).fold as usize);
             let nsets = (*g).nsets as usize;
             let mut limit = u64::MAX;
@@ -289,7 +292,7 @@ pub(crate) unsafe fn native_group_compact_flush(
             return Ok(());
         }
         let spill_at = (((*g).budget - (*g).dist_budget) / 4).min(sift_r3_sp_arena_limit());
-        in_group_context(g, || {
+        in_group_context(&mut *(g), || {
             let c = (*set).cmp;
             let cap = if spill {
                 let denom = u64::from((*g).stride) + size_of::<CSiftAggSlot64>() as u64 + 1;

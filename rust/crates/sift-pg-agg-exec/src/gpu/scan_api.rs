@@ -814,11 +814,7 @@ unsafe fn fill_cfg(
     }
 }
 
-unsafe fn report_diag(
-    run: *const CSiftGpuRun,
-    d: &CGpuDriveDiag,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag, eb: *mut SiftErrBuf) -> SiftStatus {
     if d.prog_err_sqlstate != 0 {
         // SAFETY: The diagnostic carries a live message.
         return unsafe {
@@ -831,7 +827,7 @@ unsafe fn report_diag(
     }
     if d.warn_cpu_fallback {
         // SAFETY: The scan owns the warning string.
-        return unsafe { pg::sift_gpu_pg_warn((*run).why.as_ptr().cast_mut().cast(), eb) };
+        return unsafe { pg::sift_gpu_pg_warn(run.why.as_ptr().cast_mut().cast(), eb) };
     }
     SiftStatus::Ok
 }
@@ -883,7 +879,7 @@ where
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let dst = unsafe { report_diag(h.run, &diag, eb) };
+    let dst = unsafe { report_diag(&*(h.run), &diag, eb) };
     if dst != SiftStatus::Ok {
         Err(dst)
     } else {

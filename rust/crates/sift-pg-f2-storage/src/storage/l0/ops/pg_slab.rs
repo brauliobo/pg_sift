@@ -1,7 +1,5 @@
 //! Pure-Rust L0 slab commit/append and href I/O + heap fetch PG leaf wrappers
 //! replacing `src/host_pg/f2_l0_pg_href.c` and `src/host_pg/f2_l0_pg_slab.c`.
-
-use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
@@ -639,9 +637,11 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                         }
                         unsafe { part_change_unlock_l0(rel, part_id) };
                         if fused && edit.set_l0_slab {
-                            host_try(|eb| unsafe {
-                                sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false, eb)
-                            })?;
+                            unsafe {
+                                sift_pg_base::host_result!(sift_r3_l0h_request_flush_try(
+                                    rel, part_id, key_lo, false
+                                ))
+                            }?;
                         }
                         res_code = if fused {
                             SIFT_L0_APPENDED

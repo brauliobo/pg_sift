@@ -9,7 +9,6 @@ use sift_planner::distinct_du64g::Du64GCore;
 use sift_planner::distinct_u64::{SiftDuStats, du64_pair_hash};
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::plan::common::c_slice;
 use crate::plan::common::req_mut;
 
@@ -122,13 +121,17 @@ pub unsafe extern "C" fn sift_rs_du64g_groups_prepare(
     stats: *mut SiftDuStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid handle and optional stats.
-        let (set, st) = unsafe { (req_mut(d, "sift_rs_du64g_groups_prepare")?, stats.as_mut()) };
-        let host = CAbiHost;
-        set.0
-            .prepare_groups(final_scratch_limit, st, || check_interrupts(&host))
-    })
+    {
+        let _f = || {
+            // SAFETY: caller passes valid handle and optional stats.
+            let (set, st) =
+                unsafe { (req_mut(d, "sift_rs_du64g_groups_prepare")?, stats.as_mut()) };
+            let host = CAbiHost;
+            set.0
+                .prepare_groups(final_scratch_limit, st, || check_interrupts(&host))
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Shared cursor-next helper for `(gid, val_or_cnt)` FFI iterators.
@@ -186,13 +189,16 @@ pub unsafe extern "C" fn sift_rs_du64g_pairs_prepare(
     stats: *mut SiftDuStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid handle and optional stats.
-        let (set, st) = unsafe { (req_mut(d, "sift_rs_du64g_pairs_prepare")?, stats.as_mut()) };
-        let host = CAbiHost;
-        set.0
-            .prepare_pairs(final_scratch_limit, st, || check_interrupts(&host))
-    })
+    {
+        let _f = || {
+            // SAFETY: caller passes valid handle and optional stats.
+            let (set, st) = unsafe { (req_mut(d, "sift_rs_du64g_pairs_prepare")?, stats.as_mut()) };
+            let host = CAbiHost;
+            set.0
+                .prepare_pairs(final_scratch_limit, st, || check_interrupts(&host))
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Cursor iteration yielding `(gid, val)` pairs (`sift_du64g_pairs`).

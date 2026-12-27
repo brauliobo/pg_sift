@@ -1,7 +1,5 @@
 //! Unified PG leaf bridge for `src/host_pg/f2_del_uniq_pg.c` and shared
 //! non-throwing Rust helpers for `delvec_ffi`, `del_ops_ffi`, and `uniq_ffi`.
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use sift_pg_base::host_result;
 
@@ -136,9 +134,16 @@ pub(crate) unsafe fn part_change_lock_res(
     part_id: u64,
 ) -> Result<(), SiftError> {
     let mut ok = false;
-    host_try(|eb| unsafe {
-        crate::host::sift_rs_r3_part_lock_acquire(rel, part_id as u32, 20986, 7, false, &mut ok, eb)
-    })
+    unsafe {
+        sift_pg_base::host_result!(crate::host::sift_rs_r3_part_lock_acquire(
+            rel,
+            part_id as u32,
+            20986,
+            7,
+            false,
+            &mut ok
+        ))
+    }
 }
 
 /// Non-throwing Rust wrapper around `sift_part_lock_release` (`SIFT_PART_CHANGE`, `ExclusiveLock`).

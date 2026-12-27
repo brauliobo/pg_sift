@@ -261,7 +261,7 @@ pub unsafe fn sift_f2d_part_read_vers_try(
 ) -> SiftStatus {
     let mut vers = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
                 rel, part, dir, g, &mut vers,
             )
@@ -280,7 +280,7 @@ pub unsafe fn sift_f2d_pin_granule_tids_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(rel, pin, g, tids)
         })
     }
@@ -301,7 +301,7 @@ pub unsafe fn sift_f2d_point_dir_open_try(
 ) -> SiftStatus {
     let mut pd = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::point_dir::sift_rs_point_dir_open(rel, part, cx, &mut pd)
         })
     };
@@ -338,7 +338,7 @@ pub unsafe fn sift_f2d_dv_read_try(
     let mut slen = 0u32;
     let mut dv = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
                 rel, desc, grows, &mut slen, &mut dv,
             )
@@ -642,7 +642,7 @@ pub unsafe fn sift_f2d_part_sec_len_try(
 ) -> SiftStatus {
     let mut len = 0u64;
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::base::read::sift_r3_part_section_length(
                 rel, part, sec, &mut len,
             )

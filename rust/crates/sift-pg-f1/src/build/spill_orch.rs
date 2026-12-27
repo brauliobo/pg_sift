@@ -2,7 +2,6 @@
 //! conversion, and spill start (`f1_pg_build.c` / `f1_pg_build_btree.c`).
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -72,9 +71,14 @@ unsafe extern "C" {
 
 fn emit_notice(msg: &str) -> Result<(), SiftError> {
     let cmsg = CString::new(msg).unwrap_or_default();
-    host_try(|eb| unsafe {
-        sift_cpg_ereport_msg(PG_NOTICE, cmsg.as_ptr(), ptr::null(), ptr::null(), eb)
-    })
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_ereport_msg(
+            PG_NOTICE,
+            cmsg.as_ptr(),
+            ptr::null(),
+            ptr::null()
+        ))
+    }
 }
 
 /// Checks whether rollup bytes are non-zero and emits the rollup size NOTICE (`colb_scope_say_rollup`).
@@ -641,16 +645,26 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
     let mut chunks_p = ptr::null_mut();
     let mut files_p = ptr::null_mut();
     if !plan.is_null() {
-        host_try(|eb| unsafe {
-            sift_cpg_palloc(cxt, gn * size_of::<*mut c_void>(), true, &mut chunks_p, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_palloc(
+                cxt,
+                gn * size_of::<*mut c_void>(),
+                true,
+                &mut chunks_p
+            ))
+        }?;
     } else {
         let old = unsafe { sift_cpg_mcxt_switch(cxt) };
         let f_res = (|| -> Result<(), SiftError> {
-            host_try(|eb| unsafe {
-                sift_cpg_palloc(cxt, gn * size_of::<*mut c_void>(), false, &mut files_p, eb)
-            })?;
-            host_try(|eb| unsafe { sift_cpg_strinfo_init(scratch_out.cast(), eb) })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_cpg_palloc(
+                    cxt,
+                    gn * size_of::<*mut c_void>(),
+                    false,
+                    &mut files_p
+                ))
+            }?;
+            unsafe { sift_pg_base::host_result!(sift_cpg_strinfo_init(scratch_out.cast())) }?;
             let fp = files_p.cast::<*mut c_void>();
             for i in 0..gn {
                 let rf = sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {

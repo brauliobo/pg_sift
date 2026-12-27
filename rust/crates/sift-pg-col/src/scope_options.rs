@@ -1,14 +1,11 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
+use crate::host::types::agg::{CScopeRel, OwnedScopeSpec as CScopeSpec};
+pub use crate::host::types::agg::{SiftRsScopeParsed, SiftRsScopeRelView, SiftRsScopeSpecView};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::decl::parse_scope_option_strict;
-
-use crate::ffi_guard;
-
-use crate::host::types::agg::{CScopeRel, OwnedScopeSpec as CScopeSpec};
-pub use crate::host::types::agg::{SiftRsScopeParsed, SiftRsScopeRelView, SiftRsScopeSpecView};
 
 /// Strictly parses a scope option string via `sift_scope_plan::decl::parse_scope_option_strict`.
 ///
@@ -23,7 +20,7 @@ pub unsafe fn sift_rs_scope_parse(
     out: *mut *mut SiftRsScopeParsed,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid `out`.
         let out_slot = unsafe { out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_scope_parse: null out".to_owned(),
@@ -47,7 +44,8 @@ pub unsafe fn sift_rs_scope_parse(
         };
         *out_slot = Box::into_raw(Box::new(parsed));
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Drops a `SiftRsScopeParsed` handle.

@@ -1,4 +1,3 @@
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_OID;
@@ -8,7 +7,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::ffi_guard;
 use crate::{
     track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::CHearPlan, track::hear::CSiftSwapOrigin,
     track::hear::HEAR_EVENT_0, track::hear::HEAR_EVENT_1, track::hear::HEAR_SWAP_REGISTERED,
@@ -39,55 +37,62 @@ pub unsafe extern "C" fn sift_rs_col_hear_apply(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `plan`.
-        let p = unsafe { &*plan };
-        let makes = extract_wants(p.make)?;
-        let enables = extract_trigs(p.enable)?;
-        let drops = extract_trigs(p.drop)?;
-        for &wp in &makes {
-            // SAFETY: `wp` is valid.
-            if !lock_to_arm(heap, unsafe { (*wp).relid })? {
-                // SAFETY: `out` is writable.
-                unsafe { *out = false };
-                return Ok(());
+    {
+        let _f = || {
+            // SAFETY: caller guarantees valid `plan`.
+            let p = unsafe { &*plan };
+            let makes = extract_wants(p.make)?;
+            let enables = extract_trigs(p.enable)?;
+            let drops = extract_trigs(p.drop)?;
+            for &wp in &makes {
+                // SAFETY: `wp` is valid.
+                if !lock_to_arm(heap, unsafe { (*wp).relid })? {
+                    // SAFETY: `out` is writable.
+                    unsafe { *out = false };
+                    return Ok(());
+                }
             }
-        }
-        for &tp in &enables {
-            // SAFETY: `tp` is valid.
-            if !lock_to_arm(heap, unsafe { (*tp).relid })? {
-                // SAFETY: `out` is writable.
-                unsafe { *out = false };
-                return Ok(());
+            for &tp in &enables {
+                // SAFETY: `tp` is valid.
+                if !lock_to_arm(heap, unsafe { (*tp).relid })? {
+                    // SAFETY: `out` is writable.
+                    unsafe { *out = false };
+                    return Ok(());
+                }
             }
-        }
-        for &tp in &drops {
-            // SAFETY: `tp` is valid.
-            if !lock_briefly_impl(unsafe { (*tp).relid }, ACCESS_EXCLUSIVE_LOCK)? {
-                // SAFETY: `out` is writable.
-                unsafe { *out = false };
-                return Ok(());
+            for &tp in &drops {
+                // SAFETY: `tp` is valid.
+                if !lock_briefly_impl(unsafe { (*tp).relid }, ACCESS_EXCLUSIVE_LOCK)? {
+                    // SAFETY: `out` is writable.
+                    unsafe { *out = false };
+                    return Ok(());
+                }
             }
-        }
-        for &wp in &makes {
-            // SAFETY: `wp` is valid.
-            let w = unsafe { *wp };
-            // SAFETY: creates missing trigger.
-            unsafe { host_result!(sift_r3_th_create_trigger(w.relid, index, w.events)) }?;
-        }
-        for &tp in &enables {
-            // SAFETY: `tp` is valid.
-            let t = unsafe { &*tp };
-            // SAFETY: enables trigger to `TRIGGER_FIRES_ALWAYS`.
-            host_try(|eb| unsafe {
-                sift_r3_th_enable_trigger(heap, t.relid, t.name.as_ptr().cast(), eb)
-            })?;
-        }
-        crate::track::hear::drop_triggers_and_cci(index, &drops)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = true };
-        Ok(())
-    })
+            for &wp in &makes {
+                // SAFETY: `wp` is valid.
+                let w = unsafe { *wp };
+                // SAFETY: creates missing trigger.
+                unsafe { host_result!(sift_r3_th_create_trigger(w.relid, index, w.events)) }?;
+            }
+            for &tp in &enables {
+                // SAFETY: `tp` is valid.
+                let t = unsafe { &*tp };
+                // SAFETY: enables trigger to `TRIGGER_FIRES_ALWAYS`.
+                unsafe {
+                    sift_pg_base::host_result!(sift_r3_th_enable_trigger(
+                        heap,
+                        t.relid,
+                        t.name.as_ptr().cast()
+                    ))
+                }?;
+            }
+            crate::track::hear::drop_triggers_and_cci(index, &drops)?;
+            // SAFETY: `out` is writable.
+            unsafe { *out = true };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -202,58 +207,61 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
     has_xid: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        if is_pre_commit && has_xid {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: advances command counter before inspecting swapped index validity.
-            unsafe { host_result!(sift_r3_th_cci()) }?;
-            let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
-            let mut keep = Vec::new();
-            let mut idx = 0usize;
-            while idx < pending.len() {
-                let sw = &pending[idx];
-                let mut done = false;
-                // SAFETY: restores trigger dependencies if swap completed.
-                let st = unsafe {
-                    sift_r3_th_swap_pre_commit_one(
-                        sw.origin,
-                        sw.copy,
-                        sw.triggers.as_ptr(),
-                        sw.triggers.len() as c_int,
-                        &mut done,
-                        &mut eb,
-                    )
-                };
-                if !st.is_ok() {
-                    keep.extend_from_slice(&pending[idx..]);
-                    HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
-                    return Err(SiftError::from_err_buf(st, &eb));
+    {
+        let _f = || {
+            if is_pre_commit && has_xid {
+                let mut eb = SiftErrBuf::zeroed();
+                // SAFETY: advances command counter before inspecting swapped index validity.
+                unsafe { host_result!(sift_r3_th_cci()) }?;
+                let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
+                let mut keep = Vec::new();
+                let mut idx = 0usize;
+                while idx < pending.len() {
+                    let sw = &pending[idx];
+                    let mut done = false;
+                    // SAFETY: restores trigger dependencies if swap completed.
+                    let st = unsafe {
+                        sift_r3_th_swap_pre_commit_one(
+                            sw.origin,
+                            sw.copy,
+                            sw.triggers.as_ptr(),
+                            sw.triggers.len() as c_int,
+                            &mut done,
+                            &mut eb,
+                        )
+                    };
+                    if !st.is_ok() {
+                        keep.extend_from_slice(&pending[idx..]);
+                        HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
+                        return Err(SiftError::from_err_buf(st, &eb));
+                    }
+                    if !done {
+                        keep.push(sw.clone());
+                    }
+                    idx += 1;
                 }
-                if !done {
-                    keep.push(sw.clone());
-                }
-                idx += 1;
+                HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
             }
-            HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
-        }
-        let empty = HEAR_SWAPS.with(|s| {
-            if is_abort {
-                s.borrow_mut().clear();
-            }
-            s.borrow().is_empty()
-        });
-        if is_abort || empty {
-            HEAR_SWAP_REGISTERED.with(|reg| {
-                let mut r = reg.borrow_mut();
-                if *r {
-                    // SAFETY: unregisters PG xact callback.
-                    unsafe { sift_r3_th_unregister_swap_xact() };
-                    *r = false;
+            let empty = HEAR_SWAPS.with(|s| {
+                if is_abort {
+                    s.borrow_mut().clear();
                 }
+                s.borrow().is_empty()
             });
-        }
-        Ok(())
-    })
+            if is_abort || empty {
+                HEAR_SWAP_REGISTERED.with(|reg| {
+                    let mut r = reg.borrow_mut();
+                    if *r {
+                        // SAFETY: unregisters PG xact callback.
+                        unsafe { sift_r3_th_unregister_swap_xact() };
+                        *r = false;
+                    }
+                });
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -341,19 +349,22 @@ pub unsafe fn sift_rs_col_track_trigger_index(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: scans NORMAL dependency edges first, then legacy AUTO.
-        let mut idx = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
-            sift_r3_th_depend_index(trigger, false, output, eb)
-        })?;
-        if idx == INVALID_OID {
-            // SAFETY: scans legacy AUTO dependency edges.
-            unsafe { host_result!(sift_r3_th_depend_index(trigger, true, &mut idx)) }?;
-        }
-        // SAFETY: `out` is writable.
-        unsafe { *out = idx };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: scans NORMAL dependency edges first, then legacy AUTO.
+            let mut idx = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
+                sift_r3_th_depend_index(trigger, false, output, eb)
+            })?;
+            if idx == INVALID_OID {
+                // SAFETY: scans legacy AUTO dependency edges.
+                unsafe { host_result!(sift_r3_th_depend_index(trigger, true, &mut idx)) }?;
+            }
+            // SAFETY: `out` is writable.
+            unsafe { *out = idx };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -490,30 +501,33 @@ pub unsafe fn sift_rs_col_swap_origin(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut origin = ric_origin_oid(index);
-        if origin == INVALID_OID {
-            // SAFETY: parses pg_repack origin OID from index name.
-            unsafe { sift_r3_th_repack_origin_oid(index, &mut origin) };
-        }
-        // SAFETY: opens `origin` and checks `copies(heap, index, orig)`.
-        let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
-        })?;
-        if orig.is_null() {
+    {
+        let _f = || {
+            let mut origin = ric_origin_oid(index);
+            if origin == INVALID_OID {
+                // SAFETY: parses pg_repack origin OID from index name.
+                unsafe { sift_r3_th_repack_origin_oid(index, &mut origin) };
+            }
+            // SAFETY: opens `origin` and checks `copies(heap, index, orig)`.
+            let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
+            })?;
+            if orig.is_null() {
+                // SAFETY: `out` is writable.
+                unsafe { *out = INVALID_OID };
+                return Ok(());
+            }
+            let ok = if triggered {
+                heard_whole(heap, orig)
+            } else {
+                Ok(true)
+            };
+            // SAFETY: always closes `orig`.
+            unsafe { sift_r3_th_close_rel_share(orig.cast()) };
             // SAFETY: `out` is writable.
-            unsafe { *out = INVALID_OID };
-            return Ok(());
-        }
-        let ok = if triggered {
-            heard_whole(heap, orig)
-        } else {
-            Ok(true)
+            unsafe { *out = if ok? { origin } else { INVALID_OID } };
+            Ok(())
         };
-        // SAFETY: always closes `orig`.
-        unsafe { sift_r3_th_close_rel_share(orig.cast()) };
-        // SAFETY: `out` is writable.
-        unsafe { *out = if ok? { origin } else { INVALID_OID } };
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }

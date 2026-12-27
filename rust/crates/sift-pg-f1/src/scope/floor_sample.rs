@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
     mine: *const SiftScopeStampsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut dir = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_read_full`.
         let meta: *const c_void = host_out(ptr::null(), |output, err| unsafe {
@@ -170,7 +170,8 @@ pub unsafe fn sift_rs_scope_floor_lower(
             unsafe { sift_r3_scope_dir_update_lower(index, mine) }?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -255,10 +256,14 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
             sift_r3_dir_read_full(index, &mut dir, output, err)
         })?;
         let mut fs = SiftScopeStampsC::default();
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_carry_info`.
-            unsafe { sift_r3_scope_carry_info(index, &mut fs.n, fs.nj.as_mut_ptr(), eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_scope_carry_info(
+                index,
+                &mut fs.n,
+                fs.nj.as_mut_ptr()
+            ))
+        }?;
         let mut nsegs: c_int = 0;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_segs`.
         let segs_ptr = unsafe { sift_r3_dir_segs(dir, &mut nsegs) };
@@ -457,7 +462,7 @@ pub unsafe fn sift_rs_scope_precheck(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_close`.
         let _ = unsafe { sift_r3_scope_sample_close(snap, slot.cast(), &mut eb) };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_end`.
-        let _ = unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill)) };
+        let _ = unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill)) };
         run_res
     })();
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_switch`.

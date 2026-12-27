@@ -1,6 +1,5 @@
 use super::*;
 use crate::common::host_out;
-use crate::guard::host_try;
 use sift_pg_base::host_result;
 
 /// # Safety
@@ -40,9 +39,17 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
     if is_table {
         // SAFETY: opens table reader via `SIFT_HOST_TRY`.
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        host_try(|eb| unsafe {
-            rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view, out, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(rd_open_try(
+                rd,
+                rels.heap,
+                ptr::null_mut(),
+                snap,
+                cx,
+                view,
+                out
+            ))
+        }?;
         return Ok(());
     }
     // SAFETY: zero-init bounds array.
@@ -81,22 +88,22 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
     Ok(())
 }
 
-unsafe fn read_slot(sp: *mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
+unsafe fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
     // SAFETY: `sp` points to a valid `SiftF1Src` and `nread < SIFT_F1_MAX_READ`.
-    unsafe {
-        let nread = (*sp).nread;
+    {
+        let nread = sp.nread;
         for k in 0..nread {
-            if (*sp).read_leaf[k as usize] == l.id {
+            if sp.read_leaf[k as usize] == l.id {
                 return k;
             }
         }
-        (*sp).read_leaf[nread as usize] = l.id;
-        (*sp).nread = nread + 1;
+        sp.read_leaf[nread as usize] = l.id;
+        sp.nread = nread + 1;
         nread
     }
 }
 
-unsafe fn alloc_column(sp: *mut SiftF1SrcC, i: usize, width: usize) -> Result<(), SiftError> {
+unsafe fn alloc_column(sp: &mut SiftF1SrcC, i: usize, width: usize) -> Result<(), SiftError> {
     // SAFETY: allocates aligned per-column buffers in CurrentMemoryContext.
     let dp = unsafe {
         pg_alloc(
@@ -125,21 +132,21 @@ unsafe fn alloc_column(sp: *mut SiftF1SrcC, i: usize, width: usize) -> Result<()
         )?
     } as *mut u64;
     // SAFETY: `sp` points to a valid `SiftF1Src` and `i < SIFT_AGG_MAX_COLS`.
-    unsafe {
-        (*sp).data[i] = dp;
-        (*sp).valid[i] = vp;
-        (*sp).nan[i] = np;
+    {
+        sp.data[i] = dp;
+        sp.valid[i] = vp;
+        sp.nan[i] = np;
     }
     Ok(())
 }
 
 unsafe fn input_leaf(
-    sp: *const SiftF1SrcC,
+    sp: &SiftF1SrcC,
     att: c_int,
     cls: c_int,
 ) -> Result<*const SiftSrcLeafC, SiftError> {
     // SAFETY: `sp` points to a valid `SiftF1Src`.
-    let (lay_ptr, indexoid) = unsafe { ((*sp).lay, (*sp).r#in.indexoid) };
+    let (lay_ptr, indexoid) = (sp.lay, sp.r#in.indexoid);
     // SAFETY: `lay_ptr` is valid.
     let lay = unsafe { &*lay_ptr };
     let l = if (cls as u32) == SAGG_C_DATUM {
@@ -215,7 +222,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             // SAFETY: records score column and allocates f64 buffer.
             unsafe {
                 (*sp).score_col = i as c_int;
-                alloc_column(sp, i, size_of::<f64>())?;
+                alloc_column(&mut *(sp), i, size_of::<f64>())?;
             }
             continue;
         }
@@ -238,7 +245,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 )?;
                 for part in 0..3 {
                     let lf = sift_f1_member_leaf(m, part);
-                    let slot = read_slot(sp, &*lay.leaf.add(lf as usize));
+                    let slot = read_slot(&mut *(sp), &*lay.leaf.add(lf as usize));
                     sift_f1_member_bind(m, part, slot);
                 }
                 let gatt = (*lay.leaf.add(sift_f1_member_leaf(m, 0) as usize)).attno as i16;
@@ -249,7 +256,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 } else {
                     size_of::<i64>()
                 };
-                alloc_column(sp, i, w)?;
+                alloc_column(&mut *(sp), i, w)?;
                 let rp = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)?
                     as *mut u64;
                 (*sp).raises[i] = rp;
@@ -285,7 +292,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                     (*sp).doc_col[nd as usize] = i as c_int;
                     (*sp).doc_att[nd as usize] = sift_f1_att_heap_column(lay, attno);
                     (*sp).ndocs = nd + 1;
-                    alloc_column(sp, i, size_of::<usize>())?;
+                    alloc_column(&mut *(sp), i, size_of::<usize>())?;
                 }
                 continue;
             }
@@ -329,7 +336,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 size_of::<SiftStrViewC>()
             };
             // SAFETY: allocates column buffers.
-            unsafe { alloc_column(sp, i, w)? };
+            unsafe { alloc_column(&mut *(sp), i, w)? };
             continue;
         }
         let att = if held {
@@ -359,7 +366,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 l = unsafe { f1_found_leaf_try(rels.rel, lay, attno) }?;
             } else {
                 // SAFETY: resolves standard input leaf.
-                l = unsafe { input_leaf(sp, att, vec_class(col_type))? };
+                l = unsafe { input_leaf(&*(sp), att, vec_class(col_type))? };
             }
         }
         // SAFETY: `l` is non-null.
@@ -393,9 +400,9 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
         // SAFETY: writes `col_leaf[i]`, `col_read[i]`, allocates column buffers and optional bitmaps.
         unsafe {
             (*sp).col_leaf[i] = l;
-            let slot = read_slot(sp, lr);
+            let slot = read_slot(&mut *(sp), lr);
             (*sp).col_read[i] = slot;
-            alloc_column(sp, i, width)?;
+            alloc_column(&mut *(sp), i, width)?;
             if !num_match.is_null() {
                 (*sp).jkind[i] = SIFT_F1_JSON_NUM_MATCH;
                 let up = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)?
@@ -429,8 +436,8 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
         }
         // SAFETY: binds mask leaf and buffers.
         unsafe {
-            let ml = input_leaf(sp, c_int::from(mask_in.attno), SAGG_C_BOOL as c_int)?;
-            let slot = read_slot(sp, &*ml);
+            let ml = input_leaf(&*(sp), c_int::from(mask_in.attno), SAGG_C_BOOL as c_int)?;
+            let slot = read_slot(&mut *(sp), &*ml);
             let mb =
                 pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
             let mv =
@@ -465,7 +472,7 @@ unsafe fn bind_elems(
         // SAFETY: allocates `SiftF1ElemsC` and binds read slots.
         unsafe {
             let elems = f1_elems_new_impl(cx, esp, lay)?;
-            let group = read_slot(sp, &*lay.leaf.add(esp.group_leaf as usize));
+            let group = read_slot(&mut *(sp), &*lay.leaf.add(esp.group_leaf as usize));
             let mut se = SiftF1SrcElemsC {
                 elems: elems.cast(),
                 group,
@@ -473,7 +480,7 @@ unsafe fn bind_elems(
                 child: [0; 16],
             };
             for c in 0..(esp.nchild as usize) {
-                se.child[c] = read_slot(sp, &*lay.leaf.add(esp.child_leaf[c] as usize));
+                se.child[c] = read_slot(&mut *(sp), &*lay.leaf.add(esp.child_leaf[c] as usize));
             }
             (*sp).elem[a] = se;
         }
@@ -511,10 +518,14 @@ pub(crate) unsafe fn f1_source_open_impl(
             // SAFETY: creates unit and batch child contexts.
             unsafe { allocset_create(cx, c"sift f1 source unit".as_ptr(), unit_cx, eb) }
         })?;
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { allocset_create(cx, c"sift f1 source batch".as_ptr(), &mut batch_cx, eb) }
-        })?;
+            sift_pg_base::host_result!(allocset_create(
+                cx,
+                c"sift f1 source batch".as_ptr(),
+                &mut batch_cx
+            ))
+        }?;
         // SAFETY: `sp` points to a freshly allocated `SiftF1Src`; `in_ptr` is a valid `SiftAggInput`.
         let (indexoid, is_table) = unsafe {
             (*sp).cx = cx;
@@ -599,13 +610,14 @@ pub unsafe extern "C" fn sift_rs_f1_source_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller provides valid pointers.
         let s = unsafe { f1_source_open_impl(parent, snap, in_ptr, quals, scan)? };
         // SAFETY: `out` is valid.
         unsafe { *out = s };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// C-ABI FFI entrypoint.
@@ -621,7 +633,7 @@ pub unsafe extern "C" fn sift_rs_f1_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if sorted {
             // SAFETY: `in_ptr` points to a valid `SiftAggInput`.
             let indexoid = unsafe { (*(in_ptr as *const SiftAggInputC)).indexoid };
@@ -638,5 +650,6 @@ pub unsafe extern "C" fn sift_rs_f1_open(
         // SAFETY: `out` is valid.
         unsafe { *out = s };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

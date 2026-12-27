@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_r3_dv_mask64(
     out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
         unsafe { ptr::write_bytes(words128, 0, SIFT_DV_MASK_WORDS) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -283,7 +283,8 @@ pub unsafe extern "C" fn sift_r3_dv_mask64(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = n };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

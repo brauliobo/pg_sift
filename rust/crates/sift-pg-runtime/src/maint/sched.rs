@@ -630,7 +630,7 @@ pub unsafe extern "C" fn sift_maint_request_seq(m: *mut sift_abi::HostMaintTable
     }
 }
 
-unsafe fn finish_reap_wakes(m: *mut sift_abi::HostMaintTable, host: *const CMaintHost, n: c_int) {
+unsafe fn finish_reap_wakes(m: *mut sift_abi::HostMaintTable, host: &CMaintHost, n: c_int) {
     let mut wakes = [0i32; SIFT_MAINT_REL_HOLDS];
     // SAFETY: caller holds `sift_maint_begin(m)`.
     let nwake = if n > 0 {
@@ -641,7 +641,7 @@ unsafe fn finish_reap_wakes(m: *mut sift_abi::HostMaintTable, host: *const CMain
     // SAFETY: matches caller's `sift_maint_begin(m)`.
     unsafe { sift_maint_end(m) };
     // SAFETY: `host` is valid.
-    if let Some(wake_fn) = unsafe { (*host).wake } {
+    if let Some(wake_fn) = host.wake {
         for &w in wakes.iter().take(nwake.max(0) as usize) {
             // SAFETY: wakes waiting procno.
             unsafe { wake_fn(w) };
@@ -689,7 +689,7 @@ pub unsafe extern "C" fn sift_maint_release_pid(
             }
             at -= 1;
         }
-        finish_reap_wakes(m, host, n);
+        finish_reap_wakes(m, &*(host), n);
     }
     n
 }
@@ -780,7 +780,7 @@ pub unsafe extern "C" fn sift_maint_reap(
                 sift_maint_tally_end(m, item.slot_idx, SIFT_MAINT_REAPED, 0);
                 n += 1;
             }
-            finish_reap_wakes(m, host, n);
+            finish_reap_wakes(m, &*(host), n);
         }
     }
     n

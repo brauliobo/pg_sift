@@ -90,7 +90,7 @@ pub unsafe fn sql_resolve_major(indexoid: u32, err: *mut SiftErrBuf) -> Result<u
     let mut idx_maj = 0u16;
     if !derived {
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_col_oid_format(indexoid, false, &mut idx_maj)
             })
         };
@@ -121,7 +121,7 @@ unsafe fn sql_require_acl(relid: u32, sql_fn: c_int, err: *mut SiftErrBuf) -> Si
 unsafe fn sql_dispatch(
     sql_fn: c_int,
     fcinfo: *mut HostCallInfo,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
@@ -159,7 +159,7 @@ unsafe fn sql_dispatch(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *out = sc_res as usize };
+        *out = sc_res as usize;
     }
     st
 }
@@ -167,7 +167,7 @@ unsafe fn sql_dispatch(
 unsafe fn sql_dispatch_stored(
     sql_fn: c_int,
     fcinfo: *mut HostCallInfo,
-    out: *mut usize,
+    out: &mut usize,
     isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -284,7 +284,7 @@ unsafe fn sql_dispatch_stored(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *out = sc_res as usize };
+        *out = sc_res as usize;
     }
     st
 }
@@ -397,7 +397,7 @@ unsafe fn sql_conn_state(
 
 unsafe fn sql_conn_fill(
     fcinfo: *mut HostCallInfo,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (idx, major) = match unsafe { sql_open_inspect_major(fcinfo, err) } {
@@ -405,7 +405,7 @@ unsafe fn sql_conn_fill(
         Err(st) => return st,
     };
     let st = if major == 0 {
-        unsafe { *out = 0 };
+        *out = 0;
         unsafe { conn_fill_none_try(idx.cast(), fcinfo, err) }
     } else {
         let mut jc_b1: bool = false;
@@ -426,7 +426,7 @@ unsafe fn sql_conn_fill(
             )
         };
         if s == SiftStatus::Ok {
-            unsafe { *out = jc_u1 as usize };
+            *out = jc_u1 as usize;
         }
         s
     };
@@ -436,7 +436,7 @@ unsafe fn sql_conn_fill(
 
 unsafe fn sql_conn_list(
     fcinfo: *mut HostCallInfo,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = match unsafe { sql_open_inspect(sift_cpg_arg_oid(fcinfo, 0), err) } {
@@ -657,7 +657,7 @@ unsafe fn sql_proj_index_sql(
 
 unsafe fn sql_track_old_rows(
     fcinfo: *mut HostCallInfo,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let trigger_info = unsafe { access::sift_cm_trigger_info(fcinfo.cast()) };
@@ -682,7 +682,7 @@ unsafe fn sql_track_old_rows(
         access::sift_cm_track_trigger(ops as *mut c_void, fcinfo.cast(), &mut c_res, err)
     };
     if st == SiftStatus::Ok {
-        unsafe { *out = c_res as usize };
+        *out = c_res as usize;
     }
     st
 }
@@ -703,9 +703,9 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
         1 => {
             let mut scope = ptr::null_mut();
             crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 0, &mut scope, err) });
-            unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_cache_stats(fcinfo, scope)) }
+            unsafe { crate::guard::run_ffi(err, || sift_rs_cache_stats(fcinfo, scope)) }
         }
-        2 => unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_shared_memory(fcinfo)) },
+        2 => unsafe { crate::guard::run_ffi(err, || sift_rs_shared_memory(fcinfo)) },
         3 => {
             crate::try_status!(unsafe {
                 sift_r3_require_stats_reader(c"sift.shared_memory_pools()".as_ptr(), err)
@@ -722,7 +722,7 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
             crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut flt, err) });
             let mut res = false;
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_col_projection_filter_served(
                         sift_cpg_arg_oid(fcinfo, 0),
                         flt,
@@ -742,21 +742,21 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
             unsafe { sift_rs_col_build_lock(fcinfo, err) }
         }
         8 => unsafe { sql_conn_state(fcinfo, out, err) },
-        9 => unsafe { sql_conn_fill(fcinfo, out, err) },
-        10 => unsafe { sql_conn_list(fcinfo, out, err) },
-        20 => unsafe { sql_dispatch(COL_SQL_TRACKING, fcinfo, out, err) },
+        9 => unsafe { sql_conn_fill(fcinfo, &mut *(out), err) },
+        10 => unsafe { sql_conn_list(fcinfo, &mut *(out), err) },
+        20 => unsafe { sql_dispatch(COL_SQL_TRACKING, fcinfo, &mut *(out), err) },
         21 => {
             if unsafe { sift_cpg_arg_isnull(fcinfo, 0) } {
                 unsafe { *isnull = true };
                 SiftStatus::Ok
             } else {
-                unsafe { sql_dispatch(COL_SQL_REFRESH, fcinfo, out, err) }
+                unsafe { sql_dispatch(COL_SQL_REFRESH, fcinfo, &mut *(out), err) }
             }
         }
-        22 => unsafe { sql_dispatch(COL_SQL_CLUSTERING, fcinfo, out, err) },
-        23 => unsafe { sql_dispatch_stored(COL_SQL_CHOICES, fcinfo, out, isnull, err) },
-        24 => unsafe { sql_track_old_rows(fcinfo, out, err) },
-        25 => unsafe { sql_dispatch(COL_SQL_SECTIONS, fcinfo, out, err) },
+        22 => unsafe { sql_dispatch(COL_SQL_CLUSTERING, fcinfo, &mut *(out), err) },
+        23 => unsafe { sql_dispatch_stored(COL_SQL_CHOICES, fcinfo, &mut *(out), isnull, err) },
+        24 => unsafe { sql_track_old_rows(fcinfo, &mut *(out), err) },
+        25 => unsafe { sql_dispatch(COL_SQL_SECTIONS, fcinfo, &mut *(out), err) },
         26 => {
             if unsafe { sift_cpg_arg_isnull(fcinfo, 0) || sift_cpg_arg_oid(fcinfo, 0) == 0 } {
                 unsafe { *isnull = true };
@@ -769,22 +769,26 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
                 access::sift_cm_derived_am(oid as u64, &mut amc_u1, &mut amc_b0, err)
             });
             if amc_b0 {
-                unsafe { sql_dispatch_stored(COL_SQL_WORKER_STATE, fcinfo, out, isnull, err) }
+                unsafe {
+                    sql_dispatch_stored(COL_SQL_WORKER_STATE, fcinfo, &mut *(out), isnull, err)
+                }
             } else {
-                unsafe { sql_dispatch(COL_SQL_WORKER_STATE, fcinfo, out, err) }
+                unsafe { sql_dispatch(COL_SQL_WORKER_STATE, fcinfo, &mut *(out), err) }
             }
         }
-        27 => unsafe { sql_dispatch(COL_SQL_SPACE, fcinfo, out, err) },
-        28 => unsafe { sql_dispatch(COL_SQL_EXTENTS, fcinfo, out, err) },
-        29 => unsafe { sql_dispatch(COL_SQL_SHRINK_HISTORY, fcinfo, out, err) },
-        30 => unsafe { sql_dispatch(COL_SQL_INDEX_INFO, fcinfo, out, err) },
-        31 => unsafe { sql_dispatch(COL_SQL_SEGMENTS, fcinfo, out, err) },
-        32 => unsafe { sql_dispatch(COL_SQL_LEAVES, fcinfo, out, err) },
-        33 => unsafe { sql_dispatch(COL_SQL_VERIFY, fcinfo, out, err) },
-        34 => unsafe { sql_dispatch(COL_SQL_MAINTAIN, fcinfo, out, err) },
-        35 => unsafe { sql_dispatch(COL_SQL_MAINTENANCE_DUE, fcinfo, out, err) },
-        36 => unsafe { sql_dispatch(COL_SQL_MAINTENANCE_STATUS, fcinfo, out, err) },
-        37 => unsafe { sql_dispatch_stored(COL_SQL_WORKER_HISTORY, fcinfo, out, isnull, err) },
+        27 => unsafe { sql_dispatch(COL_SQL_SPACE, fcinfo, &mut *(out), err) },
+        28 => unsafe { sql_dispatch(COL_SQL_EXTENTS, fcinfo, &mut *(out), err) },
+        29 => unsafe { sql_dispatch(COL_SQL_SHRINK_HISTORY, fcinfo, &mut *(out), err) },
+        30 => unsafe { sql_dispatch(COL_SQL_INDEX_INFO, fcinfo, &mut *(out), err) },
+        31 => unsafe { sql_dispatch(COL_SQL_SEGMENTS, fcinfo, &mut *(out), err) },
+        32 => unsafe { sql_dispatch(COL_SQL_LEAVES, fcinfo, &mut *(out), err) },
+        33 => unsafe { sql_dispatch(COL_SQL_VERIFY, fcinfo, &mut *(out), err) },
+        34 => unsafe { sql_dispatch(COL_SQL_MAINTAIN, fcinfo, &mut *(out), err) },
+        35 => unsafe { sql_dispatch(COL_SQL_MAINTENANCE_DUE, fcinfo, &mut *(out), err) },
+        36 => unsafe { sql_dispatch(COL_SQL_MAINTENANCE_STATUS, fcinfo, &mut *(out), err) },
+        37 => unsafe {
+            sql_dispatch_stored(COL_SQL_WORKER_HISTORY, fcinfo, &mut *(out), isnull, err)
+        },
         40..=46 => unsafe { crate::names_host::names_sql_dispatch(id, fcinfo, out, isnull, err) },
         _ => SiftStatus::ErrInvalidParam,
     }

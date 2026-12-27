@@ -6,6 +6,7 @@
 
 use core::ffi::c_void;
 
+use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_plan_ir::cte_fold_driver::run_fold_consts;
@@ -34,9 +35,6 @@ use sift_plan_ir::cte_scope_driver::{
 };
 use sift_plan_ir::gsets_driver::{run_plain_grouping_sets, run_prune_grouping_sets};
 use sift_plan_ir::pg_ast::PgPtr;
-
-use crate::ffi_guard;
-use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_list_append};
 use crate::plan::cte::adaptive_keys::{
@@ -96,7 +94,7 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
     o: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees `a` has `na` readable elements and `o` has output slots.
         // SAFETY: caller guarantees `o` has at least eight writable `u64` slots.
         let (args, out) = unsafe { (opt_slice(a, na as usize), opt_slice_mut(o, 8)) };
@@ -377,5 +375,6 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -260,7 +260,7 @@ pub(crate) unsafe fn net_blob_impl(
         }
         let mut eb = SiftErrBuf::zeroed();
         let off = at + blob_off + nu.off + if k == 1 { u64::from(nu.len[0]) } else { 0 };
-        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_r3_seg_read(seg, off, *len_out as usize, wr.buf[k].cast())
         });
         check_host_st(st, &eb)?;

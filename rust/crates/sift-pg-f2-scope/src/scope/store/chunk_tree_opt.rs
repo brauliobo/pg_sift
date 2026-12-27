@@ -31,8 +31,6 @@ use super::{
     host_pfree,
 };
 use crate::c_host::{sift_host_lz4_decompress, sift_host_zstd_decompress};
-use crate::ffi_guard;
-
 #[inline]
 fn opt_blob_has(b: CScopePackedRange, off: u64) -> bool {
     b.raw_len > 0 && off >= b.raw_off && off < b.raw_off + b.raw_len
@@ -520,7 +518,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `r_ptr` is valid.
         let r = unsafe { &mut *r_ptr };
         // SAFETY: default false.
@@ -557,7 +555,8 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
         // SAFETY: `ok_out` is writable.
         unsafe { *ok_out = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Replaces `sift_ctree_read` (`src/col/f2/scope/chunk_tree.c`).

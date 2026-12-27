@@ -18,7 +18,6 @@ use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, swar_popcount64,
 };
-use crate::ffi_guard;
 use crate::table::col::api::SiftColSchema;
 
 use crate::core::unit::UNIT_HEAD;
@@ -291,7 +290,7 @@ pub unsafe extern "C" fn sift_rs_cunit_chunk(
     present_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() || c.is_null() || present_out.is_null() || col < 0 {
             return Ok(());
         }
@@ -316,7 +315,8 @@ pub unsafe extern "C" fn sift_rs_cunit_chunk(
         // SAFETY: `present_out` is writable.
         unsafe { *present_out = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust backend for `sift_cunit_page_block`.
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
     blk_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() || blk_out.is_null() {
             return Ok(());
         }
@@ -355,7 +355,8 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
             unsafe { *blk_out = blk };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Returns sparse bitmap byte length for page `p` (`sift_cunit_page_sparse_len`).
@@ -441,9 +442,7 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
     // SAFETY: caller guarantees valid `v`.
     let soff = page_sparse_off(unsafe { &*v }, p);
     // SAFETY: forwards to `sift_rs_cunit_page_offmask_at`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_rs_cunit_page_offmask_at(v, p, soff, offmask))
-    }
+    unsafe { crate::guard::run_ffi(err, || sift_rs_cunit_page_offmask_at(v, p, soff, offmask)) }
 }
 
 fn row_page_inner(v: &SiftCUnitViewC, row: u32) -> u32 {
@@ -472,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
     page_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() || page_out.is_null() {
             return Ok(());
         }
@@ -481,7 +480,8 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
         // SAFETY: `v` is valid and `rowstart` is populated; `page_out` is writable.
         unsafe { *page_out = row_page_inner(&*v, row) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Returns page index of `row` starting hint at page `p` (`sift_cunit_row_page_from`).
@@ -518,7 +518,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
     keys: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() || keys.is_null() {
             return Ok(());
         }
@@ -566,7 +566,8 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
             bm_off += sl as usize;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn find_rows_plain(
@@ -725,7 +726,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() || n == 0 || ords.is_null() || out.is_null() {
             return Ok(());
         }
@@ -824,5 +825,6 @@ pub unsafe fn sift_rs_cunit_row_keys(
             bm_off += sl as usize;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

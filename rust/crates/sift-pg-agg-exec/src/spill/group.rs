@@ -358,11 +358,11 @@ pub(crate) unsafe fn group_keys_take(
     }
 }
 
-unsafe fn same_text(g: *const CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
+unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
     // SAFETY: ext points to a valid state block of g.
     unsafe {
-        let spec = (*g).spec;
-        let off: *const u32 = (*g).off;
+        let spec = g.spec;
+        let off: *const u32 = g.off;
         let a = ptr::read(
             ext.add(*off.add(j as usize) as usize)
                 .cast::<SiftTextSlot>(),
@@ -384,15 +384,15 @@ unsafe fn same_text(g: *const CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
 }
 
 unsafe fn record_text(
-    g: *const CSiftAggGroup,
+    g: &CSiftAggGroup,
     states: *const u8,
     mut base: *const c_char,
     i: i32,
 ) -> *const c_char {
     // SAFETY: states and base point into a serialized own record.
     unsafe {
-        let spec = (*g).spec;
-        let off: *const u32 = (*g).off;
+        let spec = g.spec;
+        let off: *const u32 = g.off;
         for (j, call) in calls(&*spec)[..i as usize].iter().enumerate() {
             let t = ptr::read_unaligned(states.add(*off.add(j) as usize).cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&t) && (t.pad >> TSLOT_SAME_SHIFT) == 0 {
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 if !tx_external(&ts) {
                     continue;
                 }
-                let same = same_text(g, ext, j as i32);
+                let same = same_text(&*(g), ext, j as i32);
                 let out_buf: *mut u8 = (*out_ptr.cast::<CSiftHugeBytes>()).buf;
                 let dst_ts = out_buf
                     .add(OWN_HDR + (*off.add(j) as usize))
@@ -595,7 +595,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 let bytes = if inl {
                     s_acc.add(8).cast::<c_char>()
                 } else if same > 0 {
-                    record_text(owner, rec.add(OWN_HDR), first, (same - 1) as i32)
+                    record_text(&*(owner), rec.add(OWN_HDR), first, (same - 1) as i32)
                 } else {
                     at
                 };

@@ -36,8 +36,6 @@ use super::pg_io::{
     BUFFER_LOCK_SHARE, PgBuf, pg_call_res, pg_check_interrupts, sift_f2_pg_buf_page,
     sift_f2_pg_col_meta_read_try,
 };
-use crate::guard::host_try;
-
 thread_local! {
     static CURRENT_READ: Cell<*mut CSiftStructRead> = const { Cell::new(ptr::null_mut()) };
 }
@@ -140,9 +138,9 @@ pub fn mf_read_meta_inner(
     let mut meta = SiftColMetaPageData::default();
     if read.meta == INVALID_BUFFER {
         match inl {
-            None => {
-                host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(read.rel, &mut meta, eb) })?
-            }
+            None => unsafe {
+                sift_pg_base::host_result!(sift_f2_pg_col_meta_read_try(read.rel, &mut meta))
+            }?,
             Some((inl_out, ninl_out)) => unsafe {
                 sift_mf_pg_col_meta_read_inline_try(read.rel, &mut meta, inl_out, ninl_out)
             }?,

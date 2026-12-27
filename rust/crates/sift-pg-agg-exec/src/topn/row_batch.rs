@@ -416,7 +416,7 @@ unsafe fn fill_row_batch(
     totals: *const u64,
     totals_null: *const bool,
     snap: *mut sift_abi::HostSnap,
-    stats: *mut CSiftAggScanStats,
+    stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
     // SAFETY: drains up to 256 winners from `rows`, sorts fact/dim TIDs, and fetches columns.
     unsafe {
@@ -496,8 +496,8 @@ unsafe fn fill_row_batch(
                         )?[0]
                             != 0;
                         invariant_check(ok, "a row the scan kept is not in the heap")?;
-                        if (*stats).global_order_reads > 0 {
-                            (*stats).global_order_fetches += 1;
+                        if stats.global_order_reads > 0 {
+                            stats.global_order_fetches += 1;
                         }
                     }
                     for i in 0..b.nout {
@@ -554,7 +554,16 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
                 if bx.eof {
                     return Ok(false);
                 }
-                fill_row_batch(bx, rows, spec, sources, totals, totals_null, snap, stats)?;
+                fill_row_batch(
+                    bx,
+                    rows,
+                    spec,
+                    sources,
+                    totals,
+                    totals_null,
+                    snap,
+                    &mut *(stats),
+                )?;
                 if bx.count == 0 {
                     return Ok(false);
                 }

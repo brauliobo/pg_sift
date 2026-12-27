@@ -237,7 +237,7 @@ unsafe fn walk_docs(w: &mut Walk) {
 }
 
 unsafe fn check_record(
-    w: *mut Walk,
+    w: &mut Walk,
     pr: *mut crate::pos_api::CSiftPosReader,
     term: *const c_char,
     len: c_int,
@@ -258,7 +258,7 @@ unsafe fn check_record(
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
         if sift_pos_skip(rec, end, &mut cnt, &mut last) != end {
             walk_corrupt_fmt(
-                (*w).seg,
+                w.seg,
                 format_args!(
                     "Posting ({},{}) of \"{tstr}\" has a position record of {reclen} bytes holding another number.",
                     (key >> 16) as u32,
@@ -266,9 +266,9 @@ unsafe fn check_record(
                 ),
             );
         }
-        if !sift_rs_walk_verify_pos_record(ckpt, tf, dl, cnt, last, (*w).stops) {
+        if !sift_rs_walk_verify_pos_record(ckpt, tf, dl, cnt, last, w.stops) {
             walk_corrupt_fmt(
-                (*w).seg,
+                w.seg,
                 format_args!(
                     "Posting ({},{}) of \"{tstr}\" has {cnt} positions ending at {last} for tf {tf}, dl {dl}.",
                     (key >> 16) as u32,
@@ -488,7 +488,7 @@ unsafe extern "C" fn walk_term_cb(
                 }
                 if !pr.is_null() {
                     check_record(
-                        w,
+                        &mut *(w),
                         pr,
                         term,
                         len,

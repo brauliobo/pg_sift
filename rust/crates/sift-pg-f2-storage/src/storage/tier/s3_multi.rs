@@ -202,12 +202,15 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
         let mut cur_rc = SIFT_TIER_OK;
         while off < total_len && cur_rc == SIFT_TIER_OK {
             let piece_len = part_size.min(total_len - off);
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: wraps `CHECK_FOR_INTERRUPTS(); src->read(...)` in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_tier_src_read_try(src, off, piece_len, buf.as_mut_ptr().cast(), eb)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_r3_tier_src_read_try(
+                    src,
+                    off,
+                    piece_len,
+                    buf.as_mut_ptr().cast()
+                ))
+            }?;
             let slice_b = &buf[..(piece_len as usize)];
             crc = crc32c_extend(crc, slice_b);
             hasher.update(slice_b);

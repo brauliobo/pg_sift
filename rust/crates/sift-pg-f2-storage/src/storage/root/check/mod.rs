@@ -37,7 +37,6 @@ use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
 use crate::f2::storage::part::skip_probe::sift_rs_skip_check;
 use crate::f2::storage::part::tid::sift_rs_tid_hash_check;
 use crate::f2::storage::root::entry::sift_rs_f2_check_section_sums;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_mem_trim_os;
 use crate::host::{
@@ -447,7 +446,7 @@ unsafe fn check_sections(
         let mut dv_out = ptr::null_mut();
         // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus` without longjmping.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_r3_dv_read_stream(
                     rel,
                     core::ptr::from_ref(d).cast(),

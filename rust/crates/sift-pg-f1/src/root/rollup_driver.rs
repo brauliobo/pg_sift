@@ -9,8 +9,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-
-use crate::ffi_guard;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::c_logic_exports::RollupReqC;
 use crate::root::rollup_orch::{
@@ -114,38 +112,41 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
     ok_out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(eb, {
-        // SAFETY: `req` is valid for this request.
-        let r = unsafe { &*req };
-        let mut c = crate::leaf::rollup_callbacks::BeginRefresh {
-            value0: u64::from(r.index),
-            value1: u64::from(r.hash),
-            arg0: (name_slot).cast(),
-            arg1: (rcx),
-            ..Default::default()
+    {
+        let _f = || {
+            // SAFETY: `req` is valid for this request.
+            let r = unsafe { &*req };
+            let mut c = crate::leaf::rollup_callbacks::BeginRefresh {
+                value0: u64::from(r.index),
+                value1: u64::from(r.hash),
+                arg0: (name_slot).cast(),
+                arg1: (rcx),
+                ..Default::default()
+            };
+            c.execute()?;
+            let (index, eligible, start) = (c.arg2, c.flag0, c.number0);
+            let mut seg_gen = 0u64;
+            let mut ok = false;
+            if eligible {
+                seg_gen = refresh_segment(index.cast(), r.seg_gen)?;
+                ok = seg_gen != 0;
+            }
+            let mut fin = crate::leaf::rollup_callbacks::FinishRefresh {
+                arg0: (index),
+                flag0: ok,
+                number0: start,
+                ..Default::default()
+            };
+            fin.execute()?;
+            // SAFETY: output pointers are writable.
+            unsafe {
+                *gen_out = seg_gen;
+                *ok_out = ok;
+            }
+            Ok(())
         };
-        c.execute()?;
-        let (index, eligible, start) = (c.arg2, c.flag0, c.number0);
-        let mut seg_gen = 0u64;
-        let mut ok = false;
-        if eligible {
-            seg_gen = refresh_segment(index.cast(), r.seg_gen)?;
-            ok = seg_gen != 0;
-        }
-        let mut fin = crate::leaf::rollup_callbacks::FinishRefresh {
-            arg0: (index),
-            flag0: ok,
-            number0: start,
-            ..Default::default()
-        };
-        fin.execute()?;
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *gen_out = seg_gen;
-            *ok_out = ok;
-        }
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }
 
 /// Background worker loop for Format 1 rollup refreshes.
@@ -181,41 +182,44 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
     out_n: *mut i32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(eb, {
-        let mut op = crate::leaf::rollup_callbacks::OpenIndex {
-            arg0: (c"sift.col_rollup_refresh()".as_ptr().cast_mut()).cast(),
-            value0: u64::from(index_oid),
-            ..Default::default()
-        };
-        op.execute()?;
-        let (index, db, relid) = (op.arg1, op.value1 as u32, op.value3 as u32);
-        let mut n = 0i32;
-        while let Some(r) = pop_req(db, relid)? {
-            let mut h = crate::leaf::rollup_callbacks::AggregateHash {
-                arg0: (index),
+    {
+        let _f = || {
+            let mut op = crate::leaf::rollup_callbacks::OpenIndex {
+                arg0: (c"sift.col_rollup_refresh()".as_ptr().cast_mut()).cast(),
+                value0: u64::from(index_oid),
                 ..Default::default()
             };
-            h.execute()?;
-            let seg_gen = if (h.value0 as u32) == r.hash {
-                refresh_segment(index.cast(), r.seg_gen)?
-            } else {
-                0
-            };
-            finish_req(&r, seg_gen != 0, seg_gen)?;
-            if seg_gen != 0 {
-                n += 1;
+            op.execute()?;
+            let (index, db, relid) = (op.arg1, op.value1 as u32, op.value3 as u32);
+            let mut n = 0i32;
+            while let Some(r) = pop_req(db, relid)? {
+                let mut h = crate::leaf::rollup_callbacks::AggregateHash {
+                    arg0: (index),
+                    ..Default::default()
+                };
+                h.execute()?;
+                let seg_gen = if (h.value0 as u32) == r.hash {
+                    refresh_segment(index.cast(), r.seg_gen)?
+                } else {
+                    0
+                };
+                finish_req(&r, seg_gen != 0, seg_gen)?;
+                if seg_gen != 0 {
+                    n += 1;
+                }
             }
-        }
-        let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
-            arg0: (index),
-            flag0: false,
-            ..Default::default()
+            let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
+                arg0: (index),
+                flag0: false,
+                ..Default::default()
+            };
+            cl.execute()?;
+            // SAFETY: `out_n` is writable.
+            unsafe { *out_n = n };
+            Ok(())
         };
-        cl.execute()?;
-        // SAFETY: `out_n` is writable.
-        unsafe { *out_n = n };
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }
 
 /// Entry point for `sift.col_refresh(index, max_segments)`.

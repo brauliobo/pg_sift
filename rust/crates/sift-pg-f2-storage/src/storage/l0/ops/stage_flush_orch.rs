@@ -166,7 +166,7 @@ fn build_run_recs(dels: *const CStageDel, run: &DelRun, top_xid: u32) -> Vec<CPe
 
 unsafe fn sort_dels(dels: *mut CStageDel, n: c_int) {
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+        crate::guard::run_ffi(ptr::null_mut(), || {
             super::stage_flush::sift_rs_stage_sort_dels(dels, n)
         })
     };
@@ -175,7 +175,7 @@ unsafe fn sort_dels(dels: *mut CStageDel, n: c_int) {
 unsafe fn find_del_run(dels: *const CStageDel, n: c_int, p: &CStagePart) -> DelRun {
     let (mut from, mut to, mut nupd) = (0, 0, 0);
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+        crate::guard::run_ffi(ptr::null_mut(), || {
             super::stage_flush::sift_rs_stage_find_del_run(
                 dels,
                 n,
@@ -302,7 +302,7 @@ unsafe fn write_part_rust(
     let mut dummy_cross = false;
     let mut dummy_moved = false;
     let rc = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_rowbuf_cluster_ex(
                 p.rb.cast(),
                 spec.cast(),
@@ -332,7 +332,7 @@ unsafe fn write_part_rust(
     }
     let mut d: CPartDesc = unsafe { zeroed() };
     let rc = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::sift_r3_part_write_rows(
                 rel,
                 p.part_id as u32,
@@ -353,7 +353,7 @@ unsafe fn write_part_rust(
     let mut now: CSiftPartitionEntry = unsafe { zeroed() };
     let mut locked = false;
     let rc = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_l0_lock_range(
                 rel,
                 p.part_id,
@@ -445,7 +445,7 @@ unsafe fn flush_values_rust(
                 unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb, spec.cast()) };
                 unsafe {
                     try_fused_append(rel, st, p, run.as_deref_mut(), &mut done, err, |fa, d| {
-                        sift_pg_base::guard::run_ffi(err, || {
+                        crate::guard::run_ffi(err, || {
                             sift_r3_l0_slab_append_deleting(
                                 rel,
                                 fa.part_id,
@@ -463,7 +463,7 @@ unsafe fn flush_values_rust(
                 }
                 if done == SIFT_L0_NO_ROOM {
                     let rc = unsafe {
-                        sift_pg_base::guard::run_ffi(err, || {
+                        crate::guard::run_ffi(err, || {
                             sift_r3_l0_slab_append(
                                 rel,
                                 p.part_id,
@@ -545,7 +545,7 @@ pub(super) unsafe fn flush_part_rust(
         let b: CL0Bounds = pr.l0_bounds;
         unsafe {
             try_fused_append(rel, st, pr, run.as_deref_mut(), &mut done, err, |fa, d| {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_r3_l0_href_append_deleting(
                         rel,
                         fa.part_id,
@@ -564,7 +564,7 @@ pub(super) unsafe fn flush_part_rust(
         if done == SIFT_L0_NO_ROOM {
             let flush_cold = unsafe { *st_bulk_rows_mut(st) } == 0;
             let rc = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_r3_l0_href_append(
                         rel,
                         pr.part_id,
@@ -635,9 +635,7 @@ pub(super) unsafe fn flush_part_rust(
                 };
                 if d2 == SIFT_L0_MOVED {
                     let rc = unsafe {
-                        sift_pg_base::guard::run_ffi(err, || {
-                            sift_r3_stage_forget_prefix(st, p, first)
-                        })
+                        crate::guard::run_ffi(err, || sift_r3_stage_forget_prefix(st, p, first))
                     };
                     if rc != SiftStatus::Ok {
                         return Err(rc);
@@ -733,7 +731,7 @@ unsafe fn flush_parts_rust(
                 key_lo: unsafe { (*p).key_lo },
             });
         }
-        let rc = unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_renew_part(st, p)) };
+        let rc = unsafe { crate::guard::run_ffi(err, || sift_r3_stage_renew_part(st, p)) };
         if rc != SiftStatus::Ok {
             return Err(rc);
         }
@@ -767,15 +765,13 @@ unsafe fn reroute_stage_parts(
                 let mut p = ptr::null_mut();
                 let key_ptr = unsafe { (*from.keys.add(r as usize)).as_ptr() };
                 let rc = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
-                        sift_r3_stage_part_get(rel, st, key_ptr, &mut p)
-                    })
+                    crate::guard::run_ffi(err, || sift_r3_stage_part_get(rel, st, key_ptr, &mut p))
                 };
                 if rc != SiftStatus::Ok {
                     return Err(rc);
                 }
                 let rc = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_r3_rowbuf_copy_row(
                             (*p).rb.cast(),
                             from_raw.cast(),
@@ -791,7 +787,7 @@ unsafe fn reroute_stage_parts(
                 }
                 unsafe { disarm_wide(from_raw, r, r + 1) };
                 let rc = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_r3_stage_row_added(st, p, *from.tid.add(r as usize))
                     })
                 };
@@ -843,7 +839,7 @@ pub(super) unsafe fn write_stage_rust(
         if rc != SiftStatus::Ok {
             return Err(rc);
         }
-        let rc = unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_cancel_staged(st)) };
+        let rc = unsafe { crate::guard::run_ffi(err, || sift_r3_stage_cancel_staged(st)) };
         if rc != SiftStatus::Ok {
             return Err(rc);
         }
@@ -926,7 +922,7 @@ pub(super) unsafe fn write_stage_rust(
     if at_end {
         unsafe {
             drop_done_dels(st);
-            let _ = sift_pg_base::guard::run_ffi(err, || sift_r3_stage_del_index_reset(st));
+            let _ = crate::guard::run_ffi(err, || sift_r3_stage_del_index_reset(st));
         }
     }
     Ok(())

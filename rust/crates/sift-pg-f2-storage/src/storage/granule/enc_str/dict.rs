@@ -44,17 +44,17 @@ pub(crate) fn chunk_put_inline_impl(
 }
 
 #[inline]
-unsafe fn splice_add(s: &CStringInfoData, sp: *mut CChunkSplices, p: *const c_char, len: u32) {
+unsafe fn splice_add(s: &CStringInfoData, sp: &mut CChunkSplices, p: *const c_char, len: u32) {
     // SAFETY: caller ensures `sp` has room for another `CChunkSplice`.
     unsafe {
-        let idx = (*sp).n as usize;
-        *(*sp).v.add(idx) = CChunkSplice {
+        let idx = sp.n as usize;
+        *sp.v.add(idx) = CChunkSplice {
             at: s.len as u32,
             len,
             p,
         };
-        (*sp).n += 1;
-        (*sp).bytes += len as u64;
+        sp.n += 1;
+        sp.bytes += len as u64;
     }
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn chunk_bytes_impl(
         sb_append_raw(s, p.cast::<u8>(), len as usize)
     } else {
         // SAFETY: `sp` is valid.
-        unsafe { splice_add(s, sp, p, len) };
+        unsafe { splice_add(s, &mut *(sp), p, len) };
         Ok(())
     }
 }
@@ -85,7 +85,7 @@ pub(crate) fn chunk_pad8_impl(
         let pad = (total.wrapping_neg() & 7) as u32;
         if pad > 0 {
             // SAFETY: `sp` is valid.
-            unsafe { splice_add(s, sp, ptr::null(), pad) };
+            unsafe { splice_add(s, &mut *(sp), ptr::null(), pad) };
         }
         Ok(())
     }
@@ -392,13 +392,16 @@ pub unsafe fn sift_r3_dict_code(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let code = dict_code_impl(unsafe { &*d }, s, len)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = code };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: caller passes valid pointers.
+            let code = dict_code_impl(unsafe { &*d }, s, len)?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *out = code };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     if st == SiftStatus::Ok && ok {
         let nn = unsafe { (*ck).nnonnull as u32 };
         return unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)
             })
         };
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
 ) -> SiftStatus {
     let mut ok = false;
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid(
                 v,
                 col,
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
         ptr::write_bytes(kv_out, 0, 1);
         let kv = &mut *kv_out;
         if kind == SIFT_CELL_INT as i32 {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_granule_point_ints(
                     v,
                     col,
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
                 )
             })
         } else if kind == SIFT_CELL_F8 as i32 {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_granule_point_f8(
                     v,
                     col,
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
         } else {
             let mut p = ptr::null();
             let mut valid = false;
-            let st = sift_pg_base::guard::run_ffi(err, || {
+            let st = crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::codes::sift_rs_granule_point_str(
                     v,
                     col,
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::sift_rs_f2_kll_load(rel, part.cast(), sec.cast(), ok_out)
         })
     }

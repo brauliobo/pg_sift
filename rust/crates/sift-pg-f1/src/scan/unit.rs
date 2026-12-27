@@ -623,14 +623,14 @@ unsafe fn unit_allvisible_keyed_impl(
 
 unsafe fn clear_stale_av_mask(
     src: *mut crate::abi::src::SiftColSourceC,
-    cu: *mut ColUnitC,
+    cu: &mut ColUnitC,
     flags: u32,
     mask: &mut [u64; SIFT_PAGEMASK_WORDS],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     // SAFETY: `src` and `cu` are valid.
     unsafe {
-        if !(*cu).seg.is_null() && (flags & COLO_TABLE) == 0 && !segments_current_impl(src, err)? {
+        if !cu.seg.is_null() && (flags & COLO_TABLE) == 0 && !segments_current_impl(src, err)? {
             *mask = [0u64; SIFT_PAGEMASK_WORDS];
         }
     }
@@ -653,7 +653,7 @@ pub(crate) unsafe fn unit_allvisible_vm_impl(
                 let vis = (src as *const u8).add(CS_OFF_VISIBILITY) as *const SiftColVisibilityC;
                 check_status(vis_sb_mask_try(vis, (*cu).sb, (*cu).avvm.as_mut_ptr(), err))?;
             }
-            clear_stale_av_mask(src, cu, flags, &mut (*cu).avvm, err)?;
+            clear_stale_av_mask(src, &mut *(cu), flags, &mut (*cu).avvm, err)?;
             (*cu).avvm_ready = true;
         }
         Ok((*cu).avvm.as_ptr())
@@ -684,7 +684,7 @@ pub(crate) unsafe fn unit_allvisible_impl(
                     }
                 }
             }
-            clear_stale_av_mask(src, cu, flags, &mut (*cu).av, err)?;
+            clear_stale_av_mask(src, &mut *(cu), flags, &mut (*cu).av, err)?;
             (*cu).av_ready = true;
         }
         Ok((*cu).av.as_ptr())
@@ -701,7 +701,7 @@ pub(crate) unsafe fn unit_clean_impl(
             let _ = unit_allvisible_vm_impl(cu, err)?;
             jitter();
             let mut dirty = false;
-            check_status(sift_pg_base::guard::run_ffi(err, || {
+            check_status(crate::guard::run_ffi(err, || {
                 crate::seg::seg_core_exports::sift_rs_unit_dirty((*cu).seg, (*cu).u, &mut dirty)
             }))?;
             (*cu).clean = !dirty;

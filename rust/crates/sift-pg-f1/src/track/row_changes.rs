@@ -94,12 +94,12 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
                             } else {
                                 let (mut w0, mut w1, mut ok0, mut ok1) = (0u32, 0u32, false, false);
                                 let _ = unsafe {
-                                    sift_pg_base::guard::run_ffi(eb, || {
+                                    crate::guard::run_ffi(eb, || {
                                         sift_rs_col_hear_all_ok(trigs, 0, &mut w0, &mut ok0)
                                     })
                                 };
                                 let _ = unsafe {
-                                    sift_pg_base::guard::run_ffi(eb, || {
+                                    crate::guard::run_ffi(eb, || {
                                         sift_rs_col_hear_all_ok(trigs, 1, &mut w1, &mut ok1)
                                     })
                                 };
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
                                             };
                                             nch = chan;
                                             let _ = unsafe {
-                                                sift_pg_base::guard::run_ffi(eb, || {
+                                                crate::guard::run_ffi(eb, || {
                                                     sift_rs_col_hear_witness(
                                                         tr2,
                                                         0,
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
                                                 })
                                             };
                                             let _ = unsafe {
-                                                sift_pg_base::guard::run_ffi(eb, || {
+                                                crate::guard::run_ffi(eb, || {
                                                     sift_rs_col_hear_witness(
                                                         tr2,
                                                         1,
@@ -201,9 +201,7 @@ pub(crate) unsafe fn sift_r3_trk_reconcile_remove(
     if nblocks != 0 {
         crate::try_status!(unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut chan, eb) });
     }
-    crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_remove(index))
-    });
+    crate::try_status!(unsafe { crate::guard::run_ffi(eb, || sift_rs_col_hear_remove(index)) });
     if !log.is_null() && chan.flags != 0 {
         let zero = SiftTombChanC::default();
         return unsafe { sift_r3_trk_log_set_chan(index, log, &zero, eb) };
@@ -532,7 +530,7 @@ pub(crate) unsafe fn sift_r3_dv_stamp_format(
         (*p, *p.add(1))
     };
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_f1_dir_reload(index, dir_slot.cast(), cxt.cast())
         })
     });

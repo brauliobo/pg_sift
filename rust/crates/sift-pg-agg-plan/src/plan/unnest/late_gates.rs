@@ -7,7 +7,7 @@ use sift_agg_vexpr::ast_host::PgPtr;
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::plan::common::write_opt;
 
 pub type CLateGateCb = unsafe extern "C" fn(
@@ -42,10 +42,10 @@ struct PgLateGates {
 impl PgLateGates {
     fn call(&mut self, op: u32, n: PgPtr) -> Result<[u64; 3], SiftError> {
         let mut out = [0u64; 3];
-        host_try(|eb| {
+        unsafe {
             // SAFETY: the C callback wraps PG calls in `SIFT_HOST_TRY` and writes <= 3 words.
-            unsafe { (self.cb)(self.ctx, op, n, 0, 0, out.as_mut_ptr(), eb) }
-        })?;
+            sift_pg_base::host_result!((self.cb)(self.ctx, op, n, 0, 0, out.as_mut_ptr()))
+        }?;
         Ok(out)
     }
 }

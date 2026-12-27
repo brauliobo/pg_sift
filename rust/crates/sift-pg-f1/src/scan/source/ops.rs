@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
                 }
             }
             let mut cached = false;
-            check_status(sift_pg_base::guard::run_ffi(err, || {
+            check_status(crate::guard::run_ffi(err, || {
                 sift_rs_scan_keep_cached(src, preds, npreds, zones, &mut cached)
             }))?;
             let has_bound = !src_field::<*const SiftF2BoundC>(src, CS_OFF_BOUND).is_null();
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
             let ahead_kept: *mut u64 = src_field(src, CS_OFF_AHEAD_KEPT);
             for i in 0..nseg as usize {
                 let c = segs.add(i);
-                check_status(sift_pg_base::guard::run_ffi(err, || {
+                check_status(crate::guard::run_ffi(err, || {
                     sift_rs_scan_prune_segment(
                         src, c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
                     )
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
             if src_field::<bool>(src, CS_OFF_PTID_UNSORTED) {
                 scan_ptid_merge_runs(src_field(src, CS_OFF_PTID), src_field(src, CS_OFF_NPTID));
             }
-            check_status(sift_pg_base::guard::run_ffi(err, || {
+            check_status(crate::guard::run_ffi(err, || {
                 sift_rs_scan_load_mem(src, preds, npreds)
             }))?;
             let nmem: c_int = src_field(src, CS_OFF_NMEM);
@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                 let next_k = cursor_next_kept(best, u);
                 check_status(load_stored_pg_try(cu, best, u, next_k, err))?;
                 let mut dirty = false;
-                check_status(sift_pg_base::guard::run_ffi(err, || {
+                check_status(crate::guard::run_ffi(err, || {
                     crate::seg::seg_core_exports::sift_rs_unit_dirty((*best).seg, u, &mut dirty)
                 }))?;
                 if dirty {

@@ -855,7 +855,7 @@ pub unsafe extern "C" fn sift_rs_scope_scan_cb(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let nd = p2u(node);
         if op == 0 {
             return scan_begin(nd, p2u(a), c);
@@ -888,5 +888,6 @@ pub unsafe extern "C" fn sift_rs_scope_scan_cb(
             _ => {}
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -61,7 +61,7 @@ unsafe fn memo_eligible(p: *const CSiftPlan, l: *const CEvalLeaf) -> bool {
 }
 
 unsafe fn memo_name_key(
-    p: *const CSiftPlan,
+    p: &CSiftPlan,
     key: *const c_char,
     keylen: c_int,
     len_out: &mut usize,
@@ -70,7 +70,7 @@ unsafe fn memo_name_key(
 ) -> SiftStatus {
     // SAFETY: builds composite cache key bytes for `(rel, ndocs, nsegs, segs[], key)`.
     unsafe {
-        let nsegs = (*p).nsegs as usize;
+        let nsegs = p.nsegs as usize;
         let klen = keylen as usize;
         let total = size_of::<CRelFileLocator>()
             + size_of::<f64>()
@@ -88,7 +88,7 @@ unsafe fn memo_name_key(
         ));
         let b = raw.cast::<u8>();
         let mut w = b;
-        let seg0 = *(*p).seg;
+        let seg0 = *p.seg;
         let rel = *pg_rel_locator((*seg0).index);
         ptr::copy_nonoverlapping(
             (&raw const rel).cast::<u8>(),
@@ -96,17 +96,17 @@ unsafe fn memo_name_key(
             size_of::<CRelFileLocator>(),
         );
         w = w.add(size_of::<CRelFileLocator>());
-        let ndocs = (*p).stats.ndocs;
+        let ndocs = p.stats.ndocs;
         ptr::copy_nonoverlapping((&raw const ndocs).cast::<u8>(), w, size_of::<f64>());
         w = w.add(size_of::<f64>());
-        let ns_i32 = (*p).nsegs;
+        let ns_i32 = p.nsegs;
         ptr::copy_nonoverlapping((&raw const ns_i32).cast::<u8>(), w, size_of::<i32>());
         w = w.add(size_of::<i32>());
         let kl_i32 = keylen;
         ptr::copy_nonoverlapping((&raw const kl_i32).cast::<u8>(), w, size_of::<i32>());
         w = w.add(size_of::<i32>());
         for s in 0..nsegs {
-            let seg = *(*p).seg.add(s);
+            let seg = *p.seg.add(s);
             let mut live_ndocs: u64 = 0;
             let mut sum_dl: u64 = 0;
             let lst = sift_rs_r3_seg_live_totals(seg, &mut live_ndocs, &mut sum_dl, eb);
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_wide_memo_check(
         let mut len: usize = 0;
         let mut name = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
-        let st = memo_name_key(p, key, keylen, &mut len, &mut name, &mut eb);
+        let st = memo_name_key(&*(p), key, keylen, &mut len, &mut name, &mut eb);
         check_r3(st, &eb);
         let hit = sift_rs_wmemo_check(name, len, lim as u64);
         pg_pfree(name);
@@ -175,7 +175,7 @@ unsafe fn with_memo_name(
         let mut name = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = memo_name_key(
-            p,
+            &*(p),
             (*l).wide_key,
             (*l).wide_keylen,
             &mut len,
@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
         let mut len: usize = 0;
         let mut name = ptr::null_mut();
         let st1 = memo_name_key(
-            p,
+            &*(p),
             (*l).wide_key,
             (*l).wide_keylen,
             &mut len,
@@ -356,7 +356,14 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         let st = seg_live_ndocs_status(seg.cast_mut(), &mut live_ndocs, &mut eb);
         check_r3(st, &eb);
         let probe = make_prefix_probe(
-            seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
+            &*(seg),
+            live_ndocs,
+            sb_lo,
+            sb_hi,
+            scoring,
+            min_bound,
+            key,
+            keylen,
         );
         sift_rs_prefix_cache_has(&probe, lim)
     }
@@ -364,7 +371,7 @@ pub(crate) unsafe fn sift_prefix_cache_has(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn make_prefix_probe(
-    seg: *const CSiftSegment,
+    seg: &CSiftSegment,
     live_ndocs: u64,
     sb_lo: u32,
     sb_hi: u32,
@@ -373,13 +380,13 @@ unsafe fn make_prefix_probe(
     key: *const c_char,
     keylen: c_int,
 ) -> PrefixProbe {
-    // SAFETY: `seg` and `(*seg).hdr` are valid.
+    // SAFETY: `seg` and `seg.hdr` are valid.
     unsafe {
-        let h = (*seg).hdr;
+        let h = seg.hdr;
         PrefixProbe {
-            rel: pg_rel_locator((*seg).index),
-            seg_gen: (*seg).entry.seg_gen,
-            header_blk: (*seg).entry.header_blk,
+            rel: pg_rel_locator(seg.index),
+            seg_gen: seg.entry.seg_gen,
+            header_blk: seg.entry.header_blk,
             live_ndocs,
             seg_sb_lo: (*h).sb_lo,
             seg_sb_hi: (*h).sb_hi,
@@ -443,7 +450,14 @@ pub(crate) unsafe fn prefix_union_status(
             crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
             let mut cached_blob = ptr::null();
             let probe = make_prefix_probe(
-                seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
+                &*(seg),
+                live_ndocs,
+                sb_lo,
+                sb_hi,
+                scoring,
+                min_bound,
+                key,
+                keylen,
             );
             let id = sift_rs_prefix_cache_pin(&probe, info, left_out, &mut cached_blob);
             if id != 0 {

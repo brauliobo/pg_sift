@@ -155,7 +155,7 @@ pub unsafe fn sift_f2_part_chunk_refs(
 }
 
 unsafe fn check_rel_steps(ck: *mut c_void, rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe { crate::guard::host_try(|eb| f2e_check_relation(ck, rel, eb)) }
+    unsafe { sift_pg_base::host_result!(f2e_check_relation(ck, rel)) }
 }
 
 #[unsafe(no_mangle)]

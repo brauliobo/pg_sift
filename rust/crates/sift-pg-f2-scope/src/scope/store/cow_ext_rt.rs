@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 break;
             }
             status = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_f2b_scope_open_part(
                         rel,
                         pt_ptr,
@@ -670,7 +670,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     let mut drop_idx = ptr::null_mut();
     let mut ndrop = 0u32;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_cow_unretained_extents(
                 ex,
                 h.nextents,

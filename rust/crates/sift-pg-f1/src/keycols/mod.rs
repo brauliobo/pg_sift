@@ -537,7 +537,7 @@ pub unsafe fn sift_rs_col_redecide_busy(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_catalog_write_ok`.
             || !unsafe { sift_catalog_write_ok() }
@@ -599,5 +599,6 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBu
         let close_st = unsafe { sift_r3_kc_close_heap(heap, pushed, &mut eb) };
         res?;
         check_host_st(close_st, &eb)
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

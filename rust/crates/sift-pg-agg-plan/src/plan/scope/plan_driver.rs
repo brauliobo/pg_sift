@@ -6,12 +6,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_scope_plan::plan_core::validate_summary_target;
-use sift_scope_plan::scope_drivers::{
-    ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
-};
-
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
     CScopeDimJoin, CScopeLookupJoin, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi,
@@ -38,11 +32,15 @@ use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{
     fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck,
 };
+use sift_scope_plan::plan_core::validate_summary_target;
+use sift_scope_plan::scope_drivers::{
+    ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
+};
 
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 
 pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, what: c_int) {
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -62,14 +60,14 @@ pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, wha
         }
         plan.spec.ncols += 1;
         Ok(())
-    });
+    })();
 }
 
 pub unsafe fn sift_rs_scope_plan_order_target_plan(
     p: *mut CScopePlan,
     target_exprs: *const sift_abi::PgList,
 ) {
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -107,7 +105,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
         unsafe { opt_slice_mut(plan.spec.col, n) }.copy_from_slice(&cols_out[..n]);
         plan.scan_tlist = u2p(sorted);
         Ok(())
-    });
+    })();
 }
 
 pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
@@ -192,7 +190,7 @@ fn extract_agg_target_vecs(plan: &CScopePlan) -> (u8, Vec<u32>, Vec<i32>, Vec<i3
 
 pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -227,7 +225,7 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
             ok = true;
         }
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -379,14 +377,7 @@ pub unsafe fn sift_agg_scope_compile_summary_rel(
     extra: *mut sift_abi::PgGroupPathExtra,
     out: *mut c_void,
 ) -> bool {
-    let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
-        ok = unsafe {
-            compile_relation_direct(p, ptr::null(), extra, out, ScopeCompileMode::Summary)
-        };
-        Ok(())
-    });
-    ok
+    unsafe { compile_relation_direct(p, ptr::null(), extra, out, ScopeCompileMode::Summary) }
 }
 
 struct DirectUpperHost {

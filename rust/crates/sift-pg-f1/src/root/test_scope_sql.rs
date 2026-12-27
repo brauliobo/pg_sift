@@ -1,7 +1,6 @@
 //! `SIFT_TESTING` scope SQL helpers (replaces orchestration & SRF loops in `col_f1_test_d.c`).
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -25,7 +24,6 @@ use crate::col::pg_prim::{
 };
 use crate::conn::sift_conn_why_name;
 use crate::core::SiftColBatchC;
-use crate::ffi_guard;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
@@ -94,85 +92,88 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
     vis_ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
-                continue;
-            }
-            let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-            let res = (|| -> Result<(), SiftError> {
-                let sg = unsafe { &*seg };
-                let sc = unsafe { &*sg.schema };
-                for u in 0..sg.nsb {
-                    unsafe {
-                        sift_rs_cseg_decode_unit(
-                            seg,
-                            u,
-                            batch,
-                            ptr::null(),
-                            ptr::null(),
-                            ptr::null_mut(),
-                        )
-                    }?;
-                    let b = unsafe { &*batch };
-                    // SAFETY: `b.keys` covers the input range.
-                    for (r, &k) in
-                        unsafe { sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize) }
-                            .iter()
-                            .enumerate()
-                    {
-                        let mut tid = CItemPointerData {
-                            bi_hi: ((k >> 32) & 0xFFFF) as u16,
-                            bi_lo: ((k >> 16) & 0xFFFF) as u16,
-                            ip_posid: (k & 0xFFFF) as u16,
-                        };
-                        if visible_only {
-                            let mut vis_ok = false;
-                            if let Some(f) = vis_fetch_cb {
-                                unsafe { host_result!(f(vis_ctx, &mut tid, &mut vis_ok)) }?;
+    {
+        let _f = || {
+            for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+                if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
+                    continue;
+                }
+                let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
+                let res = (|| -> Result<(), SiftError> {
+                    let sg = unsafe { &*seg };
+                    let sc = unsafe { &*sg.schema };
+                    for u in 0..sg.nsb {
+                        unsafe {
+                            sift_rs_cseg_decode_unit(
+                                seg,
+                                u,
+                                batch,
+                                ptr::null(),
+                                ptr::null(),
+                                ptr::null_mut(),
+                            )
+                        }?;
+                        let b = unsafe { &*batch };
+                        // SAFETY: `b.keys` covers the input range.
+                        for (r, &k) in
+                            unsafe { sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize) }
+                                .iter()
+                                .enumerate()
+                        {
+                            let mut tid = CItemPointerData {
+                                bi_hi: ((k >> 32) & 0xFFFF) as u16,
+                                bi_lo: ((k >> 16) & 0xFFFF) as u16,
+                                ip_posid: (k & 0xFFFF) as u16,
+                            };
+                            if visible_only {
+                                let mut vis_ok = false;
+                                if let Some(f) = vis_fetch_cb {
+                                    unsafe { host_result!(f(vis_ctx, &mut tid, &mut vis_ok)) }?;
+                                }
+                                if !vis_ok {
+                                    continue;
+                                }
                             }
-                            if !vis_ok {
-                                continue;
+                            let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+                            let mut ord: i32 = 0;
+                            for c in 0..(sc.ncols.max(0) as usize) {
+                                let def = unsafe { &*sc.cols.add(c) };
+                                if (def.flags & SIFT_COLD_SCOPE) == 0 {
+                                    continue;
+                                }
+                                let col = unsafe { &*b.col.add(c) };
+                                let is_null = !col.nulls.is_null()
+                                    && ((unsafe { *col.nulls.add(r >> 6) } >> (r & 63)) & 1) != 0;
+                                if !is_null {
+                                    let td = host_out(0usize, |output, err| unsafe {
+                                        sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
+                                    })?;
+                                    let kv = unsafe { *col.key.add(r) };
+                                    put_row(
+                                        rsi,
+                                        [
+                                            e.seg_gen as usize,
+                                            u as usize,
+                                            td,
+                                            ord as u32 as usize,
+                                            kv as usize,
+                                        ],
+                                        [false; 5],
+                                    )?;
+                                }
+                                ord += 1;
                             }
-                        }
-                        let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-                        let mut ord: i32 = 0;
-                        for c in 0..(sc.ncols.max(0) as usize) {
-                            let def = unsafe { &*sc.cols.add(c) };
-                            if (def.flags & SIFT_COLD_SCOPE) == 0 {
-                                continue;
-                            }
-                            let col = unsafe { &*b.col.add(c) };
-                            let is_null = !col.nulls.is_null()
-                                && ((unsafe { *col.nulls.add(r >> 6) } >> (r & 63)) & 1) != 0;
-                            if !is_null {
-                                let td = host_out(0usize, |output, err| unsafe {
-                                    sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
-                                })?;
-                                let kv = unsafe { *col.key.add(r) };
-                                put_row(
-                                    rsi,
-                                    [
-                                        e.seg_gen as usize,
-                                        u as usize,
-                                        td,
-                                        ord as u32 as usize,
-                                        kv as usize,
-                                    ],
-                                    [false; 5],
-                                )?;
-                            }
-                            ord += 1;
                         }
                     }
-                }
-                Ok(())
-            })();
-            let _ = unsafe { cseg_close_impl(seg) };
-            res?;
-        }
-        Ok(())
-    })
+                    Ok(())
+                })();
+                let _ = unsafe { cseg_close_impl(seg) };
+                res?;
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Emits `(scope, journal, lineage, xmin)` rows for `sift_test_col_scope_floor`.
@@ -186,20 +187,23 @@ pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
     floors: *const SiftConnStampC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        for s in 0..(nscopes.max(0) as usize) {
-            let nj = unsafe { *njournals.add(s) }.max(0) as usize;
-            for j in 0..nj {
-                let st = unsafe { &*floors.add(s * 3 + j) };
-                put_row(
-                    rsi,
-                    [s, j, st.lineage as usize, st.xmin as usize],
-                    [false; 4],
-                )?;
+    {
+        let _f = || {
+            for s in 0..(nscopes.max(0) as usize) {
+                let nj = unsafe { *njournals.add(s) }.max(0) as usize;
+                for j in 0..nj {
+                    let st = unsafe { &*floors.add(s * 3 + j) };
+                    put_row(
+                        rsi,
+                        [s, j, st.lineage as usize, st.xmin as usize],
+                        [false; 4],
+                    )?;
+                }
             }
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Emits rows for `sift_test_scope_stamps`.
@@ -263,65 +267,79 @@ pub unsafe fn sift_rs_test_scope_price_sql(
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        if !is_refresh {
-            let c = ScopeCounts {
-                nkeys: unsafe { sift_cpg_arg_i32(fcinfo, 0) } as u32,
-                once: unsafe { sift_cpg_arg_bool(fcinfo, 1) },
-                units: unsafe { sift_cpg_arg_i64(fcinfo, 2) } as u64,
-                entries: unsafe { sift_cpg_arg_i64(fcinfo, 3) } as u64,
-                preagg: unsafe { sift_cpg_arg_f64(fcinfo, 4) },
-                entry_instr: unsafe { sift_cpg_arg_f64(fcinfo, 5) },
-                drops: unsafe { sift_cpg_arg_i32(fcinfo, 6) } as u32,
-                key_pairs: unsafe { sift_cpg_arg_i64(fcinfo, 7) } as u64,
-                changed: unsafe { sift_cpg_arg_i64(fcinfo, 8) } as u64,
-                patch_units: unsafe { sift_cpg_arg_i64(fcinfo, 9) } as u64,
-                patch_scan_rows: unsafe { sift_cpg_arg_i64(fcinfo, 10) } as u64,
-                delta_rows: unsafe { sift_cpg_arg_i64(fcinfo, 11) } as u64,
-                pairs: unsafe { sift_cpg_arg_i64(fcinfo, 12) } as u64,
-                path_rows: unsafe { sift_cpg_arg_i64(fcinfo, 13) } as u64,
-                path_units: unsafe { sift_cpg_arg_i64(fcinfo, 14) } as u64,
-                scan_pairs: unsafe { sift_cpg_arg_i64(fcinfo, 15) } as u64,
-                topn: unsafe { sift_cpg_arg_bool(fcinfo, 16) },
-                walk_units: unsafe { sift_cpg_arg_i64(fcinfo, 17) } as u64,
-                group_frac: unsafe { sift_cpg_arg_f64(fcinfo, 18) },
-                group_units: unsafe { sift_cpg_arg_f64(fcinfo, 19) },
-                skip: unsafe { sift_cpg_arg_f64(fcinfo, 20) },
-            };
-            let vals = [
-                unsafe { sift_cpg_f8_datum(scope_units_price(&c)) },
-                unsafe { sift_cpg_f8_datum(scope_entity_price(&c)) },
-            ];
-            let nulls = [false, false];
-            host_try(|eb| unsafe {
-                sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out, eb)
-            })?;
-        } else {
-            let c = ScopeCounts {
-                changed: unsafe { sift_cpg_arg_i64(fcinfo, 3) } as u64,
-                patch_units: unsafe { sift_cpg_arg_i64(fcinfo, 4) } as u64,
-                patch_scan_rows: unsafe { sift_cpg_arg_i64(fcinfo, 5) } as u64,
-                delta_rows: unsafe { sift_cpg_arg_i64(fcinfo, 6) } as u64,
-                ..Default::default()
-            };
-            let rows = unsafe { sift_cpg_arg_i64(fcinfo, 0) } as u64;
-            let entries = unsafe { sift_cpg_arg_i64(fcinfo, 1) } as u64;
-            let cols = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
-            let refresh = scope_refresh_price(rows, entries, (entries as f64) * f64::from(cols));
-            let read = scope_changed_price(&c);
-            let reads = (MAINT_HALF * refresh / read.max(1.0)).ceil() as i64;
-            let vals = [
-                unsafe { sift_cpg_f8_datum(refresh) },
-                unsafe { sift_cpg_f8_datum(read) },
-                reads as usize,
-            ];
-            let nulls = [false, false, read == 0.0];
-            host_try(|eb| unsafe {
-                sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out, eb)
-            })?;
-        }
-        Ok(())
-    })
+    {
+        let _f = || {
+            if !is_refresh {
+                let c = ScopeCounts {
+                    nkeys: unsafe { sift_cpg_arg_i32(fcinfo, 0) } as u32,
+                    once: unsafe { sift_cpg_arg_bool(fcinfo, 1) },
+                    units: unsafe { sift_cpg_arg_i64(fcinfo, 2) } as u64,
+                    entries: unsafe { sift_cpg_arg_i64(fcinfo, 3) } as u64,
+                    preagg: unsafe { sift_cpg_arg_f64(fcinfo, 4) },
+                    entry_instr: unsafe { sift_cpg_arg_f64(fcinfo, 5) },
+                    drops: unsafe { sift_cpg_arg_i32(fcinfo, 6) } as u32,
+                    key_pairs: unsafe { sift_cpg_arg_i64(fcinfo, 7) } as u64,
+                    changed: unsafe { sift_cpg_arg_i64(fcinfo, 8) } as u64,
+                    patch_units: unsafe { sift_cpg_arg_i64(fcinfo, 9) } as u64,
+                    patch_scan_rows: unsafe { sift_cpg_arg_i64(fcinfo, 10) } as u64,
+                    delta_rows: unsafe { sift_cpg_arg_i64(fcinfo, 11) } as u64,
+                    pairs: unsafe { sift_cpg_arg_i64(fcinfo, 12) } as u64,
+                    path_rows: unsafe { sift_cpg_arg_i64(fcinfo, 13) } as u64,
+                    path_units: unsafe { sift_cpg_arg_i64(fcinfo, 14) } as u64,
+                    scan_pairs: unsafe { sift_cpg_arg_i64(fcinfo, 15) } as u64,
+                    topn: unsafe { sift_cpg_arg_bool(fcinfo, 16) },
+                    walk_units: unsafe { sift_cpg_arg_i64(fcinfo, 17) } as u64,
+                    group_frac: unsafe { sift_cpg_arg_f64(fcinfo, 18) },
+                    group_units: unsafe { sift_cpg_arg_f64(fcinfo, 19) },
+                    skip: unsafe { sift_cpg_arg_f64(fcinfo, 20) },
+                };
+                let vals = [
+                    unsafe { sift_cpg_f8_datum(scope_units_price(&c)) },
+                    unsafe { sift_cpg_f8_datum(scope_entity_price(&c)) },
+                ];
+                let nulls = [false, false];
+                unsafe {
+                    sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
+                        fcinfo,
+                        vals.as_ptr(),
+                        nulls.as_ptr(),
+                        out
+                    ))
+                }?;
+            } else {
+                let c = ScopeCounts {
+                    changed: unsafe { sift_cpg_arg_i64(fcinfo, 3) } as u64,
+                    patch_units: unsafe { sift_cpg_arg_i64(fcinfo, 4) } as u64,
+                    patch_scan_rows: unsafe { sift_cpg_arg_i64(fcinfo, 5) } as u64,
+                    delta_rows: unsafe { sift_cpg_arg_i64(fcinfo, 6) } as u64,
+                    ..Default::default()
+                };
+                let rows = unsafe { sift_cpg_arg_i64(fcinfo, 0) } as u64;
+                let entries = unsafe { sift_cpg_arg_i64(fcinfo, 1) } as u64;
+                let cols = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
+                let refresh =
+                    scope_refresh_price(rows, entries, (entries as f64) * f64::from(cols));
+                let read = scope_changed_price(&c);
+                let reads = (MAINT_HALF * refresh / read.max(1.0)).ceil() as i64;
+                let vals = [
+                    unsafe { sift_cpg_f8_datum(refresh) },
+                    unsafe { sift_cpg_f8_datum(read) },
+                    reads as usize,
+                ];
+                let nulls = [false, false, read == 0.0];
+                unsafe {
+                    sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
+                        fcinfo,
+                        vals.as_ptr(),
+                        nulls.as_ptr(),
+                        out
+                    ))
+                }?;
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Emits `(leg, rel, member, key, btree, pred, via_rel, via_join, via_member, via_btree, via_pred)` rows.
@@ -341,43 +359,51 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let att_datum = |rel: u32, att: i16| -> Result<usize, SiftError> {
-            let s: *mut c_char = host_out(ptr::null_mut(), |output, err| unsafe {
-                sift_cpg_get_attname(rel, att, output, err)
-            })?;
-            cstr_ptr_datum(s)
-        };
-        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(legs, n.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
-            let joined = l.via_rel != 0;
-            let mut vals = [0usize; 11];
-            let mut nulls = [false; 11];
-            vals[0] = i;
-            vals[1] = l.rel as usize;
-            vals[2] = att_datum(l.rel, l.member)?;
-            vals[3] = att_datum(l.rel, l.key)?;
-            vals[4] = l.btree as usize;
-            unsafe { host_result!(pred_text_cb(l.rel, l.pred, &mut nulls[5], &mut vals[5])) }?;
-            if joined {
-                vals[6] = l.via_rel as usize;
-                vals[7] = att_datum(l.via_rel, l.via_join)?;
-                vals[8] = att_datum(l.via_rel, l.via_member)?;
-                vals[9] = l.via_btree as usize;
-                host_try(|eb| unsafe {
-                    pred_text_cb(l.via_rel, l.via_pred, &mut nulls[10], &mut vals[10], eb)
+    {
+        let _f = || {
+            let att_datum = |rel: u32, att: i16| -> Result<usize, SiftError> {
+                let s: *mut c_char = host_out(ptr::null_mut(), |output, err| unsafe {
+                    sift_cpg_get_attname(rel, att, output, err)
                 })?;
-            } else {
-                for k in 6..11 {
-                    nulls[k] = true;
+                cstr_ptr_datum(s)
+            };
+            for (i, l) in unsafe { sift_pg_base::guard::opt_slice(legs, n.max(0) as usize) }
+                .iter()
+                .enumerate()
+            {
+                let joined = l.via_rel != 0;
+                let mut vals = [0usize; 11];
+                let mut nulls = [false; 11];
+                vals[0] = i;
+                vals[1] = l.rel as usize;
+                vals[2] = att_datum(l.rel, l.member)?;
+                vals[3] = att_datum(l.rel, l.key)?;
+                vals[4] = l.btree as usize;
+                unsafe { host_result!(pred_text_cb(l.rel, l.pred, &mut nulls[5], &mut vals[5])) }?;
+                if joined {
+                    vals[6] = l.via_rel as usize;
+                    vals[7] = att_datum(l.via_rel, l.via_join)?;
+                    vals[8] = att_datum(l.via_rel, l.via_member)?;
+                    vals[9] = l.via_btree as usize;
+                    unsafe {
+                        sift_pg_base::host_result!(pred_text_cb(
+                            l.via_rel,
+                            l.via_pred,
+                            &mut nulls[10],
+                            &mut vals[10]
+                        ))
+                    }?;
+                } else {
+                    for k in 6..11 {
+                        nulls[k] = true;
+                    }
                 }
+                put_row(rsi, vals, nulls)?;
             }
-            put_row(rsi, vals, nulls)?;
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Binary-searches sorted `members[0..n]` for `fk` (replaces `bsearch` in `col_f1_test_d.c`).
@@ -433,7 +459,12 @@ pub unsafe fn sift_rs_test_take_or_gen_tuple(
         }
         _ => {}
     }
-    host_try(|eb| unsafe {
-        sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out, eb)
-    })
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
+            fcinfo,
+            vals.as_ptr(),
+            nulls.as_ptr(),
+            out
+        ))
+    }
 }

@@ -10,7 +10,7 @@ use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::facet_buf::{facet_buf_decode_rec, facet_buf_encode_rec, facet_buf_sort_kb};
 use sift_host::SiftError;
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::index_access::host_build::{bm25a_facet_reduce_op_try, bm25a_facet_stat_inc};
 use crate::index_access::host_system::{bm25a_limit, bm25a_phase_visit, bm25a_work_mem_kb};
 use crate::index_access::{check_interrupts, with_mcxt};
@@ -128,9 +128,13 @@ impl FacetBufferState {
                 visit: &mut visit,
                 err: None,
             };
-            host_try(|eb| unsafe {
-                facet_wbuf_scan_rs(fst, wbuf_doc_cb, (&raw mut wctx).cast::<c_void>(), eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(facet_wbuf_scan_rs(
+                    fst,
+                    wbuf_doc_cb,
+                    (&raw mut wctx).cast::<c_void>()
+                ))
+            }?;
             if let Some(e) = wctx.err.take() {
                 return Err(e);
             }

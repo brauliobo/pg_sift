@@ -4,7 +4,6 @@
 //! and shared `col_pg_prim.c`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -577,9 +576,13 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
         }
         Ok(())
     })();
-    let commit_res = host_try(|err| unsafe {
-        worker::commit_promotion(p.ctx_state, rows, write_res.is_ok(), err)
-    });
+    let commit_res = unsafe {
+        sift_pg_base::host_result!(worker::commit_promotion(
+            p.ctx_state,
+            rows,
+            write_res.is_ok()
+        ))
+    };
     unsafe { sift_cpg_mcxt_switch(p.old_cx) };
     unsafe { sift_cpg_dir_free(snap) };
     let _ = unsafe { host_mcxt_delete(p.cx) };
@@ -609,9 +612,14 @@ fn promote_write_impl(
     }
     unsafe { sift_colw_set_index_rows(w, idx_rows) };
     if p.is_index {
-        host_try(|eb| unsafe {
-            sift_cpg_mnt_pagg_rewrite_cb(index, imm.as_ptr(), imm.len() as c_int, p.pagg, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(
+                index,
+                imm.as_ptr(),
+                imm.len() as c_int,
+                p.pagg
+            ))
+        }?;
     }
     unsafe { (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest) };
     let ovr =

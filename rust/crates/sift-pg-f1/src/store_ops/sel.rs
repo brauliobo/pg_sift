@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/src_sel.c`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -156,7 +155,7 @@ pub(crate) unsafe fn srcsel_unit_impl(
     nrow: *mut u32,
 ) -> Result<bool, SiftError> {
     // SAFETY: `cu`, `a.sel` are valid.
-    host_try(|eb| unsafe { sift_rs_col_sel_all(cu, &mut a.sel, eb) })?;
+    unsafe { sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel)) }?;
     a.nrow = a.sel.n;
     // SAFETY: `cu`, `a.keep`, `a.sel`, `kept` are valid.
     let kept = host_out(false, |output, err| unsafe {
@@ -250,7 +249,7 @@ pub(crate) unsafe fn srcsel_live_impl(
         bits: ptr::null_mut(),
     };
     // SAFETY: `cu`, `all` are valid.
-    host_try(|eb| unsafe { sift_rs_col_sel_all(cu, &mut all, eb) })?;
+    unsafe { sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut all)) }?;
     // SAFETY: `cu`, `all` are valid.
     unsafe { sift_rs_col_point_narrow(cu, &mut all) }?;
     // SAFETY: `all.bits` and `bits` hold `all.nwords` words.
@@ -287,7 +286,7 @@ where
     };
     if a.compact {
         // SAFETY: `src`, `vs` are valid.
-        host_try(|eb| unsafe { sift_rs_col_sel_alloc(src, a.nrow, &mut vs, eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_rs_col_sel_alloc(src, a.nrow, &mut vs)) }?;
         for i in 0..(a.sel.count as usize) {
             // SAFETY: `bits`, `a.idx`, `vs.bits` are valid for the unit's rows.
             unsafe {
@@ -319,7 +318,7 @@ where
         unsafe { (*cu).nrows }
     };
     // SAFETY: `src`, `vs` are valid.
-    host_try(|eb| unsafe { sift_rs_col_sel_alloc(src, n, &mut vs, eb) })?;
+    unsafe { sift_pg_base::host_result!(sift_rs_col_sel_alloc(src, n, &mut vs)) }?;
     // SAFETY: `bits` and `vs.bits` hold `vs.nwords` words.
     unsafe { ptr::copy_nonoverlapping(bits, vs.bits, vs.nwords as usize) };
     // SAFETY: `vs` is valid.
@@ -362,7 +361,7 @@ pub(crate) unsafe fn srcsel_vet_impl(
         // SAFETY: `a`, `src`, `cu`, `bits` are valid.
         unsafe {
             srcsel_stored(a, src, cu, bits, |u, vs| {
-                host_try(|eb| col_vet_try(u, vs, eb))
+                sift_pg_base::host_result!(col_vet_try(u, vs))
             })?;
         }
     }
@@ -573,17 +572,16 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         },
     };
     // SAFETY: `cu`, `buf`, `info` are valid.
-    host_try(|eb| unsafe {
-        sift_rs_col_read_lane(
+    unsafe {
+        sift_pg_base::host_result!(sift_rs_col_read_lane(
             cu,
             col,
             VTYPE_LANE[l.vtype as usize],
             buf.data,
             buf.isnull,
-            &mut info,
-            eb,
-        )
-    })?;
+            &mut info
+        ))
+    }?;
     vec.ovf = ptr::null();
     if info.ovf && !buf.ovf.is_null() {
         // SAFETY: zero-init `SiftColVecC` before `sift_rs_col_read`.
@@ -670,7 +668,9 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     // SAFETY: `a`, `cs`, `cu`, `bits` are valid.
     unsafe {
         srcsel_stored(a, cs, cu, bits, |u, vs| {
-            host_try(|eb| col_filter_types_try(u, col, mask, deftag, astext, vs, &mut known, eb))
+            sift_pg_base::host_result!(col_filter_types_try(
+                u, col, mask, deftag, astext, vs, &mut known
+            ))
         })?;
     }
     Ok(known)

@@ -4,15 +4,12 @@
 
 use core::ffi::{c_int, c_void};
 
+use super::SiftCur;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::SiftBmw128 as SafeBmw128;
 use sift_bm25::posting::stream_driver::{PostStreamHost, PostStreamState, StreamPhase};
 use sift_bm25::posting::tf_ops::{CGroupBounds, CTfPos};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-
-use super::SiftCur;
 
 /// Opaque Rust handle backing `SiftPostStream`.
 #[derive(Debug)]
@@ -502,7 +499,7 @@ pub(crate) unsafe fn sift_rs_ps_tf_range(
     is_block: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `s` and `ops` are valid.
         let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
         let mut host = HostAdapter {
@@ -511,7 +508,8 @@ pub(crate) unsafe fn sift_rs_ps_tf_range(
             tf_out,
         };
         st.decode_tf_range(&mut host, gr_i, base, n, blk_rank, blk_cnt, is_block)
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Computes `sift_post_bmw128_ub` for a streamed cursor.
@@ -595,7 +593,13 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
         let sp = st.list_seek_target_span(&mut host, target)?;
         if st.list_span_idx == 0 || sp > cur_sp {
             let slice = st.load_list_spans(&mut host, sp, sp)?;
-            bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
+            bind_list_span(
+                unsafe { &mut *(cur) },
+                &st.payload,
+                slice.len,
+                slice.prev,
+                slice.n,
+            );
         }
         let mut g = core::ptr::null();
         let mut eb = SiftErrBuf::default();
@@ -608,7 +612,13 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             if st.list_span_hi < st.df {
                 let next_sp = st.list_span_idx;
                 let slice = st.load_list_spans(&mut host, next_sp, next_sp)?;
-                bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
+                bind_list_span(
+                    unsafe { &mut *(cur) },
+                    &st.payload,
+                    slice.len,
+                    slice.prev,
+                    slice.n,
+                );
                 continue;
             }
             // SAFETY: `cur` is writable.
@@ -624,7 +634,13 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             && st.list_span_hi < st.df
             && let Some(slice) = st.list_extend_spans_for_gid(&mut host, gid)?
         {
-            bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
+            bind_list_span(
+                unsafe { &mut *(cur) },
+                &st.payload,
+                slice.len,
+                slice.prev,
+                slice.n,
+            );
             let mut g2 = core::ptr::null();
             // SAFETY: `seek_cb` wraps `ls_seek` in `PG_TRY`.
             let rc2 = unsafe { seek_cb(cur, gid, &mut g2, &mut eb) };
@@ -650,20 +666,20 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
     }
 }
 
-fn bind_list_span(cur: *mut SiftCur, payload: &[u8], len: usize, prev: u64, n: u32) {
+fn bind_list_span(cur: &mut SiftCur, payload: &[u8], len: usize, prev: u64, n: u32) {
     // SAFETY: `cur` is a valid LIST cursor and `payload[..len]` stays alive until next load.
     unsafe {
         let p = payload.as_ptr();
-        (*cur).u.ls.p = p;
-        (*cur).u.ls.end = p.add(len);
-        (*cur).u.ls.prev = prev;
-        (*cur).u.ls.n = n;
-        (*cur).u.ls.i = 0;
-        (*cur).u.ls.bi = 0;
-        (*cur).u.ls.cstart = 0;
-        (*cur).u.ls.bn = 0;
-        (*cur).u.ls.ck = 0;
-        (*cur).u.ls.cb.cnt = 0;
-        (*cur).state = 0;
+        cur.u.ls.p = p;
+        cur.u.ls.end = p.add(len);
+        cur.u.ls.prev = prev;
+        cur.u.ls.n = n;
+        cur.u.ls.i = 0;
+        cur.u.ls.bi = 0;
+        cur.u.ls.cstart = 0;
+        cur.u.ls.bn = 0;
+        cur.u.ls.ck = 0;
+        cur.u.ls.cb.cnt = 0;
+        cur.state = 0;
     }
 }

@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: validates field names in Rust.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyze_validate_fields(names, max_fields_limit())
         })
     };
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_analyzer_config_set_synthetic(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust analyzer config setter.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyzer_config_set_synthetic(cfg, prefix_len, fields, max_fields_limit())
         })
     };
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn sift_analyze_tokens(
     // SAFETY: invokes analyzer directly in Rust.
     let st = unsafe {
         analyzer_ts_begin_local(a);
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyze_tokens(a, text, len, &lim, out, &mut ntok)
         })
     };
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_analyze_fold(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust folder.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyze_fold(a, s, len, &lim, out, &mut flen)
         })
     };

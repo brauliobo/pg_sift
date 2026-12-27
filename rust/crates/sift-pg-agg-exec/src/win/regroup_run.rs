@@ -106,7 +106,6 @@ unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 struct RegroupSpec {
     ncols: c_int,
@@ -206,7 +205,7 @@ unsafe fn genkey_type(vt: u32, typid: u32) -> Result<u32, SiftError> {
 }
 
 unsafe fn part_key_value(
-    g: *mut Regroup,
+    g: &mut Regroup,
     k: usize,
     v: &CSiftVec,
     r: usize,
@@ -214,7 +213,7 @@ unsafe fn part_key_value(
 ) -> Result<i64, SiftError> {
     // SAFETY: extracts integer or genkey-interned partition key value at `r`.
     unsafe {
-        let gk = *(*g).genkeys.add(k);
+        let gk = *g.genkeys.add(k);
         if gk.is_null() {
             let valid = vec_valid_at(v, r);
             *is_null = !valid;
@@ -222,9 +221,9 @@ unsafe fn part_key_value(
         }
         if vec_nan_at(v, r) {
             *is_null = false;
-            let nc = (*g).nan_code.add(k);
+            let nc = g.nan_code.add(k);
             if *nc == 0 {
-                let old = mcxt_switch((*g).tmp_cx);
+                let old = mcxt_switch(g.tmp_cx);
                 let res = (|| -> Result<u32, SiftError> {
                     let nan_d = if v.r#type == SVEC_F64 {
                         (*v.data.cast::<f64>().add(r)).to_bits()
@@ -243,10 +242,10 @@ unsafe fn part_key_value(
             return Ok(0);
         }
         *is_null = false;
-        let old = mcxt_switch((*g).tmp_cx);
+        let old = mcxt_switch(g.tmp_cx);
         let res = (|| -> Result<i64, SiftError> {
-            let slot = *(*g).spec.part_slot.add(k) as usize;
-            let gt = genkey_type(v.r#type, (*g).spec.typid[slot])?;
+            let slot = *g.spec.part_slot.add(k) as usize;
+            let gt = genkey_type(v.r#type, g.spec.typid[slot])?;
             let d = c_try(|| sift_agg_native_datum(v, r as u16, gt, i32::from(v.scale)))?;
             let code = c_try(|| sift_genkey_intern(gk, d))?;
             Ok(i64::from(code))
@@ -256,12 +255,12 @@ unsafe fn part_key_value(
     }
 }
 
-unsafe fn genkey_total_bytes(g: *const Regroup) -> u64 {
+unsafe fn genkey_total_bytes(g: &Regroup) -> u64 {
     // SAFETY: sums bytes of active `SiftGenKey` tables.
     unsafe {
         let mut b = 0u64;
-        for k in 0..((*g).spec.n_part as usize) {
-            let gk = *(*g).genkeys.add(k);
+        for k in 0..(g.spec.n_part as usize) {
+            let gk = *g.genkeys.add(k);
             if !gk.is_null() {
                 b += sift_genkey_bytes(gk);
             }
@@ -308,11 +307,11 @@ unsafe fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
     }
 }
 
-unsafe fn free_genkeys(g: *mut Regroup) -> Result<(), SiftError> {
+unsafe fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
     // SAFETY: frees all `SiftGenKey` handles.
     unsafe {
-        for k in 0..((*g).spec.n_part as usize) {
-            let gkp = (*g).genkeys.add(k);
+        for k in 0..(g.spec.n_part as usize) {
+            let gkp = g.genkeys.add(k);
             if !(*gkp).is_null() {
                 let gk = *gkp;
                 *gkp = ptr::null_mut();
@@ -360,7 +359,7 @@ unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
         drain_to_spill(&mut *(*g).rs, |tag, states, cells| {
             sift_win_spill_put(sp, tag, states, cells)
         })?;
-        free_genkeys(g)?;
+        free_genkeys(&mut *(g))?;
         if !(*g).data_cx.is_null() {
             c_try(|| MemoryContextReset((*g).data_cx))?;
         }
@@ -368,17 +367,17 @@ unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn spill_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
+unsafe fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
     // SAFETY: extracts row `r` cells and writes to `g->sp`.
     unsafe {
         let mut state = [0u8; SIFT_AGG_MAX_COLS];
         let mut cell = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
-        for c in 0..((*g).spec.ncols as usize) {
+        for c in 0..(g.spec.ncols as usize) {
             let v = &*b.col.add(c);
             state[c] = vec_state_at(v, r);
-            cell[c] = v.data.cast::<c_char>().add(r * (*g).esz[c]);
+            cell[c] = v.data.cast::<c_char>().add(r * g.esz[c]);
         }
-        let sp = (*g).sp;
+        let sp = g.sp;
         let tag = *b.tag.add(r);
         sift_win_spill_put(sp, tag, state.as_ptr(), cell.as_ptr())
     }
@@ -387,18 +386,18 @@ unsafe fn spill_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), 
 unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
     // SAFETY: appends row `r` to in-memory regroup or spills when over budget.
     unsafe {
-        let gkb = genkey_total_bytes(g);
+        let gkb = genkey_total_bytes(&*(g));
         if (*g).sp.is_null() {
             if !ensure_room(&*g, gkb)? {
                 start_spill(g)?;
             }
         }
         if !(*g).sp.is_null() {
-            return spill_row(g, b, r);
+            return spill_row(&mut *(g), b, r);
         }
         for k in 0..((*g).spec.n_part as usize) {
             let sl = *(*g).spec.part_slot.add(k) as usize;
-            *(*g).key.add(k) = part_key_value(g, k, &*b.col.add(sl), r, (*g).nulls.add(k))?;
+            *(*g).key.add(k) = part_key_value(&mut *(g), k, &*b.col.add(sl), r, (*g).nulls.add(k))?;
         }
         let mut states = [0u8; SIFT_AGG_MAX_COLS];
         let mut cells = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
@@ -435,7 +434,7 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
             extra_datum,
         ) {
             start_spill(g)?;
-            spill_row(g, b, r)?;
+            spill_row(&mut *(g), b, r)?;
         }
     }
     Ok(())
@@ -468,26 +467,26 @@ unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn spill_batch(g: *mut Regroup) -> Result<u32, SiftError> {
+unsafe fn spill_batch(g: &mut Regroup) -> Result<u32, SiftError> {
     // SAFETY: reads next batch from spill and computes partition peer numbers.
     unsafe {
-        c_try(|| MemoryContextReset((*g).spill_cx))?;
+        c_try(|| MemoryContextReset(g.spill_cx))?;
         let mut o = CSiftWinSpillOut {
-            cx: (*g).spill_cx,
-            col: (*g).obuf,
-            state: (*g).ostate,
-            tag: (*g).otag,
-            peer: (*g).spill_peer,
+            cx: g.spill_cx,
+            col: g.obuf,
+            state: g.ostate,
+            tag: g.otag,
+            peer: g.spill_peer,
         };
-        let nkeys = ((*g).spec.n_part + (*g).spec.n_ord) as usize;
+        let nkeys = (g.spec.n_part + g.spec.n_ord) as usize;
         for k in 0..nkeys {
-            *o.peer.add(k) = (*(*g).opeer.add(k)).as_mut_ptr();
+            *o.peer.add(k) = (*g.opeer.add(k)).as_mut_ptr();
         }
-        let sp = (*g).sp;
+        let sp = g.sp;
         let m = u32::from(c_try(|| {
             sift_win_spill_read(sp, VEC_LEN as u16, &raw mut o)
         })?);
-        sift_rs_win_rg_spill_peers((*g).rs, o.peer.cast(), m, (*g).opart.as_mut_ptr());
+        sift_rs_win_rg_spill_peers(g.rs, o.peer.cast(), m, g.opart.as_mut_ptr());
         Ok(m)
     }
 }
@@ -498,7 +497,7 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
         pwt_pg_entry(|| {
             let g = s.cast::<Regroup>();
             let m = if !(*g).sp.is_null() {
-                spill_batch(g)?
+                spill_batch(&mut *(g))?
             } else {
                 sift_rs_win_rg_memory_batch(
                     (*g).rs,
@@ -585,7 +584,7 @@ unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
                 let sp = (*g).sp;
                 c_try(|| sift_win_spill_end(sp))?;
             }
-            free_genkeys(g)?;
+            free_genkeys(&mut *(g))?;
             c_try(|| {
                 sift_rs_owned_drop((*g).own);
                 MemoryContextDelete((*g).spill_cx);

@@ -568,11 +568,14 @@ where
     let mut out = default;
     let out_ptr = &raw mut out;
     let cb = move |eb| {
-        crate::ffi_guard!(eb, {
-            // SAFETY: `out_ptr` points to live stack `out` on the caller frame.
-            unsafe { *out_ptr = f()? };
-            Ok(())
-        })
+        {
+            let _f = || {
+                // SAFETY: `out_ptr` points to live stack `out` on the caller frame.
+                unsafe { *out_ptr = f()? };
+                Ok(())
+            };
+            unsafe { crate::guard::run_ffi(eb, _f) }
+        }
     };
     // SAFETY: `pg_rs_call` moves and drops `cb` before `sift_pg_raise_status`;
     // `T: Copy` has no destructor so zero live `Drop` locals exist on stack.

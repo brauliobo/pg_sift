@@ -272,10 +272,14 @@ pub(crate) fn track_install_impl(
             "the triggers of index {relid} were not created"
         )));
     }
-    crate::guard::host_try(|eb_rw| {
+    unsafe {
         // SAFETY: adjusts witness if pg_repack copy.
-        unsafe { sift_r3_trk_repack_witness(heap, index, witness.as_mut_ptr(), eb_rw) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_trk_repack_witness(
+            heap,
+            index,
+            witness.as_mut_ptr()
+        ))
+    }?;
     // SAFETY: `index` and `log` are valid per caller contract.
     unsafe { set_log_chan_current(index, log, witness) }
 }
@@ -431,7 +435,7 @@ pub unsafe fn sift_rs_col_track_ask(
     heap: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         // SAFETY: `index` is valid.
         if !unsafe { sift_r3_trk_async_maint_ok(index) } {
             return Ok(());
@@ -474,7 +478,8 @@ pub unsafe fn sift_rs_col_track_ask(
             unsafe { host_result!(sift_r3_trk_request_rearm(index)) }?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 /// # Safety
@@ -641,7 +646,7 @@ pub unsafe fn sift_rs_col_track_ok(
     out_ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         let mut log = ptr::null_mut();
         // SAFETY: `index` is valid.
         host_out(SiftTombChanC::default(), |output, err| unsafe {
@@ -651,7 +656,8 @@ pub unsafe fn sift_rs_col_track_ok(
         // SAFETY: `out_ok` is non-null.
         unsafe { *out_ok = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 /// # Safety

@@ -182,9 +182,11 @@ unsafe fn write_to_spill(
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
             sift_pg_base::c_host::buffile_write(f, data, len)?;
-            crate::guard::host_try(|eb| {
-                sift_r3_stage_buffile_tell(f, &mut head.disk.fileno, &mut head.disk.offset, eb)
-            })?;
+            sift_pg_base::host_result!(sift_r3_stage_buffile_tell(
+                f,
+                &mut head.disk.fileno,
+                &mut head.disk.offset
+            ))?;
             sift_pg_base::c_host::buffile_write(
                 f,
                 (&raw const prev).cast(),

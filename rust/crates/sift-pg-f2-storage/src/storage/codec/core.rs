@@ -12,8 +12,6 @@ use sift_host::SiftError;
 use crate::c_host::CAbiHost;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::common::corrupt_data;
-use crate::ffi_guard;
-
 /// Opaque Rust chunk handle held inside C `SiftCc`.
 #[derive(Debug)]
 pub struct RsCcHandle {
@@ -158,7 +156,7 @@ pub unsafe fn sift_rs_cc_open(
     out_cc: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if out_cc.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_cc_open: null output pointer".to_owned(),
@@ -180,7 +178,8 @@ pub unsafe fn sift_rs_cc_open(
         // SAFETY: `out_cc` validated non-null.
         unsafe { *out_cc = handle.cast::<c_void>() };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Drops an `RsCcHandle` created by [`sift_rs_cc_open`].
@@ -391,7 +390,7 @@ pub unsafe fn sift_rs_cc_get(
     out_key: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: validated by `handle_ref`.
         let h = unsafe { handle_ref(p)? };
         let val = h.chunk.get(row)?;
@@ -400,7 +399,8 @@ pub unsafe fn sift_rs_cc_get(
             unsafe { *out_key = val };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe fn run_cc_filter_live(

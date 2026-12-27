@@ -21,8 +21,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES};
-use crate::ffi_guard;
-
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_SCOPE;
 #[allow(unused_imports)]
@@ -264,7 +262,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
     take_out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: returns `SIFT_PAGE_PAYLOAD`.
         let payload_cap = sift_r3_cdd_page_payload_cap();
         let mut take = n.min(SIFT_CDDIR_MAX_ENTRIES as c_int);
@@ -295,7 +293,8 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         }?;
         *take_out = 1;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Entrypoint for `sift_cddir_cov_promote_entries`.

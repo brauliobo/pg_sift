@@ -161,10 +161,10 @@ fn wide_hash(buf: &[u8; 24], nulls: u64) -> u64 {
 }
 
 #[inline]
-unsafe fn slot_cmsm_init(s: *mut CSiftAggSlot64) {
+unsafe fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
     // SAFETY: `s.agg_raw` is 32 bytes aligned to 8.
     unsafe {
-        let p = (*s).agg_raw.as_mut_ptr().cast::<i64>();
+        let p = s.agg_raw.as_mut_ptr().cast::<i64>();
         *p.add(0) = 0;
         *p.add(1) = 0;
         *p.add(2) = i64::MAX;
@@ -173,10 +173,10 @@ unsafe fn slot_cmsm_init(s: *mut CSiftAggSlot64) {
 }
 
 #[inline]
-unsafe fn slot_cmsm_add(s: *mut CSiftAggSlot64, v: i64) {
+unsafe fn slot_cmsm_add(s: &mut CSiftAggSlot64, v: i64) {
     // SAFETY: `s.agg_raw` holds `[count, sum, min, max]`.
     unsafe {
-        let p = (*s).agg_raw.as_mut_ptr().cast::<i64>();
+        let p = s.agg_raw.as_mut_ptr().cast::<i64>();
         *p.add(0) = (*p.add(0)).wrapping_add(1);
         *p.add(1) = (*p.add(1)).wrapping_add(v);
         if v < *p.add(2) {
@@ -194,7 +194,7 @@ unsafe extern "C" fn radix_shape_init(
     _ext: *mut u8,
 ) {
     // SAFETY: `s` is a valid slot pointer.
-    unsafe { slot_cmsm_init(s) };
+    unsafe { slot_cmsm_init(&mut *(s)) };
 }
 
 unsafe extern "C" fn radix_shape_merge(
@@ -281,7 +281,7 @@ unsafe fn radix_scan_morsels(c: *mut c_void, sh: &CSiftRadixShape, p: &RadixPara
                     let k = [gid, gid.wrapping_mul(7).wrapping_add(1)];
                     sift_radix_local_upsert(l, hash1(gid), &k, &mut found)
                 };
-                slot_cmsm_add(s, gv);
+                slot_cmsm_add(&mut *(s), gv);
                 let ext = &mut *sift_radix_local_ext(l, s).cast::<RadixExt>();
                 let a = ((ext.sum.sum.hi as u64 as u128) << 64) | u128::from(ext.sum.sum.lo);
                 let delta_lo = (gv as u64) << 40;

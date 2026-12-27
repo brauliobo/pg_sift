@@ -160,7 +160,7 @@ pub(crate) fn run_status(
     err: *mut SiftErrBuf,
     f: impl FnOnce() -> Result<(), SiftError>,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
+    unsafe { crate::guard::run_ffi(err, || f()) }
 }
 
 #[inline]
@@ -315,7 +315,7 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
 ) -> SiftStatus {
     let mut moved = false;
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
                 rb,
                 spec,

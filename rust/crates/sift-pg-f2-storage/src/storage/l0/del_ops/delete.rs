@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
                 rel, part, dir, nrows, tid, probe, cb, arg,
             )

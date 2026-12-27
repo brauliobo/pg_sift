@@ -520,7 +520,7 @@ unsafe fn paths_exact(
 }
 
 unsafe fn correct_cells(
-    pa: *const CSiftAggPreagg,
+    pa: &CSiftAggPreagg,
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
     gran: *mut CSiftPreaggGran,
@@ -535,7 +535,7 @@ unsafe fn correct_cells(
         let cd = &(*pbr.pp).cube[pbr.cube as usize];
         let (ncols, _) = part_hdr_dims(or.part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_preagg_v2_subtract_cols(
                 ptr::from_ref(cd),
                 ptr::addr_of!(pbr.reads).cast(),
@@ -545,10 +545,10 @@ unsafe fn correct_cells(
         });
         return_on_error!(err, false);
         if pbr.map_dim >= 0 {
-            let sr = &*(*pa).spec;
+            let sr = &*pa.spec;
             let cols = (*or.schema).cols;
             for j in 0..(sr.naggs.max(0) as usize) {
-                let al = *(*pa).agg_leaf.add(j);
+                let al = *pa.agg_leaf.add(j);
                 if al >= 0 && (*cols.add(al as usize)).parent >= 0 {
                     let ll = offer_leaf_of(or, c_int::from((*cols.add(al as usize)).parent));
                     if ll >= 0 {
@@ -709,7 +709,7 @@ unsafe fn read_and_fold_inner(
                 );
             }
             false
-        } else if (nexcl == 0 || correct_cells(pa, pb_ptr, o, &mut gran, excl, nexcl, err))
+        } else if (nexcl == 0 || correct_cells(&*(pa), pb_ptr, o, &mut gran, excl, nexcl, err))
             && !has_err(err)
             && (or.patch.is_null()
                 || sift_agg_preagg_repatch_cells(

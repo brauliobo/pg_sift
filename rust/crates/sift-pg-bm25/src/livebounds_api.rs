@@ -215,7 +215,7 @@ unsafe fn sb_dirty_blocks_status(
     seg: *mut CSiftSegment,
     dm: *mut CDocMap,
     i: i64,
-    out: *mut u32,
+    out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: loads SB `i`, compares live2 rows with docmap pagemask, counts dirty blocks.
@@ -301,7 +301,7 @@ unsafe extern "C" fn lb_sb_dirty(
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     // SAFETY: delegates to status helper.
-    unsafe { sb_dirty_blocks_status((*b).seg, (*b).dm, i, out, eb) }
+    unsafe { sb_dirty_blocks_status((*b).seg, (*b).dm, i, &mut *(out), eb) }
 }
 
 unsafe extern "C" fn lb_release_sr(c: *mut c_void) {
@@ -580,7 +580,7 @@ unsafe extern "C" fn bound_term_cb(
         (*bs).gb = sift_post_bounds((*bs).pc, &raw mut (*bs).ngb);
         (*bs).cur = sift_post_cursor((*bs).pc);
         let mut eb = SiftErrBuf::zeroed();
-        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_lb_term(
                 (*bs).sess,
                 arg,
@@ -675,7 +675,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             zero: [0u16; SIFT_OFFMASK_WORDS * 64],
         };
         let mut ndirty: u32 = 0;
-        let st_col = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let st_col = crate::guard::run_ffi(&mut eb, || {
             sift_rs_lb_collect(
                 (&raw mut bs).cast(),
                 &LB_OPS,

@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_cc_decode_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode(rs, dst))
+            crate::guard::run_ffi(eb, || sift_rs_cc_decode(rs, dst))
         })
     }
 }
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_cc_decode_head_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_head(rs, w, dst))
+            crate::guard::run_ffi(eb, || sift_rs_cc_decode_head(rs, w, dst))
         })
     }
 }
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_cc_decode_u32_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_u32(rs, dst))
+            crate::guard::run_ffi(eb, || sift_rs_cc_decode_u32(rs, dst))
         })
     }
 }
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_cc_decode_f8_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_f8(rs, dst))
+            crate::guard::run_ffi(eb, || sift_rs_cc_decode_f8(rs, dst))
         })
     }
 }
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_sel(rs, idx, m, dst))
+            crate::guard::run_ffi(eb, || sift_rs_cc_decode_sel(rs, idx, m, dst))
         })
     }
 }
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_off32(rs, dst, fits))
+            crate::guard::run_ffi(eb, || sift_rs_cc_decode_off32(rs, dst, fits))
         })
     }
 }
@@ -198,9 +198,7 @@ pub unsafe extern "C" fn sift_cc_filter_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_cc_filter_live(rs, lo, hi, ptr::null(), bits)
-            })
+            crate::guard::run_ffi(eb, || sift_rs_cc_filter_live(rs, lo, hi, ptr::null(), bits))
         })
     }
 }
@@ -219,7 +217,7 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_cc_filter_member_live(rs, member, nmember, ptr::null(), bits)
             })
         })
@@ -242,7 +240,7 @@ pub unsafe extern "C" fn sift_cc_sum_a(
     // SAFETY: forwarded through `cc_call_a`.
     let ok = unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_sum(rs, bits, &mut s, &mut cnt))
+            crate::guard::run_ffi(eb, || sift_rs_cc_sum(rs, bits, &mut s, &mut cnt))
         })
     };
     if ok {
@@ -280,9 +278,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
         ptr::write_bytes(err, 0, 1);
         let mut eb = SiftErrBuf::zeroed();
         let mut total = 0u32;
-        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_cc_strs_bytes(blob, len, n, &mut total)
-        });
+        let st = crate::guard::run_ffi(&mut eb, || sift_rs_cc_strs_bytes(blob, len, n, &mut total));
         if !st.is_ok() {
             fill_worker_err(err, st, &eb);
             return false;
@@ -302,7 +298,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
         }
         let o = op.cast::<u32>();
         let b = bp.cast::<c_char>();
-        let st2 = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let st2 = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap)
         });
         if !st2.is_ok() {

@@ -135,13 +135,13 @@ unsafe fn chunk_filter_impl(
                         if t2.kind == COL_TEST_RANGE {
                             m.lo = t.lo.max(t2.lo);
                             m.hi = t.hi.min(t2.hi);
-                            check_status(sift_pg_base::guard::run_ffi(err, || {
+                            check_status(crate::guard::run_ffi(err, || {
                                 filter_run_window_try(cu, (*p).col, &m, &c, sel, &mut window)
                             }))?;
                             *merged = window;
                         }
                     } else if ((*p).op as u32) == SIFT_COLOP_EQ {
-                        check_status(sift_pg_base::guard::run_ffi(err, || {
+                        check_status(crate::guard::run_ffi(err, || {
                             filter_run_window_try(cu, (*p).col, &m, &c, sel, &mut window)
                         }))?;
                     }
@@ -199,7 +199,7 @@ pub(crate) unsafe fn filter_impl(
             }
             if sift_colw_is_wide_pred(def, pi) {
                 let mut kept = false;
-                check_status(sift_pg_base::guard::run_ffi(err, || {
+                check_status(crate::guard::run_ffi(err, || {
                     sift_rs_colw_filter(unit, pi, sel, &mut kept)
                 }))?;
                 if !kept {
@@ -232,13 +232,13 @@ pub(crate) unsafe fn filter_impl(
     }
 }
 
-unsafe fn unit_kinds(cu: *const ColUnitC) -> bool {
+unsafe fn unit_kinds(cu: &ColUnitC) -> bool {
     // SAFETY: `cu` is valid.
     unsafe {
-        if (*cu).seg.is_null() {
-            crate::core::batch_copy::sift_cbatch_kinds_exact((*cu).batch)
+        if cu.seg.is_null() {
+            crate::core::batch_copy::sift_cbatch_kinds_exact(cu.batch)
         } else {
-            let ent = &*(((*cu).seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC);
+            let ent = &*((cu.seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC);
             u16::from(ent.format) >= SIFT_COL_FORMAT_KINDS
         }
     }
@@ -292,7 +292,7 @@ unsafe fn types_known(
             vals_in |= !nul & inc;
         }
         let _ = pfree_try(tp, err);
-        if unit_kinds(cu) {
+        if unit_kinds(&*(cu)) {
             return Ok(unknown == 0);
         }
         let none_bit = (mask >> SIFT_COLTAG_NONE) & 1;

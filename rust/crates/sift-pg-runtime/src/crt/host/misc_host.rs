@@ -770,8 +770,8 @@ pub(crate) unsafe fn sift_crt_limits_assign(
     unsafe { sift_rs_r3_limits_assign(ov, defs, eff, n) };
 }
 
-#[cfg(feature = "testing")]
 #[repr(C)]
+#[cfg(feature = "testing")]
 struct CLimitTableInfo {
     rows: *const CLimitRow,
     defs: *const i64,

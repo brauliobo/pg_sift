@@ -446,7 +446,7 @@ unsafe fn fast_flip_write(
     cth.hot_hdr_crc = crc32c(&hraw);
     let mut hlz4: StringInfoDataC = unsafe { core::mem::zeroed() };
     crate::check_status(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_lz4_pack(
                 hraw.as_ptr(),
                 u64::from(r.hdr.hot_hdr_raw_len),
@@ -507,7 +507,7 @@ unsafe fn fast_flip_write(
     let mut nfl = 0i32;
     let mut plan_ok = false;
     let rs = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_fast_flip_build_plan(
                 old.chunk_reader.cast(),
                 hlz4.len as u32,
@@ -632,7 +632,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     }
     let mut mem_p = ptr::null_mut();
     let rs = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_mem_open(heap, rel, store, (&raw const cfg).cast(), true, &mut mem_p)
         })
     };

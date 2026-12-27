@@ -4,7 +4,6 @@
 //! subtransaction/transaction lifecycle state, and store catalog orchestration.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
@@ -17,8 +16,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
 
 use crate::common::err_from_buf;
-use crate::ffi_guard;
-
 const SIFT_DROP_PAGE_EVENTS: usize = 1024;
 
 /// C-ABI `SiftDropStats` matching `src/col/ffi.h` (80 bytes).
@@ -107,9 +104,14 @@ impl DropSet {
         unsafe { sift_ks_visit(REL_VISIT_WRITE_PAGE) };
         let bytes = (self.n * size_of::<u64>()) as u64;
         // SAFETY: writes `self.n` u64s to PG temp file under SIFT_HOST_TRY.
-        host_try(|eb| unsafe {
-            sift_ks_drop_file_write_try(self.file, self.keys.as_ptr(), self.n, self.written, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_ks_drop_file_write_try(
+                self.file,
+                self.keys.as_ptr(),
+                self.n,
+                self.written
+            ))
+        }?;
         sift_drop_stats
             .temp_written
             .fetch_add(bytes, Ordering::Relaxed);
@@ -381,30 +383,33 @@ pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
 /// Called via `SIFT_RS_CALL` trampoline from PG's XactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: pure event classification helpers.
-        let is_end = unsafe { sift_ks_xact_is_end(event) };
-        // SAFETY: pure event classification helpers.
-        let is_pre_end = unsafe { sift_ks_xact_is_pre_end(event) };
-        if is_end {
-            REL_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
-                st.drops = None;
-                st.pending_layout.clear();
-            });
-            sift_drop_stats.queued.store(0, Ordering::Relaxed);
-        }
-        // SAFETY: queries `RecoveryInProgress()`.
-        if !is_pre_end || unsafe { sift_ks_recovery_in_progress() } {
-            return Ok(());
-        }
-        let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
-        for store in stores {
-            // SAFETY: initializes store layout if it still exists in syscache.
-            unsafe { host_result!(sift_ks_init_store_if_exists_try(store)) }?;
-        }
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: pure event classification helpers.
+            let is_end = unsafe { sift_ks_xact_is_end(event) };
+            // SAFETY: pure event classification helpers.
+            let is_pre_end = unsafe { sift_ks_xact_is_pre_end(event) };
+            if is_end {
+                REL_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    st.drops = None;
+                    st.pending_layout.clear();
+                });
+                sift_drop_stats.queued.store(0, Ordering::Relaxed);
+            }
+            // SAFETY: queries `RecoveryInProgress()`.
+            if !is_pre_end || unsafe { sift_ks_recovery_in_progress() } {
+                return Ok(());
+            }
+            let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
+            for store in stores {
+                // SAFETY: initializes store layout if it still exists in syscache.
+                unsafe { host_result!(sift_ks_init_store_if_exists_try(store)) }?;
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Registers xact and subxact callbacks (`sift_keystore_init`).
@@ -439,31 +444,35 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        if nneeds == 0 || needs.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `needs` holds `nneeds` entries.
-        let mut list: Vec<CKeystoreNeed> = unsafe { slice::from_raw_parts(needs, nneeds) }.to_vec();
-        list.sort_by(|a, b| a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno)));
-        let mut prev: Option<(u32, i16)> = None;
-        for n in list {
-            if prev == Some((n.relid, n.attno)) {
-                continue;
+    {
+        let _f = || {
+            if nneeds == 0 || needs.is_null() {
+                return Ok(());
             }
-            // SAFETY: ensures keystore for `(n.heap, n.attno)` under SIFT_HOST_TRY.
-            let pending_store: u32 = host_out(INVALID_OID, |output, eb| unsafe {
-                sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb)
-            })?;
-            if pending_store != INVALID_OID {
-                REL_STATE.with(|cell| {
-                    cell.borrow_mut().pending_layout.push(pending_store);
-                });
+            // SAFETY: `needs` holds `nneeds` entries.
+            let mut list: Vec<CKeystoreNeed> =
+                unsafe { slice::from_raw_parts(needs, nneeds) }.to_vec();
+            list.sort_by(|a, b| a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno)));
+            let mut prev: Option<(u32, i16)> = None;
+            for n in list {
+                if prev == Some((n.relid, n.attno)) {
+                    continue;
+                }
+                // SAFETY: ensures keystore for `(n.heap, n.attno)` under SIFT_HOST_TRY.
+                let pending_store: u32 = host_out(INVALID_OID, |output, eb| unsafe {
+                    sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb)
+                })?;
+                if pending_store != INVALID_OID {
+                    REL_STATE.with(|cell| {
+                        cell.borrow_mut().pending_layout.push(pending_store);
+                    });
+                }
+                prev = Some((n.relid, n.attno));
             }
-            prev = Some((n.relid, n.attno));
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -517,26 +526,29 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_value_store_drop_unused`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut heaps_ptr = ptr::null_mut();
-        // SAFETY: scans pg_depend for keystore tables under SIFT_HOST_TRY.
-        let nheaps: usize = host_out(0, |output, err| unsafe {
-            sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, err)
-        })?;
-        if nheaps == 0 || heaps_ptr.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `heaps_ptr` holds `nheaps` OIDs.
-        let heaps = unsafe { slice::from_raw_parts(heaps_ptr, nheaps) };
-        let mut set = DropSet::new();
-        for &h in heaps {
-            set.add_drop(h, 0)?;
-        }
-        // SAFETY: frees temporary heap OID array.
-        unsafe { crate::common::pg_free(heaps_ptr) };
-        let _ = clean_heaps(&mut set)?;
-        Ok(())
-    })
+    {
+        let _f = || {
+            let mut heaps_ptr = ptr::null_mut();
+            // SAFETY: scans pg_depend for keystore tables under SIFT_HOST_TRY.
+            let nheaps: usize = host_out(0, |output, err| unsafe {
+                sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, err)
+            })?;
+            if nheaps == 0 || heaps_ptr.is_null() {
+                return Ok(());
+            }
+            // SAFETY: `heaps_ptr` holds `nheaps` OIDs.
+            let heaps = unsafe { slice::from_raw_parts(heaps_ptr, nheaps) };
+            let mut set = DropSet::new();
+            for &h in heaps {
+                set.add_drop(h, 0)?;
+            }
+            // SAFETY: frees temporary heap OID array.
+            unsafe { crate::common::pg_free(heaps_ptr) };
+            let _ = clean_heaps(&mut set)?;
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

@@ -67,9 +67,7 @@ pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut HostRel) {
         pg_rs_call(index, |eb| {
             crate::try_status!(pg::raw::mops_after_seal(index.cast(), eb).0);
             let mut asked = false;
-            let s = sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_cwbuf_arena_asked_back(index, &mut asked)
-            });
+            let s = crate::guard::run_ffi(eb, || sift_rs_cwbuf_arena_asked_back(index, &mut asked));
             if s != SiftStatus::Ok || !asked {
                 return s;
             }

@@ -149,7 +149,7 @@ unsafe fn run_fuse_entry(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_fuse_run(
                 mode,
                 arg0,
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(
     // SAFETY: reads ActivePortal / eflags bitmask via PG leaf and checks via `fuse_cursor_exec_check`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_fuse_run(
                     5,
                     sift_gpu_pg_cursor(estate.cast(), eflags),

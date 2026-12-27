@@ -19,7 +19,6 @@ use sift_scope_plan::union_probe_core::{
     i64_fits_type, member_lookup, orient_union_semi_join, plan_pair_probe, probes_before_load,
 };
 
-use crate::ffi_guard;
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::join::lookup_found::CSiftConnKeys;
 use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;

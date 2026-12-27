@@ -8,10 +8,6 @@ use crate::names_host;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::ffi_guard;
 use crate::{
     host::sys::sift_names_renamed_option, host::sys::sift_names_renamed_options,
     host::types::SiftNameChange, host::types::SiftNameKind,
@@ -20,6 +16,8 @@ use crate::{
     host::sys::sift_rs_names_before_clear, host::sys::sift_rs_names_before_get,
     host::sys::sift_rs_names_before_set,
 };
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 
 #[allow(unused_imports)]
 use crate::abi::consts::LOCK_ACCESS_SHARE;
@@ -434,7 +432,7 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
     stmt: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(eb, {
+    let _f = || {
         let mut st_i0: i64 = 0;
         let mut st_p1 = ptr::null_mut();
         let mut st_p2 = ptr::null_mut();
@@ -530,5 +528,6 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }

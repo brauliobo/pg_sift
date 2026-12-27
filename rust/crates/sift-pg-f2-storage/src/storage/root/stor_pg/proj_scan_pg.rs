@@ -1,7 +1,5 @@
 //! Pure-Rust projection AM and projection scan orchestration, replacing
 //! `src/host_pg/f2_storage_pg_proj_am.c` and `src/host_pg/f2_storage_pg_proj_scan.c`.
-
-use crate::guard::host_try;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -100,9 +98,13 @@ unsafe fn rowbuf_new_in_cx(
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(gcx) };
     let mut rb = ptr::null_mut();
-    let r = host_try(|eb| unsafe {
-        sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), &mut rb, eb)
-    });
+    let r = unsafe {
+        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
+            spec,
+            c"sift f2 rowbuf".as_ptr(),
+            &mut rb
+        ))
+    };
     unsafe { sift_r3_mcxt_switch(old) };
     r?;
     Ok(rb)
@@ -279,7 +281,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 }
             }
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_proj_mark_read_columns(
                         lay_leaves.as_ptr(),
                         layout.nlay,
@@ -798,7 +800,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
             unsafe { sift_rs_granule_ints(&io.view, col, iv.as_mut_ptr(), nv.as_mut_ptr()) }?;
             unsafe { sift_rs_granule_tags(&io.view, col, tv.as_mut_ptr(), &mut ntags) }?;
             unsafe {
-                let _ = sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                let _ = crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_proj_window_rows(
                         iv.as_ptr(),
                         nv.as_ptr(),

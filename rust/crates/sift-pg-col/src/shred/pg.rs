@@ -8,11 +8,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_shred::dec::f8_exact_int;
-
-use crate::ffi_guard;
 use crate::host::sys::sift_col_numeric_key_exact;
 use crate::{
     shred::abi::CSiftShred, shred::abi::SIFT_SHRED_ASTEXT, shred::abi::SIFT_SHRED_FLOAT4,
@@ -35,7 +30,10 @@ use crate::{
     shred::recheck::CSiftShredRecheck, shred::recheck::recheck_settle_impl,
     shred::recheck::recheck_value_impl,
 };
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::{c_host::sift_host_check_interrupts, c_host::sift_host_free};
+use sift_shred::dec::f8_exact_int;
 
 const LOOKUP_RATIO: u32 = 3;
 
@@ -492,85 +490,88 @@ pub unsafe fn sift_rs_shred_array(
     arr: *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: enters list frame in `sh`.
-        if !unsafe { shred_enter_impl(sh, true)? } {
-            return Ok(());
-        }
-        let mut elem_oid = 0u32;
-        let mut it = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: creates PG `ArrayIterator`.
-        let st = unsafe { sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb) };
-        if !st.is_ok() {
-            // SAFETY: leaves frame entered above.
-            unsafe { sift_shred_leave(sh) };
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: iterates array elements while `!sift_shred_full(sh)`.
-            while !unsafe { sift_shred_full(sh) } {
-                let mut elem = CR3ArrElem {
-                    isnull: false,
-                    is_int: false,
-                    ival: 0,
-                    str_ptr: ptr::null(),
-                    str_len: 0,
-                    str_free_ptr: ptr::null_mut(),
-                };
-                // SAFETY: reads next array element via PG `array_iterate`.
-                let has_next = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                    sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
-                })?;
-                if !has_next {
-                    break;
-                }
-                check_interrupts()?;
-                if elem.isnull {
-                    // SAFETY: `sh` is valid.
-                    unsafe { shred_null_impl(sh)? };
-                } else if elem.is_int {
-                    let mut col = 0;
-                    // SAFETY: checks whether target leaf is `ASTEXT`.
-                    let is_astext = unsafe {
-                        sift_shred_target(sh, &mut col) == SIFT_SHRED_T_LEAF
-                            && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT
-                    };
-                    if is_astext {
-                        // SAFETY: formats `elem.ival` via `int8out`.
-                        let text =
-                            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                                sift_r3_int8_out(elem.ival, output, eb)
-                            })?;
-                        // SAFETY: `text` is a NUL-terminated palloc'd string.
-                        let len = unsafe { CStr::from_ptr(text).to_bytes().len() as c_int };
-                        // SAFETY: shreds formatted number and frees `text`.
-                        let r = unsafe { shred_number_impl(sh, text, len) };
-                        unsafe { sift_host_free(text) };
-                        r?;
-                    } else {
-                        // SAFETY: `sh` is valid.
-                        unsafe { shred_number_i64_impl(sh, elem.ival)? };
-                    }
-                } else {
-                    // SAFETY: `elem.str_ptr[..elem.str_len]` is readable; free detoasted `text *` if owned.
-                    let r = unsafe { shred_string_impl(sh, elem.str_ptr, elem.str_len) };
-                    if !elem.str_free_ptr.is_null() {
-                        // SAFETY: detoasted `text *` returned by `DatumGetTextPP`.
-                        unsafe { sift_host_free(elem.str_free_ptr) };
-                    }
-                    r?;
-                }
+    {
+        let _f = || {
+            // SAFETY: enters list frame in `sh`.
+            if !unsafe { shred_enter_impl(sh, true)? } {
+                return Ok(());
             }
-            Ok(())
-        })();
-        // SAFETY: always frees array iterator and leaves frame.
-        unsafe {
-            sift_r3_arr_iter_end(it);
-            sift_shred_leave(sh);
-        }
-        res
-    })
+            let mut elem_oid = 0u32;
+            let mut it = ptr::null_mut();
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: creates PG `ArrayIterator`.
+            let st = unsafe { sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb) };
+            if !st.is_ok() {
+                // SAFETY: leaves frame entered above.
+                unsafe { sift_shred_leave(sh) };
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+            let res = (|| -> Result<(), SiftError> {
+                // SAFETY: iterates array elements while `!sift_shred_full(sh)`.
+                while !unsafe { sift_shred_full(sh) } {
+                    let mut elem = CR3ArrElem {
+                        isnull: false,
+                        is_int: false,
+                        ival: 0,
+                        str_ptr: ptr::null(),
+                        str_len: 0,
+                        str_free_ptr: ptr::null_mut(),
+                    };
+                    // SAFETY: reads next array element via PG `array_iterate`.
+                    let has_next = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                        sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
+                    })?;
+                    if !has_next {
+                        break;
+                    }
+                    check_interrupts()?;
+                    if elem.isnull {
+                        // SAFETY: `sh` is valid.
+                        unsafe { shred_null_impl(sh)? };
+                    } else if elem.is_int {
+                        let mut col = 0;
+                        // SAFETY: checks whether target leaf is `ASTEXT`.
+                        let is_astext = unsafe {
+                            sift_shred_target(sh, &mut col) == SIFT_SHRED_T_LEAF
+                                && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT
+                        };
+                        if is_astext {
+                            // SAFETY: formats `elem.ival` via `int8out`.
+                            let text = sift_pg_base::guard::host_out(
+                                ptr::null_mut(),
+                                |output, eb| unsafe { sift_r3_int8_out(elem.ival, output, eb) },
+                            )?;
+                            // SAFETY: `text` is a NUL-terminated palloc'd string.
+                            let len = unsafe { CStr::from_ptr(text).to_bytes().len() as c_int };
+                            // SAFETY: shreds formatted number and frees `text`.
+                            let r = unsafe { shred_number_impl(sh, text, len) };
+                            unsafe { sift_host_free(text) };
+                            r?;
+                        } else {
+                            // SAFETY: `sh` is valid.
+                            unsafe { shred_number_i64_impl(sh, elem.ival)? };
+                        }
+                    } else {
+                        // SAFETY: `elem.str_ptr[..elem.str_len]` is readable; free detoasted `text *` if owned.
+                        let r = unsafe { shred_string_impl(sh, elem.str_ptr, elem.str_len) };
+                        if !elem.str_free_ptr.is_null() {
+                            // SAFETY: detoasted `text *` returned by `DatumGetTextPP`.
+                            unsafe { sift_host_free(elem.str_free_ptr) };
+                        }
+                        r?;
+                    }
+                }
+                Ok(())
+            })();
+            // SAFETY: always frees array iterator and leaves frame.
+            unsafe {
+                sift_r3_arr_iter_end(it);
+                sift_shred_leave(sh);
+            }
+            res
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[unsafe(no_mangle)]

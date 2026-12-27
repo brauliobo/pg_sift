@@ -9,7 +9,7 @@ macro_rules! return_on_error {
     };
 }
 
-pub use sift_pg_base::ffi_guard;
+pub(crate) use sift_pg_base::guard;
 pub mod abi_readers;
 pub mod common;
 pub mod consts;

@@ -21,7 +21,6 @@ use crate::common::corrupt_index_err;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
-use crate::ffi_guard;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 
 const EDIT_HEAD_FRAGS: usize = 6;
@@ -270,7 +269,7 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
 }
 
 fn lane_step(index: *mut HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
+    sift_pg_base::host_result!(sift_f1lt_check_interrupts_try())?;
     *steps += 1;
     if *steps > 1024 {
         // SAFETY: queries relation block count under SIFT_HOST_TRY.
@@ -296,7 +295,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
     blks_out: *mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `entry` is valid.
         let e = unsafe { &*entry };
         // SAFETY: reads write buffer header under SIFT_HOST_TRY.
@@ -311,10 +310,15 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
                 lane_step(index, e.generation, &mut steps)?;
                 blks.push(blk);
                 let mut next = INVALID_BLOCK_NUMBER;
-                crate::guard::host_try(|eb2| {
+                unsafe {
                     // SAFETY: reads `next` link under SIFT_HOST_TRY.
-                    unsafe { sift_f1lt_read_next_blk_try(index, blk, e.generation, &mut next, eb2) }
-                })?;
+                    sift_pg_base::host_result!(sift_f1lt_read_next_blk_try(
+                        index,
+                        blk,
+                        e.generation,
+                        &mut next
+                    ))
+                }?;
                 blk = next;
             }
         }
@@ -329,7 +333,8 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
             *blks_out = out_p;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -390,10 +395,15 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
                         )
                     }
                 })?;
-                crate::guard::host_try(|eb3| {
+                unsafe {
                     // SAFETY: invokes caller's check callback under SIFT_HOST_TRY.
-                    unsafe { sift_f1lt_lane_verify_cb_try(check, arg, page.as_mut_ptr(), blk, eb3) }
-                })?;
+                    sift_pg_base::host_result!(sift_f1lt_lane_verify_cb_try(
+                        check,
+                        arg,
+                        page.as_mut_ptr(),
+                        blk
+                    ))
+                }?;
                 // SAFETY: `SiftLaneHead(page)->next` is at byte offset `SIFT_PAGE_DATA_OFFSET`.
                 blk = unsafe {
                     ptr::read_unaligned(page.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<u32>())

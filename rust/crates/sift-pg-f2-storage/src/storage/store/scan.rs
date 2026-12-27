@@ -356,13 +356,13 @@ fn morsel_part(
     Ok(m.part)
 }
 
-fn morsel_end(s: *mut CSiftStoreScan) {
+fn morsel_end(s: &mut CSiftStoreScan) {
     // SAFETY: `s` and `s.morsel` are valid.
-    let m = unsafe { &mut *(*s).morsel };
+    let m = unsafe { &mut *s.morsel };
     if !m.part.is_null() {
         part_close(m.part);
     }
-    let _ = super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() });
+    let _ = super::op_dispatch_scan::release_pending(m.px, s.staged_px.cast_mut());
     // SAFETY: zero-clearing `CMorselPart`.
     unsafe { ptr::write_bytes(m as *mut CMorselPart, 0, 1) };
 }
@@ -551,7 +551,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
     run_store(ptr::null_mut(), (), || {
         // SAFETY: `s` is valid.
         if !unsafe { (*s).morsel.is_null() } {
-            morsel_end(s);
+            morsel_end(unsafe { &mut *(s) });
         }
         drain_run_and_pxs(s);
         let cx = unsafe { (*s).cx };

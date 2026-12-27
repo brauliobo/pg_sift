@@ -206,7 +206,7 @@ unsafe fn alloc_below_extents(
     let mut n: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_f2s3_tail_fsm_alloc_below_try(
                 rel,
                 blocks,
@@ -253,7 +253,7 @@ unsafe fn move_dv(
         let mut dst: CExtent = unsafe { zeroed() };
         let mut got: c_int = 0;
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_f2s3_tail_fsm_alloc_below_try(
                     rel,
                     u64::from(ex.nblocks),

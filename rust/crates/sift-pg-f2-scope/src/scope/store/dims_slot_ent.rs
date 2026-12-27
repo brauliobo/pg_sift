@@ -194,7 +194,7 @@ pub type EntOwnsFn = unsafe extern "C" fn(
 unsafe fn write_newest_entries(
     rows: &[(i64, u32, u32)],
     out: *mut CSiftScopeNewest,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) {
     // SAFETY: caller provides writable `out` buffer and `n_out`.
     unsafe {
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
         call_ent_owns(owns_cb, owns_arg, m, key)
     })?;
     // SAFETY: `out` has capacity for at least one stride (256) entries; `n_out` is writable.
-    unsafe { write_newest_entries(&rows, out, n_out) };
+    unsafe { write_newest_entries(&rows, out, &mut *(n_out)) };
     Ok(())
 }
 
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
         call_ent_owns(owns_cb, owns_arg, m, key)
     })?;
     // SAFETY: `out` holds up to `n` entries; `n_out` is writable.
-    unsafe { write_newest_entries(&rows, out, n_out) };
+    unsafe { write_newest_entries(&rows, out, &mut *(n_out)) };
     Ok(())
 }
 

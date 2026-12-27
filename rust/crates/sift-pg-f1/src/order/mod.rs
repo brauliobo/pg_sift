@@ -527,10 +527,15 @@ where
             (*out).keyed = true;
         }
         seq += 1;
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_add_scoped_rows`.
-            unsafe { sift_r3_ord_add_scoped_rows(out, u_ptr, size_of::<RowRefC>(), end as u32, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(
+                out,
+                u_ptr,
+                size_of::<RowRefC>(),
+                end as u32
+            ))
+        }?;
         if w.is_null() {
             if let Some(cf) = cutfn {
                 w = cf(cutarg, ptr::null_mut(), false)?;

@@ -187,37 +187,37 @@ unsafe fn slot_end(sl: &mut RowSlot, n: u16) {
     }
 }
 
-unsafe fn batch_run(g: *mut CSiftAggGroup, rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: g and rs are valid.
     unsafe {
-        if (*rs).n == 0 {
+        if rs.n == 0 {
             return SiftStatus::Ok;
         }
         let spec = (*g).spec;
         let nkeys = (*spec).nkeys;
-        for i in 0..(*rs).nslots {
-            let sl = &mut *(*rs).slot.add(i as usize);
+        for i in 0..rs.nslots {
+            let sl = &mut *rs.slot.add(i as usize);
             let v = if sl.tag != 0 {
-                slot_end(sl, (*rs).n);
+                slot_end(sl, rs.n);
                 (&raw mut sl.vec).cast::<c_void>()
             } else {
                 ptr::null_mut()
             };
             if i < nkeys {
-                *(*rs).keyvec.add(i as usize) = v;
+                *rs.keyvec.add(i as usize) = v;
             } else {
-                *(*rs).argvec.add((i - nkeys) as usize) = v;
+                *rs.argvec.add((i - nkeys) as usize) = v;
             }
         }
         crate::try_status!(sift_r3_rw_update_set(
             g.cast(),
-            (*rs).set,
-            (*rs).n,
-            (*rs).keyvec,
-            (*rs).argvec,
+            rs.set,
+            rs.n,
+            rs.keyvec,
+            rs.argvec,
             err
         ));
-        (*rs).n = 0;
+        rs.n = 0;
         SiftStatus::Ok
     }
 }
@@ -251,7 +251,7 @@ unsafe fn batch_add(
                 || (*rs).batch_bytes + len as u64 > replay_cap
                 || !same)
         {
-            crate::try_status!(batch_run(g, rs, err));
+            crate::try_status!(batch_run(g, &mut *(rs), err));
             (*rs).batch_bytes = 0;
         }
         if (*rs).n == 0 {
@@ -322,21 +322,21 @@ unsafe fn file_replay(
             }
             sift_host_check_interrupts(err)
         }));
-        crate::try_status!(batch_run(g, rs, err));
+        crate::try_status!(batch_run(g, &mut *(rs), err));
         (*rs).batch_bytes = 0;
         SiftStatus::Ok
     }
 }
 
 unsafe fn row_sort_begin(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     rs: *mut AggRows,
     f: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: g, rs, and f are valid.
     unsafe {
-        let work_kb = ((*g).budget / 1024).max(64) as c_int;
+        let work_kb = (g.budget / 1024).max(64) as c_int;
         let mut sort = ptr::null_mut();
         crate::try_status!(sift_r3_rw_sort_begin((*rs).cx, work_kb, &mut sort, err));
         (*rs).sort = sort;
@@ -414,7 +414,7 @@ unsafe fn row_sort_replay(
             }
         }
         (*rs).next_sorted = row;
-        crate::try_status!(batch_run(g, rs, err));
+        crate::try_status!(batch_run(g, &mut *(rs), err));
         (*rs).batch_bytes = 0;
         SiftStatus::Ok
     }
@@ -431,25 +431,25 @@ pub unsafe fn group_rows_sorting(g: *const c_void) -> bool {
     }
 }
 
-unsafe fn pending_push(rs: *mut AggRows, file: RowFile, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn pending_push(rs: &mut AggRows, file: RowFile, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: rs is valid.
     unsafe {
-        if (*rs).npending == (*rs).cap {
-            let new_cap = ((*rs).cap * 2).max(32);
+        if rs.npending == rs.cap {
+            let new_cap = (rs.cap * 2).max(32);
             let bytes = (new_cap as usize) * core::mem::size_of::<RowFile>();
-            let np = if (*rs).pending.is_null() {
-                sift_host_alloc_huge((*rs).cx.cast(), bytes, 0, false, err)
+            let np = if rs.pending.is_null() {
+                sift_host_alloc_huge(rs.cx.cast(), bytes, 0, false, err)
             } else {
-                sift_host_realloc_huge((*rs).pending.cast(), bytes, err)
+                sift_host_realloc_huge(rs.pending.cast(), bytes, err)
             };
             if np.is_null() {
                 return SiftStatus::ErrOom;
             }
-            (*rs).cap = new_cap;
-            (*rs).pending = np.cast();
+            rs.cap = new_cap;
+            rs.pending = np.cast();
         }
-        *(*rs).pending.add((*rs).npending as usize) = file;
-        (*rs).npending += 1;
+        *rs.pending.add(rs.npending as usize) = file;
+        rs.npending += 1;
         SiftStatus::Ok
     }
 }
@@ -471,7 +471,7 @@ unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
                 (*rs).stage[p] = ptr::null_mut();
                 file.level = (*rs).level + 1;
                 file.sort = file.level >= ROW_MAX_LEVEL || file.rows >= input_rows - input_rows / 4;
-                crate::try_status!(pending_push(rs, file, err));
+                crate::try_status!(pending_push(&mut *(rs), file, err));
                 (*rs).out[p] = RowFile::default();
             }
         }
@@ -540,7 +540,7 @@ pub unsafe fn sift_rs_group_rows_replay(
                 (*rs).level = next.level;
                 (*rs).input_rows = next.rows;
                 let st = if next.sort {
-                    row_sort_begin(g, rs, next.file, err)
+                    row_sort_begin(&mut *(g), rs, next.file, err)
                 } else {
                     file_replay(g, rs, next.file, err)
                 };
@@ -566,15 +566,15 @@ pub unsafe fn sift_rs_group_rows_replay(
     }
 }
 
-unsafe fn rows_deferred(rs: *const AggRows) -> bool {
+unsafe fn rows_deferred(rs: &AggRows) -> bool {
     // SAFETY: rs is valid.
-    unsafe {
-        for p in 0..(*rs).nparts as usize {
-            if !(*rs).out[p].file.is_null() {
+    {
+        for p in 0..rs.nparts as usize {
+            if !rs.out[p].file.is_null() {
                 return true;
             }
         }
-        (*rs).npending > 0 || !(*rs).sort.is_null()
+        rs.npending > 0 || !rs.sort.is_null()
     }
 }
 
@@ -597,7 +597,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_hold(
         }
         if (*rs).hold == 0 {
             let may_raise = (*g).may_overflow || (*g).merge_raises;
-            let need = (!(*g).r#gen.is_null() || may_raise) && rows_deferred(rs);
+            let need = (!(*g).r#gen.is_null() || may_raise) && rows_deferred(&*(rs));
             (*rs).hold = if need { 1 } else { -1 };
             if (*rs).hold > 0 {
                 let mut slot = ptr::null_mut();

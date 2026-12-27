@@ -331,10 +331,14 @@ pub(crate) unsafe fn sift_rs_f2b_refresh_budget_attach(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `rb` is valid.
     let b = unsafe { &mut *rb };
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: initializes object output and attaches pool budget.
-        unsafe { sift_f2b_hook_budget_attach(obj, b.pool_limit, &raw mut b.pool_budget, eb) }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_budget_attach(
+            obj,
+            b.pool_limit,
+            &raw mut b.pool_budget
+        ))
+    }
 }
 
 /// Replaces `sift_f2s_refresh_cap_diff` (`src/col/f2/scope/budget.c`).

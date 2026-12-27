@@ -447,7 +447,7 @@ pub unsafe fn buffile_write(
     data: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|err| unsafe { sift_host_buffile_write(file, data, len, err) })
+    unsafe { crate::host_result!(sift_host_buffile_write(file, data, len)) }
 }
 
 pub unsafe fn buffile_read_exact(
@@ -455,7 +455,7 @@ pub unsafe fn buffile_read_exact(
     dst: *mut u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|err| unsafe { sift_host_buffile_read_exact(file, dst, len, err) })
+    unsafe { crate::host_result!(sift_host_buffile_read_exact(file, dst, len)) }
 }
 
 pub unsafe fn buffile_seek(
@@ -464,7 +464,5 @@ pub unsafe fn buffile_seek(
     offset: i64,
     whence: i32,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|err| unsafe {
-        sift_host_buffile_seek(file, fileno, offset, whence, err)
-    })
+    unsafe { crate::host_result!(sift_host_buffile_seek(file, fileno, offset, whence)) }
 }

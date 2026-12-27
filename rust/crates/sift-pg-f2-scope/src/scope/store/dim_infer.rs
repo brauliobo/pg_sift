@@ -127,12 +127,16 @@ impl DimStrRows<HostStrVec> for HostRows {
     }
 
     fn open_part(&mut self, part: u32, leaf: u32, is_child: bool) -> Result<DimPart, SiftError> {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: `reader` is live and `self.part` is writable.
-            unsafe {
-                sift_f2b_dim_part(self.reader.cast(), part, leaf, is_child, &mut self.part, eb)
-            }
-        })?;
+            sift_pg_base::host_result!(sift_f2b_dim_part(
+                self.reader.cast(),
+                part,
+                leaf,
+                is_child,
+                &mut self.part
+            ))
+        }?;
         let len = self.part.len;
         Ok(match self.part.state {
             DIM_PART_SKIP => DimPart::Skip,
@@ -262,10 +266,13 @@ impl DimInferHost for HostInfer<'_> {
         is_child: bool,
         vec: &mut HostStrVec,
     ) -> Result<bool, SiftError> {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: `reader` is live; the set lives until `seen_end`.
-            unsafe { sift_f2b_dim_seen_begin(self.rows.reader.cast(), &mut vec.seen, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_f2b_dim_seen_begin(
+                self.rows.reader.cast(),
+                &mut vec.seen
+            ))
+        }?;
         let ok = scan_str_dim(&mut self.rows, vec, leaf, is_child);
         vec.seen = ptr::null_mut();
         // SAFETY: releases the set made by `seen_begin`.

@@ -21,7 +21,6 @@ use crate::f2::api_slot_vac::{
     sift_tbl_f2_fetch_filter_page, sift_tbl_f2_index_fetch_begin_rs, sift_tbl_f2_index_fetch_end,
 };
 use crate::f2::vm::{CVmOrphanSeen, sift_tbl_vm_vacuum_opts};
-use crate::ffi_guard;
 use crate::host::{
     collect_range_inner, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref,
     sift_f2_locate_published_if, sift_f2_par_plan_stream, sift_f2_scan_morsel,
@@ -149,52 +148,55 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
     cap: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let store = store_open_impl(rel)?;
-        let leaf: c_int = 0;
-        let mut opts: crate::types::CSiftStoreScanOpts = unsafe { zeroed() };
-        opts.rel = rel;
-        opts.store = store;
-        opts.snap = snap.cast();
-        opts.leaves = &leaf;
-        opts.nleaves = 1;
-        let mut probe = CTestPlanProbe {
-            rel,
-            index: ptr::null_mut(),
-            table: ptr::null_mut(),
-            ref_size,
-            last: 0,
-            rows: 0,
-            refs: 0,
-            granules: 0,
-            staged: 0,
+    {
+        let _f = || {
+            let store = store_open_impl(rel)?;
+            let leaf: c_int = 0;
+            let mut opts: crate::types::CSiftStoreScanOpts = unsafe { zeroed() };
+            opts.rel = rel;
+            opts.store = store;
+            opts.snap = snap.cast();
+            opts.leaves = &leaf;
+            opts.nleaves = 1;
+            let mut probe = CTestPlanProbe {
+                rel,
+                index: ptr::null_mut(),
+                table: ptr::null_mut(),
+                ref_size,
+                last: 0,
+                rows: 0,
+                refs: 0,
+                granules: 0,
+                staged: 0,
+            };
+            let scan = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
+            let tbl = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
+            probe.table = tbl;
+            unsafe {
+                sift_f2_store_morsel_stream(
+                    tbl,
+                    sift_rs_test_plan_staged_dead as *mut c_void,
+                    ptr::from_mut(&mut probe).cast(),
+                );
+                let pk = sift_f2_store_par_stream(
+                    scan,
+                    bytes,
+                    sift_rs_test_plan_probe_page as *const c_void,
+                    ptr::from_mut(&mut probe).cast(),
+                );
+                LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
+                sift_f2_store_scan_close(tbl);
+                sift_f2_store_scan_close(scan);
+            }
+            let s = format!(
+                "{} refs {} granules {} staged {} rows",
+                probe.refs, probe.granules, probe.staged, probe.rows
+            );
+            write_c_str(out_buf, cap, &s);
+            Ok(())
         };
-        let scan = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
-        let tbl = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
-        probe.table = tbl;
-        unsafe {
-            sift_f2_store_morsel_stream(
-                tbl,
-                sift_rs_test_plan_staged_dead as *mut c_void,
-                ptr::from_mut(&mut probe).cast(),
-            );
-            let pk = sift_f2_store_par_stream(
-                scan,
-                bytes,
-                sift_rs_test_plan_probe_page as *const c_void,
-                ptr::from_mut(&mut probe).cast(),
-            );
-            LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
-            sift_f2_store_scan_close(tbl);
-            sift_f2_store_scan_close(scan);
-        }
-        let s = format!(
-            "{} refs {} granules {} staged {} rows",
-            probe.refs, probe.granules, probe.staged, probe.rows
-        );
-        write_c_str(out_buf, cap, &s);
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -204,23 +206,26 @@ pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let rel = test_open_rel(oid, 1, false)?;
-        let cloc = crate::pg_leaf::file_locator(rel);
-        let sloc = sift_shm::RelFileLocator {
-            spc_oid: cloc.spc_oid,
-            db_oid: cloc.db_oid,
-            rel_number: cloc.rel_number,
+    {
+        let _f = || {
+            let rel = test_open_rel(oid, 1, false)?;
+            let cloc = crate::pg_leaf::file_locator(rel);
+            let sloc = sift_shm::RelFileLocator {
+                spc_oid: cloc.spc_oid,
+                db_oid: cloc.db_oid,
+                rel_number: cloc.rel_number,
+            };
+            let mut floor = 0u64;
+            let mut interrupted = false;
+            let have = unsafe {
+                sift_rs_shm_tid_lease_floor(&sloc, next_vb as u64, &mut floor, &mut interrupted)
+            };
+            test_close_rel(rel, 1);
+            unsafe { *out = if have { floor as i64 } else { -1 } };
+            Ok(())
         };
-        let mut floor = 0u64;
-        let mut interrupted = false;
-        let have = unsafe {
-            sift_rs_shm_tid_lease_floor(&sloc, next_vb as u64, &mut floor, &mut interrupted)
-        };
-        test_close_rel(rel, 1);
-        unsafe { *out = if have { floor as i64 } else { -1 } };
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[repr(C)]
@@ -268,29 +273,32 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
     out_growth: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let cur = unsafe { sift_r3_mcxt_current() };
-        let cx = crate::pg_leaf::alloc_mcxt(cur, c"sift test filter pages")?;
-        let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
-        let fetch = unsafe { sift_tbl_f2_index_fetch_begin_rs(rel) };
-        let before = unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) };
-        let np = npages.max(1) as usize;
-        for i in 0..n.max(0) as usize {
-            let mut mask = [u64::MAX; SIFT_TBL_OFFMASK_WORDS];
-            let ip = unsafe { *pages.add(i % np) } as *const u16;
-            let vb = unsafe { (u32::from(*ip) << 16) | u32::from(*ip.add(1)) };
-            unsafe { sift_tbl_f2_fetch_filter_page(fetch, snap, vb, mask.as_mut_ptr()) };
-        }
-        let growth =
-            unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) }.saturating_sub(before) as i64;
-        unsafe {
-            sift_tbl_f2_index_fetch_end(fetch);
-            sift_r3_mcxt_switch(old);
-            pg_mcxt_delete(cx.cast());
-            *out_growth = growth;
-        }
-        Ok(())
-    })
+    {
+        let _f = || {
+            let cur = unsafe { sift_r3_mcxt_current() };
+            let cx = crate::pg_leaf::alloc_mcxt(cur, c"sift test filter pages")?;
+            let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
+            let fetch = unsafe { sift_tbl_f2_index_fetch_begin_rs(rel) };
+            let before = unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) };
+            let np = npages.max(1) as usize;
+            for i in 0..n.max(0) as usize {
+                let mut mask = [u64::MAX; SIFT_TBL_OFFMASK_WORDS];
+                let ip = unsafe { *pages.add(i % np) } as *const u16;
+                let vb = unsafe { (u32::from(*ip) << 16) | u32::from(*ip.add(1)) };
+                unsafe { sift_tbl_f2_fetch_filter_page(fetch, snap, vb, mask.as_mut_ptr()) };
+            }
+            let growth = unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) }
+                .saturating_sub(before) as i64;
+            unsafe {
+                sift_tbl_f2_index_fetch_end(fetch);
+                sift_r3_mcxt_switch(old);
+                pg_mcxt_delete(cx.cast());
+                *out_growth = growth;
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 fn test_open_rel(oid: u32, lock: u32, req: bool) -> Result<*mut HostRel, sift_host::SiftError> {
@@ -324,55 +332,58 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
     incomplete_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut oio = CSiftF2PgIo {
-            p0: rel.cast(),
-            b0: true,
-            ..Default::default()
-        };
-        d2_op(13, &mut oio)?;
-        let nindexes = oio.a as c_int;
-        let indexes = oio.p1.cast::<*mut c_void>();
-        let stats = oio.p2.cast::<*mut c_void>();
-        let fx = CFullTransactionId { value: oldest };
-        let seen: CVmOrphanSeen = unsafe { zeroed() };
-        let complete = unsafe {
-            sift_tbl_vm_vacuum_opts(
-                rel,
-                fx,
-                fx,
-                indexes,
-                nindexes,
-                stats,
-                ptr::null_mut(),
-                false,
-                seen,
-                false,
-            )
-        };
-        let mut removed = 0i64;
-        for &st in unsafe { sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) } {
-            if !st.is_null() {
-                let rem = unsafe { *st.byte_add(16).cast::<f64>() };
-                removed += rem as i64;
-            }
-        }
-        let _ = d2_op(
-            13,
-            &mut CSiftF2PgIo {
+    {
+        let _f = || {
+            let mut oio = CSiftF2PgIo {
                 p0: rel.cast(),
-                a: nindexes as u32,
-                p1: indexes.cast(),
-                b0: false,
+                b0: true,
                 ..Default::default()
-            },
-        );
-        unsafe {
-            *removed_out = removed;
-            *incomplete_out = !complete;
-        }
-        Ok(())
-    })
+            };
+            d2_op(13, &mut oio)?;
+            let nindexes = oio.a as c_int;
+            let indexes = oio.p1.cast::<*mut c_void>();
+            let stats = oio.p2.cast::<*mut c_void>();
+            let fx = CFullTransactionId { value: oldest };
+            let seen: CVmOrphanSeen = unsafe { zeroed() };
+            let complete = unsafe {
+                sift_tbl_vm_vacuum_opts(
+                    rel,
+                    fx,
+                    fx,
+                    indexes,
+                    nindexes,
+                    stats,
+                    ptr::null_mut(),
+                    false,
+                    seen,
+                    false,
+                )
+            };
+            let mut removed = 0i64;
+            for &st in unsafe { sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) } {
+                if !st.is_null() {
+                    let rem = unsafe { *st.byte_add(16).cast::<f64>() };
+                    removed += rem as i64;
+                }
+            }
+            let _ = d2_op(
+                13,
+                &mut CSiftF2PgIo {
+                    p0: rel.cast(),
+                    a: nindexes as u32,
+                    p1: indexes.cast(),
+                    b0: false,
+                    ..Default::default()
+                },
+            );
+            unsafe {
+                *removed_out = removed;
+                *incomplete_out = !complete;
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 pub unsafe extern "C" fn sift_rs_test_plan_staged_dead(arg: *mut c_void, id: u64) -> bool {
@@ -435,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
     out_found: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let f = || {
         let rel = test_open_rel(oid, 1, true)?;
         let res = (|| -> Result<bool, sift_host::SiftError> {
             let store = store_open_impl(rel)?;
@@ -461,7 +472,8 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
         test_close_rel(rel, 1);
         unsafe { *out_found = res? };
         Ok(())
-    })
+    };
+    unsafe { sift_pg_base::guard::run_ffi(err, f) }
 }
 
 #[unsafe(no_mangle)]
@@ -470,34 +482,37 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(
     next_vb: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let rel = test_open_rel(oid, 8, false)?;
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            let mut io = CSiftF2PgIo {
-                p0: rel.cast(),
-                a: 1,
-                u0: next_vb,
-                ..Default::default()
-            };
-            d2_op(15, &mut io)?;
-            let mut loc = sift_abi::ffi::CRelFileLocator::default();
-            unsafe {
-                crate::pg_leaf::sift_f2_pg_rel_info(
-                    rel,
-                    &mut loc,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-                crate::host::sift_lease_vblock_forget(ptr::from_ref(&loc).cast());
-            }
-            let store = store_open_impl(rel)?;
-            unsafe { sift_tbl_f2_tid_reset(store.cast()) };
-            Ok(())
-        })();
-        test_close_rel(rel, 0);
-        res
-    })
+    {
+        let _f = || {
+            let rel = test_open_rel(oid, 8, false)?;
+            let res = (|| -> Result<(), sift_host::SiftError> {
+                let mut io = CSiftF2PgIo {
+                    p0: rel.cast(),
+                    a: 1,
+                    u0: next_vb,
+                    ..Default::default()
+                };
+                d2_op(15, &mut io)?;
+                let mut loc = sift_abi::ffi::CRelFileLocator::default();
+                unsafe {
+                    crate::pg_leaf::sift_f2_pg_rel_info(
+                        rel,
+                        &mut loc,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    );
+                    crate::host::sift_lease_vblock_forget(ptr::from_ref(&loc).cast());
+                }
+                let store = store_open_impl(rel)?;
+                unsafe { sift_tbl_f2_tid_reset(store.cast()) };
+                Ok(())
+            })();
+            test_close_rel(rel, 0);
+            res
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -507,77 +522,80 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
     out_bytes: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let rel = test_open_rel(oid, 6, true)?;
-        let res = (|| -> Result<i64, sift_host::SiftError> {
-            let old_x = crate::pg_leaf::vm_oldest_xid(rel)?;
-            let horizon = xid_fxid_at(unsafe { sift_r3_host_read_next_fxid() }, old_x as u32);
-            let outer = unsafe { sift_r3_mcxt_current() };
-            let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
-            })?;
-            let meta = crate::pg_leaf::read_col_meta(rel)?;
-            let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-                (Vec::new(), 0)
-            } else {
-                collect_range_inner(
-                    rel,
-                    meta.partdir_root_blk,
-                    meta.partdir_level as u16,
-                    None,
-                    None,
-                    false,
-                )?
-            };
-            let mut bytes = 0i64;
-            let run = (|| -> Result<(), sift_host::SiftError> {
-                for e in &entries {
-                    let ce: CSiftPartitionEntry =
-                        unsafe { core::ptr::read(ptr::from_ref(e).cast()) };
-                    unsafe { sift_r3_mcxt_switch(work) };
-                    if do_gc {
-                        let mut gc = crate::cd::fold::CSiftColDeltaGc::default();
-                        let r = unsafe {
-                            sift_rs_col_delta_gc(
-                                rel,
-                                ce.part_id,
-                                ce.key_lo.as_ptr(),
-                                horizon,
-                                &mut gc,
-                            )
-                        };
-                        unsafe {
-                            sift_r3_mcxt_switch(outer);
-                            pg_mcxt_reset(work);
+    {
+        let _f = || {
+            let rel = test_open_rel(oid, 6, true)?;
+            let res = (|| -> Result<i64, sift_host::SiftError> {
+                let old_x = crate::pg_leaf::vm_oldest_xid(rel)?;
+                let horizon = xid_fxid_at(unsafe { sift_r3_host_read_next_fxid() }, old_x as u32);
+                let outer = unsafe { sift_r3_mcxt_current() };
+                let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
+                })?;
+                let meta = crate::pg_leaf::read_col_meta(rel)?;
+                let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
+                    (Vec::new(), 0)
+                } else {
+                    collect_range_inner(
+                        rel,
+                        meta.partdir_root_blk,
+                        meta.partdir_level as u16,
+                        None,
+                        None,
+                        false,
+                    )?
+                };
+                let mut bytes = 0i64;
+                let run = (|| -> Result<(), sift_host::SiftError> {
+                    for e in &entries {
+                        let ce: CSiftPartitionEntry =
+                            unsafe { core::ptr::read(ptr::from_ref(e).cast()) };
+                        unsafe { sift_r3_mcxt_switch(work) };
+                        if do_gc {
+                            let mut gc = crate::cd::fold::CSiftColDeltaGc::default();
+                            let r = unsafe {
+                                sift_rs_col_delta_gc(
+                                    rel,
+                                    ce.part_id,
+                                    ce.key_lo.as_ptr(),
+                                    horizon,
+                                    &mut gc,
+                                )
+                            };
+                            unsafe {
+                                sift_r3_mcxt_switch(outer);
+                                pg_mcxt_reset(work);
+                            }
+                            r?;
+                            bytes += gc.bytes_written as i64;
+                        } else {
+                            let b = unsafe {
+                                sift_tbl_cd_test_classify_entry(
+                                    rel,
+                                    ptr::from_ref(&ce).cast(),
+                                    CFullTransactionId { value: horizon },
+                                )
+                            };
+                            unsafe {
+                                sift_r3_mcxt_switch(outer);
+                                pg_mcxt_reset(work);
+                            }
+                            bytes = bytes.max(b);
                         }
-                        r?;
-                        bytes += gc.bytes_written as i64;
-                    } else {
-                        let b = unsafe {
-                            sift_tbl_cd_test_classify_entry(
-                                rel,
-                                ptr::from_ref(&ce).cast(),
-                                CFullTransactionId { value: horizon },
-                            )
-                        };
-                        unsafe {
-                            sift_r3_mcxt_switch(outer);
-                            pg_mcxt_reset(work);
-                        }
-                        bytes = bytes.max(b);
                     }
-                }
-                Ok(())
+                    Ok(())
+                })();
+                unsafe { pg_mcxt_delete(work) };
+                run?;
+                let _ = SIFT_BOUND_BYTES;
+                Ok(bytes)
             })();
-            unsafe { pg_mcxt_delete(work) };
-            run?;
-            let _ = SIFT_BOUND_BYTES;
-            Ok(bytes)
-        })();
-        test_close_rel(rel, 6);
-        unsafe { *out_bytes = res? };
-        Ok(())
-    })
+            test_close_rel(rel, 6);
+            unsafe { *out_bytes = res? };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -588,45 +606,48 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
     out_val: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let rel = test_open_rel(oid, 1, false)?;
-        let res = (|| -> Result<i64, sift_host::SiftError> {
-            let s = unsafe { core::ffi::CStr::from_ptr(step) }
-                .to_str()
-                .unwrap_or("");
-            let mut w = crate::pg_leaf::scan::CSiftScanWork::default();
-            sift_rs_test_last_scan_work(&mut w);
-            let val = match s {
-                "estimate" => {
-                    let est = unsafe { sift_tbl_f2_parallelscan_estimate(rel) };
-                    LAST_PAR_BYTES.store(est, Ordering::Relaxed);
-                    est as i64
-                }
-                "initialize" => {
-                    let est = LAST_PAR_BYTES.load(Ordering::Relaxed);
-                    let mut buf = vec![0u8; est.max(8)];
-                    let got = unsafe {
-                        sift_tbl_f2_parallelscan_initialize(rel, buf.as_mut_ptr().cast())
-                    };
-                    got as i64
-                }
-                "directory_pages" => w.directory_pages as i64,
-                "source_pages" => w.source_pages as i64,
-                "peak" => w.peak as i64,
-                "plan_window" => plan_window,
-                "plan_peak" => LAST_PLAN_PEAK.load(Ordering::Relaxed) as i64,
-                _ => {
-                    return Err(sift_host::SiftError::InvalidParam {
-                        msg: format!("sift._test_tbl_par_scan: unknown step \"{s}\""),
-                    });
-                }
-            };
-            Ok(val)
-        })();
-        test_close_rel(rel, 1);
-        unsafe { *out_val = res? };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let rel = test_open_rel(oid, 1, false)?;
+            let res = (|| -> Result<i64, sift_host::SiftError> {
+                let s = unsafe { core::ffi::CStr::from_ptr(step) }
+                    .to_str()
+                    .unwrap_or("");
+                let mut w = crate::pg_leaf::scan::CSiftScanWork::default();
+                sift_rs_test_last_scan_work(&mut w);
+                let val = match s {
+                    "estimate" => {
+                        let est = unsafe { sift_tbl_f2_parallelscan_estimate(rel) };
+                        LAST_PAR_BYTES.store(est, Ordering::Relaxed);
+                        est as i64
+                    }
+                    "initialize" => {
+                        let est = LAST_PAR_BYTES.load(Ordering::Relaxed);
+                        let mut buf = vec![0u8; est.max(8)];
+                        let got = unsafe {
+                            sift_tbl_f2_parallelscan_initialize(rel, buf.as_mut_ptr().cast())
+                        };
+                        got as i64
+                    }
+                    "directory_pages" => w.directory_pages as i64,
+                    "source_pages" => w.source_pages as i64,
+                    "peak" => w.peak as i64,
+                    "plan_window" => plan_window,
+                    "plan_peak" => LAST_PLAN_PEAK.load(Ordering::Relaxed) as i64,
+                    _ => {
+                        return Err(sift_host::SiftError::InvalidParam {
+                            msg: format!("sift._test_tbl_par_scan: unknown step \"{s}\""),
+                        });
+                    }
+                };
+                Ok(val)
+            })();
+            test_close_rel(rel, 1);
+            unsafe { *out_val = res? };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 #[unsafe(no_mangle)]

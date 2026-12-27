@@ -9,8 +9,6 @@ use ca_plans::*;
 #[path = "ca_execution.rs"]
 mod ca_execution;
 use ca_execution::*;
-
-use crate::guard::host_try;
 use sift_host::SiftError;
 type Ptr = *mut c_void;
 pub(crate) trait Request: Sized {
@@ -37,7 +35,7 @@ macro_rules! request {
 
         impl Request for $name {
             fn execute(&mut self) -> Result<(), SiftError> {
-                host_try(|err| unsafe { self.execute_raw(err) })
+                unsafe { sift_pg_base::host_result!(self.execute_raw()) }
             }
         }
     };

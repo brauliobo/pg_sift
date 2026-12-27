@@ -422,10 +422,15 @@ pub(crate) fn range_cube_impl(
                 // SAFETY: flattens gone leaves.
                 unsafe { sift_f2b_hook_scube_flatten_leaves(gone.as_mut_ptr()) };
                 let mut ok = false;
-                let r_sub = crate::guard::host_try(|eb| {
+                let r_sub = unsafe {
                     // SAFETY: subtracts `gone` from `out`.
-                    unsafe { sift_f2b_hook_delta_take_out(out, gone.as_ptr(), &qq, &mut ok, eb) }
-                });
+                    sift_pg_base::host_result!(sift_f2b_hook_delta_take_out(
+                        out,
+                        gone.as_ptr(),
+                        &qq,
+                        &mut ok
+                    ))
+                };
                 // SAFETY: frees `gone`.
                 unsafe { sift_f2b_hook_scube_free(gone.as_mut_ptr()) };
                 r_sub?;

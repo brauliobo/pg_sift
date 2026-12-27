@@ -69,7 +69,7 @@ fn pack_aux_subs(
     };
     // SAFETY: direct Rust call to `sift_rs_f2b_pack_or_reuse_subs`.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             super::pack_par_opt::sift_rs_f2b_pack_or_reuse_subs(
                 raw_obj,
                 start,

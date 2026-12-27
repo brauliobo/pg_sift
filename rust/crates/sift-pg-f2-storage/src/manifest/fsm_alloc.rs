@@ -15,7 +15,7 @@ use sift_f2_fsm::alloc_ops::{
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::c_host::CAbiHost;
-use crate::guard::{host_try, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 
 use super::fsm_rt_core::{fsm_h_ctx_info_rs, fsm_h_op_rs, fsm_h_set_flag_rs};
 use super::{CSiftExtent, opt_page_mut, page_mut, req_mut, require_rel};
@@ -596,7 +596,7 @@ pub unsafe fn sift_rs_fsm_slab_pick(
     match pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| {
         let mut buf = [0u8; sift_f2_wire::page::BLCKSZ];
         // SAFETY: `cb` and `read_ctx` come from the C caller; `buf` is writable `BLCKSZ`.
-        host_try(|eb| unsafe { cb(read_ctx, blk, buf.as_mut_ptr(), eb) })?;
+        unsafe { sift_pg_base::host_result!(cb(read_ctx, blk, buf.as_mut_ptr())) }?;
         Ok(buf)
     })? {
         Some((owner, idx, hint)) => {

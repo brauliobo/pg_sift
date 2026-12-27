@@ -1,4 +1,3 @@
-use crate::guard::host_try;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -17,7 +16,7 @@ macro_rules! invoke {
         pub(crate) fn $name($($arg:invoke!(@input $arg)),*)->Result<$ret,SiftError>{
             let mut value=Default::default();
             // SAFETY: the C shim calls the callback with the specified ABI and traps PostgreSQL errors.
-            host_try(|err| unsafe { $ffi($(invoke!(@arg $arg,$ty),)* &raw mut value,err) })?;
+            unsafe { sift_pg_base::host_result!($ffi($(invoke!(@arg $arg,$ty),)* &raw mut value)) }?;
             Ok(value)
         }
     };

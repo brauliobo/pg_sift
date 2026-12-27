@@ -238,7 +238,7 @@ pub(crate) unsafe fn seg_unit_blob_part(
             };
         }
         check_host_st(
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_r3_seg_read(seg, at + u64::from(n + 1) * 8 + b0, need, (*buf).cast())
             }),
             &eb,
@@ -458,13 +458,14 @@ pub unsafe fn sift_rs_cseg_cube(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `seg` and `len` are valid.
         let p = unsafe { cseg_cube_impl(seg, u, len)? };
         // SAFETY: `out` is valid.
         unsafe { *out = p };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

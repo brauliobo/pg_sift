@@ -99,7 +99,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
     counts_out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `units` holds `nunits` entries; `next_atomic` is `AtomicU32`.
         let (sl, next) = unsafe {
             (
@@ -112,7 +112,8 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
         // SAFETY: `counts_out` is writable.
         unsafe { *counts_out.cast::<KeyCheckCounts>() = c };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe fn check_key_batch(
@@ -302,7 +303,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
     live: *const u64,
     n: c_int,
 ) {
-    let _ = ffi_guard!(ptr::null_mut(), {
+    sift_pg_base::ffi_catch_or!((), {
         let len = usize::try_from(n).unwrap_or(0);
         let words = len.div_ceil(64);
         // SAFETY: caller provides live tracker and valid slices.
@@ -314,7 +315,6 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
             )
         };
         tr.mark_live_batch(ts, lb);
-        Ok(())
     });
 }
 
@@ -323,10 +323,9 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_heap_tid_step_rs(tracker: *mut c_void, tid: u64) -> u8 {
     let mut act = 0u8;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    sift_pg_base::ffi_catch_or!((), {
         // SAFETY: `tracker` is live.
         act = unsafe { (*tracker.cast::<HeapTidTracker>()).check_heap_tid(tid) } as u8;
-        Ok(())
     });
     act
 }
@@ -339,7 +338,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
     tids_out: *mut *const u64,
     n_out: *mut c_int,
 ) {
-    let _ = ffi_guard!(ptr::null_mut(), {
+    sift_pg_base::ffi_catch_or!((), {
         // SAFETY: `tracker` is live.
         let sl = unsafe { (*tracker.cast::<HeapTidTracker>()).sort_recheck() };
         // SAFETY: out pointers are writable.
@@ -347,7 +346,6 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
             *tids_out = sl.as_ptr();
             *n_out = sl.len() as c_int;
         }
-        Ok(())
     });
 }
 
@@ -355,10 +353,9 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
 /// `tracker` is a live `&mut HeapTidTracker`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_void) {
-    let _ = ffi_guard!(ptr::null_mut(), {
+    sift_pg_base::ffi_catch_or!((), {
         // SAFETY: `tracker` is live.
         unsafe { (*tracker.cast::<HeapTidTracker>()).clear_recheck() };
-        Ok(())
     });
 }
 

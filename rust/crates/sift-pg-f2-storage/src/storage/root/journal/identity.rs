@@ -199,7 +199,7 @@ pub(super) unsafe fn bind_lock_identity(
             ),
         });
     }
-    crate::guard::host_try(|eb| unsafe { sift_jrnl_lock_key(id.unique_oid, eb) })?;
+    unsafe { sift_pg_base::host_result!(sift_jrnl_lock_key(id.unique_oid)) }?;
     let recheck = unsafe { resolve_identity(heap, index, referenced_key, true)? };
     if recheck.status != SIFT_JID_OK
         || recheck.attnum != id.attnum

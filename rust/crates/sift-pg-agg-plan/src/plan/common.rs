@@ -9,7 +9,6 @@ use sift_host::SiftError;
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
 #[cfg(feature = "host-pg")]
-use crate::ffi_guard;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -105,7 +104,7 @@ pub fn pg_call<F>(f: F)
 where
     F: FnOnce() -> Result<(), SiftError>,
 {
-    let body = |eb| ffi_guard!(eb, { f() });
+    let body = |eb| unsafe { crate::guard::run_ffi(eb, || f()) };
     // SAFETY: `f` runs inside `ffi_guard!` and drops all Rust locals before
     // `pg_rs_call` invokes `sift_pg_raise_status` on any non-Ok status.
     unsafe {
@@ -122,8 +121,8 @@ where
     F: FnOnce() -> Result<T, SiftError>,
 {
     let mut out = default;
-    let body = |eb| {
-        ffi_guard!(eb, {
+    let body = |eb| unsafe {
+        crate::guard::run_ffi(eb, || {
             out = f()?;
             Ok(())
         })

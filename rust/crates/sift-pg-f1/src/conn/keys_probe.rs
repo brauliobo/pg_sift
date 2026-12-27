@@ -129,10 +129,16 @@ pub unsafe fn sift_rs_conn_keyset_load(
         hi: 0,
     };
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
-        unsafe { sift_r3_conn_scan_keys(parent, key, snap, count_key_cb, (&raw mut st).cast(), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_conn_scan_keys(
+            parent,
+            key,
+            snap,
+            count_key_cb,
+            (&raw mut st).cast()
+        ))
+    }?;
     let range = if st.rows == 0 {
         0
     } else {
@@ -159,12 +165,16 @@ pub unsafe fn sift_rs_conn_keyset_load(
             bits: vec![0u64; words],
             twice: Vec::new(),
         };
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
-            unsafe {
-                sift_r3_conn_scan_keys(parent, key, snap, set_bit_cb, (&raw mut df).cast(), eb)
-            }
-        })?;
+            sift_pg_base::host_result!(sift_r3_conn_scan_keys(
+                parent,
+                key,
+                snap,
+                set_bit_cb,
+                (&raw mut df).cast()
+            ))
+        }?;
         KeySetData::Dense {
             lo: st.lo,
             slots,
@@ -261,7 +271,7 @@ pub unsafe fn sift_rs_probe_seen_new(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let map = Box::into_raw(Box::new(HashMap::<i64, bool>::with_capacity(1024)));
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_register_drop`.
@@ -274,7 +284,8 @@ pub unsafe fn sift_rs_probe_seen_new(
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = map.cast() };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Runs `sift_conn_probe_batch` loop using Rust `HashMap<i64, bool>` memoization.
@@ -292,7 +303,7 @@ pub unsafe fn sift_rs_conn_probe_batch_loop(
     one: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `seen_ptr.cast` is valid and properly aligned per caller contract.
         let seen = unsafe { &mut *seen_ptr.cast::<HashMap<i64, bool>>() };
         for row in 0..nrows {
@@ -324,5 +335,6 @@ pub unsafe fn sift_rs_conn_probe_batch_loop(
         }
         let _ = c_int::default();
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -278,16 +278,16 @@ unsafe extern "C" fn pw_ks_close(c: *mut c_void) {
 }
 
 unsafe fn pw_raw_io(
-    w: *mut CSiftPostingWriter,
+    w: &mut CSiftPostingWriter,
     sub: i64,
     d: *const u8,
     n: usize,
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg_leaf!(crate::host_ops::Bm25Spool; i0: sub, p0: (*w).rawfile, p1: d.cast_mut(), u0: n as u64)
-        .with_status(e)
-        .0
+        pg_leaf!(crate::host_ops::Bm25Spool; i0: sub, p0: w.rawfile, p1: d.cast_mut(), u0: n as u64)
+            .with_status(e)
+            .0
     }
 }
 
@@ -307,7 +307,7 @@ unsafe extern "C" fn pw_raw_reset_write(
             }
             (*w).rawfile = res.p1;
         }
-        pw_raw_io(w, 3, d, n, e)
+        pw_raw_io(&mut *(w), 3, d, n, e)
     }
 }
 
@@ -317,7 +317,7 @@ unsafe extern "C" fn pw_raw_write(
     n: usize,
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pw_raw_io(c.cast::<CSiftPostingWriter>(), 4, d, n, e) }
+    unsafe { pw_raw_io(&mut *(c.cast::<CSiftPostingWriter>()), 4, d, n, e) }
 }
 
 unsafe extern "C" fn pw_raw_stream_pos(
@@ -447,7 +447,7 @@ pub(crate) unsafe fn postw_add_status(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust posting writer.
     unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_pw_add(
                 (*w).rs,
                 w.cast::<c_void>(),
@@ -479,7 +479,7 @@ pub(crate) unsafe fn postw_add_source_status(
     unsafe {
         (*w).pos_cb = read;
         (*w).pos_arg = arg;
-        let st = sift_pg_base::guard::run_ffi(eb, || {
+        let st = crate::guard::run_ffi(eb, || {
             sift_rs_pw_add_source(
                 (*w).rs,
                 w.cast::<c_void>(),
@@ -563,7 +563,7 @@ pub(crate) unsafe fn postw_end_term_mem_status(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust posting writer.
     unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_pw_end_term_mem(
                 (*w).rs,
                 w.cast::<c_void>(),

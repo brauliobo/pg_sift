@@ -462,7 +462,7 @@ pub(super) unsafe fn keys_touched(
 /* ---- Part retirement, swap preparation, and combined key planning ---- */
 
 unsafe fn retire_parts(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     swap: &SiftScopePartSwapC,
     parts: *mut SiftScopePartMapEntryC,
     err: *mut SiftErrBuf,
@@ -470,7 +470,7 @@ unsafe fn retire_parts(
     // SAFETY: records phase visit and borrows `old`.
     let nparts = unsafe {
         sift_f2a_phase_visit_refresh(6);
-        (*old).hdr.nparts as usize
+        old.hdr.nparts as usize
     };
     let mut ix: Vec<(u64, usize)> = (0..nparts)
         // SAFETY: `p < nparts`.
@@ -544,7 +544,7 @@ pub(super) unsafe fn prepare_part_swap(
         sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first, err)
     });
     // SAFETY: retires parts named in `swap`.
-    crate::try_status!(unsafe { retire_parts(old, swr, parts, err) });
+    crate::try_status!(unsafe { retire_parts(&*(old), swr, parts, err) });
     for p in 0..oldr.hdr.nparts {
         // SAFETY: `p < oldr.hdr.nparts`.
         let pe = unsafe { &*parts.add(p as usize) };

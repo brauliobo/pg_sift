@@ -28,7 +28,6 @@ use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
 use crate::f2::storage::compact::xform_ops::pg_dup_slice;
 use crate::f2::storage::part::point_dir::{CPointCol, CPointDir};
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::host::SiftPreaggSketchSpec;
 
@@ -291,7 +290,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if spec.is_null() || dp.is_null() || he.is_null() || ok_out.is_null() {
             return Err(invalid_err("null build_dict_plan_full arg"));
         }
@@ -444,7 +443,8 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
         // SAFETY: `ok_out` non-null.
         unsafe { *ok_out = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Complete `sift_hybrid_rebuild_point_dir` (`hybrid_point.c`) outer column loop, validation,

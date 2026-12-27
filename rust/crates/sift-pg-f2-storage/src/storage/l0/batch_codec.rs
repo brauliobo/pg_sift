@@ -562,10 +562,12 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
 ) -> Result<(), sift_host::SiftError> {
     let (compact, nrows, bytes, xmin, cmin) = check_batch_compact(b)?;
     if !compact {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: decodes granule-backed batch under SIFT_HOST_TRY.
-            unsafe { sift_f2d_l0_decode_granule_batch_try(rel, rb, spec, b, want, want_cols, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_f2d_l0_decode_granule_batch_try(
+                rel, rb, spec, b, want, want_cols
+            ))
+        }?;
         return Ok(());
     }
     // SAFETY: `b` holds `bytes` readable bytes.

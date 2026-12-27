@@ -206,7 +206,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
     }
     let prune = unsafe { p.byte_add(OFF_PRUNE) };
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2_pull_prune_rows(prune, lg.cast(), gv, g, p_live)
         })
     };
@@ -379,7 +379,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         if gr0.has_layout {
             let mut out_e = 0i32;
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_f2_pull_prune_elems(prune, gv, g, gr0.n_elems, &mut out_e)
                 })
             };
@@ -624,7 +624,7 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
                 let pi = unsafe { pull_field::<c_int>(p, OFF_PI) } as usize;
                 let mut pr = false;
                 let _ = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_rs_f2_pull_prune_part(
                             prune,
                             e.cast(),
@@ -656,7 +656,7 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
         let parts_arr = unsafe { rd_off::<*const CSiftPartitionEntry>(plan, OFF_PLAN_PARTITIONS) };
         let mut pruned_ent = false;
         let _ = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f2_pull_prune_entry(prune, parts_arr.add(ent).cast(), &mut pruned_ent)
             })
         };

@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                     (offsets.as_ptr(), n)
                 };
                 let pg = host_try(|eb| {
-                    sift_pg_base::guard::run_ffi(eb, || {
+                    crate::guard::run_ffi(eb, || {
                         sift_rs_f1_scan_bitmap_page(
                             rs, scan, blk, rows, count, true, bulk_rows, no_vis,
                         )

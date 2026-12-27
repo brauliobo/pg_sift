@@ -651,7 +651,7 @@ pub unsafe fn sift_r3_del_route_range(
     out_ok: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut resolved = 0;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
@@ -676,7 +676,8 @@ pub unsafe fn sift_r3_del_route_range(
         route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
         *out_ok = true;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

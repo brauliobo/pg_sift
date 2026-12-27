@@ -7,6 +7,7 @@ pub(crate) use crate::leaf::ops::{
 pub(crate) mod combine;
 pub mod lifecycle;
 
+use crate::guard::run_ffi;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -61,12 +62,12 @@ unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool
     }
 }
 
-unsafe fn has_viable_stored(m: *const CMapPreagg, rej_mask: u64) -> bool {
+unsafe fn has_viable_stored(m: &CMapPreagg, rej_mask: u64) -> bool {
     // SAFETY: `m` valid.
     unsafe {
-        let n = sift_pg_map_list_len((*m).stored.cast());
+        let n = sift_pg_map_list_len(m.stored.cast());
         for idx in 0..n {
-            let st = &*sift_pg_map_list_nth((*m).stored.cast(), idx).cast::<CMapPreaggStored>();
+            let st = &*sift_pg_map_list_nth(m.stored.cast(), idx).cast::<CMapPreaggStored>();
             if !st.rejected && (idx >= 64 || ((rej_mask >> (idx as u32)) & 1) == 0) {
                 return true;
             }
@@ -79,9 +80,9 @@ unsafe fn has_viable_stored(m: *const CMapPreagg, rej_mask: u64) -> bool {
 unsafe fn update_no_cube_flags(mr: &mut CMapPreagg, m: *const CMapPreagg) {
     // SAFETY: `m` valid.
     unsafe {
-        if !has_viable_stored(m, mr.stored_rejected_mask) {
+        if !has_viable_stored(&*(m), mr.stored_rejected_mask) {
             mr.permanent_no_cube = true;
-        } else if !has_viable_stored(m, mr.stored_rejected_mask | mr.part_rejected_mask) {
+        } else if !has_viable_stored(&*(m), mr.stored_rejected_mask | mr.part_rejected_mask) {
             mr.part_no_cube = true;
         }
     }
@@ -637,7 +638,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
-    let _ = crate::ffi_guard!(err, {
+    let _f = || {
         if m.is_null() || o.is_null() {
             return Ok(());
         }
@@ -731,7 +732,8 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
             }
         }
         Ok(())
-    });
+    };
+    let _ = unsafe { run_ffi(err, _f) };
     // SAFETY: caller provides a valid writable `out` pointer (or null).
     unsafe { finish_out(out, err, ok) }
 }
@@ -749,31 +751,35 @@ pub unsafe fn sift_rs_map_preagg_cover(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut out = ptr::null();
-    let _ = crate::ffi_guard!(err, {
-        if m.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `m` checked non-null.
-        unsafe {
-            let mr = &*m;
-            if mr.stored.is_null() || !sift_agg_group_takes_cells((*(*mr.u).pipe).group.cast()) {
+    let _ = {
+        let _f = || {
+            if m.is_null() {
                 return Ok(());
             }
-            let u = &*mr.u;
-            out = sift_pg_map_cover_parts(
-                u.vet_heap.cast(),
-                u.host,
-                snap,
-                u.ps.router,
-                mr.stored,
-                skip,
-                nskip,
-                m,
-                err,
-            );
-        }
-        Ok(())
-    });
+            // SAFETY: `m` checked non-null.
+            unsafe {
+                let mr = &*m;
+                if mr.stored.is_null() || !sift_agg_group_takes_cells((*(*mr.u).pipe).group.cast())
+                {
+                    return Ok(());
+                }
+                let u = &*mr.u;
+                out = sift_pg_map_cover_parts(
+                    u.vet_heap.cast(),
+                    u.host,
+                    snap,
+                    u.ps.router,
+                    mr.stored,
+                    skip,
+                    nskip,
+                    m,
+                    err,
+                );
+            }
+            Ok(())
+        };
+        unsafe { run_ffi(err, _f) }
+    };
     // SAFETY: caller provides a valid writable `ret_out` pointer (or null).
     unsafe { finish_out(ret_out, err, out) }
 }

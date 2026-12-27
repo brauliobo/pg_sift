@@ -39,10 +39,15 @@ unsafe fn mark_dead_and_check(
 ) -> Result<(), SiftError> {
     // SAFETY: `seg.hdr` is valid.
     let sbidx = r.id - unsafe { (*(*seg).hdr).sb_lo };
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: clears dead rows in `sbidx`.
-        unsafe { sift_r3_mark_dirty_clear(seg, sbidx, dead.as_ptr(), dead.len() as c_int, eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
+            seg,
+            sbidx,
+            dead.as_ptr(),
+            dead.len() as c_int
+        ))
+    }?;
     // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
     crate::pg::error::check_interrupts()
 }
@@ -160,9 +165,12 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
                 1,
                 1,
             );
-            crate::guard::host_try(|eb| {
-                sift_r3_mem_init_sub(&mut mt, c"col_orphan_sweep".as_ptr(), cx, budget, eb)
-            })?;
+            sift_pg_base::host_result!(sift_r3_mem_init_sub(
+                &mut mt,
+                c"col_orphan_sweep".as_ptr(),
+                cx,
+                budget
+            ))?;
             let s = &*seg;
             let b = sift_cbatch_create(cx, s.schema);
             let ncols = (*s.schema).ncols as usize;
@@ -316,10 +324,15 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
     if !dead.is_empty() {
         // SAFETY: `s.hdr` is valid and non-null per caller contract.
         let sbidx = r.id - unsafe { (*s.hdr).sb_lo };
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mark_dirty_clear`.
-            unsafe { sift_r3_mark_dirty_clear(seg, sbidx, dead.as_ptr(), dead.len() as c_int, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
+                seg,
+                sbidx,
+                dead.as_ptr(),
+                dead.len() as c_int
+            ))
+        }?;
     }
     *out = dead.len() as i64;
     Ok(())
@@ -365,7 +378,7 @@ pub unsafe fn sift_rs_cseg_find_live(
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: walks units with live matching keys and invokes `fn_ptr`.
         unsafe {
             walk_live_key_units(seg, keys, n, idx, |u, rows, at| {
@@ -380,7 +393,8 @@ pub unsafe fn sift_rs_cseg_find_live(
                 sift_pg_base::pg::check_interrupts()
             })
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// FFI entrypoint for `sift_cseg_clear_keys`.

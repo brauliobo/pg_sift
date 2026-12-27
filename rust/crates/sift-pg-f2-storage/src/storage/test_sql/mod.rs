@@ -25,8 +25,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::test_sql::host::{SqlRet, err_msg};
-use crate::ffi_guard;
-
 fn dispatch_sql(id: i32, fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     match id {
         0 => alloc::sql_f2_alloc(fcinfo),
@@ -192,27 +190,30 @@ pub unsafe extern "C" fn sift_rs_f2_test_sql(
     isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let ret = dispatch_sql(id, fcinfo)?;
-        // SAFETY: `out` and `isnull` are valid writable pointers from `f2t_sql`.
-        unsafe {
-            match ret {
-                SqlRet::Void => {
-                    *out = 0;
-                    *isnull = false;
-                }
-                SqlRet::Null => {
-                    *out = 0;
-                    *isnull = true;
-                }
-                SqlRet::Datum(d) => {
-                    *out = d;
-                    *isnull = false;
+    {
+        let _f = || {
+            let ret = dispatch_sql(id, fcinfo)?;
+            // SAFETY: `out` and `isnull` are valid writable pointers from `f2t_sql`.
+            unsafe {
+                match ret {
+                    SqlRet::Void => {
+                        *out = 0;
+                        *isnull = false;
+                    }
+                    SqlRet::Null => {
+                        *out = 0;
+                        *isnull = true;
+                    }
+                    SqlRet::Datum(d) => {
+                        *out = d;
+                        *isnull = false;
+                    }
                 }
             }
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Subtransaction callback entrypoint invoked by `f2t_subxact_cb` for `decoders`.
@@ -227,5 +228,8 @@ pub unsafe extern "C" fn sift_rs_f2_test_subxact(
     check: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, { decoders::dispatch_subxact(kind, rel, mode, check) })
+    {
+        let _f = || decoders::dispatch_subxact(kind, rel, mode, check);
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }

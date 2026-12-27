@@ -13,8 +13,6 @@ use sift_col_api::ident_take;
 use crate::am::col_opts::CSiftKeyOrderItem;
 use crate::col_am::relopts::COL_RELOPTS;
 use crate::common::{TABLE_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
-use crate::ffi_guard;
-
 pub use sift_pg_col::host::types::CDefPair;
 
 use sift_pg_col::am::index_options::{
@@ -115,7 +113,7 @@ pub unsafe fn sift_rs_col_am_return_walk(
     out_err: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `opt` is a valid C string or null.
         let s = unsafe { cstr_str(opt) };
         let res = return_walk_impl(s, r, desc)?;
@@ -126,7 +124,8 @@ pub unsafe fn sift_rs_col_am_return_walk(
         // SAFETY: caller provides writable `out_err`.
         unsafe { *out_err = ptr_out };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Entrypoint for `sift_col_option_error`.
@@ -139,7 +138,7 @@ pub unsafe fn sift_rs_col_option_error(
     reason: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: valid C strings or null.
         let (opt, val, why) = unsafe { (cstr_str(option), cstr_str(value), cstr_str(reason)) };
         Err(raise_pg_err(
@@ -148,7 +147,8 @@ pub unsafe fn sift_rs_col_option_error(
             None,
             None,
         ))
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Unified validator entrypoint for all `sift_col_validate_*` reloption validators.
@@ -306,14 +306,15 @@ fn check_opt_syntax_err(
 /// `err` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_init_relopts(kind: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         for spec in COL_RELOPTS {
             let desc = spec.to_c();
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
             unsafe { host_result!(sift_r3_opt_register_one_try(kind, &desc)) }?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::SiftError> {
@@ -510,12 +511,15 @@ pub unsafe fn sift_rs_col_amoptions(
                     None,
                 ));
             }
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: host callback repallocs `o`, appends names, and frees `items[i].name`.
-                unsafe {
-                    sift_r3_opt_expand_key_order_try(&mut o, items.as_ptr(), n, autochosen, eb)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_r3_opt_expand_key_order_try(
+                    &mut o,
+                    items.as_ptr(),
+                    n,
+                    autochosen
+                ))
+            }?;
             // SAFETY: reads fields from possibly moved `o`.
             unsafe {
                 sift_r3_opt_read_fields(

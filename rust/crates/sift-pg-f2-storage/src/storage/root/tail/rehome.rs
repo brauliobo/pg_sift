@@ -436,7 +436,7 @@ impl Host for RehomeHost {
 
     fn gate(&mut self, _finishing: bool) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
-        crate::guard::host_try(|eb| unsafe { super::prims::sift_tail_gate(_finishing, eb) })?;
+        unsafe { sift_pg_base::host_result!(super::prims::sift_tail_gate(_finishing)) }?;
         Ok(())
     }
 }

@@ -2,7 +2,7 @@
 
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg;
-use sift_pg_base::{abi, c_host, ffi_guard};
+use sift_pg_base::{abi, c_host};
 #[cfg(feature = "host-pg")]
 use sift_pg_bm25 as bm25;
 use sift_pg_core::codec_policy;

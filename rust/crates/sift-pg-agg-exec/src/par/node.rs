@@ -151,11 +151,11 @@ pub unsafe extern "C" fn sift_agg_par_node_lookup_rows(pn: *const CSiftAggParNod
     unsafe { if (*pn).alone { 0 } else { (*pn).lookup_rows } }
 }
 
-unsafe fn keys_reset(pn: *mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
+unsafe fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
     // SAFETY: resets source `k` keys to base keys.
     unsafe {
-        let s = (*pn).sources.add(k);
-        let b = (*pn).base.add(k);
+        let s = pn.sources.add(k);
+        let b = pn.base.add(k);
         if (*s).keys != (*b).keys {
             let old_k = (*s).keys;
             c_try(|| pfree(old_k))?;
@@ -174,7 +174,7 @@ pub unsafe fn lookup_keys(pn: *mut CSiftAggParNode) -> Result<(), SiftError> {
             for k in 0..((*pn).nsources as usize) {
                 let b = (*pn).base.add(k);
                 if !(*b).index.is_null() {
-                    keys_reset(pn, k)?;
+                    keys_reset(&mut *(pn), k)?;
                     let s = (*pn).sources.add(k);
                     let st = (*pn).star;
                     let max_in = (*(*(*b).ops).zone).in_keys_max;
@@ -210,7 +210,7 @@ pub unsafe fn lookup_read(pn: *mut CSiftAggParNode) -> Result<usize, SiftError> 
             let n = (*pn).nsources;
             c_try(|| sift_agg_scope_route_clear_star(sp.cast(), srcs.cast(), n))?;
             for k in 0..(n as usize) {
-                keys_reset(pn, k)?;
+                keys_reset(&mut *(pn), k)?;
             }
             return Ok(0);
         }

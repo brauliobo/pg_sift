@@ -501,13 +501,14 @@ unsafe extern "C" fn un_chunk_flush_cb(
     m: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to stack `UnChunkCtx`.
         unsafe {
             let c = &*arg.cast::<UnChunkCtx>();
             emit_pairs_inner(c.em, c.fact, c.ev, m)
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn un_chunk_late_cb(
@@ -515,13 +516,14 @@ unsafe extern "C" fn un_chunk_late_cb(
     k: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to stack `UnChunkCtx`.
         unsafe {
             let c = &*arg.cast::<UnChunkCtx>();
             emit_late_pair_inner(c.em, c.fact, c.ev, c.row, k, *c.late.add(k as usize))
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Exported C-ABI replacement for `sift_un_emit_chunk`.
@@ -586,7 +588,7 @@ unsafe extern "C" fn pair_buf_flush_cb(
     m: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to stack `PairBufCtx`.
         unsafe {
             let c = &*arg.cast::<PairBufCtx>();
@@ -602,7 +604,8 @@ unsafe extern "C" fn pair_buf_flush_cb(
             }
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn pair_buf_copy_cb(
@@ -612,7 +615,7 @@ unsafe extern "C" fn pair_buf_copy_cb(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to stack `PairBufCtx`.
         unsafe {
             let c = &*arg.cast::<PairBufCtx>();
@@ -627,7 +630,8 @@ unsafe extern "C" fn pair_buf_copy_cb(
             *out = copied?.u64s[0];
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn pair_buf_late_cb(
@@ -635,18 +639,19 @@ unsafe extern "C" fn pair_buf_late_cb(
     k: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to stack `PairBufCtx`.
         unsafe {
             let c = &*arg.cast::<PairBufCtx>();
             emit_late_pair_inner(c.em, c.fact, c.ev, c.row, k, *c.late.add(k as usize))
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe fn pair_buf_ensure_init(
     buf: *mut CSiftUnPairBuf,
-    em: *const CSiftUnEmit,
+    em: &CSiftUnEmit,
 ) -> Result<(), SiftError> {
     // SAFETY: valid `buf` and `em`.
     unsafe {
@@ -655,7 +660,7 @@ unsafe fn pair_buf_ensure_init(
         }
         let mut mr = requests::Allocate::default();
         mr.i32s[0] = 5;
-        mr.arg1 = (*em).pipe;
+        mr.arg1 = em.pipe;
         let parent = mr.execute()?.arg0;
         let mut cr = requests::Allocate::default();
         cr.i32s[0] = 6;
@@ -666,10 +671,10 @@ unsafe fn pair_buf_ensure_init(
         let mut widths = [0usize; SIFT_AGG_XELEM_COLS];
         let mut typids = [0u32; SIFT_AGG_XELEM_COLS];
         let mut typbyval = [false; SIFT_AGG_XELEM_COLS];
-        let pipe = &*(*em).pipe.cast::<CSiftAggPipe>();
-        let elem = &(*(*(*em).spec).ext).elem;
-        for c in 0..(*em).nel as usize {
-            let t = *pipe.r#type.add((*em).ncols as usize + c);
+        let pipe = &*em.pipe.cast::<CSiftAggPipe>();
+        let elem = &(*(*em.spec).ext).elem;
+        for c in 0..em.nel as usize {
+            let t = *pipe.r#type.add(em.ncols as usize + c);
             types[c] = t;
             widths[c] = sift_gather_width(t);
             typids[c] = elem.col_type[c];
@@ -681,7 +686,7 @@ unsafe fn pair_buf_ensure_init(
             }
         }
         (*buf).rs = sift_rs_un_pair_buf_new(
-            (*em).nel,
+            em.nel,
             types.as_ptr(),
             widths.as_ptr(),
             typids.as_ptr(),
@@ -750,9 +755,11 @@ pub unsafe extern "C" fn sift_un_pair_buf_flush(
                 row: 0,
                 late: ptr::null(),
             };
-            crate::guard::host_try(|eb| {
-                sift_rs_un_pair_buf_flush((*buf).rs, (&raw mut ctx).cast(), pair_buf_flush_cb, eb)
-            })
+            sift_pg_base::host_result!(sift_rs_un_pair_buf_flush(
+                (*buf).rs,
+                (&raw mut ctx).cast(),
+                pair_buf_flush_cb
+            ))
         }
     });
 }
@@ -773,7 +780,7 @@ pub unsafe extern "C" fn sift_un_pair_buf_push(
     pg_call(|| {
         // SAFETY: valid pointers.
         unsafe {
-            pair_buf_ensure_init(buf, em)?;
+            pair_buf_ensure_init(buf, &*(em))?;
             let mut ctx = PairBufCtx {
                 buf,
                 em,
@@ -813,7 +820,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
     pg_call_ret(0, || {
         // SAFETY: valid pointers.
         unsafe {
-            pair_buf_ensure_init(buf, em)?;
+            pair_buf_ensure_init(buf, &*(em))?;
             let mut ctx = PairBufCtx {
                 buf,
                 em,

@@ -187,7 +187,7 @@ unsafe fn alloc_table_dict_leaves(
 unsafe fn table_merge_ext(
     spec: *const c_void,
     rel: *mut HostRel,
-    store: *const CSiftF2Store,
+    store: &CSiftF2Store,
     o: &mut CSiftStoreScanOpts,
     err: *mut SiftErrBuf,
 ) {
@@ -197,8 +197,8 @@ unsafe fn table_merge_ext(
         sift_f2as_pg_agg_ext_preds(
             spec,
             rel,
-            (*store).schema,
-            (*store).att_first,
+            store.schema,
+            store.att_first,
             &mut ext,
             &mut next,
             err,
@@ -232,8 +232,8 @@ unsafe fn table_set_bound(s: *const c_void, o: &mut CSiftStoreScanOpts) {
 
 unsafe fn scope_table_unit_quals(
     s: *mut c_void,
-    store: *const CSiftF2Store,
-    quals: *const CSiftStoreQuals,
+    store: &CSiftF2Store,
+    quals: &CSiftStoreQuals,
     spec_buf: &mut Vec<u8>,
     quals_out: &mut CSiftStoreQuals,
 ) -> bool {
@@ -257,7 +257,7 @@ unsafe fn scope_table_unit_quals(
     if typid != INT2OID && typid != INT4OID && typid != INT8OID {
         return false;
     }
-    let leaf = unsafe { *(*store).att_first.add(attno as usize) };
+    let leaf = unsafe { *store.att_first.add(attno as usize) };
     if leaf < 0 {
         return false;
     }
@@ -280,7 +280,7 @@ unsafe fn scope_table_unit_quals(
         );
         wr_off(s, OFF_AS_SPEC, spec_buf.as_ptr().cast::<c_void>());
     }
-    *quals_out = unsafe { *quals };
+    *quals_out = *quals;
     if n == 0 {
         quals_out.possible = false;
         return true;
@@ -405,7 +405,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
                 && !tid_range
         };
         o.deferred_leaves = true;
-        unsafe { table_merge_ext(spec, rel, store, o, err) };
+        unsafe { table_merge_ext(spec, rel, &*(store), o, err) };
         return_on_error!(err);
         unsafe { table_set_bound(s, o) };
         if !unsafe { scan_prune_inputs(o, spec, rel, star, stats, err) } {
@@ -476,12 +476,13 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         }
         let mut spec_buf = Vec::new();
         let mut quals_copy: CSiftStoreQuals = unsafe { core::mem::zeroed() };
-        let use_q =
-            if unsafe { scope_table_unit_quals(s, store, quals, &mut spec_buf, &mut quals_copy) } {
-                &quals_copy
-            } else {
-                unsafe { &*quals }
-            };
+        let use_q = if unsafe {
+            scope_table_unit_quals(s, &*(store), &*(quals), &mut spec_buf, &mut quals_copy)
+        } {
+            &quals_copy
+        } else {
+            unsafe { &*quals }
+        };
         if unsafe { (*quals).recheck } {
             unsafe {
                 sift_f2as_pg_err_raise(
@@ -527,7 +528,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         if !unsafe { scan_prune_inputs(&mut o, spec, rel, star, stats, err) } {
             return;
         }
-        unsafe { table_merge_ext(spec, rel, store, &mut o, err) };
+        unsafe { table_merge_ext(spec, rel, &*(store), &mut o, err) };
         return_on_error!(err);
         o.nan_leaves = unsafe { alloc_table_nan_leaves(s, (*store).ncols) };
         o.dict_leaves = unsafe { alloc_table_dict_leaves(s, (*store).ncols, err) };

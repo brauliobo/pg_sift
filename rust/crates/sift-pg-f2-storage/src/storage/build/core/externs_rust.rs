@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_r3_bs_rowbuf_cluster_gated_try(
 ) -> SiftStatus {
     let mut moved = false;
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
                 rb,
                 spec,
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_r3_bs_kll_begin_try(
 ) -> SiftStatus {
     let mut b = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::sift_rs_f2_kll_begin(cx, cols.cast(), part_gen, &mut b)
         })
     };

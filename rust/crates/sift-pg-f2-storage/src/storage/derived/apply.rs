@@ -203,10 +203,14 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
         let pos_ptr = if !pos.is_null() {
             pos
         } else {
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: wraps `sift_derived_lower` in `SIFT_HOST_TRY`.
-                unsafe { sift_r3_derived_lower_try(previous, sp.part_gen, &mut local_pos, eb) }
-            })?;
+                sift_pg_base::host_result!(sift_r3_derived_lower_try(
+                    previous,
+                    sp.part_gen,
+                    &mut local_pos
+                ))
+            }?;
             &mut local_pos
         };
         if disp == SIFT_DPART_CLEAN_CARRY {
@@ -224,10 +228,12 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 }
             }
         }
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: wraps `sift_derived_carry_records` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_derived_carry_records_try(previous, s, pos_ptr, build, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_derived_carry_records_try(
+                previous, s, pos_ptr, build
+            ))
+        }?;
         return Ok(());
     }
     if disp == SIFT_DPART_DEFERRED_PENDING && !previous.is_null() {
@@ -244,12 +250,15 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
         if has_merge && prev_n > 0 {
             // SAFETY: reads `build->budget`.
             let budget = unsafe { build.byte_add(OFF_BUILD_BUDGET).cast::<u64>().read() };
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: wraps `sift_spool_budget` + `sift_spool_write` in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_derived_spool_write_try(pending, budget / 16, s, SIZEOF_SPART, eb)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_r3_derived_spool_write_try(
+                    pending,
+                    budget / 16,
+                    s,
+                    SIZEOF_SPART
+                ))
+            }?;
         }
     }
     let _ = SIFT_AM_PREAGG;

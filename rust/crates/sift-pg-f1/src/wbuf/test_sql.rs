@@ -19,7 +19,6 @@ use crate::col::pg_prim::{sift_cpg_check_interrupts, sift_cpg_cstr_to_text, sift
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::sift_cbatch_row;
 use crate::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
-use crate::ffi_guard;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::batches::{
@@ -227,14 +226,14 @@ fn gen_value(st: &mut Prng, def: &SiftColDef, strings: &mut Vec<Vec<u8>>, v: &mu
     }
 }
 
-fn gen_row(sc: *const SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
+fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
     let mut st = Prng::seed(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(id));
     // SAFETY: zero-init fixed arrays.
     let mut val: [SiftColValueC; TEST_ROW_COLUMNS] = unsafe { MaybeUninit::zeroed().assume_init() };
     let mut elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS] = core::array::from_fn(|_| Vec::new());
     let mut strings = Vec::new();
     // SAFETY: reads `sc->cols[..TEST_ROW_COLUMNS]`.
-    let cols = unsafe { core::slice::from_raw_parts((*sc).cols, TEST_ROW_COLUMNS) };
+    let cols = unsafe { core::slice::from_raw_parts(sc.cols, TEST_ROW_COLUMNS) };
     for c in 1..TEST_ROW_COLUMNS {
         if cols[c].parent < 0 && c != 5 {
             gen_value(&mut st, &cols[c], &mut strings, &mut val[c]);
@@ -330,7 +329,7 @@ fn check_row(
 ) -> Result<u64, SiftError> {
     // SAFETY: `got->val[0]` is valid.
     let id = unsafe { (*got.val).v as u64 };
-    let want = gen_row(sc, seed, id);
+    let want = gen_row(unsafe { &*(sc) }, seed, id);
     let tid_eq = got.tid.bi_hi == want.tid.bi_hi
         && got.tid.bi_lo == want.tid.bi_lo
         && got.tid.ip_posid == want.tid.ip_posid;
@@ -362,9 +361,9 @@ fn is_wbuf(e: &SiftSegEntryC) -> bool {
     e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED
 }
 
-fn batch_dead(b: *const SiftColBatchC, r: u32) -> bool {
+fn batch_dead(b: &SiftColBatchC, r: u32) -> bool {
     // SAFETY: reads `b->dead` bitmap if present.
-    let dead = unsafe { (*b).dead };
+    let dead = b.dead;
     !dead.is_null() && unsafe { ((*dead.add((r >> 6) as usize)) >> (r & 63)) & 1 != 0 }
 }
 
@@ -395,7 +394,7 @@ pub unsafe fn sift_rs_test_wbuf_append(
     for id in first..(first + n) {
         let mut bufs: [c_int; 7] = [0; 7];
         let mut nbusy: c_int = 0;
-        let mut owned = gen_row(sc, seed, id as u64);
+        let mut owned = gen_row(unsafe { &*(sc) }, seed, id as u64);
         let row = owned.as_row();
         if busy {
             let rnd = unsafe { (cb.global_rand_u64)() };
@@ -436,7 +435,7 @@ pub unsafe fn sift_rs_test_wbuf_special(
     let mut hint: SiftCWbufHintC = unsafe { MaybeUninit::zeroed().assume_init() };
     let mut full = false;
     if is_long {
-        let mut owned = gen_row(sc, 1, 1);
+        let mut owned = gen_row(unsafe { &*(sc) }, 1, 1);
         let big = vec![0u8; 300_000];
         owned.val[2] = unsafe { MaybeUninit::zeroed().assume_init() };
         owned.val[2].v = big.as_ptr() as usize;
@@ -451,7 +450,7 @@ pub unsafe fn sift_rs_test_wbuf_special(
             msg: "only the rows with id % 1000 = 999 are big enough to be torn".into(),
         });
     }
-    let mut owned = gen_row(sc, seed, id as u64);
+    let mut owned = gen_row(unsafe { &*(sc) }, seed, id as u64);
     let row = owned.as_row();
     unsafe { (cb.set_fail_grow)(fail_after) };
     let res =
@@ -578,7 +577,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                         msg: format!("a key of superblock {bsb} in a batch of superblock {sb}"),
                     });
                 }
-                if batch_dead(b, x) {
+                if batch_dead(unsafe { &*(b) }, x) {
                     continue;
                 }
                 unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
@@ -646,7 +645,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
         for &b in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) } {
             let nrows = unsafe { (*b).nrows };
             for x in 0..nrows {
-                if batch_dead(b, x) {
+                if batch_dead(unsafe { &*(b) }, x) {
                     continue;
                 }
                 unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
@@ -685,7 +684,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
     cbs: *const WbufTestCbs,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let cb = unsafe { &*cbs };
         for i in 0..(nsegs.max(0) as usize) {
             let e = unsafe { &*segs.add(i) };
@@ -769,7 +768,8 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn dead_every_cb(tid: *mut CItemPointerData, state: *mut c_void) -> bool {
@@ -791,7 +791,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut m = modulus;
         let mut removed: i64 = 0;
         for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
@@ -813,5 +813,6 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
         }
         unsafe { *removed_out = removed };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

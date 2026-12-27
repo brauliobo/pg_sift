@@ -160,7 +160,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_uncommitted_guard_track_extents` returns `SiftStatus`; `CExtent` matches `CSiftExtent`.
     let track_st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_uncommitted_guard_track_extents(&mut *guard, ext.as_ptr(), ext.len() as c_int)
         })
     };
@@ -208,7 +208,7 @@ pub fn sql_f2_release_uncommitted(
     let st = (0..arg_i32(fcinfo, 1)?).fold(sift_abi::SiftStatus::Ok, |st, _| match st {
         // SAFETY: `guard` is armed and `blk` is writable.
         sift_abi::SiftStatus::Ok => unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_uncommitted_guard_alloc_meta(&mut *guard, rel.raw(), &mut blk)
             })
         },
@@ -284,7 +284,7 @@ pub fn sql_f2_tail_shrink(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let mut r = CSiftTailShrinkResult::default();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_fsm_tail_shrink(rel.raw(), false, &mut r)
         })
     };

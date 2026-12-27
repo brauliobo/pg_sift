@@ -197,7 +197,7 @@ pub(crate) fn layout_build_rs(
     let mut npath = 0usize;
     if !shred.is_null() {
         for a in 1..=natts {
-            npath += unsafe { shred_leaf_count(shred.cast(), a) };
+            npath += unsafe { shred_leaf_count(&*(shred.cast()), a) };
         }
     }
     let mut defs = vec![CSiftColDefRaw::default(); natts + npath + 1];
@@ -236,7 +236,7 @@ pub(crate) fn layout_build_rs(
     }
     if !shred.is_null() {
         for a in 1..=natts {
-            let k = unsafe { shred_leaf_count(shred.cast(), a) };
+            let k = unsafe { shred_leaf_count(&*(shred.cast()), a) };
             unsafe { *first.add(a) = n as c_int };
             for i in 0..k {
                 let d = &mut defs[n + i];
@@ -575,7 +575,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                             natts as i32,
                         )?;
                         for i in 1..=natts {
-                            if (shred_leaf_count(ad.cast(), i) > 0) != (i as i16 == attno) {
+                            if (shred_leaf_count(&*(ad.cast()), i) > 0) != (i as i16 == attno) {
                                 return Err(raise_pg_err(
                                     TABLE_ERR_INVALID_PARAM,
                                     &format!(
@@ -716,6 +716,6 @@ pub(crate) fn bulk_refusal_rs(rel: *mut HostRel) -> Result<*const c_char, SiftEr
     )
 }
 
-unsafe fn shred_leaf_count(adapter: *const SiftColShredAdapter, attno: usize) -> usize {
-    unsafe { (*(*adapter).attr.add(attno)).n.max(0) as usize }
+unsafe fn shred_leaf_count(adapter: &SiftColShredAdapter, attno: usize) -> usize {
+    unsafe { (*adapter.attr.add(attno)).n.max(0) as usize }
 }

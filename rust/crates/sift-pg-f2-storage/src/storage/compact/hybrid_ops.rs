@@ -18,7 +18,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartDesc};
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::xform_ops::pg_dup_slice;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 pub use sift_pg_table::types::CSiftZone;
@@ -495,7 +494,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
     all_concat_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if gtotal_out.is_null()
             || nrows_out.is_null()
             || pmin_out.is_null()
@@ -555,5 +554,6 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
             *all_concat_out = lay.all_concat;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

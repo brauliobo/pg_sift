@@ -203,10 +203,14 @@ pub(crate) fn release_unpublished_inner(
     unsafe { sift_rs_fsm_check_release_owner(rel, single_blocks, blocks, extents, *count) }?;
     while unsafe { *count } > 0 {
         pg_check_interrupts()?;
-        let ok = release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, count)?;
+        let ok = release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, unsafe {
+            &mut *(count)
+        })?;
         if !ok {
             grow_meta_inner(&mut cg.0)?;
-            if !release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, count)? {
+            if !release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, unsafe {
+                &mut *(count)
+            })? {
                 return Err(SiftError::CorruptIndex {
                     msg: "The allocator could not return an unpublished run after growing its reserve."
                         .to_owned(),
@@ -226,10 +230,10 @@ fn release_unpublished_batch(
     single_blocks: bool,
     blocks: *const u32,
     extents: *mut CSiftExtent,
-    count: *mut c_int,
+    count: &mut c_int,
 ) -> Result<bool, SiftError> {
     let rel = c.rel;
-    let mut i = unsafe { *count } - 1;
+    let mut i = *count - 1;
     let mut off = 0u32;
     let mut x = PgXlog::start(rel, c.buf0)?;
     let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
@@ -270,7 +274,7 @@ fn release_unpublished_batch(
         off = 0;
         i -= 1;
     }
-    if i + 1 == unsafe { *count } && off == 0 {
+    if i + 1 == *count && off == 0 {
         x.abort();
         return Ok(false);
     }
@@ -283,7 +287,7 @@ fn release_unpublished_batch(
             slot.nblocks -= off;
         }
     }
-    unsafe { *count = i + 1 };
+    *count = i + 1;
     Ok(true)
 }
 

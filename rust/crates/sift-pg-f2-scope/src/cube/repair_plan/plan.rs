@@ -293,13 +293,13 @@ unsafe fn psub_with_entry(
     ctx_v: *mut PartSubCtx,
     pid: u64,
     n: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
     on_loaded: impl FnOnce(&mut PartSubEntry) -> Result<bool, SiftStatus>,
 ) -> SiftStatus {
     if ctx_v.is_null() || pid == 0 || n == 0 {
         // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = true };
+        *ok_out = true;
         return SiftStatus::Ok;
     }
     // SAFETY: `ctx_v` was created by `sift_rs_f2a_psub_begin`.
@@ -309,7 +309,7 @@ unsafe fn psub_with_entry(
         Ok(Some(v)) => v,
         Ok(None) => {
             // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = false };
+            *ok_out = false;
             return SiftStatus::Ok;
         }
         Err(st) => return st,
@@ -323,7 +323,7 @@ unsafe fn psub_with_entry(
         true
     };
     // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
 ) -> SiftStatus {
     // SAFETY: looks up partition entry and subtracts `grans[..ng]`.
     unsafe {
-        psub_with_entry(ctx_v.cast(), pid, ng, ok_out, err, |e| {
+        psub_with_entry(ctx_v.cast(), pid, ng, &mut *(ok_out), err, |e| {
             for i in 0..(ng as usize) {
                 let mut sok = false;
                 // SAFETY: subtracts `grans[i]` from partition state.
@@ -424,7 +424,7 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
     unsafe { sift_f2a_phase_visit_repair_plan() };
     // SAFETY: looks up partition entry and adds `adds[..n]`.
     unsafe {
-        psub_with_entry(ctx_v.cast(), pid, n, ok_out, err, |e| {
+        psub_with_entry(ctx_v.cast(), pid, n, &mut *(ok_out), err, |e| {
             for i in 0..(n as usize) {
                 // SAFETY: adds `adds[i]` into `e.st`.
                 crate::check_status(sift_rs_f2a_scope_add_gran_into(&mut e.st, adds.add(i), err))?;

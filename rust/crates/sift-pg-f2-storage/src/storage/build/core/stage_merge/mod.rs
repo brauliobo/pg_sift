@@ -209,11 +209,15 @@ unsafe fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError>
             sift_r3_part_stream_finish(sw, &mut ended, output, &mut es.desc, eb)
         })?;
         es.unrecorded = true;
-        crate::guard::host_try(|eb| {
-            sift_r3_f2_build_record_part(es.bs, es.part_idx, &es.desc, ended, nended, eb)
-        })?;
+        sift_pg_base::host_result!(sift_r3_f2_build_record_part(
+            es.bs,
+            es.part_idx,
+            &es.desc,
+            ended,
+            nended
+        ))?;
         es.unrecorded = false;
-        crate::guard::host_try(|eb| sift_r3_part_stream_free(sw, eb))?;
+        sift_pg_base::host_result!(sift_r3_part_stream_free(sw))?;
         es.writer = ptr::null_mut();
         if stage_cut_epoch_kind(&*es.st) != SIFT_EPOCH_NONE {
             sift_r3_st_gate_build_write_try()?;
@@ -351,7 +355,7 @@ unsafe fn stage_merge_batch(
                     &mut hdr_written,
                 )?;
                 sift_r3_st_stats_add_spill(st, hdr_written as u64, 0, 0, true);
-                crate::guard::host_try(|eb| sift_r3_bs_rowbuf_new_try(spec, &mut dst_rb, eb))?;
+                sift_pg_base::host_result!(sift_r3_bs_rowbuf_new_try(spec, &mut dst_rb))?;
             }
 
             open_batch_cursors(

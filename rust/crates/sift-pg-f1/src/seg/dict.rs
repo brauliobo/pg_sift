@@ -351,10 +351,10 @@ pub(crate) unsafe fn cseg_dict_perm_read_impl(
     Ok(())
 }
 
-unsafe fn seg_look_alloc(seg: *mut SiftColSegmentC) -> *mut DictLookC {
+unsafe fn seg_look_alloc(seg: &mut SiftColSegmentC) -> *mut DictLookC {
     // SAFETY: allocates `DictLookC` in `seg.mcxt` aligned to 128 bytes and zeroes prefix before `blkoff`.
     unsafe {
-        let l: *mut DictLookC = host_alloc((*seg).mcxt, size_of::<DictLookC>(), 128, false).cast();
+        let l: *mut DictLookC = host_alloc(seg.mcxt, size_of::<DictLookC>(), 128, false).cast();
         ptr::write_bytes(l.cast::<u8>(), 0, offset_of!(DictLookC, blkoff));
         l
     }
@@ -395,7 +395,7 @@ unsafe fn look_from_head(
 ) -> *mut DictLookC {
     // SAFETY: allocates and populates `DictLookC` from cached `DictLookHeadC`.
     unsafe {
-        let l = seg_look_alloc(seg);
+        let l = seg_look_alloc(&mut *(seg));
         let lr = &mut *l;
         let h = &(*bc).head;
         lr.seg = seg;
@@ -449,7 +449,7 @@ unsafe fn look_at(
         return Ok(ptr::null_mut());
     }
     // SAFETY: allocates `DictLookC` in `seg.mcxt`.
-    let l = unsafe { seg_look_alloc(seg) };
+    let l = unsafe { seg_look_alloc(&mut *(seg)) };
     // SAFETY: `l` is valid and properly aligned per caller contract.
     let lr = unsafe { &mut *l };
     lr.seg = seg;

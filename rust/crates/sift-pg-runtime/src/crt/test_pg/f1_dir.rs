@@ -483,7 +483,7 @@ pub(super) fn run_dir_read_stale(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRes
     let mut chain: CSiftDirChain = unsafe { core::mem::zeroed() };
     let mut n = 0;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f1_dirchain_read(
                 idx.cast(),
                 root,
@@ -679,7 +679,7 @@ pub(super) fn run_dir_prefix(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
     let mut n = 0;
     if s.nchain > 0 {
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_dirchain_read(
                     idx.cast(),
                     *s.chain,

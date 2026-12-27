@@ -27,7 +27,6 @@ use crate::core::batch_unit::{sift_cbatch_reserve, sift_rs_cunit_decode};
 use crate::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SiftCUnitViewC, SiftColBatchC};
-use crate::guard::host_try;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
 use crate::table::col::dict_parse::sift_rs_cdict_parse;
@@ -114,11 +113,17 @@ fn put_chunk(file: *mut c_void, data: *const u8, len: u32) -> Result<(), SiftErr
         return Ok(());
     }
     // SAFETY: `file` is a live PG `BufFile *` and `data[..len]` is readable.
-    host_try(|eb| unsafe {
-        sift_host_pg_buffile_write(file, (&raw const len).cast(), size_of::<u32>(), eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_host_pg_buffile_write(
+            file,
+            (&raw const len).cast(),
+            size_of::<u32>()
+        ))
+    }?;
     // SAFETY: `file` is live and `data[..len]` is readable.
-    host_try(|eb| unsafe { sift_host_pg_buffile_write(file, data.cast(), len as usize, eb) })
+    unsafe {
+        sift_pg_base::host_result!(sift_host_pg_buffile_write(file, data.cast(), len as usize))
+    }
 }
 
 fn create_spool_inner(
@@ -133,13 +138,18 @@ fn create_spool_inner(
         sift_cpg_mcxt_create(parent, c"sift_col spool".as_ptr(), true, cxt, eb)
     })?;
     // SAFETY: creates child PG `MemoryContext` under `cxt`.
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(cxt, c"sift_col spool chunks".as_ptr(), false, &mut data, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_mcxt_create(
+            cxt,
+            c"sift_col spool chunks".as_ptr(),
+            false,
+            &mut data
+        ))
+    }?;
     if !counted {
         // SAFETY: creates temporary PG `BufFile` in `parent` context.
         let old = unsafe { sift_cpg_mcxt_switch(parent) };
-        let res = host_try(|eb| unsafe { sift_cpg_buffile_create(false, &mut file, eb) });
+        let res = unsafe { sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file)) };
         // SAFETY: restores caller context.
         let _ = unsafe { sift_cpg_mcxt_switch(old) };
         res?;
@@ -179,7 +189,7 @@ fn close_spool_inner(s: *mut SiftChunkSpoolRs) -> Result<(), SiftError> {
     drop(unsafe { Box::from_raw(s) });
     if !file.is_null() {
         // SAFETY: closes PG `BufFile`.
-        host_try(|eb| unsafe { sift_cpg_buffile_close(file, eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_cpg_buffile_close(file)) }?;
     }
     // SAFETY: deletes PG `MemoryContext`.
     unsafe { host_mcxt_delete(cxt) }
@@ -228,18 +238,17 @@ impl ChunkSpoolIo for SpoolIo<'_> {
 
     fn batch_add_rows(&mut self, off: u32, take: u32) -> Result<(), SiftError> {
         // SAFETY: `batch` and `cur_ref[off..off+take]` are valid.
-        host_try(|eb| unsafe {
-            sift_rs_cbatch_add_scoped_rows(
+        unsafe {
+            sift_pg_base::host_result!(sift_rs_cbatch_add_scoped_rows(
                 self.0.batch,
                 self.0.cur_ref.add(off as usize),
                 size_of::<SiftColRowRefC>(),
                 take,
                 -1,
                 0,
-                ptr::null(),
-                eb,
-            )
-        })
+                ptr::null()
+            ))
+        }
     }
 
     fn flush_chunk(&mut self) -> Result<u32, SiftError> {
@@ -378,7 +387,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 cursor: 0,
             };
             // SAFETY: initializes temporary `StringInfo`.
-            host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut one).cast(), eb) })?;
+            unsafe { sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut one).cast())) }?;
             // SAFETY: serializes dict `d` into `one`.
             unsafe {
                 sift_cdict_serialize(d, p.pol.as_ptr().add(c).cast(), 0, (&raw mut one).cast())
@@ -431,26 +440,27 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     }
                     let mut len = 0u32;
                     // SAFETY: reads serialized dict length.
-                    host_try(|eb| unsafe {
-                        sift_cpg_buffile_read_exact(
+                    unsafe {
+                        sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
                             self.0.file,
                             (&raw mut len).cast(),
-                            size_of::<u32>(),
-                            eb,
-                        )
-                    })?;
+                            size_of::<u32>()
+                        ))
+                    }?;
                     let need = (len as usize) + SIFT_COL_PAD;
-                    host_try(|eb| unsafe {
-                        sift_cpg_strinfo_enlarge((&raw mut p.scratch).cast(), need as c_int, eb)
-                    })?;
-                    host_try(|eb| unsafe {
-                        sift_cpg_buffile_read_exact(
+                    unsafe {
+                        sift_pg_base::host_result!(sift_cpg_strinfo_enlarge(
+                            (&raw mut p.scratch).cast(),
+                            need as c_int
+                        ))
+                    }?;
+                    unsafe {
+                        sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
                             self.0.file,
                             p.scratch.data.cast(),
-                            len as usize,
-                            eb,
-                        )
-                    })?;
+                            len as usize
+                        ))
+                    }?;
                     let mut used = 0usize;
                     let mut eb = SiftErrBuf::uninit_header();
                     // SAFETY: parses dictionary from `p.scratch`.
@@ -481,15 +491,14 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 });
             }
             // SAFETY: creates per-chunk temporary context under `data`.
-            host_try(|eb| unsafe {
-                sift_cpg_mcxt_create(
+            unsafe {
+                sift_pg_base::host_result!(sift_cpg_mcxt_create(
                     self.0.data,
                     c"sift_col spool chunk".as_ptr(),
                     false,
-                    &mut self.0.tmp,
-                    eb,
-                )
-            })
+                    &mut self.0.tmp
+                ))
+            }
         })();
         // SAFETY: restores caller context.
         let _ = unsafe { sift_cpg_mcxt_switch(old) };
@@ -504,16 +513,26 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         unsafe { host_mcxt_reset(self.0.tmp) }?;
         let mut len = 0u32;
         // SAFETY: reads chunk byte length.
-        host_try(|eb| unsafe {
-            sift_cpg_buffile_read_exact(self.0.file, (&raw mut len).cast(), size_of::<u32>(), eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
+                self.0.file,
+                (&raw mut len).cast(),
+                size_of::<u32>()
+            ))
+        }?;
         let need = len as c_int + SIFT_COL_PAD as c_int;
         // SAFETY: ensures `p.scratch` can hold chunk + pad.
-        host_try(|eb| unsafe { sift_cpg_strinfo_enlarge((&raw mut p.scratch).cast(), need, eb) })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_strinfo_enlarge((&raw mut p.scratch).cast(), need))
+        }?;
         // SAFETY: reads chunk bytes into `p.scratch`.
-        host_try(|eb| unsafe {
-            sift_cpg_buffile_read_exact(self.0.file, p.scratch.data.cast(), len as usize, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
+                self.0.file,
+                p.scratch.data.cast(),
+                len as usize
+            ))
+        }?;
         // SAFETY: zeroes trailing `SIFT_COL_PAD` bytes.
         unsafe { ptr::write_bytes(p.scratch.data.add(len as usize), 0, SIFT_COL_PAD) };
         let mut view = MaybeUninit::<SiftCUnitViewC>::zeroed();
@@ -535,8 +554,8 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             }
         }
         // SAFETY: decodes unit into `self.0.cur_dst`.
-        host_try(|eb| unsafe {
-            sift_rs_cunit_decode(
+        unsafe {
+            sift_pg_base::host_result!(sift_rs_cunit_decode(
                 view.as_ptr(),
                 0,
                 dicts.as_ptr(),
@@ -544,10 +563,9 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 ptr::null(),
                 0,
                 ptr::null(),
-                self.0.cur_dst,
-                eb,
-            )
-        })?;
+                self.0.cur_dst
+            ))
+        }?;
         Ok(len)
     }
 }
@@ -591,18 +609,17 @@ impl ColSpoolHost for PlanHostDirect {
             let base = unsafe { sift_cpg_mcxt_mem_alloc(s.data) };
             // SAFETY: reserves and appends `probe_n` rows to measure per-row footprint.
             unsafe { sift_cbatch_reserve(s.batch, probe_n) };
-            host_try(|eb| unsafe {
-                sift_rs_cbatch_add_scoped_rows(
+            unsafe {
+                sift_pg_base::host_result!(sift_rs_cbatch_add_scoped_rows(
                     s.batch,
                     self.rref,
                     size_of::<SiftColRowRefC>(),
                     probe_n,
                     -1,
                     0,
-                    ptr::null(),
-                    eb,
-                )
-            })?;
+                    ptr::null()
+                ))
+            }?;
             // SAFETY: queries allocated bytes after appending `probe_n` rows.
             let full = unsafe { sift_cpg_mcxt_mem_alloc(s.data) };
             Ok((base, (full - base) as f64 / f64::from(probe_n)))
@@ -684,7 +701,7 @@ pub unsafe fn sift_rs_chunkplan_make(
         cursor: 0,
     };
     // SAFETY: initializes `scratch` in `caller` context.
-    host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut scratch).cast(), eb) })?;
+    unsafe { sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast())) }?;
     #[cfg(feature = "testing")]
     let (tlayer, tunb, tchunk) = {
         // SAFETY: reads PG testing GUCs.
@@ -766,9 +783,14 @@ pub unsafe fn sift_rs_chunkplan_make(
                 }
             }
             let mut slot = ptr::null_mut();
-            let reg = host_try(|eb| unsafe {
-                sift_cpg_mcxt_register_drop(caller, plan_box.cast(), drop_plan_cb, &mut slot, eb)
-            });
+            let reg = unsafe {
+                sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
+                    caller,
+                    plan_box.cast(),
+                    drop_plan_cb,
+                    &mut slot
+                ))
+            };
             if let Err(e) = reg {
                 // SAFETY: callback registration failed.
                 drop(unsafe { Box::from_raw(plan_box) });

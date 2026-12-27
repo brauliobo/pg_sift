@@ -252,20 +252,15 @@ pub(crate) unsafe fn run_open_read_status(
     }
 }
 
-unsafe fn run_close_local(run: *mut CSiftRun) {
+unsafe fn run_close_local(run: &mut CSiftRun) {
     // SAFETY: closes spool and deletes shared fileset entry if any.
     unsafe {
-        if !(*run).spool.is_null() {
-            pg_spool_close((*run).spool);
+        if !run.spool.is_null() {
+            pg_spool_close(run.spool);
         }
-        if !(*run).fileset.is_null() {
-            let name = fmt_run_file_stack((*run).worker, (*run).id);
-            pg_spool_delete(
-                (*run).arena,
-                (*run).fileset,
-                name.as_ptr().cast(),
-                (*run).storage,
-            );
+        if !run.fileset.is_null() {
+            let name = fmt_run_file_stack(run.worker, run.id);
+            pg_spool_delete(run.arena, run.fileset, name.as_ptr().cast(), run.storage);
         }
     }
 }
@@ -356,7 +351,7 @@ unsafe fn merge_to_run_status(
                         sift_pg_core::sys::runtime::spool::sift_spool_resident((*r).storage),
                     );
                 }
-                run_close_local(r);
+                run_close_local(&mut *(r));
                 pg_pfree(r);
             }
             if (*home).resident_budget != 0 {
@@ -596,7 +591,7 @@ pub unsafe fn sift_runs_write_tracked(
             ));
             sift_segw_finish(mo.sw.cast(), entry);
             for i in 0..(nruns as usize) {
-                run_close_local(*runs.add(i));
+                run_close_local(&mut *(*runs.add(i)));
             }
             SiftStatus::Ok
         })
@@ -641,7 +636,7 @@ pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
     // SAFETY: closes every run.
     unsafe {
         for i in 0..(nruns as usize) {
-            run_close_local(*runs.add(i));
+            run_close_local(&mut *(*runs.add(i)));
         }
     }
 }

@@ -343,12 +343,13 @@ pub unsafe fn sift_rs_cseg_dead_fits(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `seg` is valid.
         let ok = unsafe { cseg_dead_fits_impl(seg)? };
         *out = ok;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// FFI entrypoint for `sift_cseg_unit_dead`.

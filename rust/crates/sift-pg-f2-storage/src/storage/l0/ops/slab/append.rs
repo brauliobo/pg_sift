@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let first = BufGuard::read_share(rel, head)?;
         // SAFETY: `first.page_ptr()` is a valid pinned 8 KiB page.
         let is_dir = unsafe { sift_l0_page_is_dir(first.page_ptr()) };
@@ -187,7 +187,8 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
         // SAFETY: `out` is null-checked before writing.
         unsafe { write_opt(out, href) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub unsafe fn sift_r3_l0_slab_write_part(
@@ -488,7 +489,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                     let mut is_dir = false;
                     // SAFETY: checks if head is a shard directory.
                     let st_d = unsafe {
-                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                        crate::guard::run_ffi(&mut eb, || {
                             sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir)
                         })
                     };

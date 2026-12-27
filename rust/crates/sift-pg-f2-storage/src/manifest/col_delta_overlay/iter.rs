@@ -4,11 +4,6 @@ use core::sync::atomic::Ordering as AtomicOrdering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2::manifest::col_delta_types::{
-    CSiftColDeltaPatch, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, col_kind,
-};
-use crate::ffi_guard;
-
 use super::super::col_delta_core::cd_att_bit;
 use super::super::{
     err_from_buf_u32, internal_err, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated,
@@ -16,6 +11,9 @@ use super::super::{
 };
 use super::map::{first_not_before, iter_init, part_map_ref, patch_next};
 use super::*;
+use crate::f2::manifest::col_delta_types::{
+    CSiftColDeltaPatch, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, col_kind,
+};
 
 ///
 /// # Safety
@@ -25,7 +23,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
     m: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if m.is_null() {
             return Ok(());
         }
@@ -47,7 +45,8 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
             sift_r3_pfree(m);
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -129,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
     mut map: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         loop {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_phase_visit_pm_unref() };
@@ -173,7 +172,8 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
                 return Ok(());
             }
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

@@ -41,7 +41,7 @@ impl SiftAggLeafArgs {
     }
     unsafe fn dispatch(mut self, op: u32) -> Result<Self, sift_host::SiftError> {
         // SAFETY: Each typed leaf supplies the fields required by its C operation.
-        crate::guard::host_try(|err| unsafe { leaves::run(op, &mut self, err) })?;
+        unsafe { sift_pg_base::host_result!(leaves::run(op, &mut self)) }?;
         Ok(self)
     }
 }

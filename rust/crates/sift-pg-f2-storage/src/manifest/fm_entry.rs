@@ -247,7 +247,7 @@ pub extern "C" fn sift_col_delta_collector_new() -> *mut CSiftColDeltaCollector 
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
+            crate::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
         })
     };
     c

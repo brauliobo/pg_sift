@@ -234,7 +234,7 @@ unsafe fn adjust_part(
     base_cells: u32,
     work_cap: &mut u32,
     p: &CLivePart,
-    filter: *const CSiftF2GranOffer,
+    filter: &CSiftF2GranOffer,
     cost: *mut CSiftDeltaStats,
     err: *mut SiftErrBuf,
 ) -> *const c_char {
@@ -470,7 +470,7 @@ pub(super) unsafe fn prepare_live(
                 if rr.link.src_gen != SIFT_DERIVED_GLOBAL_GEN
                     || ((*p.record).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0
                 {
-                    reason = adjust_part(pa, gran, base_cells, &mut work_cap, p, o, cost, err);
+                    reason = adjust_part(pa, gran, base_cells, &mut work_cap, p, &*(o), cost, err);
                 }
             }
         } else if !or.gd.is_null()

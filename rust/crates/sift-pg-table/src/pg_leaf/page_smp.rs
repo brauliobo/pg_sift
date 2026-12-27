@@ -45,7 +45,6 @@ use crate::types::{
     CSiftRowBuf, CSiftTblVis,
 };
 use sift_pg_base::c_host::sift_host_alloc;
-use sift_pg_base::guard::host_try;
 use sift_pg_col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 
 const SIFT_F2_GATE_BITMAP_VIEW: c_int = 32;
@@ -377,7 +376,6 @@ unsafe extern "C" fn blob_reclaim_cb(
 struct GranuleViewPrefix {
     hdr: *const GranuleHdrPrefix,
 }
-#[repr(C)]
 struct GranuleHdrPrefix {
     _pad: [u8; 4],
     nrows: u16,
@@ -432,9 +430,12 @@ pub unsafe fn pg_open_state_try(
     let old = unsafe { sift_r3_mcxt_switch(par.cast()) };
     let mut ow = ptr::null_mut();
     let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
-        host_try(|eb| unsafe {
-            sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut ow, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
+                c"sift f2 tid scan".as_ptr(),
+                &mut ow
+            ))
+        }?;
         let ts = unsafe { tid_scan_open_res(rel.cast(), st, ow)? };
         let cx = crate::pg_leaf::alloc_mcxt(ow, c"sift f2 page patches")?;
         unsafe {

@@ -210,7 +210,7 @@ where
 }
 
 unsafe fn push_kept_del_tids(
-    del: *mut CSiftCompactDeletes,
+    del: &mut CSiftCompactDeletes,
     tids: *const u64,
     kept: &[(u16, u32, u32)],
 ) {
@@ -218,20 +218,20 @@ unsafe fn push_kept_del_tids(
         // SAFETY: `del->recs` has reserved capacity; `tids` holds granule TIDs.
         unsafe {
             let tid = *tids.add(usize::from(row));
-            let idx = (*del).n as usize;
-            *(*del).recs.add(idx) = CPendDelRec {
+            let idx = del.n as usize;
+            *del.recs.add(idx) = CPendDelRec {
                 tid,
                 xmax: xm,
                 cmax: cm,
             };
-            (*del).n += 1;
+            del.n += 1;
         }
     }
     // SAFETY: frees PG-allocated `tids`.
     unsafe { pg_free(tids.cast_mut()) };
 }
 
-fn reserve_deletes_inner(del: *mut CSiftCompactDeletes, more: i64) -> Result<(), SiftError> {
+fn reserve_deletes_inner(del: &mut CSiftCompactDeletes, more: i64) -> Result<(), SiftError> {
     if more == 0 {
         return Ok(());
     }
@@ -243,7 +243,7 @@ fn reserve_deletes_inner(del: *mut CSiftCompactDeletes, more: i64) -> Result<(),
         SIFT_COMPACT_ADOPT_MAX
     };
     // SAFETY: `del` non-null.
-    let cur_n = i64::from(unsafe { (*del).n });
+    let cur_n = i64::from(del.n);
     if more > max_i64 - cur_n {
         return Err(SiftError::Limit {
             msg: format!(
@@ -257,17 +257,17 @@ fn reserve_deletes_inner(del: *mut CSiftCompactDeletes, more: i64) -> Result<(),
     let mut eb = SiftErrBuf::default();
     // SAFETY: huge-allocs or huge-repallocs `del->recs` under `SIFT_HOST_TRY`.
     let p = unsafe {
-        if (*del).recs.is_null() {
+        if del.recs.is_null() {
             sift_f2d_alloc_huge(ptr::null_mut(), bytes, false, &mut eb)
         } else {
-            sift_f2d_repalloc_huge((*del).recs.cast(), bytes, &mut eb)
+            sift_f2d_repalloc_huge(del.recs.cast(), bytes, &mut eb)
         }
     };
     if p.is_null() {
         return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
     }
     // SAFETY: `del` non-null.
-    unsafe { (*del).recs = p.cast() };
+    del.recs = p.cast();
     Ok(())
 }
 
@@ -382,13 +382,13 @@ pub unsafe fn sift_compact_collect_meanwhile(
             if total == 0 {
                 return Ok(());
             }
-            reserve_deletes_inner(del, total)?;
+            reserve_deletes_inner(&mut *(del), total)?;
             for (i, kept) in keep_per_g.iter().enumerate() {
                 if kept.is_empty() {
                     continue;
                 }
                 let tids = read_tids_for(&mut st, grans[i].granule_id, 0)?;
-                push_kept_del_tids(del, tids, kept);
+                push_kept_del_tids(&mut *(del), tids, kept);
             }
             Ok(())
         });
@@ -437,12 +437,12 @@ pub unsafe fn sift_compact_collect_settled_dead(
                     continue;
                 }
                 let tids = read_tids_for(&mut st, g, nrows)?;
-                if let Err(e) = reserve_deletes_inner(del, rows.len() as i64) {
+                if let Err(e) = reserve_deletes_inner(&mut *(del), rows.len() as i64) {
                     pg_free(tids);
                     return Err(e);
                 }
                 let kept: Vec<(u16, u32, u32)> = rows.into_iter().map(|r| (r, 0, 0)).collect();
-                push_kept_del_tids(del, tids, &kept);
+                push_kept_del_tids(&mut *(del), tids, &kept);
             }
             Ok(())
         });
@@ -521,11 +521,13 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
                                     })?;
                                 if !kept.is_empty() {
                                     let tids = read_tids_for(&mut st, dg.granule_id, nrows)?;
-                                    if let Err(e) = reserve_deletes_inner(del, kept.len() as i64) {
+                                    if let Err(e) =
+                                        reserve_deletes_inner(&mut *(del), kept.len() as i64)
+                                    {
                                         pg_free(tids);
                                         return Err(e);
                                     }
-                                    push_kept_del_tids(del, tids, &kept);
+                                    push_kept_del_tids(&mut *(del), tids, &kept);
                                 }
                             }
                         }

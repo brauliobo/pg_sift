@@ -93,10 +93,10 @@ pub struct TailCur {
     pub first: bool,
 }
 
-unsafe fn gen_is_sorted(g: *const CSiftAggGroup, k: usize) -> bool {
+unsafe fn gen_is_sorted(g: &CSiftAggGroup, k: usize) -> bool {
     // SAFETY: reads `g->gen->agg[k]->sorted`.
     unsafe {
-        let g_gen = (*g).r#gen.cast::<CAggGen>();
+        let g_gen = g.r#gen.cast::<CAggGen>();
         let one = *(*g_gen).agg.add(k);
         (*one).sorted
     }
@@ -119,7 +119,7 @@ pub unsafe fn tail_build(
                 let a = &*sp.agg.add(k);
                 let ak = &*acc.add(k);
                 let gt = group_is_gen(a)
-                    && if gen_is_sorted((*l).g, k) {
+                    && if gen_is_sorted(&*((*l).g), k) {
                         ak.v1 != 0
                     } else {
                         (ak.n & AGGGEN_INIT) != 0 && (ak.n & AGGGEN_NULL) == 0
@@ -138,7 +138,7 @@ pub unsafe fn tail_build(
             let a = &*sp.agg.add(j);
             let aj = &*acc.add(j);
             if group_is_gen(a) {
-                if gen_is_sorted((*l).g, j) {
+                if gen_is_sorted(&*((*l).g), j) {
                     if aj.v1 == 0 {
                         tc.j += 1;
                         continue;
@@ -341,14 +341,14 @@ pub unsafe extern "C" fn park_dist_cb(
     }
 }
 
-unsafe fn batch_growth(g: *const CSiftAggGroup, rows: u32) -> u64 {
+unsafe fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
     phase_visit(0);
     // SAFETY: reads `g->set[i].ht` dimensions.
     unsafe {
         let mut gr = 0u64;
-        for i in 0..((*g).nsets as usize) {
-            let set = &*(*g).set.add(i);
-            if set.nk == 0 || ((*g).fold >= 0 && !(*g).fold_off && (i as i32) != (*g).fold) {
+        for i in 0..(g.nsets as usize) {
+            let set = &*g.set.add(i);
+            if set.nk == 0 || (g.fold >= 0 && !g.fold_off && (i as i32) != g.fold) {
                 continue;
             }
             let ht = &set.ht;
@@ -377,13 +377,13 @@ unsafe fn batch_to_local_inner(
     unsafe {
         let l = (*e).cur;
         let g = (*l).g;
-        (*l).growth = batch_growth(g, u32::from((*bs).n_active));
+        (*l).growth = batch_growth(&*(g), u32::from((*bs).n_active));
         if (*l).growth != 0
             && (*e).relief.is_some()
             && !sift_mem_fits(
                 sift_agg_par_local_cap(e.cast(), (*g).budget) as usize,
                 sift_mem_used((&raw mut (*g).mt).cast()),
-                batch_growth(g, 1) as usize,
+                batch_growth(&*(g), 1) as usize,
             )
         {
             let relief = (*e).relief.unwrap_or_else(|| unreachable!());
@@ -391,7 +391,7 @@ unsafe fn batch_to_local_inner(
             c_try(|| relief(rarg))?;
             (*l).growth = 0;
             let held = sift_mem_used((&raw mut (*g).mt).cast());
-            let gr = batch_growth(g, u32::from((*bs).n_active));
+            let gr = batch_growth(&*(g), u32::from((*bs).n_active));
             if !sift_mem_fits((*g).budget as usize, held, gr as usize) {
                 if (*bs).n_active <= 1 {
                     let det = format!(

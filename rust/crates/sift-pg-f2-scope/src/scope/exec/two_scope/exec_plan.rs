@@ -210,7 +210,7 @@ unsafe fn level_impl(
     star: *mut c_void,
     spine_hash: *mut c_void,
     arm_desc: *mut c_void,
-    delta_mode_out: *mut bool,
+    delta_mode_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
@@ -510,7 +510,7 @@ unsafe fn level_impl(
         }
         let mut pe_ok = false;
         crate::check_status(unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
                     sc,
                     crate::f2::scope::store::caches::CSiftScopeSpan {
@@ -664,7 +664,7 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
                 star,
                 spine_hash,
                 arm_desc,
-                delta_mode_out,
+                &mut *(delta_mode_out),
                 eb,
             ) {
                 Ok(v) => {

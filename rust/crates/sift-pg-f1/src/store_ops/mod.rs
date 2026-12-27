@@ -37,7 +37,6 @@ use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
-use crate::ffi_guard;
 use crate::reader::f1_idx_open_keys_impl;
 use crate::store_ops::elem::f1_elems_new_impl;
 use crate::store_ops::member::{

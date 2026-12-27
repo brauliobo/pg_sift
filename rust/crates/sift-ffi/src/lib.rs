@@ -1,6 +1,6 @@
 //! Static library entry points and host registration.
 
-use sift_pg_base::ffi_guard;
+use sift_pg_base::guard::run_ffi;
 use sift_pg_f1 as f1;
 use sift_pg_runtime as sys;
 use sift_pg_table as table;
@@ -59,7 +59,7 @@ pub extern "C" fn sift_rs_abi_version() -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::guard::install_panic_hook();
-    ffi_guard!(err, {
+    let f = || {
         if cpu.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_init: cpu pointer must not be null".to_owned(),
@@ -70,7 +70,9 @@ pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBu
         // SAFETY: the caller supplies a valid CPU snapshot.
         unsafe { sys::sift_rs_cpu_rebind(cpu) };
         Ok(())
-    })
+    };
+    // SAFETY: caller upholds `err` contract.
+    unsafe { run_ffi(err, f) }
 }
 
 #[cfg(feature = "host-pg")]

@@ -275,8 +275,8 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_batch_leaf_view(
 
 // ---- synopsis ----
 
-fn fill_syn_meta(a: &F2AggLeafArgs, mo: *mut CSynMetaInfo) {
-    unsafe {
+fn fill_syn_meta(a: &F2AggLeafArgs, mo: &mut CSynMetaInfo) {
+    {
         *mo = CSynMetaInfo {
             compat_flags: a.u[2],
             format_minor: a.w[0] as u16,
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
             .run_b(101, err)
     };
     if st == SiftStatus::Ok {
-        fill_syn_meta(&a, mo);
+        fill_syn_meta(&a, &mut *(mo));
         *ents_out = a.p[1];
         *nents_out = a.s[1];
         *tlen = a.u[1] as usize;
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
         raw,
     ));
     if unsafe { call_b(101, &mut a, err) } == SiftStatus::Ok {
-        fill_syn_meta(&a, mo);
+        fill_syn_meta(&a, &mut *(mo));
         *tlen = a.u[1] as usize;
     }
 }
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
     *mo = CSynMetaInfo::default();
     let mut a = F2AggLeafArgs::ws(5, 2).ptrs((rel,));
     if unsafe { call_b(101, &mut a, err) } == SiftStatus::Ok {
-        fill_syn_meta(&a, mo);
+        fill_syn_meta(&a, &mut *(mo));
         *ents_out = a.p[1];
         *nents_out = a.s[1];
     }

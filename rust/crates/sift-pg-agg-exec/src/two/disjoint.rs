@@ -311,17 +311,17 @@ unsafe fn exec_spine_keys_in_common(
     inputs: *mut PgList,
     dims: *mut PgList,
     ndims: c_int,
-    dim_kind: *const c_int,
+    dim_kind: &c_int,
     common_mask: u32,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if ndims == 0 {
         return Ok(true);
     }
-    if ndims != 1 || unsafe { *dim_kind } == TWO_DIM_LEFT || dims.is_null() {
+    if ndims != 1 || *dim_kind == TWO_DIM_LEFT || dims.is_null() {
         return Ok(false);
     }
-    if unsafe { *dim_kind } == TWO_DIM_INNER {
+    if *dim_kind == TWO_DIM_INNER {
         return Ok(true);
     }
     let dm = list_nth_ptr(dims, 0);
@@ -377,7 +377,7 @@ pub unsafe fn two_find_per_gran_pair(
     let common_mask = unsafe { sift_rs_two_common_key_mask(spec) };
     if common_mask == 0
         || !unsafe {
-            exec_spine_keys_in_common(sp, inputs, dims, ndims, dim_kind, common_mask, eb)
+            exec_spine_keys_in_common(sp, inputs, dims, ndims, &*(dim_kind), common_mask, eb)
         }?
     {
         return Ok(false);

@@ -177,7 +177,7 @@ unsafe fn finish_part_swap_job(
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
+    swap: &SiftScopePartSwapC,
     plans: *mut SiftCubeKeyPlanC,
     keys: &[i64],
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -243,8 +243,8 @@ unsafe fn finish_part_swap_job(
                 snap.all_hi,
                 pass,
                 npass,
-                (*swap).old_gens,
-                (*swap).nold,
+                swap.old_gens,
+                swap.nold,
             );
         }
         let mut live = 0u64;
@@ -775,7 +775,19 @@ unsafe fn complete_swap(
     if status.is_ok() {
         // SAFETY: finishes part swap job.
         status = unsafe {
-            finish_part_swap_job(job, old, spec, pm, swap, plans, keys, src, out, stats, err)
+            finish_part_swap_job(
+                job,
+                old,
+                spec,
+                pm,
+                &*(swap),
+                plans,
+                keys,
+                src,
+                out,
+                stats,
+                err,
+            )
         };
     }
     // SAFETY: frees `job`.

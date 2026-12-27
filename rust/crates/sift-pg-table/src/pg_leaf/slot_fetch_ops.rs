@@ -309,7 +309,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
     let mut tids = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb, &mut tids)) };
+    let _ = unsafe { crate::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb, &mut tids)) };
     unsafe {
         *po = g.pin.cast();
         *go = g.granule_id;

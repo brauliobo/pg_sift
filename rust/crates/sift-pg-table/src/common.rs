@@ -334,8 +334,8 @@ pub const SIFT_ASK_MAX: usize = 32;
 #[cfg(feature = "host-pg")]
 pub const SIFT_ASK_ROUNDS: i32 = 4;
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
+#[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftXidAsk {
     pub rel: *mut sift_abi::HostRel,
@@ -351,8 +351,8 @@ pub struct CSiftXidAsk {
 }
 
 /// C-ABI layout matching `SiftHoldOutside` (`src/table/f2/lock/ffi.h`).
-#[cfg(feature = "host-pg")]
 #[repr(C)]
+#[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHoldOutside {
     pub ask: CSiftXidAsk,

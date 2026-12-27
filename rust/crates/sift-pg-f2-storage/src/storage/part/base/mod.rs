@@ -302,9 +302,7 @@ pub(crate) unsafe fn sift_r3_part_tier_read_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_tier_host_read`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_rs_tier_host_read(rel, remote, off, len, dst))
-    }
+    unsafe { crate::guard::run_ffi(err, || sift_rs_tier_host_read(rel, remote, off, len, dst)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_tier_read_ranges_try(
@@ -327,7 +325,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_blocked_dir_open`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_part_blocked_dir_open(rel, part, sec, cx.cast::<HostMemCtx>(), out.cast())
         })
     }
@@ -350,7 +348,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_blocked_decompress_all`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_part_blocked_decompress_all(
                 rel,
                 part,
@@ -388,7 +386,7 @@ pub(crate) unsafe fn sift_r3_part_decomp_section_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_decompress_section`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_part_decompress_section(
                 sec,
                 stored,
@@ -411,7 +409,7 @@ pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_decompress_prefix`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_part_decompress_prefix(sec, stored, dst, len)
         })
     }

@@ -384,7 +384,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
             let mut len = [0u32; 4];
             // SAFETY: `sift_r3_chunk_strs_own` returns `SiftStatus`.
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_r3_chunk_strs_own(
                         &ck,
                         0,
@@ -473,7 +473,7 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut nhits: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_tid_hash_find(rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits)
         })
     };

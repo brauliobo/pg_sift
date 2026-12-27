@@ -70,7 +70,7 @@ unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
     let mut ex = false;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_tbl_f2_prune_granule(
                 s.prune,
                 s.rel,

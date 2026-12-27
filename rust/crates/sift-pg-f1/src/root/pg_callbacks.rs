@@ -475,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: dispatches to Cluster 3 Rust implementations with `SiftError` propagation.
         let val = unsafe {
             match id {
@@ -541,7 +541,8 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
             unsafe { *out = val };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub(crate) unsafe fn attribute_name(oid: u32, att: i16) -> Result<*mut c_void, SiftError> {

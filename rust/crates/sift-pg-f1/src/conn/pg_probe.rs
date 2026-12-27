@@ -30,7 +30,7 @@ use super::pg_ops::*;
 unsafe fn conn_int_code(
     typid: u32,
     datum: u64,
-    out_val: *mut i64,
+    out_val: &mut i64,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -87,7 +87,7 @@ pub(crate) unsafe fn conn_slot_code_rs(
         }
         return st;
     }
-    unsafe { conn_int_code(typid, datum, k_out, ok_out, err) }
+    unsafe { conn_int_code(typid, datum, &mut *(k_out), ok_out, err) }
 }
 
 pub(crate) unsafe fn conn_slot_word_rs(
@@ -114,7 +114,7 @@ pub(crate) unsafe fn conn_slot_word_rs(
         }
         return SiftStatus::Ok;
     }
-    unsafe { conn_int_code(typid, datum, w_out, ok_out, err) }
+    unsafe { conn_int_code(typid, datum, &mut *(w_out), ok_out, err) }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -52,7 +52,6 @@ use crate::f2::vm::{
     sift_tbl_vm_orphan_prep, sift_tbl_vm_orphan_prep_complete, sift_tbl_vm_orphan_prep_free,
     sift_tbl_vm_vacuum_opts,
 };
-use crate::ffi_guard;
 use crate::host::{
     collect_range_inner, find_key_ver_inner, part_tail_read_inner, pg_mcxt_delete, pg_mcxt_reset,
     read_parts_vec, sift_col_meta_note_ok, sift_compact_batch_begin, sift_compact_batch_end,

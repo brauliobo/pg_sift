@@ -110,10 +110,14 @@ impl RsSpillSet {
         if self.file[p].is_null() {
             self.file[p] = temp_file()?;
         }
-        let write = |data, len| {
-            sift_pg_base::guard::host_try(|err| unsafe {
-                sift_pg_spill_write(self.file[p], part, self.nparts, data, len, err)
-            })
+        let write = |data, len| unsafe {
+            sift_pg_base::host_result!(sift_pg_spill_write(
+                self.file[p],
+                part,
+                self.nparts,
+                data,
+                len
+            ))
         };
         if !hdr.is_empty() {
             write(hdr.as_ptr(), hdr.len())?;

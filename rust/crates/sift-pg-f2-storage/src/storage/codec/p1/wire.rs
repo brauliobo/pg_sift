@@ -445,7 +445,7 @@ fn encode_str_dict_sec(
         let mut used_dict = false;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cc_encode_strs(
                     off.as_ptr(),
                     bytes.as_ptr().cast::<c_char>(),

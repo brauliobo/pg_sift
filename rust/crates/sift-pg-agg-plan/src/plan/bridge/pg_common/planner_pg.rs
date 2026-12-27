@@ -1,4 +1,3 @@
-use crate::guard::host_try;
 use core::ffi::c_void;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -12,7 +11,7 @@ use bindings_3::*;
 pub(crate) trait Request {
     unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus;
     fn execute(&mut self) -> Result<(), SiftError> {
-        host_try(|err| unsafe { self.call(err) })
+        unsafe { sift_pg_base::host_result!(self.call()) }
     }
 }
 macro_rules! request {
@@ -29,7 +28,7 @@ macro_rules! request {
  };
 }
 pub(crate) fn hash_part(part: &mut [u64; 3], seed: u64) -> Result<(), SiftError> {
-    host_try(|err| unsafe { sift_pg_plan_datum_get_uint64(part.as_mut_ptr(), seed, err) })
+    unsafe { sift_pg_base::host_result!(sift_pg_plan_datum_get_uint64(part.as_mut_ptr(), seed)) }
 }
 request!(AggAggPrice { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_plan_agg_agg_price(a.arg0, &raw mut a.arg1, a.value0, err));
 request!(AggCompileOn { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_plan_agg_compile_on(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err));

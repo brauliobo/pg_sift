@@ -723,13 +723,14 @@ pub unsafe fn sift_r3_cfstr_memo_strs_in(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid pointers.
         let found = memo_strs_in_impl(unsafe { &*m }, unsafe { &*v }, col, rows, nrows, out)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *found_out = found };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -744,7 +745,7 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
     handled_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid pointers.
         let handled = cfstr_bits_live_in_impl(
             m,
@@ -757,7 +758,8 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *handled_out = handled };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

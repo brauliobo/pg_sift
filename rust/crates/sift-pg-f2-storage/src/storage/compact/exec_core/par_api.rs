@@ -529,9 +529,7 @@ pub unsafe fn sift_compact_par_write(
             let mut eb = sift_abi::SiftErrBuf::default();
             for s in 0..nshares {
                 let slot = slot_at((*ldr).parts, cap, s);
-                let _ = sift_pg_base::guard::run_ffi(&mut eb, || {
-                    sift_rs_par_res_add(res, &(*slot).res)
-                });
+                let _ = crate::guard::run_ffi(&mut eb, || sift_rs_par_res_add(res, &(*slot).res));
                 if stopped == 0 && (*slot).nwide > 0 {
                     let nw = (*slot).nwide;
                     let buf =

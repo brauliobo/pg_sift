@@ -2,7 +2,7 @@
 //! iterator / bulkdelete operations (`src/core/f1/lane_tomb_pg*.c`), backed by `sift-maint::tomb_ops`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
+use crate::guard::run_ffi;
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_jdir_read_page_try,
     sift_f1lt_journal_test_note, sift_f1lt_lane_blocks_try, sift_f1lt_lane_bulkdelete_page_try,
@@ -27,7 +27,6 @@ use crate::common::invariant_err;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::consts::SIFT_LANES;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::lane::lane::CSiftWbufHeaderData;
 use crate::store::types::CSiftSegEntry;
@@ -253,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
     out: *mut *const CSiftTomb,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         sift_f1lt_visit_journal_phase(3);
         // SAFETY: `walk` and `walk.pages` are valid.
         let w = unsafe { walk.as_mut() }.ok_or_else(|| invariant_err("null journal walk"))?;
@@ -363,7 +362,8 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
             *o = &w.read.entries[idx];
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(err, _f) }
 }
 
 /* ---- Lane iterator & bulkdelete ---- */
@@ -472,7 +472,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `entry` is valid.
         let seg = unsafe { entry.as_ref() }.ok_or_else(|| invariant_err("null seg entry"))?;
         let mut nb: c_int = 0;
@@ -490,9 +490,13 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
         // SAFETY: frees `blks_ptr`.
         unsafe { pg_free(blks_ptr) };
         for blk in blks {
-            host_try(|eb| {
-                sift_f1lt_copy_data_page_try(index, blk, seg.generation, hdrsize, scratch, eb)
-            })?;
+            sift_pg_base::host_result!(sift_f1lt_copy_data_page_try(
+                index,
+                blk,
+                seg.generation,
+                hdrsize,
+                scratch
+            ))?;
             let (mut live_page, mut rem_page) = (0i64, 0i64);
             // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
             unsafe {
@@ -525,5 +529,6 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(err, _f) }
 }

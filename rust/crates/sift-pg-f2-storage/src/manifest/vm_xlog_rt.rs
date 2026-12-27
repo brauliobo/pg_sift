@@ -636,7 +636,7 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                     st_m
                 } else {
                     let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         super::core_walk_meta::sift_rs_f2_check_meta_compat(
                             rname,
                             meta.common.compat_flags,

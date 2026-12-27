@@ -89,16 +89,16 @@ pub unsafe extern "C" fn exec_star_finish(st: *mut c_void) {
 }
 
 unsafe fn rewrite_count_rows_spec(
-    src: *const CSiftAggSpec,
+    src: &CSiftAggSpec,
     cx: *mut c_void,
 ) -> Result<*mut CSiftAggSpec, SiftError> {
     // SAFETY: allocates copies in `cx` and rewrites count_rows.
     unsafe {
         let copy = pg_alloc_in::<CSiftAggSpec>(cx, 1, 0, false)?;
-        let naggs = (*src).naggs.max(1) as usize;
+        let naggs = src.naggs.max(1) as usize;
         let aggs = pg_alloc_in::<CSiftAggCall>(cx, naggs, 0, false)?;
         *copy = *src;
-        ptr::copy_nonoverlapping((*src).agg, aggs, naggs);
+        ptr::copy_nonoverlapping(src.agg, aggs, naggs);
         sift_rs_exec_rewrite_count_rows(aggs, (*copy).naggs);
         (*copy).agg = aggs;
         Ok(copy)
@@ -143,7 +143,7 @@ unsafe fn agg_scan_source_inner(
             || (count_distinct && unsafe { sift_rs_exec_has_count_rows(src_spec) });
         if needs_rw {
             let copy = if count_distinct {
-                unsafe { rewrite_count_rows_spec(src_spec, cx)? }
+                unsafe { rewrite_count_rows_spec(&*(src_spec), cx)? }
             } else {
                 let p = unsafe { pg_alloc_in::<CSiftAggSpec>(cx, 1, 0, false)? };
                 unsafe { *p = *src_spec };
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
             cb_scan(SCAN_OP_STAR_OPEN, &mut p0)?;
             pass0 = p0.i0;
             if p0.b0 && sift_rs_exec_has_count_rows(orig_spec) {
-                eff_spec = rewrite_count_rows_spec(orig_spec, gcx)?;
+                eff_spec = rewrite_count_rows_spec(&*(orig_spec), gcx)?;
             }
         }
         let mut prep = SiftCoreBArgs {

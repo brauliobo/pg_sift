@@ -27,7 +27,6 @@ use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLogHdr};
 use super::state::alloc_copy_host;
 use crate::f2::cube::abi::SiftScopeL1NodeC;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
@@ -395,7 +394,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
     out_n: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let nc = ncols as usize;
         // SAFETY: slices cover `nc` entries.
         let (col_sl, p1_sl, nn_sl) = unsafe {
@@ -475,7 +474,8 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
         // SAFETY: `out_n` writable.
         unsafe { *out_n = cands.len() as u32 };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 // ---------------------------------------------------------------------------
@@ -606,7 +606,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
     kept_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: input slices and header are valid.
         let (named_sl, log_hdr, ev_sl) = unsafe {
             (
@@ -680,7 +680,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
             *len_out = out.len() as u32;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Plans `f2b_flip_fill` copy/pad/read operations (`f2b_pg_hooks12_ext.c`).

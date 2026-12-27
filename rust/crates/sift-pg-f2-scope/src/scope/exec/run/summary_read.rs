@@ -538,7 +538,7 @@ pub unsafe fn read_summary(
     if !w.empty && (!keys_bound || !keys.is_empty()) {
         let mut pe_ok = false;
         crate::check_status(unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
                     sc,
                     to_f2b_span(window_to_span(w)),

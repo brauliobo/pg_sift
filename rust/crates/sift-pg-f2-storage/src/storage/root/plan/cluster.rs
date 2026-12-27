@@ -107,7 +107,7 @@ unsafe fn col_clustering_inner(
         for c in 0..ncols {
             let mut scored = false;
             if state.units > 0 {
-                crate::guard::host_try(|err| leaf::f2r_scalar_int(index, c, &mut scored, err))?;
+                sift_pg_base::host_result!(leaf::f2r_scalar_int(index, c, &mut scored))?;
             }
             za.clear();
             let mut nbad = 0i64;

@@ -94,7 +94,7 @@ pub unsafe fn sift_r3_part_read_tids(
     out: *mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
         let ends = part_tid_ends_impl(rel, part)?;
@@ -120,7 +120,8 @@ pub unsafe fn sift_r3_part_read_tids(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = res };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -194,10 +195,16 @@ pub unsafe fn sift_r3_part_visit_tids(
             let v = tid_view(part, gd, g, rec, end)?;
             let nr = gd_nrows(gd);
             unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tids.as_mut_ptr()) }?;
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { sift_r3_gp_visit_tids_cb_try(visit, arg, g, tids.as_ptr(), nr, eb) }
-            })?;
+                sift_pg_base::host_result!(sift_r3_gp_visit_tids_cb_try(
+                    visit,
+                    arg,
+                    g,
+                    tids.as_ptr(),
+                    nr
+                ))
+            }?;
         }
         w0 += wn;
     }

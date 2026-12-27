@@ -431,10 +431,14 @@ pub unsafe fn sift_rs_compact_merge_due(
             break;
         }
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: looks up left neighbour under SIFT_HOST_TRY.
-        unsafe { sift_f2d_mf_find_key_try(rel, left.as_ptr(), neighbour.as_mut_ptr(), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_f2d_mf_find_key_try(
+            rel,
+            left.as_ptr(),
+            neighbour.as_mut_ptr()
+        ))
+    }?;
     // SAFETY: checks left neighbour joinability.
     unsafe { *due_out = can_join_entries(neighbour.as_ptr(), e) };
     Ok(())

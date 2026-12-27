@@ -80,15 +80,15 @@ fn f4_to_datum(v: f64) -> usize {
 
 #[inline]
 unsafe fn f2_num_exc_datum_err(
-    def: *const CColDef,
+    def: &CColDef,
     cv: *const CColView,
     r: c_int,
     cx: *mut HostMemCtx,
-    d: *mut usize,
+    d: &mut usize,
     err: *mut SiftErrBuf,
 ) -> bool {
     let hr = unsafe { &*cv };
-    if unsafe { (*def).r#type } != SIFT_COLT_NUMERIC
+    if def.r#type != SIFT_COLT_NUMERIC
         || hr.tag.is_null()
         || unsafe { *hr.tag.add(r as usize) } == 0
     {
@@ -101,7 +101,7 @@ unsafe fn f2_num_exc_datum_err(
     if st != SiftStatus::Ok {
         return false;
     }
-    unsafe { *d = req.u64s[0] as usize };
+    *d = req.u64s[0] as usize;
     true
 }
 
@@ -125,7 +125,7 @@ unsafe fn f2_index_datum_err(
     }
     let v0_null: bool = unsafe { rd_off(vals[0].as_ptr(), 24) };
     if v0_null {
-        return unsafe { f2_num_exc_datum_err(def, head, r, cx, d, err) };
+        return unsafe { f2_num_exc_datum_err(&*(def), head, r, cx, &mut *(d), err) };
     }
     let mut req = SiftF2AsPgReq::default()
         .u(0, typid)
@@ -157,7 +157,7 @@ unsafe fn f2_table_datum_err(
     let c = unsafe { &*cv };
     let ru = r as usize;
     if unsafe { *c.isnull.add(ru) } {
-        return unsafe { f2_num_exc_datum_err(def, cv, r, cx, d, err) };
+        return unsafe { f2_num_exc_datum_err(&*(def), cv, r, cx, &mut *(d), err) };
     }
     if c.kind == SIFT_CELL_INT {
         let iv = unsafe { *c.i.add(ru) };

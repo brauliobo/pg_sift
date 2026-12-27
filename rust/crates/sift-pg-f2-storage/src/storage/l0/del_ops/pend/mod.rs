@@ -343,10 +343,15 @@ pub(crate) fn read_pd_chain_page(
         return Err(corrupt_err("the pending deletes chain loops".to_string()));
     }
     sift_pg_base::pg::check_interrupts()?;
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_del_pd_read_page_try(rel, blk, part_id, page_buf.as_mut_ptr(), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
+            rel,
+            blk,
+            part_id,
+            page_buf.as_mut_ptr()
+        ))
+    }?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     Ok(unsafe { *page_buf.as_ptr().add(24).cast::<CPendDelPageData>() })
 }

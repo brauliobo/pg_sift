@@ -94,14 +94,14 @@ unsafe fn bits_or(dst: *mut u64, src: *const u64, nwords: usize) {
 }
 
 unsafe fn sel_copy_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     base: &SiftColSelC,
 ) -> Result<*mut SiftColSelC, SiftError> {
     // SAFETY: allocates in `CurrentMemoryContext`.
     let s = unsafe { pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? }
         as *mut SiftColSelC;
     // SAFETY: `unit`, `s` are valid.
-    unsafe { host_result!(sift_rs_col_sel_alloc((*unit).src.cast(), base.n, s)) }?;
+    unsafe { host_result!(sift_rs_col_sel_alloc(unit.src.cast(), base.n, s)) }?;
     // SAFETY: `s.bits` and `base.bits` hold `base.nwords` words.
     unsafe {
         ptr::copy_nonoverlapping(base.bits, (*s).bits, base.nwords as usize);
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_colw_sel_copy(
     out: *mut *mut SiftColSelC,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides valid pointers.
-    let s = unsafe { sel_copy_impl(unit, &*base)? };
+    let s = unsafe { sel_copy_impl(&*(unit), &*base)? };
     // SAFETY: `out` is valid.
     unsafe { *out = s };
     Ok(())
@@ -169,7 +169,7 @@ unsafe fn pair_cmp(
     base: &SiftColSelC,
 ) -> Result<*mut SiftColSelC, SiftError> {
     // SAFETY: `unit` and `base` are valid.
-    let b = unsafe { sel_copy_impl(unit, base)? };
+    let b = unsafe { sel_copy_impl(&*(unit), base)? };
     let strict = if (op as u32) == SIFT_COLOP_GE {
         SIFT_COLOP_GT as c_int
     } else if (op as u32) == SIFT_COLOP_LE {
@@ -186,7 +186,7 @@ unsafe fn pair_cmp(
         return Ok(b);
     }
     // SAFETY: `unit` and `base` are valid.
-    let a = unsafe { sel_copy_impl(unit, base)? };
+    let a = unsafe { sel_copy_impl(&*(unit), base)? };
     // SAFETY: `unit`, `a`, `b` are valid.
     unsafe {
         lane_filter(unit, col, strict, hi, a)?;
@@ -196,10 +196,10 @@ unsafe fn pair_cmp(
     Ok(a)
 }
 
-unsafe fn sel_assign(dst: *mut SiftColSelC, src: *const SiftColSelC) {
+unsafe fn sel_assign(dst: *mut SiftColSelC, src: &SiftColSelC) {
     // SAFETY: `dst` and `src` have the same `nwords`.
     unsafe {
-        ptr::copy_nonoverlapping((*src).bits, (*dst).bits, (*dst).nwords as usize);
+        ptr::copy_nonoverlapping(src.bits, (*dst).bits, (*dst).nwords as usize);
         sift_col_sel_count(dst);
     }
 }
@@ -360,7 +360,7 @@ unsafe fn colw_filter_impl(
         SIFT_COLOP_IN => {
             // SAFETY: `sel` and `p.vals[0..p.nvals]` are valid.
             unsafe {
-                let acc = sel_copy_impl(unit, &*sel)?;
+                let acc = sel_copy_impl(&*(unit), &*sel)?;
                 ptr::write_bytes((*acc).bits, 0, (*acc).nwords as usize);
                 for v in sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) {
                     let one = pair_cmp(unit, col, SIFT_COLOP_EQ as c_int, v.v as i64, v.lo, &*sel)?;
@@ -372,7 +372,7 @@ unsafe fn colw_filter_impl(
         SIFT_COLOP_NOTIN => {
             // SAFETY: `sel` and `p.vals[0..p.nvals]` are valid.
             unsafe {
-                let cur = sel_copy_impl(unit, &*sel)?;
+                let cur = sel_copy_impl(&*(unit), &*sel)?;
                 for i in 0..(p.nvals as usize) {
                     if (*cur).count == 0 {
                         break;
@@ -398,7 +398,7 @@ unsafe fn colw_filter_impl(
     };
     // SAFETY: `sel` and `r` are valid.
     unsafe {
-        sel_assign(sel, r);
+        sel_assign(sel, &*(r));
         Ok((*sel).count > 0)
     }
 }

@@ -298,19 +298,19 @@ unsafe extern "C" fn sweep_route(
     }
 }
 
-unsafe fn sweep_band_free(w: *mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
+unsafe fn sweep_band_free(w: &mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
     // SAFETY: `w` is valid and `w.band[b]` is non-null.
     unsafe {
-        let g = *(*w).band.add(b as usize);
+        let g = *w.band.add(b as usize);
         let mut puts = 0u64;
         let mut bytes = 0u64;
         sift_agg_group_spill_stats(g.cast(), &raw mut puts, &raw mut bytes);
-        (*w).spills += puts;
+        w.spills += puts;
         c_try(|| {
             sift_agg_group_free(g);
-            MemoryContextDelete(*(*w).bcx.add(b as usize));
+            MemoryContextDelete(*w.bcx.add(b as usize));
         })?;
-        *(*w).band.add(b as usize) = ptr::null_mut();
+        *w.band.add(b as usize) = ptr::null_mut();
     }
     Ok(())
 }
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_agg_sweep_done(w_raw: *mut c_void, g: *mut CSiftAg
                 (*w).out >= 0 && *(*w).band.add((*w).out as usize) == g,
                 "the band handed back is the one the sweep gave",
             )?;
-            sweep_band_free(w, (*w).out as u32)?;
+            sweep_band_free(&mut *(w), (*w).out as u32)?;
             (*w).out = -1;
             Ok(())
         });
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut c_void) {
             let w = w_raw.cast::<SiftAggSweep>();
             for b in 0..(*w).n {
                 if !(*(*w).band.add(b as usize)).is_null() {
-                    sweep_band_free(w, b)?;
+                    sweep_band_free(&mut *(w), b)?;
                 }
             }
             let end_fn = (*(*w).par).end.unwrap();

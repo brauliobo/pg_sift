@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_host_preagg_sketch_read_try(
     // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         *out_ptr = ptr::null();
-        super::super::host_try::host_try_unit(err, || {
+        sift_pg_f2_storage::host::host_try_unit(err, || {
             let io = &*ctx.cast::<MergeIoCtx>();
             *out_ptr =
                 sift_preagg_dist_span_read(io.rel, (*io.gran).pp, u64::from(off), u64::from(len));
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_preagg_dist_read_try(
     unsafe {
         *out_ptr = ptr::null();
         *out_need_free = ((*dref).mode & 0x80) == 0;
-        super::super::host_try::host_try_unit(err, || {
+        sift_pg_f2_storage::host::host_try_unit(err, || {
             let io = &*ctx.cast::<MergeIoCtx>();
             *out_ptr = sift_preagg_gran_dist_read(io.rel, io.gran, dref);
         })

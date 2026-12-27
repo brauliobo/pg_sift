@@ -77,11 +77,11 @@ pub struct CSiftWinSpill {
 }
 
 #[inline]
-unsafe fn ord_kind(sp: *const CSiftWinSpill, k: usize) -> u8 {
+unsafe fn ord_kind(sp: &CSiftWinSpill, k: usize) -> u8 {
     // SAFETY: reads `spec.r#type[spec.ord[k].slot]`.
     unsafe {
-        let slot = (*(*sp).spec.ord.add(k)).slot as usize;
-        sift_rs_win_spill_key_kind((*sp).spec.r#type[slot])
+        let slot = (*sp.spec.ord.add(k)).slot as usize;
+        sift_rs_win_spill_key_kind(sp.spec.r#type[slot])
     }
 }
 
@@ -275,7 +275,7 @@ pub unsafe fn sift_win_spill_begin(
                 let td = c_try(|| CreateTemplateTupleDesc((2 * n_ord + 2) as i32))?;
                 (*sp).desc = td.cast();
                 for k in 0..n_ord {
-                    let kind = ord_kind(sp, k);
+                    let kind = ord_kind(&*(sp), k);
                     let ok = &*(*spec).ord.add(k);
                     let vtype = sift_rs_win_spill_value_type(kind, *(*sp).ktype.add(k));
                     c_try(|| {
@@ -437,11 +437,11 @@ pub unsafe fn sift_win_spill_put(
                 if st == SIFT_CELL_STATE_VALUE {
                     *vals.add(2 * k + 1) =
                         key_datum((*sp).spec.r#type[sl], (*sp).spec.scale[sl], *cell.add(sl))?;
-                } else if ord_kind(sp, k) == KEY_DATUM {
+                } else if ord_kind(&*(sp), k) == KEY_DATUM {
                     *vals.add(2 * k + 1) = 0;
                     *nulls.add(2 * k + 1) = true;
                 } else {
-                    *vals.add(2 * k + 1) = empty_key(ord_kind(sp, k))?;
+                    *vals.add(2 * k + 1) = empty_key(ord_kind(&*(sp), k))?;
                 }
             }
             let seq = (*sp).seq;
@@ -594,21 +594,21 @@ unsafe fn step_peers(
 }
 
 unsafe fn next_payload(
-    sp: *mut CSiftWinSpill,
+    sp: &mut CSiftWinSpill,
     len_out: &mut usize,
 ) -> Result<*const u8, SiftError> {
     // SAFETY: reads next sorted row from `sp->ts` and returns pointer to serialized payload.
     unsafe {
-        let keys = 2 * ((*sp).spec.n_ord as usize);
-        let sl_out = (*sp).slot_out;
+        let keys = 2 * (sp.spec.n_ord as usize);
+        let sl_out = sp.slot_out;
         let mut tsf = [0u64; 4];
         fast(17, p_u64(sl_out), p_u64(tsf.as_mut_ptr()), 0);
         let vals: *mut u64 = u64_p(tsf[0]);
         let nulls: *mut bool = u64_p(tsf[1]);
-        if (*sp).raw_keys {
+        if sp.raw_keys {
             let mut row = ptr::null();
             let mut len = 0u32;
-            let ts = (*sp).ts;
+            let ts = sp.ts;
             if !c_try(|| sift_bsort_next_raw(ts.cast(), &raw mut row, &raw mut len))? {
                 return Ok(ptr::null());
             }
@@ -618,7 +618,7 @@ unsafe fn next_payload(
             *len_out = (len as usize) - key_bytes - VARHDR_BYTES;
             return Ok(row.add(key_bytes + VARHDR_BYTES));
         }
-        let ts = (*sp).ts;
+        let ts = sp.ts;
         if !c_try(|| sift_bsort_get_slot(ts.cast(), true, sl_out.cast()))? {
             return Ok(ptr::null());
         }
@@ -650,7 +650,7 @@ pub unsafe fn sift_win_spill_read(
             let out_vals: *const u64 = u64_p(tsf[0]);
             let out_nulls: *const bool = u64_p(tsf[1]);
             while i < m {
-                let payload = next_payload(sp, &mut plen)?;
+                let payload = next_payload(&mut *(sp), &mut plen)?;
                 if payload.is_null() {
                     break;
                 }

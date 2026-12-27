@@ -1,6 +1,4 @@
 //! Unique-index insert, conflict, lookup, and build orchestration in Rust.
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -497,9 +495,15 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
             values[k] = vr.u64s[0] as usize;
             p = unsafe { p.add(len as usize) };
         }
-        host_try(|eb| unsafe {
-            sift_r3_uniq_key_violation_try(index, heap, values.as_ptr(), isnull.as_ptr(), true, eb)
-        })
+        unsafe {
+            sift_pg_base::host_result!(sift_r3_uniq_key_violation_try(
+                index,
+                heap,
+                values.as_ptr(),
+                isnull.as_ptr(),
+                true
+            ))
+        }
     })()
 }
 

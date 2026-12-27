@@ -210,7 +210,7 @@ unsafe fn tracked_part_visible(
         );
         let mut vis = false;
         if !has_err(err) && !part.is_null() {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_part_inserts_visible(
                     par.base.cast(),
                     part.cast_const(),
@@ -317,7 +317,7 @@ unsafe fn stored_plan_preds_ok(
 
 unsafe fn row_open_month_partner(
     pa: *mut CSiftAggPreagg,
-    o: *const CSiftF2GranOffer,
+    o: &CSiftF2GranOffer,
     date_leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -329,14 +329,14 @@ unsafe fn row_open_month_partner(
         }
         par.month_stored_tried = true;
         let am = pg_env().preagg_am;
-        if am == 0 || par.base.is_null() || par.stored.index.is_null() || (*o).rel.is_null() {
+        if am == 0 || par.base.is_null() || par.stored.index.is_null() || o.rel.is_null() {
             return false;
         }
         let day_oid = pg_rel_info(par.stored.index, false, err).oid;
-        let ri = pg_rel_info((*o).rel, false, err);
+        let ri = pg_rel_info(o.rel, false, err);
         return_on_error!(err, false);
         let heap = if ri.relkind == RELKIND_RELATION as u8 {
-            (*o).rel
+            o.rel
         } else if ri.relkind == RELKIND_INDEX as u8 && ri.is_index {
             sift_pg_pp_rel_op(
                 0,
@@ -402,7 +402,7 @@ unsafe fn row_open_month_partner(
             }
         }
         pg_list_free(indexes.cast());
-        if heap != (*o).rel {
+        if heap != o.rel {
             let mut ce = SiftErrBuf::zeroed();
             sift_pg_pp_rel_op(3, 0, heap, 0, ptr::null(), ptr::null(), &mut ce);
         }
@@ -442,7 +442,7 @@ unsafe fn row_try_combine_month_day(
         {
             return false;
         }
-        if !row_open_month_partner(pa, o, date_leaf, err) || has_err(err) {
+        if !row_open_month_partner(pa, &*(o), date_leaf, err) || has_err(err) {
             return false;
         }
         let day_rec = stored_granule_why_inner(&mut par.stored, o, ptr::null_mut(), err);
@@ -597,7 +597,7 @@ pub(crate) unsafe fn try_stored_inner(
         return_on_error!(err, false);
         let mut live_ins_vis = false;
         if !gran_vis && par.stored.live && (*par.vet).heard_xmin != 0 {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_part_inserts_visible(or.rel, or.part, or.snap, &mut live_ins_vis)
             });
             return_on_error!(err, false);
@@ -670,7 +670,7 @@ unsafe fn fold_global(
     total: c_int,
     filter: &CSiftF2GranOffer,
     skip: *mut u64,
-    nskip: *mut c_int,
+    nskip: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: pointers valid.
@@ -793,7 +793,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
         let global_done = router.is_null()
             && par.stored.granularity == SIFT_PREAGG_GLOBAL as u32
-            && fold_global(pa, units, n, total, &filter, skipped, nskip, err);
+            && fold_global(pa, units, n, total, &filter, skipped, &mut *(nskip), err);
         return_on_error!(err, ptr::null());
         if !global_done {
             *nskip = 0;

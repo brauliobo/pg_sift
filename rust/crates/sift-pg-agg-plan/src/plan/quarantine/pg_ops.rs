@@ -179,7 +179,7 @@ unsafe fn flag_index_core(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStat
     if st != SiftStatus::Ok {
         return st;
     }
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_quar_orch_mark_persisted(index)) }
+    unsafe { crate::guard::run_ffi(err, || sift_rs_quar_orch_mark_persisted(index)) }
 }
 
 pub unsafe fn quar_host_flag_index_try(

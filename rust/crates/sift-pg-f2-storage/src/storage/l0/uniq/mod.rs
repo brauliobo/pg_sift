@@ -525,7 +525,7 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index)
         })
     }
@@ -579,7 +579,7 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
     wr.steps += 1;
     if wr.steps > wr.bound {
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::root::entry::sift_rs_walk_grow(wr, blk)
             })
         };

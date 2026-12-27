@@ -21,7 +21,6 @@ use crate::core::batch::{
     sift_cbatch_set_ver, str_record_inner, tid_to_key, vals_put_inner, vals_reserve_inner,
 };
 use crate::core::{SiftColBatchC, bit_test};
-use crate::ffi_guard;
 use crate::table::col::dict::{SiftColValueC, cdict_len};
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::host_helpers::{host_alloc, host_free};
@@ -37,13 +36,14 @@ pub unsafe extern "C" fn sift_rs_cfound_put(
     v: *const SiftColValueC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if view.is_null() || v.is_null() || leaf < 0 {
             return Ok(());
         }
         // SAFETY: caller guarantees valid `view` and `v`.
         put_value_inner(unsafe { &mut *view }, leaf as usize, unsafe { &*v })
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Checks whether no slot carries `SIFT_COLTAG_UNSURE` (`sift_cbatch_kinds_exact`).
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
     cmin: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if b.is_null() || row.is_null() {
             return Ok(());
         }
@@ -132,7 +132,8 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
         }
         br.nrows += 1;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Reads slot `slot` of leaf `col` into `*v` (`sift_cbatch_value`).
@@ -661,7 +662,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_scoped_rows(
     kept: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if dst.is_null() || rref.is_null() || n == 0 {
             return Ok(());
         }
@@ -671,7 +672,8 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_scoped_rows(
         let kept = (!kept.is_null())
             .then(|| unsafe { opt_slice(kept, (*dst.schema).ncols.max(0) as usize) });
         batch_copy_rows_inner(dst, rows, scope_leaf, scope_key, kept)
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn batch_copy_run(
@@ -758,7 +760,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
     nsrc: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if dst.is_null() || src.is_null() || nsrc <= 0 {
             return Ok(());
         }
@@ -840,5 +842,6 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

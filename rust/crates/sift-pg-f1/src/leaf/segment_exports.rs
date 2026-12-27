@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_cseg_zone(
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
         seg_rs_call(seg, |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 crate::seg::zone_prune::sift_rs_cseg_zone(seg, col, u, out.cast())
             })
         });
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> b
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 crate::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, o)
             })
         })
@@ -236,7 +236,7 @@ pub unsafe fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, 0u64, |o, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 crate::seg::seg_core_exports::sift_rs_cseg_live_rows(seg, o)
             })
         })

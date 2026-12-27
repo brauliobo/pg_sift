@@ -373,7 +373,7 @@ pub(super) fn cte_window_subq_props_rs(
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: arguments forwarded from `sift_cte_window_subquery_props`.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&raw mut eb, || {
+        crate::guard::run_ffi(&raw mut eb, || {
             sift_rs_cte_window_subquery_props(
                 query,
                 from,

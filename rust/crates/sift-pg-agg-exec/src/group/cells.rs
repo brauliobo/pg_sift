@@ -336,7 +336,7 @@ unsafe fn dist_cell_arms(g: &CSiftAggGroup, f: i32, aggs: &[i32], i: usize) -> u
 unsafe fn cells_for_chunks(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    bs: *const CSiftBatchSel,
+    bs: &CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     kind: &ChunkKind<'_>,
     err: *mut SiftErrBuf,
@@ -344,7 +344,7 @@ unsafe fn cells_for_chunks(
     // SAFETY: runs `group_table_only` and processes selection in budget-safe chunks.
     unsafe {
         let sel = (*g).sel.as_mut_ptr();
-        let n = mask_to_sel16(sel, (*bs).mask.as_ptr(), (*bs).n_raw);
+        let n = mask_to_sel16(sel, bs.mask.as_ptr(), bs.n_raw);
         let row_cap = group_batch_chunk_cap(g);
         crate::try_status!(sift_rs_group_table_only(g, set, err));
         if n == 0 {
@@ -514,7 +514,7 @@ pub unsafe fn sift_rs_cells_update(
                 (*set).plain_row |= const_groups;
                 cells_merge_chunk(g, set, bs, acc, eval_filters, agg_mode, n, err)
             } else {
-                cells_for_chunks(g, set, bs, keyvec, &kind, err)
+                cells_for_chunks(g, set, &*(bs), keyvec, &kind, err)
             };
             if !st.is_ok() {
                 (*g).codes_in_flight = false;
@@ -700,7 +700,7 @@ pub unsafe fn sift_rs_cells_dist_update(
                     }
                 }
             } else {
-                let st = cells_for_chunks(g, set, bs, keyvec, &kind, err);
+                let st = cells_for_chunks(g, set, &*(bs), keyvec, &kind, err);
                 if !st.is_ok() {
                     fail_st = st;
                     break 'sets;

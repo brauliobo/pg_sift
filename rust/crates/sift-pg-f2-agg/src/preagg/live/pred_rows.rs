@@ -124,7 +124,7 @@ unsafe fn eval_pred_row_once(
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_predicate_rows(
     pa: *const CSiftAggPreagg,
-    o: *const CSiftF2GranOffer,
+    o: &CSiftF2GranOffer,
     prior_patch: *const CLiveGranMap,
     view: *const c_void,
     rows: &[u16],
@@ -171,7 +171,7 @@ unsafe fn eval_predicate_rows(
                     break;
                 }
                 let pmap = if after == 1 {
-                    (*o).patch.cast::<CLiveGranMap>()
+                    o.patch.cast::<CLiveGranMap>()
                 } else {
                     prior_patch
                 };
@@ -370,7 +370,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         if partial {
             if !eval_predicate_rows(
                 pa.cast(),
-                o,
+                &*(o),
                 prior_patch,
                 view_buf.as_ptr().cast(),
                 &rows[..usize::from(n)],

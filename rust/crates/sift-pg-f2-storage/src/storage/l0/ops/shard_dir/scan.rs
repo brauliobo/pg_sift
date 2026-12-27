@@ -488,14 +488,25 @@ pub unsafe fn sift_r3_l0_flush_seal(
         unsafe { sift_l0_flush_pause(f, fr.old_dir, ptr::null()) };
     }
     let mut totals = CL0Totals::default();
-    crate::guard::host_try(
-        |eb| // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0s_dir_totals_try(fr.io, active, v1, true, &mut totals, eb) },
-    )?;
-    crate::guard::host_try(
-        |eb| // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0s_call_anchor_try(commit_anchor, cctx, active, totals, eb) },
-    )?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_l0s_dir_totals_try(
+            fr.io,
+            active,
+            v1,
+            true,
+            &mut totals
+        ))
+    }?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_l0s_call_anchor_try(
+            commit_anchor,
+            cctx,
+            active,
+            totals
+        ))
+    }?;
     fr.active_dir = active;
     if !fr.shm.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -530,7 +541,7 @@ pub unsafe fn sift_r3_l0_flush_seal(
     let mut i = 0usize;
     while i < targets.len() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        crate::guard::host_try(|eb| unsafe { sift_r3_l0h_io_rec_begin_try(fr.io, eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_r3_l0h_io_rec_begin_try(fr.io)) }?;
         let end = (i + SIFT_L0_REC_PAGES).min(targets.len());
         for &(blk, is_pd) in &targets[i..end] {
             let ptype = if is_pd {
@@ -560,7 +571,7 @@ pub unsafe fn sift_r3_l0_flush_seal(
             }
         }
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        crate::guard::host_try(|eb| unsafe { sift_r3_l0h_io_rec_done_try(fr.io, eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_r3_l0h_io_rec_done_try(fr.io)) }?;
         i += SIFT_L0_REC_PAGES;
     }
     Ok(())

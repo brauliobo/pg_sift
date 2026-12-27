@@ -4,41 +4,51 @@ pub unsafe extern "C" fn sift_rs_ap_forget_cx(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        refuse::on_forget_cx(arg);
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            refuse::on_forget_cx(arg);
+            Ok(())
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_forget_arms(err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        refuse::forget_arms();
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            refuse::forget_arms();
+            Ok(())
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_assign_notice(v: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        refuse::on_assign_notice(v);
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            refuse::on_assign_notice(v);
+            Ok(())
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_assign_count(v: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        refuse::on_assign_count(v);
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            refuse::on_assign_count(v);
+            Ok(())
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_normal_reset(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        rules::on_normal_rels_reset(arg);
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            rules::on_normal_rels_reset(arg);
+            Ok(())
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_mark_cte(
@@ -48,7 +58,7 @@ pub unsafe extern "C" fn sift_rs_ap_mark_cte(
     w: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, { cte::mark_cte_cb(q, c, r, w) })
+    unsafe { crate::guard::run_ffi(err, || cte::mark_cte_cb(q, c, r, w)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_scope_rw(
@@ -59,21 +69,21 @@ pub unsafe extern "C" fn sift_rs_ap_scope_rw(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, { range_win::scope_rw_ext_cb_rs(op, a, b, c, out) })
+    unsafe { crate::guard::run_ffi(err, || range_win::scope_rw_ext_cb_rs(op, a, b, c, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, { refuse_why::explain_why_rs(fcinfo) })
+    unsafe { crate::guard::run_ffi(err, || refuse_why::explain_why_rs(fcinfo)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_refusal_slugs(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, { refuse_why::refusal_slugs_rs(fcinfo) })
+    unsafe { crate::guard::run_ffi(err, || refuse_why::refusal_slugs_rs(fcinfo)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_price(
@@ -84,12 +94,13 @@ pub unsafe extern "C" fn sift_rs_ap_agg_price(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let price = price_bytes::agg_price_rs(root, rel, ix.cast_mut(), spec.cast_mut())?;
         // SAFETY: out points to the C caller’s aggregate price.
         unsafe { *out.cast::<price_bytes::CSiftAggAggPrice>() = price };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_may_union(
@@ -98,12 +109,13 @@ pub unsafe extern "C" fn sift_rs_ap_may_union(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = fuse::may_union_rs(a, b)?;
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_star_fit(
@@ -115,12 +127,13 @@ pub unsafe extern "C" fn sift_rs_ap_star_fit(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = join_star::star_fit_push_rs(x, d, k, ps, result)?;
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_query(
@@ -131,7 +144,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_query(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
             cte::cte_plan_query_rs(pp)
@@ -139,7 +152,8 @@ pub unsafe extern "C" fn sift_rs_ap_plan_query(
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
@@ -156,7 +170,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
             cte::cte_plan_plain_in_rs(pp, ca.cast(), pcx.cast(), w, pg, si, iso)
@@ -164,7 +178,8 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
@@ -183,7 +198,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
             cte_alt::plan_cte_alt_rs(
@@ -201,7 +216,8 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
@@ -219,7 +235,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
             cte_alt::plan_dim_alt_rs(pp, op, w, md, cx, pl, po.cast(), pcx.cast())
@@ -227,7 +243,8 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
@@ -246,7 +263,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
             cte_alt::plan_lateral_share_alt_rs(pp, lt, lcx, mm, jo, ca.cast(), bt, bcx.cast(), pl)
@@ -254,7 +271,8 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
@@ -266,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
             cte_alt::plan_union_buckets_alt_rs(pp, ca.cast())
@@ -274,7 +292,8 @@ pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn planner_params(

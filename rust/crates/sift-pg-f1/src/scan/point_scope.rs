@@ -18,7 +18,6 @@ use crate::abi::ws::{SIFT_COLOP_EQ, SIFT_COLOP_IN, SiftColSelC, SiftColUnitC, co
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::ctest::SiftColPredC;
-use crate::ffi_guard;
 use crate::scan::source::sift_col_sel_count;
 use crate::scan::{
     ColUnitC, SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, bit_set, bit_test,
@@ -230,7 +229,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
         let mut got = 0u32;
         // SAFETY: pulls next batch of keys from point stream via `SIFT_HOST_TRY`.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 crate::seg::points_stream::sift_rs_cseg_point_stream_next(
                     c.ps,
                     buf.as_mut_ptr(),
@@ -267,7 +266,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     let mut dirty = false;
                     // SAFETY: queries liveness via `SIFT_HOST_TRY`.
                     let st = unsafe {
-                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                        crate::guard::run_ffi(&mut eb, || {
                             crate::seg::seg_core_exports::sift_rs_unit_dirty(
                                 seg.cast(),
                                 u,
@@ -321,7 +320,7 @@ pub unsafe fn sift_rs_col_point_sel(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `unit` and `unit.priv_ptr` are valid.
         let cu = unsafe { &*((*unit).priv_ptr as *const ColUnitC) };
         if cu.prow.is_null() {
@@ -355,7 +354,8 @@ pub unsafe fn sift_rs_col_point_sel(
             *out = cu.ppred;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// C-ABI FFI entrypoint for `sift_col_point_narrow`.
@@ -479,10 +479,12 @@ pub unsafe fn sift_rs_scope_groups(
     n: *mut u32,
     out: *mut *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-        unsafe { scope_groups_try(heap, index, ord, km, snap, keys, nkeys, n, out, eb) }
-    })?;
+        sift_pg_base::host_result!(scope_groups_try(
+            heap, index, ord, km, snap, keys, nkeys, n, out
+        ))
+    }?;
     Ok(())
 }
 
@@ -502,10 +504,12 @@ pub unsafe fn sift_rs_scope_members(
     n: *mut u32,
     out: *mut *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-        unsafe { scope_members_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
-    })?;
+        sift_pg_base::host_result!(scope_members_try(
+            heap, index, key_name, km, snap, keys, nkeys, n, out
+        ))
+    }?;
     Ok(())
 }
 
@@ -525,9 +529,11 @@ pub unsafe fn sift_rs_scope_key_pairs(
     n: *mut u32,
     out: *mut *mut CSiftScopePair,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-        unsafe { scope_key_pairs_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
-    })?;
+        sift_pg_base::host_result!(scope_key_pairs_try(
+            heap, index, key_name, km, snap, keys, nkeys, n, out
+        ))
+    }?;
     Ok(())
 }

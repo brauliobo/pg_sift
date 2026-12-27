@@ -4,9 +4,6 @@
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::plan_expr_acc_wide::SiftAggAcc;
-
-use crate::ffi_guard;
-
 const _: () = assert!(core::mem::size_of::<SiftAggAcc>() == 32);
 
 /// Populates `err` with the exact PostgreSQL wide-accumulator overflow error
@@ -40,7 +37,7 @@ pub unsafe extern "C" fn sift_rs_acc_wide_add(
     l2: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes a valid writable `SiftAggAcc` pointer (or null, checked).
         let slot = unsafe { acc.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_acc_wide_add: null accumulator".to_owned(),
@@ -52,7 +49,8 @@ pub unsafe extern "C" fn sift_rs_acc_wide_add(
         })?;
         *slot = SiftAggAcc::from_wide(wide);
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Combines `src` into `dst` via `sift_vec::acc_wide::AccWide::combine`.
@@ -65,7 +63,7 @@ pub unsafe extern "C" fn sift_rs_acc_wide_combine(
     src: *const SiftAggAcc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid `SiftAggAcc` pointers (or null, checked).
         let d = unsafe { dst.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_acc_wide_combine: null dst".to_owned(),
@@ -81,5 +79,6 @@ pub unsafe extern "C" fn sift_rs_acc_wide_combine(
         })?;
         *d = SiftAggAcc::from_wide(wide);
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

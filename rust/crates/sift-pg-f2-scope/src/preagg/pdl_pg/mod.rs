@@ -8,7 +8,7 @@ macro_rules! leaf {
                 fn $name($($arg:$ty,)* $($out:*mut $ret,)* error:*mut SiftErrBuf) -> SiftStatus;
             }
             $(let mut $out:$ret = Default::default();)*
-            host_try(|error| unsafe { $name($($arg,)* $(&raw mut $out,)* error) })?;
+            unsafe { sift_pg_base::host_result!($name($($arg,)* $(&raw mut $out),*)) }?;
             Ok(($($out),*))
         }
     }
@@ -43,13 +43,13 @@ use std::ffi::CString;
 use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::host_try;
-
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard!`, dropping all locals before any raise.
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| crate::ffi_guard!(eb, { f() }));
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+            crate::guard::run_ffi(eb, || f())
+        });
     }
 }
 

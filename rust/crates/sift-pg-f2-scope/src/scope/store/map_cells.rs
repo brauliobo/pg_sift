@@ -123,10 +123,12 @@ pub unsafe fn sift_rs_f2b_map_part_code(
     // SAFETY: reads cached map code on `s`.
     unsafe { sift_f2b_hook_map_part_code_get(s.cast(), slot, &mut known, &mut code) };
     if !known {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: loads part dict and caches code + bucket.
-            unsafe { sift_f2b_hook_map_part_dict_code(p, s, m, key_leaf, &mut code, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_f2b_hook_map_part_dict_code(
+                p, s, m, key_leaf, &mut code
+            ))
+        }?;
     }
     *code_out = code;
     Ok(())
@@ -349,23 +351,20 @@ pub unsafe fn sift_rs_f2b_scope_cells(
             e += 1;
         }
         // SAFETY: runs `sift_f2s_granule_cells` for group `k..e` inside `cx`.
-        let r2 = crate::guard::host_try(|eb| {
+        let r2 = unsafe {
             // SAFETY: runs group cell decoding inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_scope_cells_run_group(
-                    sc.cast(),
-                    cx,
-                    out_cx,
-                    order.as_ptr().add(k),
-                    (e - k) as i32,
-                    rows,
-                    leaves,
-                    nleaves,
-                    cells,
-                    eb,
-                )
-            }
-        });
+            sift_pg_base::host_result!(sift_f2b_hook_scope_cells_run_group(
+                sc.cast(),
+                cx,
+                out_cx,
+                order.as_ptr().add(k),
+                (e - k) as i32,
+                rows,
+                leaves,
+                nleaves,
+                cells
+            ))
+        };
         if r2.is_err() {
             res = r2;
             break;

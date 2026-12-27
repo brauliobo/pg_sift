@@ -432,9 +432,9 @@ pub unsafe extern "C" fn sift_agg_exists_split(
     })
 }
 
-fn split_else_impl(sx: *const CSiftAggExistsSplit) -> Result<*const c_void, SiftError> {
+fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const c_void, SiftError> {
     // SAFETY: `sx` is valid.
-    let cx = unsafe { (*sx).cx };
+    let cx = sx.cx;
     let def = u64_ptr::<c_void>(pg_op(17, ptr_u64(cx), 0, 2)?);
     if !def.is_null() {
         return Ok(def.cast_const());
@@ -453,7 +453,7 @@ fn split_else_impl(sx: *const CSiftAggExistsSplit) -> Result<*const c_void, Sift
 pub unsafe extern "C" fn sift_agg_exists_split_else(
     sx: *const CSiftAggExistsSplit,
 ) -> *const c_void {
-    ile_pg_entry!(ptr::null(), { split_else_impl(sx) })
+    ile_pg_entry!(ptr::null(), { split_else_impl(unsafe { &*(sx) }) })
 }
 
 pub unsafe extern "C" fn sift_agg_exists_split_values(
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_agg_exists_split_values(
             let res = pg_op(17, ptr_u64(list_nth(whens, i)?), 0, 5)?;
             out = native::operand_ptr(8, ptr_u64(out), res, 0, core::ptr::null_mut())?;
         }
-        let el = split_else_impl(sx)?;
+        let el = split_else_impl(unsafe { &*(sx) })?;
         native::operand_ptr(8, ptr_u64(out), ptr_u64(el), 0, core::ptr::null_mut())
     })
 }

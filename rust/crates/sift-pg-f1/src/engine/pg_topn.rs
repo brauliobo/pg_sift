@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let mut w_out = GWalkWinnersOut::default();
             let mut answered = false;
             let mut eb2 = SiftErrBuf::zeroed();
-            let st = sift_pg_base::guard::run_ffi(&mut eb2, || {
+            let st = crate::guard::run_ffi(&mut eb2, || {
                 sift_rs_f1_gwalk_exec(
                     cx,
                     ptr::from_ref(&sh).cast(),

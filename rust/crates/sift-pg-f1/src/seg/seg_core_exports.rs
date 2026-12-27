@@ -60,13 +60,16 @@ pub unsafe extern "C" fn sift_rs_cseg_open(
     out: *mut *mut SiftColSegmentC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: opens segment.
-        let p = unsafe { cseg_open_impl(index, entry, mcxt)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: opens segment.
+            let p = unsafe { cseg_open_impl(index, entry, mcxt)? };
+            // SAFETY: `out` is valid.
+            unsafe { *out = p };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// FFI entrypoint for `sift_cseg_close`.
@@ -78,7 +81,10 @@ pub unsafe extern "C" fn sift_rs_cseg_close(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
-    crate::ffi_guard!(err, { unsafe { cseg_close_impl(seg) } })
+    {
+        let _f = || unsafe { cseg_close_impl(seg) };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// FFI entrypoint for `sift_cseg_unit`.
@@ -92,13 +98,16 @@ pub(crate) unsafe fn sift_rs_cseg_unit(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_impl`.
-        let p = unsafe { cseg_unit_impl(seg, u, len)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = p };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_impl`.
+            let p = unsafe { cseg_unit_impl(seg, u, len)? };
+            // SAFETY: `out` is valid and within bounds per caller contract.
+            unsafe { *out = p };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -129,7 +138,10 @@ pub unsafe fn sift_rs_cseg_unit_fill(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_fill_impl`.
-    crate::ffi_guard!(err, { unsafe { cseg_unit_fill_impl(seg, u, off, len) } })
+    {
+        let _f = || unsafe { cseg_unit_fill_impl(seg, u, off, len) };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -192,13 +204,16 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_view(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
-        let ok = unsafe { cseg_unit_view_impl(seg, u, v)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = ok };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
+            let ok = unsafe { cseg_unit_view_impl(seg, u, v)? };
+            // SAFETY: `out` is valid and within bounds per caller contract.
+            unsafe { *out = ok };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Pure C-ABI export for `sift_cseg_dir_units`.
@@ -265,21 +280,24 @@ pub unsafe fn sift_rs_col_dir_read(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: reads directory snapshot via PG store hook.
-        let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_r3_dir_read(index, kind, keys, output, err)
-        })?;
-        if kind != 2 {
-            // SAFETY: retires stale dictionary cache entries for full reads.
-            unsafe { sift_cdict_retire(index.cast(), snap.cast()) };
-        }
-        // SAFETY: filters family.
-        unsafe { sift_col_dir_family(snap, scope) };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = snap };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: reads directory snapshot via PG store hook.
+            let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_r3_dir_read(index, kind, keys, output, err)
+            })?;
+            if kind != 2 {
+                // SAFETY: retires stale dictionary cache entries for full reads.
+                unsafe { sift_cdict_retire(index.cast(), snap.cast()) };
+            }
+            // SAFETY: filters family.
+            unsafe { sift_col_dir_family(snap, scope) };
+            // SAFETY: `out` is valid and within bounds per caller contract.
+            unsafe { *out = snap };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -335,37 +353,40 @@ pub unsafe extern "C" fn sift_rs_cseg_dirty_any(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let s = unsafe { &*seg };
-        if u64::from(first) + u64::from(n) > u64::from(s.nsb) {
-            return Err(seg_corrupt(format!(
-                "Units {first} to {} of {} are not units of this segment.",
-                first + n,
-                s.nsb
-            )));
-        }
-        // SAFETY: `s.hdr` is valid and non-null per caller contract.
-        let sb_lo = unsafe { (*s.hdr).sb_lo };
-        for u in first..(first + n) {
-            // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-            if unsafe { (*s.sbdir.add(u as usize)).id } < sb_lo {
+    {
+        let _f = || {
+            // SAFETY: `seg` is valid.
+            let s = unsafe { &*seg };
+            if u64::from(first) + u64::from(n) > u64::from(s.nsb) {
                 return Err(seg_corrupt(format!(
-                    "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                    s.nsb,
-                    // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-                    unsafe { (*s.sbdir.add(u as usize)).id }
+                    "Units {first} to {} of {} are not units of this segment.",
+                    first + n,
+                    s.nsb
                 )));
             }
-        }
-        // SAFETY: scans LIVE pages with one shared buffer handle.
-        let any = host_out(false, |output, err| unsafe {
-            sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, err)
-        })?;
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = any };
-        Ok(())
-    })
+            // SAFETY: `s.hdr` is valid and non-null per caller contract.
+            let sb_lo = unsafe { (*s.hdr).sb_lo };
+            for u in first..(first + n) {
+                // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
+                if unsafe { (*s.sbdir.add(u as usize)).id } < sb_lo {
+                    return Err(seg_corrupt(format!(
+                        "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+                        s.nsb,
+                        // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
+                        unsafe { (*s.sbdir.add(u as usize)).id }
+                    )));
+                }
+            }
+            // SAFETY: scans LIVE pages with one shared buffer handle.
+            let any = host_out(false, |output, err| unsafe {
+                sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, err)
+            })?;
+            // SAFETY: `out` is valid and within bounds per caller contract.
+            unsafe { *out = any };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// FFI entrypoint for `sift_cseg_dirty_units`.

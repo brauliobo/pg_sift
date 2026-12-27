@@ -492,7 +492,7 @@ pub(crate) unsafe fn eval_wbuf_open(
     #[cfg(feature = "host-pg")]
     {
         unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_open_st(
                     index, entry, mcxt, filter, arg, out,
                 )
@@ -517,7 +517,7 @@ pub(crate) unsafe fn eval_wbuf_next(
     #[cfg(feature = "host-pg")]
     {
         unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_next_st(r, doc, out)
             })
         }
@@ -545,7 +545,7 @@ pub(crate) unsafe fn eval_wbuf_finish(
     #[cfg(feature = "host-pg")]
     {
         unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_finish_st(
                     r,
                     note_walked,

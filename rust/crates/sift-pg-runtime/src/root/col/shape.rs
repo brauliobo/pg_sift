@@ -353,20 +353,20 @@ pub unsafe extern "C" fn sift_colw_alts(
     sh.nalt
 }
 
-fn sel_or_into(dst: *mut SiftColSel, src: *const SiftColSel) {
+fn sel_or_into(dst: *mut SiftColSel, src: &SiftColSel) {
     // SAFETY: `dst` and `src` hold identical `nwords` valid bitmaps.
     unsafe {
         let nw = (*dst).nwords as usize;
-        bitmap_or_into(opt_slice_mut((*dst).bits, nw), opt_slice((*src).bits, nw));
+        bitmap_or_into(opt_slice_mut((*dst).bits, nw), opt_slice(src.bits, nw));
         sift_col_sel_count(dst);
     }
 }
 
-fn sel_andnot_into(dst: *mut SiftColSel, src: *const SiftColSel) {
+fn sel_andnot_into(dst: *mut SiftColSel, src: &SiftColSel) {
     // SAFETY: `dst` and `src` hold identical `nwords` valid bitmaps.
     unsafe {
         let nw = (*dst).nwords as usize;
-        bitmap_andnot_into(opt_slice_mut((*dst).bits, nw), opt_slice((*src).bits, nw));
+        bitmap_andnot_into(opt_slice_mut((*dst).bits, nw), opt_slice(src.bits, nw));
         sift_col_sel_count(dst);
     }
 }
@@ -474,19 +474,19 @@ pub unsafe extern "C" fn sift_col_shape_apply(
             let one = unsafe { sift_colw_sel_copy(unit, sel) };
             // SAFETY: filters `one` using alternative `a`.
             if unsafe { sift_col_filter(unit, sh.pred[a].as_ptr(), sh.npred[a], one) } {
-                sel_or_into(res, one);
+                sel_or_into(res, unsafe { &*(one) });
             }
         }
         if col_shape == SIFT_COL_SHAPE_RANGE {
             // SAFETY: collects overflow rows into `hard` and removes them from `res`.
             unsafe { sift_colw_ovf_rows(unit, col + 1, sel, (*hard).bits) };
-            sel_andnot_into(res, hard);
+            sel_andnot_into(res, unsafe { &*(hard) });
         }
         if sh.parity != 0 {
             parity_rows(unit, sh, res);
         }
         if sh.decide_rows {
-            sel_or_into(hard, res);
+            sel_or_into(hard, unsafe { &*(res) });
             // SAFETY: zeroes `res` bitmap.
             unsafe { opt_slice_mut((*res).bits, (*res).nwords as usize).fill(0) };
         }
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn sift_col_shape_apply(
     unsafe {
         sift_col_sel_count(hard);
         sift_flip7_shape_decide(unit, col, sh.fn_info, sh.operand, sh.unary, sh.negate, hard);
-        sel_or_into(res, hard);
+        sel_or_into(res, &*(hard));
         let nw = (*sel).nwords as usize;
         opt_slice_mut((*sel).bits, nw).copy_from_slice(opt_slice((*res).bits, nw));
         sift_col_sel_count(sel) > 0

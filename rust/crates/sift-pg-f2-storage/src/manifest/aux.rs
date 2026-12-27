@@ -17,10 +17,8 @@ use sift_f2_manifest::wire::{
 };
 use sift_host::{BlockNo, SiftError};
 
-use crate::c_host::{CAbiHost, sift_host_alloc};
-use crate::ffi_guard;
-
 use super::{CSiftPartTailView, page_mut, page_ref, require_rel};
+use crate::c_host::{CAbiHost, sift_host_alloc};
 
 fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
     if items.is_empty() {
@@ -130,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_scopedir_from(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if out.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_scopedir_from: out pointer must not be null".to_owned(),
@@ -142,7 +140,8 @@ pub unsafe extern "C" fn sift_rs_scopedir_from(
         // SAFETY: `out` is non-null and writable.
         unsafe { *out = has_high };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Formats one sealed `SCPD` page via `sift-f2-manifest::scopedir::format_scope_dir_page`.

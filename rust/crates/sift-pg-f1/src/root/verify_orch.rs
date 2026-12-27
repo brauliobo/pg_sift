@@ -22,7 +22,6 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::sift_cbatch_row;
 use crate::core::wide::sift_col_numimg_valid;
-use crate::guard::host_try;
 use crate::root::verify::{
     RowHashC, vfy_row_hash_impl, vfy_scope_leaf_of_impl, vfy_scope_same_impl,
 };
@@ -133,21 +132,23 @@ fn entity_hash(
 
 fn check_wide(
     index: *mut HostRel,
-    sc: *const SiftColSchema,
+    sc: &SiftColSchema,
     row: *const SiftColRowC,
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     // SAFETY: reads `sc->ncols`.
-    let ncols = unsafe { (*sc).ncols as usize };
+    let ncols = sc.ncols as usize;
     for c in 0..ncols {
         // SAFETY: reads `sc->cols[c]` and `row->val[c]`.
-        let (def, v) = unsafe { (&*(*sc).cols.add(c), &*(*row).val.add(c)) };
+        let (def, v) = unsafe { (&*sc.cols.add(c), &*(*row).val.add(c)) };
         let lanes = def.lanes as usize;
         if lanes < 2 || unsafe { (cbs.def_arrlen_head)(def) } {
             continue;
         }
         if unsafe { (cbs.def_is_shape)(def) } {
-            host_try(|eb| unsafe { (cbs.check_shape_wide)(index, def, row, c as c_int, eb) })?;
+            unsafe {
+                sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as c_int))
+            }?;
             continue;
         }
         for k in 1..lanes.min(SIFT_COL_MAX_LANES) {
@@ -224,16 +225,16 @@ fn collect_batch(
     for r in 0..nrows {
         // SAFETY: extracts row `r` from batch `b`.
         unsafe { sift_cbatch_row(b, r, row.as_mut_ptr()) };
-        check_wide(index, sc, row.as_ptr(), cbs)?;
+        check_wide(index, unsafe { &*(sc) }, row.as_ptr(), cbs)?;
         // SAFETY: reads key for row `r`.
         let key = unsafe { *(*b).keys.add(r as usize) };
         if !scope {
-            host_try(|eb| unsafe { (cbs.put_key)(cv, key, eb) })?;
+            unsafe { sift_pg_base::host_result!((cbs.put_key)(cv, key)) }?;
             if !hashes {
                 continue;
             }
             let rh = entity_hash(sc, nscope, scope_cols, row.as_ptr(), key);
-            host_try(|eb| unsafe { (cbs.put_row)(cv, &rh, eb) })?;
+            unsafe { sift_pg_base::host_result!((cbs.put_row)(cv, &rh)) }?;
         } else {
             // SAFETY: finds unique scope leaf for row `r`.
             let leaf = unsafe { vfy_scope_leaf_of_impl(sc, nulls.as_ptr(), r) };
@@ -261,7 +262,7 @@ fn collect_batch(
                 rh.sleaf = leaf;
                 rh.skey = *(*(*b).col.add(leaf as usize)).key.add(r as usize);
             }
-            host_try(|eb| unsafe { (cbs.put_row)(cv, &rh, eb) })?;
+            unsafe { sift_pg_base::host_result!((cbs.put_row)(cv, &rh)) }?;
             *nscope_out += 1;
         }
     }
@@ -331,7 +332,9 @@ pub(crate) unsafe fn vfy_step_segment_impl(
 ) -> Result<(), SiftError> {
     // SAFETY: reads entry and callbacks.
     let (ent, cb) = unsafe { (&*e, &*cbs) };
-    host_try(|eb| unsafe { sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK, eb) })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK))
+    }?;
     let res = (|| -> Result<(), SiftError> {
         unsafe { host_mcxt_reset(segcx) }?;
         let mut nscope_cnt = *nscope_io;
@@ -535,7 +538,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                         let nrows = (*batch).nrows as usize;
                         for r in 0..nrows {
                             let k = *(*batch).keys.add(r);
-                            host_try(|eb| (cb.put_key)(cv, k, eb))?;
+                            sift_pg_base::host_result!((cb.put_key)(cv, k))?;
                         }
                     }
                     Ok(())
@@ -559,7 +562,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                 let nrows = unsafe { (*bj).nrows as usize };
                 for r in 0..nrows {
                     let k = unsafe { *(*bj).keys.add(r) };
-                    host_try(|eb| unsafe { (cb.put_key)(cv, k, eb) })?;
+                    unsafe { sift_pg_base::host_result!((cb.put_key)(cv, k)) }?;
                 }
             }
         }

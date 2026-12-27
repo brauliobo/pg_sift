@@ -24,7 +24,7 @@ fn match_dim_cell_check_inex(
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     keys: *const i64,
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
-    inexact: *mut bool,
+    inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<bool>, SiftStatus> {
     let mut inex = false;
@@ -43,7 +43,7 @@ fn match_dim_cell_check_inex(
     )?;
     if inex {
         // SAFETY: `inexact` is writable.
-        unsafe { *inexact = true };
+        *inexact = true;
         return Ok(None);
     }
     Ok(Some(matched))
@@ -570,7 +570,14 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 continue;
             }
             let matched = match match_dim_cell_check_inex(
-                sp, sc, dx, ext, rv.keys, &dim_slot, inexact, err,
+                sp,
+                sc,
+                dx,
+                ext,
+                rv.keys,
+                &dim_slot,
+                &mut *inexact,
+                err,
             ) {
                 Ok(Some(v)) => v,
                 Ok(None) => return SiftStatus::Ok,
@@ -665,15 +672,12 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             }
         }
         let b_idx = if ext.is_null() {
-            let matched = match match_dim_cell_check_inex(
-                sp, sc, dx, ext, rv.keys, &dim_slot, inexact, err,
-            ) {
-                Ok(Some(v)) => v,
+            match match_dim_cell_check_inex(sp, sc, dx, ext, rv.keys, &dim_slot, &mut *inexact, err)
+            {
+                Ok(Some(true)) => {}
+                Ok(Some(false)) => continue,
                 Ok(None) => return SiftStatus::Ok,
                 Err(st) => return st,
-            };
-            if !matched {
-                continue;
             }
             let dslot = dim_slot[gmetas[0].dim as usize] as usize;
             // SAFETY: `rv.keys[dslot]` is valid.

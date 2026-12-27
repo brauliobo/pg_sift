@@ -77,7 +77,7 @@ unsafe fn alloc_pull_field<T>(
 unsafe fn pull_new(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    spec_in: *const CSiftF2PullSpec,
+    spec_in: &CSiftF2PullSpec,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: creates root pull memory context.
@@ -91,7 +91,7 @@ unsafe fn pull_new(
         return ptr::null_mut();
     }
     // SAFETY: `spec_in` is valid.
-    let sp_in = unsafe { *spec_in };
+    let sp_in = *spec_in;
     let nc = sp_in.ncols.max(1) as usize;
     let nm = sp_in.nmasks.max(1) as usize;
     let ng = sp_in.ngroups.max(1) as usize;
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin(
 ) -> SiftStatus {
     let _res: *mut c_void = 'body: {
         // SAFETY: allocates `SiftF2Pull` and child contexts.
-        let p = unsafe { pull_new(rel, snap, spec, err) };
+        let p = unsafe { pull_new(rel, snap, &*(spec), err) };
         if err_failed(err) || p.is_null() {
             break 'body ptr::null_mut();
         }
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
 ) -> SiftStatus {
     let _res: *mut c_void = 'body: {
         // SAFETY: allocates `SiftF2Pull` and child contexts.
-        let p = unsafe { pull_new(index, snap, spec, err) };
+        let p = unsafe { pull_new(index, snap, &*(spec), err) };
         if err_failed(err) || p.is_null() {
             break 'body ptr::null_mut();
         }

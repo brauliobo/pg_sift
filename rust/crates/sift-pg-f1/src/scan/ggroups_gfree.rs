@@ -635,7 +635,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
 }
 
 unsafe fn seg_head(
-    c: *mut SiftColGroupsC,
+    c: &mut SiftColGroupsC,
     s: *mut GroupSegC,
     j: usize,
     err: *mut SiftErrBuf,
@@ -644,7 +644,7 @@ unsafe fn seg_head(
     unsafe {
         (*s).ok = (*s).at >= 0 && (*s).at < (*s).ngroups as i64;
         if (*s).ok {
-            let segs: *mut ColCursorC = src_field((*c).src, CS_OFF_SEG);
+            let segs: *mut ColCursorC = src_field(c.src, CS_OFF_SEG);
             let mut vs = 0u32;
             let mut ve = 0u32;
             let mut ns = 0u32;
@@ -707,9 +707,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_groups_open(
                 return Ok(ptr::null_mut());
             }
             if !src_field::<bool>(src, CS_OFF_MEM_LOADED) {
-                check_status(sift_pg_base::guard::run_ffi(err, || {
-                    sift_rs_scan_load_wbuf(src)
-                }))?;
+                check_status(crate::guard::run_ffi(err, || sift_rs_scan_load_wbuf(src)))?;
             }
             let mut memrows = freerows;
             let nmem: c_int = src_field(src, CS_OFF_NMEM);
@@ -745,7 +743,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_groups_open(
                 (*s).slot = cseg_gorder_slot(seg, kcol, true);
                 (*s).ngroups = cseg_gorder_ngroups(seg, (*s).slot);
                 (*s).at = if desc { (*s).ngroups as i64 - 1 } else { 0 };
-                seg_head(c, s, j, err)?;
+                seg_head(&mut *(c), s, j, err)?;
             }
             if memrows > 0 {
                 let mp = sift_pg_agg_exec::sift_host_alloc_huge(
@@ -850,7 +848,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_groups_next(
             let s = (*c).seg.add(j);
             if (*s).ok && (*s).head == best {
                 (*s).at += step;
-                if let Err(st) = seg_head(c, s, j, err) {
+                if let Err(st) = seg_head(&mut *(c), s, j, err) {
                     return st;
                 }
             }

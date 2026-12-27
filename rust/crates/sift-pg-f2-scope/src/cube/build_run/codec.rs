@@ -8,13 +8,13 @@ unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
     unsafe { strinfo_append(out, ptr::from_ref(&at).cast::<c_void>(), 4) };
 }
 
-unsafe fn len_close(out: *mut StringInfoDataC, at: u32) {
+unsafe fn len_close(out: &mut StringInfoDataC, at: u32) {
     // SAFETY: patches 4-byte length at `at`.
     unsafe {
-        let len = ((*out).len as u32) - at - 4;
+        let len = (out.len as u32) - at - 4;
         ptr::copy_nonoverlapping(
             ptr::from_ref(&len).cast::<u8>(),
-            (*out).data.cast::<u8>().add(at as usize),
+            out.data.cast::<u8>().add(at as usize),
             4,
         );
     }
@@ -37,7 +37,7 @@ unsafe fn put_cube(
     let st = unsafe { sift_rs_f2a_scube_dump(out.cast::<c_void>(), c, err) };
     if st.is_ok() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { len_close(out, at) };
+        unsafe { len_close(&mut *(out), at) };
     }
     st
 }
@@ -72,7 +72,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
     let st = unsafe { sift_rs_f2a_l1_days_write(days, out.cast::<c_void>(), err) };
     if st.is_ok() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { len_close(out, at) };
+        unsafe { len_close(&mut *(out), at) };
     }
     st
 }
@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
 unsafe fn fold_rings(
     v: &SiftBuildViewC,
     r: &mut RawRd,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -366,7 +366,7 @@ unsafe fn fold_rings(
             rd_bytes(r, ptr::from_mut(&mut excl_bits).cast::<u8>(), 8, err)
         });
         // SAFETY: `q < nrings`.
-        let rq = unsafe { (*k).ring.add(q) };
+        let rq = unsafe { k.ring.add(q) };
         for i in 0..n {
             let mut e = MaybeUninit::<SiftScopeNewestC>::zeroed();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -478,7 +478,7 @@ pub(super) unsafe fn fold_key_body(
     }
     crate::try_status!(st);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe { fold_rings(v, r, k, err) });
+    crate::try_status!(unsafe { fold_rings(v, r, &mut *(k), err) });
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let narr = unsafe { (*k).narrivals };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

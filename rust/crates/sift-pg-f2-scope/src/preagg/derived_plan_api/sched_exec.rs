@@ -358,12 +358,12 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
     }
 }
 
-unsafe fn part_done(s: *mut CSchedule, rows: u64) {
+unsafe fn part_done(s: &mut CSchedule, rows: u64) {
     // SAFETY: `s` is valid.
     unsafe {
-        (*s).completed += 1;
-        if (*s).progress {
-            sift_host_derived_progress_part_done((*s).leader.index, rows);
+        s.completed += 1;
+        if s.progress {
+            sift_host_derived_progress_part_done(s.leader.index, rows);
         } else {
             sift_progress_build_rows(rows as u32);
         }
@@ -417,7 +417,7 @@ unsafe fn flush_claims(s: *mut CSchedule) {
                 sift_f2_build_add_derived_temp(c.records.len - c.records.mem);
             }
             if c.end == c.source.part.ngranules {
-                part_done(s, c.source.part.nrows);
+                part_done(&mut *(s), c.source.part.nrows);
             }
         }
         if (*s).progress && (*s).completed == CLAIM_CAP as u64 {
@@ -458,7 +458,7 @@ unsafe fn assign_claim(
             (*p).granules += u64::from(end);
             MemoryContextSwitchTo(old);
             MemoryContextReset((*p).cx);
-            part_done(s, (*src).part.nrows);
+            part_done(&mut *(s), (*src).part.nrows);
             return;
         }
         let i = (*w).n;
@@ -508,13 +508,13 @@ unsafe extern "C" fn record_order_cb(
     }
 }
 
-unsafe fn least_loaded(s: *const CSchedule) -> c_int {
+unsafe fn least_loaded(s: &CSchedule) -> c_int {
     let mut at: c_int = 0;
     // SAFETY: calls Rust scheduler helper.
     unsafe {
         sift_host_sched_phase_visit(2);
         crate::pg_result(ptr::null_mut(), || {
-            sift_rs_derived_least_loaded((*s).loads, (*s).participants, &mut at)
+            sift_rs_derived_least_loaded(s.loads, s.participants, &mut at)
         });
     }
     at
@@ -704,7 +704,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
                     (&raw mut src).cast::<u8>(),
                     size_of::<SiftDerivedSourcePart>(),
                 );
-                let at = least_loaded(s);
+                let at = least_loaded(&*(s));
                 let _ = sift_dv_refresh_desc((*mw).rel, &mut src.part);
                 derived_epoch_add(ledger, src.part_id, &src.part);
                 *(*s).loads.add(at as usize) += u64::from(src.part.ngranules.max(1));

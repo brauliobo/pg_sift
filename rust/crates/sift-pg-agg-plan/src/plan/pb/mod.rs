@@ -39,8 +39,6 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::ffi_guard;
-
 pub const TAG_OTHER: u64 = 0;
 pub const PB_TAG_SAOP: u64 = 6;
 pub const PB_TAG_BOOLEXPR: u64 = 8;

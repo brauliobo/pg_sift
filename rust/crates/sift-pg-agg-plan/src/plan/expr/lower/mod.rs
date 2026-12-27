@@ -552,7 +552,7 @@ unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8
             if st != SiftStatus::Ok {
                 return st;
             }
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_vexpr_input_add(
                     inp,
                     io.i[0] as i16,
@@ -623,7 +623,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
     // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_vexpr_compile(cxt, e, relid, params, inp, out, &mut ok)
             })
         });
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
             if st != SiftStatus::Ok {
                 return st;
             }
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_vexpr_quals(
                     cxt,
                     clauses,

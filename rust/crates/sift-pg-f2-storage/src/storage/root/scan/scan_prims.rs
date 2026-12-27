@@ -232,7 +232,7 @@ pub(super) unsafe fn sift_f2s3_loc_tid_dir_grans_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::tid::sift_rs_f2_tid_dir_granules(
                 rel,
                 pin.cast(),
@@ -341,7 +341,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::tid::sift_rs_tid_hash_find(
                 rel,
                 (*pin).part,
@@ -363,7 +363,7 @@ pub(super) unsafe fn sift_f2s3_loc_tidx_try(
 ) -> SiftStatus {
     let mut out = core::ptr::null();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut out)
         })
     };
@@ -590,12 +590,11 @@ pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
         sift_r3_stage_flush, sift_r3_stage_holds_in,
     };
     let mut holds = false;
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_r3_stage_holds_in(rel, tid, tid, &mut holds))
-    };
+    let st =
+        unsafe { crate::guard::run_ffi(err, || sift_r3_stage_holds_in(rel, tid, tid, &mut holds)) };
     *staged_out = holds;
     if st == SiftStatus::Ok && holds {
-        return unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_flush(rel)) };
+        return unsafe { crate::guard::run_ffi(err, || sift_r3_stage_flush(rel)) };
     }
     st
 }

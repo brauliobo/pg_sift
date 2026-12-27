@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
     let cfg = unsafe { &mut *cfg_ptr.cast::<CScopeCfgFull>() };
     let mut mem_p = ptr::null_mut();
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr, true, &mut mem_p)
         })
     });

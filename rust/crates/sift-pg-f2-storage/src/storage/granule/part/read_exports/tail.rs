@@ -97,7 +97,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
         let mut cnt = 0u16;
         let st3 =
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_granule_nonnull_rows(&v, col, out_rows, cap, &mut cnt)) };
+                unsafe { crate::guard::run_ffi(&mut eb, || sift_r3_granule_nonnull_rows(&v, col, out_rows, cap, &mut cnt)) };
         if st3 != SiftStatus::Ok {
             return Err(err_from_buf(st3, &eb));
         }

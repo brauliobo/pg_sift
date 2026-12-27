@@ -380,9 +380,14 @@ pub unsafe fn register_box_drop<T>(
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let mut slot = core::ptr::null_mut();
-    let res = crate::guard::host_try(|eb| unsafe {
-        sift_cpg_mcxt_register_drop(cx, raw.cast(), drop_fn, &mut slot, eb)
-    });
+    let res = unsafe {
+        sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
+            cx,
+            raw.cast(),
+            drop_fn,
+            &mut slot
+        ))
+    };
     if res.is_err() {
         // SAFETY: registration failed so PG will never invoke `drop_fn`; reclaim box now.
         unsafe { drop(Box::from_raw(raw)) };

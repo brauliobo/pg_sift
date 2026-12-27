@@ -148,7 +148,7 @@ fn cdf_append_locked(
     e: &CSiftPartitionEntry,
     b: *mut CSiftColDeltaBatch,
     next: u64,
-    out: *mut CSiftColDeltaAnchor,
+    out: &mut CSiftColDeltaAnchor,
 ) -> Result<u32, SiftError> {
     let raw_a = unsafe { sift_manifest_read_col_delta(rel, ptr::from_ref(e).cast()) };
     let mut a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&raw_a).cast()) };
@@ -189,7 +189,7 @@ fn cdf_append_locked(
             maxp,
         )
     };
-    unsafe { *out = a };
+    *out = a;
     Ok(rem)
 }
 
@@ -574,7 +574,7 @@ pub unsafe fn cdf_flush_part_try(
     pr: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let cd = unsafe { &mut *cd_p.cast::<CSiftColDeltaStage>() };
         let first_it = unsafe { &*cd.items.add((*ord.add(lo as usize)) as usize) };
         let pid = first_it.part_id;
@@ -807,5 +807,6 @@ pub unsafe fn cdf_flush_part_try(
             size_of::<CSiftStageColDelta>(),
         );
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

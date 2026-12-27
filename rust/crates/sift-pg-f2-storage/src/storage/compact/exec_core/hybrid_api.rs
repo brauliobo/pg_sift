@@ -546,7 +546,7 @@ pub unsafe fn sift_compact_hybrid_write(
             let (mut total_g, mut n_pass) = (0u32, 0u32);
             let mut eb = sift_abi::SiftErrBuf::default();
             let kb = (*hx_ptr).km_spec_key_bytes;
-            let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_hyb_classify_granules(
                     hx_ptr.cast(),
                     rel,
@@ -576,7 +576,7 @@ pub unsafe fn sift_compact_hybrid_write(
             let mut he: SiftHybEpochs = zeroed();
             sift_hyb_epochs_init(&mut he);
             let mut dom_has_pass = false;
-            let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_hyb_mark_pass_epochs(
                     items,
                     total_g,

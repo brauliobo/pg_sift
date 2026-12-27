@@ -1,7 +1,6 @@
 //! Rust orchestration for Format 1 `CubeState` unit sink (`f1_pg_eng_preagg_a.c`).
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
@@ -106,9 +105,14 @@ unsafe extern "C" fn cfg_flush_cb(cp: *mut c_void, n: u16) {
             return;
         }
     };
-    if let Err(e) =
-        host_try(|eb| unsafe { sift_cpg_f1_agg_merge_cells(c.group, keys, c.acc.as_ptr(), n, eb) })
-    {
+    if let Err(e) = unsafe {
+        sift_pg_base::host_result!(sift_cpg_f1_agg_merge_cells(
+            c.group,
+            keys,
+            c.acc.as_ptr(),
+            n
+        ))
+    } {
         x.err = Some(e);
         return;
     }
@@ -140,9 +144,14 @@ unsafe extern "C" fn cfr_flush_cb(cp: *mut c_void, n: u16) {
     } else {
         ptr::null()
     };
-    if let Err(e) =
-        host_try(|eb| unsafe { sift_cpg_f1_agg_merge_cells(c.group, keys, c.acc.as_ptr(), n, eb) })
-    {
+    if let Err(e) = unsafe {
+        sift_pg_base::host_result!(sift_cpg_f1_agg_merge_cells(
+            c.group,
+            keys,
+            c.acc.as_ptr(),
+            n
+        ))
+    } {
         x.err = Some(e);
     }
 }
@@ -345,9 +354,14 @@ impl CubeState {
         if !self.by_group && !self.fold_dists(rd, src, unit, false)? {
             return Ok(false);
         }
-        host_try(|eb| unsafe {
-            sift_cpg_f1_agg_merge_cells(self.group, ptr::null(), self.acc.as_ptr(), 1, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cpg_f1_agg_merge_cells(
+                self.group,
+                ptr::null(),
+                self.acc.as_ptr(),
+                1
+            ))
+        }?;
         if self.by_group {
             let self_ptr = (self as *const CubeState).cast::<c_void>();
             for j in 0..self.aggs.len() {

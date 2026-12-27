@@ -21,7 +21,6 @@ use crate::core::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_ISTR, SiftCChunkC, bit_test, str_prefix,
     swar_popcount64, words_of,
 };
-use crate::ffi_guard;
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
 
 const STRS_PREFIX_MAXIN: c_int = 16;
@@ -271,7 +270,7 @@ pub unsafe extern "C" fn sift_rs_ccodes_below(
     limit: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if codes.is_null() || n == 0 {
             return Ok(());
         }
@@ -286,7 +285,8 @@ pub unsafe extern "C" fn sift_rs_ccodes_below(
             });
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust backend for `sift_cchunk_strs_length` (zero `longjmp` through Rust frames).
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if c.is_null() || bits.is_null() {
             return Ok(());
         }
@@ -323,7 +323,8 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust backend for `sift_ctest_run` (zero `longjmp` through Rust frames).
@@ -337,7 +338,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if t.is_null() || c.is_null() || bits.is_null() {
             return Ok(());
         }
@@ -497,5 +498,6 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

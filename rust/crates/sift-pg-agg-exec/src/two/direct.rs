@@ -71,7 +71,9 @@ pub(super) fn granule_rows() -> Result<f64, SiftError> {
 
 fn plan_field(node: u64, field: u64) -> Result<u64, SiftError> {
     let mut fields = [0; 4];
-    host_try(|err| unsafe { sift_ile_state(node, field, 0, 0, 0, fields.as_mut_ptr(), err) })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_ile_state(node, field, 0, 0, 0, fields.as_mut_ptr()))
+    }?;
     Ok(fields[0])
 }
 

@@ -13,7 +13,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]
-use crate::guard::host_try;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use crate::pg_prim::sift_cpg_arg_i32;
 #[cfg(feature = "host-pg")]
@@ -230,9 +229,14 @@ pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {
     let c_msg = std::ffi::CString::new(msg)
         .unwrap_or_else(|_| std::ffi::CString::new("sift error").unwrap_or_default());
     // SAFETY: `sift_r3_raise_err_try` runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        crate::host::table::sift_r3_raise_err_try(tag, c_msg.as_ptr(), ptr::null(), ptr::null(), eb)
-    })
+    unsafe {
+        sift_pg_base::host_result!(crate::host::table::sift_r3_raise_err_try(
+            tag,
+            c_msg.as_ptr(),
+            ptr::null(),
+            ptr::null()
+        ))
+    }
 }
 
 /// Copies a static table of C function pointers into an output slot array.

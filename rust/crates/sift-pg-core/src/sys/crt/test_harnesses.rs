@@ -11,7 +11,6 @@ use sift_shm::ring_test_ops::{
 };
 
 use super::cstr_or_empty;
-use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 
 static RING_TRACKER: Mutex<RingSiteTracker> = Mutex::new(RingSiteTracker::new());
@@ -94,7 +93,7 @@ pub unsafe extern "C" fn sift_rs_ring_test_walk(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if !ring_walk_params_valid(slots, steps) {
             return Err(SiftError::InvalidParam {
                 msg:
@@ -115,5 +114,6 @@ pub unsafe extern "C" fn sift_rs_ring_test_walk(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -120,7 +120,7 @@ unsafe fn collect_gran_group_leaves(
             seen: seen.as_mut_ptr(),
         };
         let _ = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_cdi_walk_group(pt, grp_leaves_cb, ptr::from_mut(&mut ctx).cast())
             })
         };
@@ -274,7 +274,7 @@ unsafe fn time_window_impl(
     if tv.is_null() {
         let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
         let _ = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f2_time_window_clean(index.cast(), e.cast(), w, out)
             })
         };

@@ -486,19 +486,19 @@ fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftE
 
 fn flush_point_batch(
     sh: u64,
-    ptr: *mut RustHybState,
+    ptr: &mut RustHybState,
     keys: &[u64; POINT_BATCH],
     scores: &[f32; POINT_BATCH],
     live: &[u64; POINT_BATCH / 64],
     n: usize,
 ) -> Result<(), SiftError> {
     // SAFETY: short-lived read.
-    let (ops, fold, batch_cx, views_p) = unsafe {
+    let (ops, fold, batch_cx, views_p) = {
         (
-            (*ptr).ops,
-            (*ptr).fold,
-            (*ptr).batch_cx,
-            (*ptr).point_views.as_ptr() as usize as i64,
+            ptr.ops,
+            ptr.fold,
+            ptr.batch_cx,
+            ptr.point_views.as_ptr() as usize as i64,
         )
     };
     let mut io = S1Io {
@@ -541,7 +541,7 @@ pub fn hyb_point_fold_loop_impl(
         };
         if n == POINT_BATCH {
             let live = [u64::MAX; POINT_BATCH / 64];
-            flush_point_batch(sh, ptr, &keys, &scores, &live, n)?;
+            flush_point_batch(sh, unsafe { &mut *(ptr) }, &keys, &scores, &live, n)?;
             n = 0;
         }
         fill_point_row(sh, ptr, n)?;
@@ -554,7 +554,7 @@ pub fn hyb_point_fold_loop_impl(
         for r in 0..n {
             live[r >> 6] |= 1u64 << (r & 63);
         }
-        flush_point_batch(sh, ptr, &keys, &scores, &live, n)?;
+        flush_point_batch(sh, unsafe { &mut *(ptr) }, &keys, &scores, &live, n)?;
     }
     Ok(())
 }

@@ -228,7 +228,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                         let no_hz = tc != 0;
                         let mut want_probe = false;
                         let st = unsafe {
-                            sift_pg_base::guard::run_ffi(err, || {
+                            crate::guard::run_ffi(err, || {
                                 crate::conn::conn_driver::sift_rs_conn_fill_one(
                                     index.cast(),
                                     mcxt,
@@ -356,7 +356,7 @@ pub(crate) unsafe fn conn_stale_rs(
     unsafe {
         let sr = &*s;
         let segr = &*seg;
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::conn::conn_driver::sift_rs_conn_stale_check(
                 sr.n,
                 sr.heap.as_ptr(),

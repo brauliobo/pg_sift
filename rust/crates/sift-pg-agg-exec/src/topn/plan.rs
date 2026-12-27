@@ -352,7 +352,7 @@ pub struct TopNPlan {
 unsafe fn key_col(
     p: &mut TopNPlan,
     v: *const c_void,
-    key: *mut CSiftAggCol,
+    key: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let vf = node_fields(0, v)?;
     let vatt = vf[1] as i64 as i16;
@@ -361,8 +361,8 @@ unsafe fn key_col(
     unsafe {
         if p.spec.is_table {
             *key = core::mem::zeroed();
-            (*key).attno = i32::from(vatt);
-            (*key).typid = vtype;
+            key.attno = i32::from(vatt);
+            key.typid = vtype;
             return Ok(sift_rs_topn_table_key_type_ok(vtype));
         }
         let slot = if vtype == TEXTOID || vtype == VARCHAROID {
@@ -378,9 +378,9 @@ unsafe fn key_col(
             return Ok(false);
         }
         *key = core::mem::zeroed();
-        (*key).attno = i32::from(col.attno);
-        (*key).typid = col.typid;
-        (*key).scale = i32::from(col.scale);
+        key.attno = i32::from(col.attno);
+        key.typid = col.typid;
+        key.scale = i32::from(col.scale);
         Ok(true)
     }
 }
@@ -508,7 +508,7 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
                 let et = c_try(|| exprType(e))?;
                 let vno = node_fields(0, e.cast())?[0] as u32;
                 let mut kc: CSiftAggCol = core::mem::zeroed();
-                if st != et || vno != relid || !key_col(p, e.cast(), &raw mut kc)? {
+                if st != et || vno != relid || !key_col(p, e.cast(), &mut kc)? {
                     return Ok(false);
                 }
                 p.spec.key[nk] = kc;

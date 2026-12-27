@@ -119,7 +119,7 @@ crate::col::build_request!(OpenParent {
         let parent = unsafe { table_open(c.value0 as u32, NO_LOCK)? };
         let mut out_lin = 0u64;
         let mut eb2 = SiftErrBuf::zeroed();
-        let st = unsafe { sift_pg_base::guard::run_ffi(&mut eb2, || sift_rs_conn_enable(parent, pindex, false, 0, &mut out_lin)) };
+        let st = unsafe { crate::guard::run_ffi(&mut eb2, || sift_rs_conn_enable(parent, pindex, false, 0, &mut out_lin)) };
         let _ = unsafe { table_close(parent, NO_LOCK) };
         check_host_st(st, &eb2)
     } else {
@@ -251,7 +251,7 @@ crate::col::build_request!(ConnectionKeys {
         let mut srv = 0u32;
         let mut eb2 = SiftErrBuf::zeroed();
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb2, || sift_rs_conn_route_serving(heap.cast(),
+            crate::guard::run_ffi(&mut eb2, || sift_rs_conn_route_serving(heap.cast(),
                 index.cast(),
                 c.arg2.cast(),
                 &mut parent,
@@ -636,7 +636,7 @@ pub unsafe extern "C" fn sift_conn_connect(
             let mut out_lin = 0u64;
             let mut eb2 = SiftErrBuf::zeroed();
             check_host_st(
-                sift_pg_base::guard::run_ffi(&mut eb2, || {
+                crate::guard::run_ffi(&mut eb2, || {
                     sift_rs_conn_enable(
                         parent_heap.cast(),
                         parent_index.cast(),

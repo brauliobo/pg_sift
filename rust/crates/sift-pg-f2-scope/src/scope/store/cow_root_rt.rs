@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     };
     let mut comp = false;
     let pack_st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_ctree_pack_impl(
                 &raw const raw,
                 (&raw mut pw).cast(),
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                 let mut cost = 0u64;
                 let mut dir = ptr::null_mut();
                 op_st = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_rs_f2b_cow_plan(
                             rel.cast(),
                             (&raw const pw).cast(),
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         }
                         if op_st == SiftStatus::Ok {
                             op_st = unsafe {
-                                sift_pg_base::guard::run_ffi(err, || {
+                                crate::guard::run_ffi(err, || {
                                     sift_rs_f2b_cow_write(
                                         rel.cast(),
                                         bld.cast(),

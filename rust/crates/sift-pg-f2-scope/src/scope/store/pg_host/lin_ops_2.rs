@@ -368,7 +368,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         }
     }
     let st8 = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_member_finish((&raw mut r).cast(), member_type, groups)
         })
     };

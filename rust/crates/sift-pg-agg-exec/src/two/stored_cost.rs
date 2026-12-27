@@ -44,20 +44,20 @@ fn star_keeps_fact(mode: u32) -> bool {
     matches!(mode, 2 | 7 | 12)
 }
 
-unsafe fn two_gen_can_spill(spec: *const CSiftAggSpec) -> Result<bool, SiftError> {
+unsafe fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     // SAFETY: checks whether all generic Aggrefs in `spec->genref` have combine + serial/deserial fns.
     unsafe {
-        if (*spec).nkeys == 0 {
+        if spec.nkeys == 0 {
             return Ok(false);
         }
-        for s in 0..((*spec).nsets as usize) {
-            if *(*spec).set_mask.add(s) == 0 {
+        for s in 0..(spec.nsets as usize) {
+            if *spec.set_mask.add(s) == 0 {
                 return Ok(false);
             }
         }
-        let n = list_len((*spec).genref.cast());
+        let n = list_len(spec.genref.cast());
         for i in 0..n {
-            let a = list_nth_ptr((*spec).genref.cast(), i);
+            let a = list_nth_ptr(spec.genref.cast(), i);
             let af = node_fields(14, a)?;
             if af[4] != 0 || af[5] != 0 || af[2] != PG_AGGKIND_NORMAL {
                 return Ok(false);
@@ -86,26 +86,22 @@ unsafe fn var_rel_width(
     Ok(r[0] as i64 as i32)
 }
 
-unsafe fn input_avg_width(
-    t: *const CTwoPlan,
-    e: *const c_void,
-    typid: u32,
-) -> Result<i32, SiftError> {
+unsafe fn input_avg_width(t: &CTwoPlan, e: *const c_void, typid: u32) -> Result<i32, SiftError> {
     // SAFETY: reads avg width from outer rel and underlying arm sub-plans.
     unsafe {
         let tm = c_try(|| exprTypmod(e.cast()))?;
         let fb = c_try(|| get_typavgwidth(typid, tm))?;
-        let mut w = var_rel_width((*t).root.cast(), e, fb)?;
+        let mut w = var_rel_width(t.root.cast(), e, fb)?;
         let mut n = e;
         while !n.is_null() && node_tag(n.cast()) == PWT_TAG_RELABEL {
             n = u64_p(node_fields(22, n)?[0]);
         }
         if !n.is_null() && node_tag(n.cast()) == PWT_TAG_VAR {
             let vf = node_fields(0, n)?;
-            if (vf[0] as u32) == (*t).srti {
+            if (vf[0] as u32) == t.srti {
                 let att = vf[1] as i64 as i32;
-                for i in 0..((*t).narms as usize) {
-                    let arm = &*(*t).arm.add(i);
+                for i in 0..(t.narms as usize) {
+                    let arm = &*t.arm.add(i);
                     if att >= 1 && att <= list_len(arm.cols) {
                         let col = list_nth_ptr(arm.cols, att - 1);
                         w = var_rel_width(arm.sub, col, w)?;
@@ -124,7 +120,7 @@ pub(super) unsafe fn sift_two_gen_fits(
 ) -> Result<bool, SiftError> {
     unsafe {
         let spec = (*t).spec;
-        if two_gen_can_spill(spec)? {
+        if two_gen_can_spill(&*(spec))? {
             return Ok(true);
         }
         let keyed_sets = if (*spec).nsets == 0 {
@@ -182,7 +178,7 @@ pub(super) unsafe fn sift_two_gen_fits(
                 is_generic: is_gen,
                 is_text: crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT,
                 typbyval: bv,
-                avg_width: input_avg_width(t, e, typid)?,
+                avg_width: input_avg_width(&*(t), e, typid)?,
             };
         }
         Ok(sift_rs_two_gen_fits_generic(

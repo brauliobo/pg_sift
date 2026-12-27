@@ -96,7 +96,7 @@ pub(super) unsafe fn resolve_hop(
     let j = arg_hop as c_int;
     let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_scope_path_index(
                 heap.cast(),
                 idx.cast(),

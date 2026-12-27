@@ -353,24 +353,21 @@ impl V3HandoffHost for PgV3Host {
             emit_runs: ptr::null_mut(),
             emit_cnts: ptr::null_mut(),
         };
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: invokes SIFT_HOST_TRY-guarded C remap wrapper.
-            unsafe {
-                (self.remap_cb)(
-                    self.old,
-                    self.diff,
-                    self.log,
-                    c_aff.as_mut_ptr(),
-                    c_aff.len() as u32,
-                    c_runs.len() as u32,
-                    c_runs.as_mut_ptr(),
-                    self.read_bloom,
-                    &mut ok,
-                    &mut rm,
-                    eb,
-                )
-            }
-        })?;
+            sift_pg_base::host_result!((self.remap_cb)(
+                self.old,
+                self.diff,
+                self.log,
+                c_aff.as_mut_ptr(),
+                c_aff.len() as u32,
+                c_runs.len() as u32,
+                c_runs.as_mut_ptr(),
+                self.read_bloom,
+                &mut ok,
+                &mut rm
+            ))
+        }?;
         if !ok {
             return Ok(None);
         }

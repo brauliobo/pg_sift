@@ -25,7 +25,7 @@ use sift_maint::tomb_ops::{
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::common::{corrupt_other_err, invariant_err};
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::store::types::CSiftSegEntry;
 pub use crate::tomb::abi::*;
 use crate::tomb::tomb::sift_tomb_is_seg;
@@ -229,10 +229,14 @@ pub(crate) unsafe fn sift_rs_f1_tomb_flatten(t: *mut CSiftTombLog) -> Result<(),
 unsafe fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     // SAFETY: flattens `recent` into `ents`.
     unsafe { tomb_flatten_inner(t)? };
-    host_try(|eb| {
+    unsafe {
         // SAFETY: spills `t.ents[..t.nents]` into `t.spilled`.
-        unsafe { sift_f1lt_srun_add_try(&mut t.spilled, t.ents.cast(), u64::from(t.nents), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_f1lt_srun_add_try(
+            &mut t.spilled,
+            t.ents.cast(),
+            u64::from(t.nents)
+        ))
+    }?;
     // SAFETY: frees `t.ents`.
     unsafe { pg_free(t.ents) };
     t.ents = ptr::null_mut();
@@ -253,10 +257,10 @@ unsafe fn tomb_add_inner(
     let mut hot_err: Option<SiftError> = None;
     let (dvecs, dv_oldest) = scan_tomb_batch(as_tomb_slice(batch), t.dv_oldest, |succ, pred| {
         if hot_err.is_none()
-            && let Err(e) = host_try(|eb| {
+            && let Err(e) = unsafe {
                 // SAFETY: enters `(succ, pred)` into `t.hotm` in `t.cxt`.
-                unsafe { sift_f1lt_hotm_enter_try(&mut t.hotm, t.cxt, succ, pred, eb) }
-            })
+                sift_pg_base::host_result!(sift_f1lt_hotm_enter_try(&mut t.hotm, t.cxt, succ, pred))
+            }
         {
             hot_err = Some(e);
         }

@@ -11,8 +11,6 @@ use sift_pg_base::host_result;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::host_palloc;
-use crate::ffi_guard;
-
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 
 /// Exact C ABI layout of `SiftPartGidxMap` (12 bytes).
@@ -121,7 +119,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
     out: *mut CSiftScopeMergeSrc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: initializes `out`.
         unsafe {
             *out = CSiftScopeMergeSrc {
@@ -154,18 +152,24 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 && unsafe { sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx) }
                 && idx < nparts;
             if !found {
-                return crate::guard::host_try(|eb| {
+                return unsafe {
                     // SAFETY: raises `SIFT_INVARIANT`.
-                    unsafe { sift_f2b_hook_fuse_part_missing_inv(e.part_gen, e.ngranules, eb) }
-                });
+                    sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
+                        e.part_gen,
+                        e.ngranules
+                    ))
+                };
             }
             // SAFETY: `idx < nparts`.
             let pe = unsafe { *parts.add(idx as usize) };
             if pe.ngranules != e.ngranules {
-                return crate::guard::host_try(|eb| {
+                return unsafe {
                     // SAFETY: raises `SIFT_INVARIANT`.
-                    unsafe { sift_f2b_hook_fuse_part_missing_inv(e.part_gen, e.ngranules, eb) }
-                });
+                    sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
+                        e.part_gen,
+                        e.ngranules
+                    ))
+                };
             }
             map.push(CSiftPartGidxMap {
                 local_base: e.base_granule_idx,
@@ -195,7 +199,8 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_srcs_open_run as sift_rs_f2b_fuse_srcs_open;

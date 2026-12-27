@@ -139,17 +139,20 @@ pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        if !arg.is_null() && !o.is_null() {
-            // SAFETY: checked non-null.
-            unsafe {
-                let desc = &*(*o).desc.cast::<CSiftPartDesc>();
-                let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
-                probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb, err);
+    let _ = {
+        let _f = || {
+            if !arg.is_null() && !o.is_null() {
+                // SAFETY: checked non-null.
+                unsafe {
+                    let desc = &*(*o).desc.cast::<CSiftPartDesc>();
+                    let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
+                    probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb, err);
+                }
             }
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 
@@ -320,60 +323,64 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
-    let _ = crate::ffi_guard!(err, {
-        // SAFETY: allocates `UnRun` and `TwoPreaggCtx` on heap (avoiding 170KB stack frame!) and always finishes.
-        unsafe {
-            let ext = if !plan.is_null() && (*plan.cast::<CSiftTwoExtPlan>()).magic == TWO_EXT_MAGIC
-            {
-                plan.cast::<CSiftTwoExtPlan>()
-            } else {
-                ptr::null()
-            };
-            if !used_fallback.is_null() {
-                *used_fallback = false;
+    let _ = {
+        let _f = || {
+            // SAFETY: allocates `UnRun` and `TwoPreaggCtx` on heap (avoiding 170KB stack frame!) and always finishes.
+            unsafe {
+                let ext = if !plan.is_null()
+                    && (*plan.cast::<CSiftTwoExtPlan>()).magic == TWO_EXT_MAGIC
+                {
+                    plan.cast::<CSiftTwoExtPlan>()
+                } else {
+                    ptr::null()
+                };
+                if !used_fallback.is_null() {
+                    *used_fallback = false;
+                }
+                let mut run = Box::<CTwoUnRun>::new(core::mem::zeroed());
+                let mut ctx = Box::<CTwoPreaggCtx>::new(core::mem::zeroed());
+                let mut init_ok = false;
+                let _ = sift_r3_rs_two_preagg_ctx_init(
+                    (&mut *ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
+                    (&mut *run as *mut CTwoUnRun).cast::<c_void>(),
+                    outer_spec.cast::<c_void>(),
+                    outer_group,
+                    plan.cast::<c_void>(),
+                    ext.cast::<c_void>(),
+                    inner_spec.cast::<c_void>(),
+                    inner_group,
+                    heap,
+                    index,
+                    keys,
+                    nkeys,
+                    snap,
+                    router,
+                    stats.cast::<c_void>(),
+                    star,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut init_ok,
+                    err,
+                );
+                if err_failed(err) || !init_ok {
+                    return Ok(());
+                }
+                ok = two_preagg_pull(&mut ctx, snap, used_fallback, err);
+                let mut fin_eb = SiftErrBuf::uninit_header();
+                let fin_err = if err_failed(err) {
+                    fin_eb.as_mut_ptr()
+                } else {
+                    err
+                };
+                let _ = sift_r3_rs_two_preagg_ctx_finish(
+                    (&mut *ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
+                    fin_err,
+                );
             }
-            let mut run = Box::<CTwoUnRun>::new(core::mem::zeroed());
-            let mut ctx = Box::<CTwoPreaggCtx>::new(core::mem::zeroed());
-            let mut init_ok = false;
-            let _ = sift_r3_rs_two_preagg_ctx_init(
-                (&mut *ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
-                (&mut *run as *mut CTwoUnRun).cast::<c_void>(),
-                outer_spec.cast::<c_void>(),
-                outer_group,
-                plan.cast::<c_void>(),
-                ext.cast::<c_void>(),
-                inner_spec.cast::<c_void>(),
-                inner_group,
-                heap,
-                index,
-                keys,
-                nkeys,
-                snap,
-                router,
-                stats.cast::<c_void>(),
-                star,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut init_ok,
-                err,
-            );
-            if err_failed(err) || !init_ok {
-                return Ok(());
-            }
-            ok = two_preagg_pull(&mut ctx, snap, used_fallback, err);
-            let mut fin_eb = SiftErrBuf::uninit_header();
-            let fin_err = if err_failed(err) {
-                fin_eb.as_mut_ptr()
-            } else {
-                err
-            };
-            let _ = sift_r3_rs_two_preagg_ctx_finish(
-                (&mut *ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
-                fin_err,
-            );
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     // SAFETY: `out` and `err` are valid.
     unsafe { finish_out(out, err, ok) }
 }
@@ -570,102 +577,105 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut res = false;
-    let _ = crate::ffi_guard!(err, {
-        if arg.is_null() || o.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `arg` is `TwoSharedScanState *`, `o` is valid.
-        unsafe {
-            let sh = &mut *arg.cast::<TwoSharedScanState>();
-            if sh.bailed_all {
+    let _ = {
+        let _f = || {
+            if arg.is_null() || o.is_null() {
                 return Ok(());
             }
-            two_preagg_shared_reset_cache(sh, err);
-            return_on_error!(err, Ok(()));
-            let part_gen = (*(*o).desc.cast::<CSiftPartDesc>()).part_gen;
-            let mut all_ok = true;
-            let mut same_cov = true;
-            let mut any_partial = false;
-            let mut any_data_rej = false;
-            let mut first_ok = -1i32;
-            let mut ok_mask = 0u64;
-            let mut data_rej = vec![false; sh.narms];
-            let mut whole_done = vec![false; sh.narms];
-            for i in 0..sh.narms {
-                if !sh.active[i] {
-                    continue;
+            // SAFETY: `arg` is `TwoSharedScanState *`, `o` is valid.
+            unsafe {
+                let sh = &mut *arg.cast::<TwoSharedScanState>();
+                if sh.bailed_all {
+                    return Ok(());
                 }
-                let ci = &mut *sh.ctxs.add(i);
-                ci.gran_data_rejected = false;
-                let ok = two_preagg_try_granule_rs(ci, o, err);
+                two_preagg_shared_reset_cache(sh, err);
                 return_on_error!(err, Ok(()));
-                if ok {
-                    if i < 64 {
-                        ok_mask |= 1u64 << i;
+                let part_gen = (*(*o).desc.cast::<CSiftPartDesc>()).part_gen;
+                let mut all_ok = true;
+                let mut same_cov = true;
+                let mut any_partial = false;
+                let mut any_data_rej = false;
+                let mut first_ok = -1i32;
+                let mut ok_mask = 0u64;
+                let mut data_rej = vec![false; sh.narms];
+                let mut whole_done = vec![false; sh.narms];
+                for i in 0..sh.narms {
+                    if !sh.active[i] {
+                        continue;
                     }
-                    if first_ok < 0 {
-                        first_ok = i as i32;
-                    } else if !ctx_month_plans_equal(&*sh.ctxs.add(first_ok as usize), ci) {
-                        same_cov = false;
-                    }
-                    any_partial |= ci.gran_partial;
-                    sh.whole_sets[i].insert(part_gen);
-                    whole_done[i] = true;
-                } else {
-                    all_ok = false;
-                    data_rej[i] = ci.gran_data_rejected;
-                    any_data_rej |= data_rej[i];
-                }
-            }
-            let (pok, pchk) = collect_pair_ptrs(sh);
-            let step = decide_whole_part_step(
-                sh.deferred_stream,
-                !sh.cov.is_null(),
-                !sh.cov.is_null() && (*sh.cov).any_covered,
-                sh.allow_bail_all,
-                all_ok,
-                same_cov,
-                any_partial,
-                any_data_rej,
-                first_ok,
-                ok_mask,
-                sh.lead_idx,
-                &mut sh.active,
-                &mut sh.arm_bailed,
-                &data_rej,
-                &whole_done,
-                &pok,
-                &pchk,
-            );
-            sh.lead_idx = step.new_lead_idx;
-            if step.action == SharedStepAction::BailAllReturnFalse {
-                sh.bailed_all = true;
-                return Ok(());
-            }
-            two_preagg_shared_flush_all(arg, err);
-            return_on_error!(err, Ok(()));
-            match step.action {
-                SharedStepAction::RecordCovAndReturnTrue => {
-                    shared_record_cov(
-                        sh,
-                        part_gen,
-                        u32::MAX,
-                        step.ok_mask as u32,
-                        step.first_ok,
-                        err,
-                    );
-                }
-                SharedStepAction::DisableDeferred => {
-                    if !shared_disable_deferred(sh, any_partial) {
-                        return Ok(());
+                    let ci = &mut *sh.ctxs.add(i);
+                    ci.gran_data_rejected = false;
+                    let ok = two_preagg_try_granule_rs(ci, o, err);
+                    return_on_error!(err, Ok(()));
+                    if ok {
+                        if i < 64 {
+                            ok_mask |= 1u64 << i;
+                        }
+                        if first_ok < 0 {
+                            first_ok = i as i32;
+                        } else if !ctx_month_plans_equal(&*sh.ctxs.add(first_ok as usize), ci) {
+                            same_cov = false;
+                        }
+                        any_partial |= ci.gran_partial;
+                        sh.whole_sets[i].insert(part_gen);
+                        whole_done[i] = true;
+                    } else {
+                        all_ok = false;
+                        data_rej[i] = ci.gran_data_rejected;
+                        any_data_rej |= data_rej[i];
                     }
                 }
-                _ => {}
+                let (pok, pchk) = collect_pair_ptrs(sh);
+                let step = decide_whole_part_step(
+                    sh.deferred_stream,
+                    !sh.cov.is_null(),
+                    !sh.cov.is_null() && (*sh.cov).any_covered,
+                    sh.allow_bail_all,
+                    all_ok,
+                    same_cov,
+                    any_partial,
+                    any_data_rej,
+                    first_ok,
+                    ok_mask,
+                    sh.lead_idx,
+                    &mut sh.active,
+                    &mut sh.arm_bailed,
+                    &data_rej,
+                    &whole_done,
+                    &pok,
+                    &pchk,
+                );
+                sh.lead_idx = step.new_lead_idx;
+                if step.action == SharedStepAction::BailAllReturnFalse {
+                    sh.bailed_all = true;
+                    return Ok(());
+                }
+                two_preagg_shared_flush_all(arg, err);
+                return_on_error!(err, Ok(()));
+                match step.action {
+                    SharedStepAction::RecordCovAndReturnTrue => {
+                        shared_record_cov(
+                            sh,
+                            part_gen,
+                            u32::MAX,
+                            step.ok_mask as u32,
+                            step.first_ok,
+                            err,
+                        );
+                    }
+                    SharedStepAction::DisableDeferred => {
+                        if !shared_disable_deferred(sh, any_partial) {
+                            return Ok(());
+                        }
+                    }
+                    _ => {}
+                }
+                res = !err_failed(err) && step.new_lead_ok;
             }
-            res = !err_failed(err) && step.new_lead_ok;
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     // SAFETY: `out` and `err` are valid.
     unsafe { finish_out(out, err, res) }
 }

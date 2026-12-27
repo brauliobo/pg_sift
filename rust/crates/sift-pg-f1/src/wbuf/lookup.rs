@@ -20,7 +20,6 @@ use crate::common::pg_realloc;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::batch::SiftColRowC;
 use crate::core::ctest::SiftColPredC;
-use crate::ffi_guard;
 use crate::host::sift_cache_delete_context;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
@@ -570,19 +569,27 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: flushes pending rows before bulkdelete.
         unsafe { wbuf_flush_for_read_impl(index)? };
         // SAFETY: `entry` is valid.
         let hs = wbuf_hs(u16::from(unsafe { (*entry).format }));
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: runs lane bulkdelete via `SIFT_HOST_TRY`.
-            unsafe {
-                lane_bulkdelete_try(index, entry, hs, recsize(0), cb, cbstate, stats, out, eb)
-            }
-        })?;
+            sift_pg_base::host_result!(lane_bulkdelete_try(
+                index,
+                entry,
+                hs,
+                recsize(0),
+                cb,
+                cbstate,
+                stats,
+                out
+            ))
+        }?;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_pages`.

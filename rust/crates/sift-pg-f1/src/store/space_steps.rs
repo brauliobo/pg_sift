@@ -63,7 +63,7 @@ pub(crate) unsafe fn space_move_rs(
     let mut fresh = CSiftSegEntry::default();
     let mut written = 0u64;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f1_store_relocate(
                 rel,
                 wt,
@@ -134,7 +134,7 @@ unsafe fn log_space_step(
     rel: *mut sift_abi::HostRel,
     what: &CStr,
     start: i64,
-    entry: *const CSiftSegEntry,
+    entry: &CSiftSegEntry,
     fresh: &CSiftSegEntry,
 ) -> SiftStatus {
     // SAFETY: forwarded from the caller.
@@ -143,7 +143,7 @@ unsafe fn log_space_step(
             rel,
             what.as_ptr(),
             start,
-            (*entry).ndocs as i64,
+            entry.ndocs as i64,
             fresh.bytes as i64,
         )
     };
@@ -159,7 +159,7 @@ pub(crate) unsafe fn space_shift_rs(
     let sh = unsafe { &mut *shift_p };
     let (start, mut fresh) = begin_space_step(&mut sh.written);
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f1_store_shift(
                 rel,
                 wt,
@@ -187,7 +187,7 @@ pub(crate) unsafe fn space_shift_rs(
         0,
         err
     ));
-    unsafe { log_space_step(rel, c"shifted", start, sh.entry, &fresh) }
+    unsafe { log_space_step(rel, c"shifted", start, &*(sh.entry), &fresh) }
 }
 
 pub(crate) unsafe fn space_shrink_rs(
@@ -199,7 +199,7 @@ pub(crate) unsafe fn space_shrink_rs(
     let sh = unsafe { &mut *sh_p };
     let (start, mut fresh) = begin_space_step(&mut sh.written);
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f1_store_shrink(
                 rel,
                 wt,
@@ -232,7 +232,7 @@ pub(crate) unsafe fn space_shrink_rs(
     ));
     tp.i0 = 6;
     unsafe { tp.read() };
-    unsafe { log_space_step(rel, c"shrunk", start, sh.entry, &fresh) }
+    unsafe { log_space_step(rel, c"shrunk", start, &*(sh.entry), &fresh) }
 }
 
 pub(crate) unsafe fn space_chain_rs(
@@ -308,13 +308,13 @@ fn run_step_with_written(
     rel: *mut sift_abi::HostRel,
     step_id: u32,
     arg: *mut c_void,
-    written: *const u64,
+    written: &u64,
     done_out: *mut bool,
-    written_out: *mut u64,
+    written_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(run_step_pg_op(rel, step_id, arg, done_out, err));
-    unsafe { *written_out = *written };
+    *written_out = *written;
     SiftStatus::Ok
 }
 
@@ -362,9 +362,9 @@ pub unsafe fn f1s_run_shrink_step_rs(
         rel,
         2,
         ptr::from_mut(&mut sh).cast(),
-        wp,
+        unsafe { &*(wp) },
         done_out,
-        written_out,
+        unsafe { &mut *(written_out) },
         err,
     )
 }

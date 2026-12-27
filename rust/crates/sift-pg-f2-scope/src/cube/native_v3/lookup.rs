@@ -316,7 +316,7 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
             local_granule,
             part_gen,
             physical_granule,
-            ok_out,
+            &mut *(ok_out),
         )
     }
 }
@@ -326,11 +326,11 @@ unsafe fn store_run_hit(
     local_granule: u64,
     part_gen: *mut u64,
     physical_granule: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> SiftStatus {
     let Some(run) = run.filter(|r| r.part_gen != 0) else {
         // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     };
     if !part_gen.is_null() {
@@ -342,7 +342,7 @@ unsafe fn store_run_hit(
         unsafe { *physical_granule = run.physical_first + (local_granule - run.local_base) as u32 };
     }
     // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
+    *ok_out = true;
     SiftStatus::Ok
 }
 
@@ -394,7 +394,7 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
             gidx,
             part_gen,
             physical_granule,
-            ok_out,
+            &mut *(ok_out),
         )
     }
 }

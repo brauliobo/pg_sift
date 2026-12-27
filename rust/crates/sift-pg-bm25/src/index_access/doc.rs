@@ -13,7 +13,7 @@ use sift_bm25::wbuf_pack::unpack_sorted_doc_head;
 use sift_host::SiftError;
 
 use crate::SiftTermFreq;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::host_system::*;
 use crate::index_access::{check_interrupts, pg_call, pg_ereport, unpack_tid, with_mcxt};
 use crate::pg_wbuf::sift_rs_bm25_unpack_doc_terms;
@@ -157,9 +157,9 @@ fn analyze_and_emit(
     tl: c_int,
     ukey: Option<u64>,
     terms_out: *mut *mut SiftTermFreq,
-    nterms_out: *mut c_int,
-    dl_out: *mut u32,
-    len_out: *mut c_int,
+    nterms_out: &mut c_int,
+    dl_out: &mut u32,
+    len_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let (mut terms, mut dl, mut nterms) = (ptr::null_mut(), 0u32, 0);
     unsafe { bm25a_analyze_doc_try(an, tp, tl, &mut terms, &mut dl, &mut nterms) }?;
@@ -194,7 +194,16 @@ pub(crate) fn row_terms_impl(
     let mut tl = 0;
     unsafe { bm25a_text_slice(t, &mut tp, &mut tl) };
     let ukey = keys_unique_impl(keys, values, isnull)?;
-    analyze_and_emit(an, tp, tl, ukey, terms_out, nterms_out, dl_out, len_out)?;
+    analyze_and_emit(
+        an,
+        tp,
+        tl,
+        ukey,
+        terms_out,
+        unsafe { &mut *(nterms_out) },
+        unsafe { &mut *(dl_out) },
+        unsafe { &mut *(len_out) },
+    )?;
     Ok(true)
 }
 
@@ -489,7 +498,7 @@ fn doctext_snapshot(dt: *mut c_void, st: &mut Bm25aDocTextState) -> Result<(), S
     }
     st.batch_left = DOCTEXT_SNAPSHOT_DOCS - 1;
     let pop_first = st.snapshot;
-    host_try(|eb| unsafe { bm25a_doctext_snapshot_push_try(dt, pop_first, eb) })?;
+    unsafe { sift_pg_base::host_result!(bm25a_doctext_snapshot_push_try(dt, pop_first)) }?;
     st.snapshot = true;
     unsafe { bm25a_doctext_set_state(dt, st) };
     Ok(())
@@ -527,7 +536,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
     let limit = bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 4;
     let mut st = Bm25aDocTextState::default();
     unsafe { bm25a_doctext_get_state(dt, &mut st) };
-    host_try(|eb| unsafe { doctext_wcx_reset_rs(dt, eb) })?;
+    unsafe { sift_pg_base::host_result!(doctext_wcx_reset_rs(dt)) }?;
     unsafe { bm25a_doccursor_mark_restore_try(c, false) }?;
     let mut n = 0u32;
     while n < st.wmax && doc_next_impl(c)? {
@@ -671,9 +680,9 @@ fn doctext_terms_impl(
                 tl,
                 has_ukey.then_some(ukey),
                 terms_out,
-                nterms_out,
-                dl_out,
-                len_out,
+                unsafe { &mut *(nterms_out) },
+                unsafe { &mut *(dl_out) },
+                unsafe { &mut *(len_out) },
             )?;
             return Ok(true);
         }

@@ -11,8 +11,6 @@ use sift_col_am::dispatch::{
 };
 
 use crate::common::SIFT_META_QUARANTINED;
-use crate::ffi_guard;
-
 static DEFAULT_CLASS_PRESENT: AtomicI8 = AtomicI8::new(-1);
 
 const SIFT_SKIP_WRITE: c_int = 0;
@@ -84,12 +82,13 @@ pub unsafe fn sift_rs_col_ops_of_major(
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let ops = ops_ptr_for_major(major)?;
         // SAFETY: caller provides valid writable `out`.
         unsafe { *out = ops };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Resolves the format ops table for newly built indexes.
@@ -100,14 +99,15 @@ pub unsafe fn sift_rs_col_ops_for_build(
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: reads backend GUC / push stack for new relation format major.
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
         // SAFETY: caller provides valid writable `out`.
         unsafe { *out = ops };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Flushes held rows for every registered `sift_col` format engine.
@@ -226,14 +226,12 @@ unsafe fn route_vacuum_common(
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip) };
     let mut res = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        if skip {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_vacuum_stats_try(stats, &mut res, eb) }
-        } else {
-            run_fn(&mut res, eb)
-        }
-    })?;
+    if skip {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { host_result!(sift_r3_col_vacuum_stats_try(stats, &mut res)) }?;
+    } else {
+        host_result!((run_fn)(&mut res))?;
+    }
     // SAFETY: caller provides writable `out`.
     unsafe { *out = res };
     Ok(())
@@ -418,7 +416,7 @@ pub unsafe extern "C" fn sift_rs_col_offers_order(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if creating_extension {
             // SAFETY: caller provides writable `out`.
             unsafe { *out = false };
@@ -438,5 +436,6 @@ pub unsafe extern "C" fn sift_rs_col_offers_order(
         // SAFETY: caller provides writable `out`.
         unsafe { *out = present };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -49,7 +49,6 @@ use crate::cd::mapcache::CSiftColDeltaWatch;
 use crate::cd::watch::CSiftColDeltaWatchRead;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA};
-use crate::ffi_guard;
 use crate::host::{
     part_tail_read_inner, partentry_disk_tail_blk, sift_col_delta_batch_add,
     sift_col_delta_batch_free, sift_col_delta_batch_split, sift_col_delta_chain_free,
@@ -325,7 +324,7 @@ pub unsafe fn cdc_page_recs_begin_try(
     };
     crate::try_status!(unsafe { crate::pg_leaf::sift_f2_pg_cd_op_try(3, &mut io, err) });
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cdc_page_recs_extract(
                 io.cp1.cast(),
                 idx,

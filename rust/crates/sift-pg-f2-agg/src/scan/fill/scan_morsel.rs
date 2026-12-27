@@ -63,31 +63,34 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     chunk_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        // SAFETY: allocates zeroed `CAggScan` on heap (6.2 KB) and runs `scan_run`.
-        unsafe {
-            let mut s = Box::new(core::mem::zeroed::<CAggScan>());
-            s.spec = spec;
-            s.group = g;
-            s.stats = stats;
-            s.router = router;
-            scan_run(
-                s.as_mut(),
-                heap,
-                index,
-                keys,
-                nkeys,
-                snap,
-                skip,
-                nskip,
-                star,
-                next_chunk,
-                chunk_arg,
-                err,
-            );
-        }
-        Ok(())
-    });
+    let _ = {
+        let _f = || {
+            // SAFETY: allocates zeroed `CAggScan` on heap (6.2 KB) and runs `scan_run`.
+            unsafe {
+                let mut s = Box::new(core::mem::zeroed::<CAggScan>());
+                s.spec = spec;
+                s.group = g;
+                s.stats = stats;
+                s.router = router;
+                scan_run(
+                    s.as_mut(),
+                    heap,
+                    index,
+                    keys,
+                    nkeys,
+                    snap,
+                    skip,
+                    nskip,
+                    star,
+                    next_chunk,
+                    chunk_arg,
+                    err,
+                );
+            }
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 
@@ -120,123 +123,126 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
     out: *mut *mut CAggScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        // SAFETY: allocates aligned `CAggScan` in `CurrentMemoryContext`.
-        unsafe {
-            let s = host_alloc_in(ptr::null_mut(), size_of::<CAggScan>(), SIFT_VEC_ALIGN, true)
-                .cast::<CAggScan>();
-            if s.is_null() {
-                (*err).status = SiftStatus::ErrOom as u32;
-                return Ok(());
-            }
-            (*s).spec = spec;
-            (*s).stats = stats;
-            (*s).rows = rows;
-            (*s).emit = emit;
-            (*s).emit_arg = emit_arg;
-            if index.is_null() {
-                let _ = sift_r3_rs_agg_scan_table_morsels(
-                    s.cast(),
-                    heap,
-                    quals.cast(),
-                    snap,
-                    star,
-                    err,
-                );
-                if !err_failed(err) {
-                    *out = s;
+    let _ = {
+        let _f = || {
+            // SAFETY: allocates aligned `CAggScan` in `CurrentMemoryContext`.
+            unsafe {
+                let s = host_alloc_in(ptr::null_mut(), size_of::<CAggScan>(), SIFT_VEC_ALIGN, true)
+                    .cast::<CAggScan>();
+                if s.is_null() {
+                    (*err).status = SiftStatus::ErrOom as u32;
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            (*s).host = index.cast();
-            let mut meta = CF2ScanRelMeta::default();
-            if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
-                return Ok(());
-            }
-            scan_setup_impl(s, (*meta.schema).cols, meta.first, star, err);
-            return_on_error!(err, Ok(()));
-            (*s).leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!((*s).nleaves));
-            sift_pg_scan_exec_op(
-                1,
-                ptr::addr_of_mut!((*s).vet).cast(),
-                heap.cast(),
-                snap.cast(),
-                stats.cast(),
-                ptr::null_mut(),
-                0,
-                err,
-            );
-            return_on_error!(err, Ok(()));
-            (*s).rows_rel = heap.cast();
-            (*s).rows_snap = snap.cast();
-            let cur_cx = mcxt_cur();
-            sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx);
-            let ver = sift_agg_vis_ask_index_ver(ptr::addr_of_mut!((*s).vet).cast(), index);
-            sift_agg_vis_fence(ptr::addr_of_mut!((*s).vis).cast(), index, snap, ver);
-            sift_agg_vet_fence(
-                ptr::addr_of_mut!((*s).vet),
-                Some(sift_agg_vis_trusted),
-                ptr::addr_of_mut!((*s).vis).cast(),
-            );
-            (*s).scan = sift_pg_scan_setup_op(
-                5,
-                heap.cast(),
-                index.cast(),
-                snap.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                nkeys,
-                err,
-            );
-            return_on_error!(err, Ok(()));
-            sift_pg_scan_exec_op(
-                13,
-                (*s).scan,
-                keys,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                nkeys,
-                err,
-            );
-            return_on_error!(err, Ok(()));
-            sift_f2_scan_set_dict_leaves((*s).scan, sift_f2_agg_dict_leaves(s));
-            sift_f2_scan_set_deferred((*s).scan, true);
-            sift_f2_scan_count_granules((*s).scan, ptr::addr_of_mut!((*s).grans).cast());
-            let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), (*s).scan, err);
-            return_on_error!(err, Ok(()));
-            let mut nzones: c_int = 0;
-            let zones = zone_tests_impl(spec, index.cast(), star, &mut nzones, stats, err);
-            return_on_error!(err, Ok(()));
-            scan_set_zones_impl((*s).scan, zones, nzones);
-            scan_set_ext_impl((*s).scan, spec, index, err);
-            return_on_error!(err, Ok(()));
-            let _ = sift_r3_rs_agg_scan_set_dyn((*s).scan, spec.cast(), index, err);
-            return_on_error!(err, Ok(()));
-            if (*s).emit.is_some() && !(*spec).tid_range && !spec_distinct(&*spec) {
-                (*s).preagg = sift_pg_scan_preagg_par_open(
-                    0,
-                    spec.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    stats.cast(),
-                    meta.first,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
+                (*s).spec = spec;
+                (*s).stats = stats;
+                (*s).rows = rows;
+                (*s).emit = emit;
+                (*s).emit_arg = emit_arg;
+                if index.is_null() {
+                    let _ = sift_r3_rs_agg_scan_table_morsels(
+                        s.cast(),
+                        heap,
+                        quals.cast(),
+                        snap,
+                        star,
+                        err,
+                    );
+                    if !err_failed(err) {
+                        *out = s;
+                    }
+                    return Ok(());
+                }
+                (*s).host = index.cast();
+                let mut meta = CF2ScanRelMeta::default();
+                if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
+                    return Ok(());
+                }
+                scan_setup_impl(s, (*meta.schema).cols, meta.first, star, err);
+                return_on_error!(err, Ok(()));
+                (*s).leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!((*s).nleaves));
+                sift_pg_scan_exec_op(
+                    1,
                     ptr::addr_of_mut!((*s).vet).cast(),
-                    ptr::addr_of_mut!((*s).vis).cast(),
+                    heap.cast(),
+                    snap.cast(),
+                    stats.cast(),
                     ptr::null_mut(),
                     0,
                     err,
                 );
                 return_on_error!(err, Ok(()));
+                (*s).rows_rel = heap.cast();
+                (*s).rows_snap = snap.cast();
+                let cur_cx = mcxt_cur();
+                sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx);
+                let ver = sift_agg_vis_ask_index_ver(ptr::addr_of_mut!((*s).vet).cast(), index);
+                sift_agg_vis_fence(ptr::addr_of_mut!((*s).vis).cast(), index, snap, ver);
+                sift_agg_vet_fence(
+                    ptr::addr_of_mut!((*s).vet),
+                    Some(sift_agg_vis_trusted),
+                    ptr::addr_of_mut!((*s).vis).cast(),
+                );
+                (*s).scan = sift_pg_scan_setup_op(
+                    5,
+                    heap.cast(),
+                    index.cast(),
+                    snap.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    nkeys,
+                    err,
+                );
+                return_on_error!(err, Ok(()));
+                sift_pg_scan_exec_op(
+                    13,
+                    (*s).scan,
+                    keys,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    nkeys,
+                    err,
+                );
+                return_on_error!(err, Ok(()));
+                sift_f2_scan_set_dict_leaves((*s).scan, sift_f2_agg_dict_leaves(s));
+                sift_f2_scan_set_deferred((*s).scan, true);
+                sift_f2_scan_count_granules((*s).scan, ptr::addr_of_mut!((*s).grans).cast());
+                let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), (*s).scan, err);
+                return_on_error!(err, Ok(()));
+                let mut nzones: c_int = 0;
+                let zones = zone_tests_impl(spec, index.cast(), star, &mut nzones, stats, err);
+                return_on_error!(err, Ok(()));
+                scan_set_zones_impl((*s).scan, zones, nzones);
+                scan_set_ext_impl((*s).scan, spec, index, err);
+                return_on_error!(err, Ok(()));
+                let _ = sift_r3_rs_agg_scan_set_dyn((*s).scan, spec.cast(), index, err);
+                return_on_error!(err, Ok(()));
+                if (*s).emit.is_some() && !(*spec).tid_range && !spec_distinct(&*spec) {
+                    (*s).preagg = sift_pg_scan_preagg_par_open(
+                        0,
+                        spec.cast(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        stats.cast(),
+                        meta.first,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::addr_of_mut!((*s).vet).cast(),
+                        ptr::addr_of_mut!((*s).vis).cast(),
+                        ptr::null_mut(),
+                        0,
+                        err,
+                    );
+                    return_on_error!(err, Ok(()));
+                }
+                attach_preagg_gran_sink(s, (*s).scan, err);
+                *out = s;
             }
-            attach_preagg_gran_sink(s, (*s).scan, err);
-            *out = s;
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 
@@ -253,80 +259,83 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        // SAFETY: `s` and `hdr` (`CSiftParPartRef`) are valid.
-        unsafe {
-            let pref = &*hdr.cast::<CSiftParPartRef>();
-            (*s).into = into;
-            if !(*s).preagg.is_null() {
+    let _ = {
+        let _f = || {
+            // SAFETY: `s` and `hdr` (`CSiftParPartRef`) are valid.
+            unsafe {
+                let pref = &*hdr.cast::<CSiftParPartRef>();
+                (*s).into = into;
+                if !(*s).preagg.is_null() {
+                    sift_pg_scan_exec_op(
+                        9,
+                        (*s).preagg,
+                        into,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        0,
+                        err,
+                    );
+                    return_on_error!(err, Ok(()));
+                }
+                if (*s).scan.is_null() {
+                    let sink_fn = sift_pg_scan_setup_op(
+                        6,
+                        ptr::null(),
+                        ptr::null(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        1,
+                        err,
+                    );
+                    let _ = sift_pg_src_store_op(
+                        4,
+                        (*s).store_scan,
+                        false,
+                        hdr.cast_mut(),
+                        first,
+                        n,
+                        sink_fn,
+                        s.cast(),
+                        err,
+                    );
+                    if !err_failed(err) {
+                        sift_f2_agg_flush_grans(s.cast());
+                    }
+                    return Ok(());
+                }
+                if !(*s).plan_fenced {
+                    sift_agg_vis_fence(
+                        ptr::addr_of_mut!((*s).vis).cast(),
+                        (*s).host.cast(),
+                        (*s).rows_snap.cast(),
+                        pref.manifest_ver,
+                    );
+                    (*s).plan_fenced = true;
+                }
+                (*s).all_visible = (pref.hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0
+                    || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0
+                        && part_visible(s, ptr::addr_of!(pref.desc).cast()));
                 sift_pg_scan_exec_op(
-                    9,
-                    (*s).preagg,
-                    into,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    err,
-                );
-                return_on_error!(err, Ok(()));
-            }
-            if (*s).scan.is_null() {
-                let sink_fn = sift_pg_scan_setup_op(
-                    6,
-                    ptr::null(),
-                    ptr::null(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    1,
-                    err,
-                );
-                let _ = sift_pg_src_store_op(
-                    4,
-                    (*s).store_scan,
-                    false,
+                    16,
+                    (*s).scan,
                     hdr.cast_mut(),
-                    first,
-                    n,
-                    sink_fn,
-                    s.cast(),
+                    (first as usize) as *mut c_void,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    n as c_int,
                     err,
                 );
                 if !err_failed(err) {
                     sift_f2_agg_flush_grans(s.cast());
                 }
-                return Ok(());
+                (*s).all_visible = false;
             }
-            if !(*s).plan_fenced {
-                sift_agg_vis_fence(
-                    ptr::addr_of_mut!((*s).vis).cast(),
-                    (*s).host.cast(),
-                    (*s).rows_snap.cast(),
-                    pref.manifest_ver,
-                );
-                (*s).plan_fenced = true;
-            }
-            (*s).all_visible = (pref.hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0
-                || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0
-                    && part_visible(s, ptr::addr_of!(pref.desc).cast()));
-            sift_pg_scan_exec_op(
-                16,
-                (*s).scan,
-                hdr.cast_mut(),
-                (first as usize) as *mut c_void,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                n as c_int,
-                err,
-            );
-            if !err_failed(err) {
-                sift_f2_agg_flush_grans(s.cast());
-            }
-            (*s).all_visible = false;
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 
@@ -339,52 +348,56 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
     s: *mut CAggScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        // SAFETY: `s` is a valid scan allocated by `sift_rs_agg_scan_begin`.
-        unsafe {
-            let cubes = (*s).emit.is_some() && (*s).rows.is_null() && !spec_distinct(&*(*s).spec);
-            let _ = sift_pg_scan_setup_op(
-                4,
-                (*s).spec.cast(),
-                ptr::null(),
-                (*s).preagg,
-                if (*s).scan.is_null() {
-                    ptr::null_mut()
-                } else {
-                    (*s).host
-                },
-                (((*(*s).stats).grans.saturating_sub((*s).grans0)) as usize) as *mut c_void,
-                c_int::from(cubes),
-                err,
-            );
-            return_on_error!(err, Ok(()));
-            if (*s).scan.is_null() {
-                let _ = sift_pg_src_store_op(
-                    5,
-                    (*s).store_scan,
-                    false,
-                    ptr::null_mut(),
-                    0,
-                    0,
+    let _ = {
+        let _f = || {
+            // SAFETY: `s` is a valid scan allocated by `sift_rs_agg_scan_begin`.
+            unsafe {
+                let cubes =
+                    (*s).emit.is_some() && (*s).rows.is_null() && !spec_distinct(&*(*s).spec);
+                let _ = sift_pg_scan_setup_op(
+                    4,
+                    (*s).spec.cast(),
                     ptr::null(),
-                    ptr::null_mut(),
+                    (*s).preagg,
+                    if (*s).scan.is_null() {
+                        ptr::null_mut()
+                    } else {
+                        (*s).host
+                    },
+                    (((*(*s).stats).grans.saturating_sub((*s).grans0)) as usize) as *mut c_void,
+                    c_int::from(cubes),
                     err,
                 );
-            } else {
-                pg_exec_simple(14, (*s).scan, err);
-                if !err_failed(err) {
-                    sift_agg_vis_free(ptr::addr_of_mut!((*s).vis).cast());
-                    pg_exec_simple(2, ptr::addr_of_mut!((*s).vet).cast(), err);
+                return_on_error!(err, Ok(()));
+                if (*s).scan.is_null() {
+                    let _ = sift_pg_src_store_op(
+                        5,
+                        (*s).store_scan,
+                        false,
+                        ptr::null_mut(),
+                        0,
+                        0,
+                        ptr::null(),
+                        ptr::null_mut(),
+                        err,
+                    );
+                } else {
+                    pg_exec_simple(14, (*s).scan, err);
+                    if !err_failed(err) {
+                        sift_agg_vis_free(ptr::addr_of_mut!((*s).vis).cast());
+                        pg_exec_simple(2, ptr::addr_of_mut!((*s).vet).cast(), err);
+                    }
                 }
+                return_on_error!(err, Ok(()));
+                scan_end_impl(s, err);
+                return_on_error!(err, Ok(()));
+                host_free_ptr((*s).leaves);
+                host_free_ptr(s);
             }
-            return_on_error!(err, Ok(()));
-            scan_end_impl(s, err);
-            return_on_error!(err, Ok(()));
-            host_free_ptr((*s).leaves);
-            host_free_ptr(s);
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 

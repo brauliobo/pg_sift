@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     let saved_budget = unsafe { (*build).budget };
                     let mut eb = sift_abi::SiftErrBuf::zeroed();
                     let st = unsafe {
-                        crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             sift_rs_derived_par_build_dirty_ranges(
                                 sh,
                                 parts,
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     }
                     let pid = derived_part_id_rs(index.cast());
                     let st2 = unsafe {
-                        crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             sift_rs_derived_par_collect_shared(
                                 sh,
                                 records,
@@ -356,7 +356,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
                 }
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
                 let st = unsafe {
-                    crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+                    sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                         sift_rs_derived_sched_execute_claims(p);
                     })
                 };

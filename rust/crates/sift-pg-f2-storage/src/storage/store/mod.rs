@@ -143,15 +143,12 @@ fn verify_stale(
     Ok((ag, ig, stale))
 }
 
-unsafe fn rel_hash_and_is_index(
-    rel: *mut sift_abi::HostRel,
-    s: *const CSiftF2Store,
-) -> (u32, bool) {
-    // SAFETY: `s` and `(*s).host` are valid; `sift_f2_rel_hash` is pure.
+unsafe fn rel_hash_and_is_index(rel: *mut sift_abi::HostRel, s: &CSiftF2Store) -> (u32, bool) {
+    // SAFETY: `s` and `s.host` are valid; `sift_f2_rel_hash` is pure.
     unsafe {
         (
             sift_f2_rel_hash(rel),
-            (*(*s).host).host_kind == SIFT_F2_HOST_INDEX,
+            (*s.host).host_kind == SIFT_F2_HOST_INDEX,
         )
     }
 }
@@ -218,7 +215,7 @@ fn store_xact_keep(
         |b| b.xact_hooked = true,
         op_dispatch::register_xact,
     )?;
-    let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, s) };
+    let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, &*(s)) };
     STORE_XACT.with(|t| {
         t.borrow_mut().keep(StoreXactSlot {
             relid,
@@ -363,7 +360,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
     }
     op_dispatch::adopt_cache(cx.cast())?;
     let tick = sift_cache_tick();
-    let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, s) };
+    let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, &*(s)) };
     STORE_CACHE.with(|c| {
         c.borrow_mut().insert(StoreCacheSlot {
             relid,

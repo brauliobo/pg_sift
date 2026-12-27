@@ -660,9 +660,7 @@ pub unsafe extern "C" fn sift_col_ambuild(
             let _ = pg::col_ambuild(rmeta.u32s_0);
         };
         pg_rs_call(ptr::null_mut(), |eb| {
-            let st = sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_col_ambuild(heap, index, info, &mut out)
-            });
+            let st = crate::guard::run_ffi(eb, || sift_rs_col_ambuild(heap, index, info, &mut out));
 
             {
                 let _ = pg::col_ambuild(outer);

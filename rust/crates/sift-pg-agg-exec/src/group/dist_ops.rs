@@ -138,7 +138,7 @@ pub(crate) unsafe fn group_dist_note_group(
 }
 
 unsafe fn gflat_of(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     slot: u32,
     out: &mut *mut c_void,
@@ -146,12 +146,12 @@ unsafe fn gflat_of(
 ) -> SiftStatus {
     // SAFETY: lazily initializes `dstate.gflat[slot]`.
     unsafe {
-        if !group_dist_fast(set, slot) || ((*g).dist_done && !(*set).dstate.dist.is_null()) {
+        if !group_dist_fast(set, slot) || (g.dist_done && !(*set).dstate.dist.is_null()) {
             *out = ptr::null_mut();
             return SiftStatus::Ok;
         }
-        let cx = (*g).cx;
-        let nd = (*g).ndist as usize;
+        let cx = g.cx;
+        let nd = g.ndist as usize;
         let ds = &mut (*set).dstate;
         crate::try_status!(ensure_dist_slot_pair(
             cx,
@@ -162,8 +162,8 @@ unsafe fn gflat_of(
         ));
         let gslot = (*set).dstate.gflat.add(slot as usize);
         if (*gslot).is_null() {
-            let db = (*g).dist_budget;
-            let nsets = (*g).nsets as u64;
+            let db = g.dist_budget;
+            let nsets = g.nsets as u64;
             crate::try_status!(sift_r3_dist_gflat_create(
                 cx,
                 db / (nsets * (nd as u64)),
@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_group_dist_group_rows(
         let has_put = (*g).dist_put.is_some();
         let mut d = ptr::null_mut();
         if !has_put && flat {
-            crate::try_status!(gflat_of(g, set, slot, &mut d, err));
+            crate::try_status!(gflat_of(&mut *(g), set, slot, &mut d, err));
         }
         if (*g).dbatch.is_null() {
             let dbatch = alloc_pg_bytes((*g).cx, size_of::<CAggDistBatch>(), 8, true, err)

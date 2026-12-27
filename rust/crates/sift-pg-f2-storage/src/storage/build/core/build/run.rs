@@ -159,9 +159,12 @@ pub(super) unsafe fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
             return Ok(());
         }
         let alloc_bytes = (*rb).mem_bytes as usize;
-        crate::guard::host_try(|eb| {
-            sift_r3_f2_stage_flush_work((*b.stage()).cast(), rb, *b_ended(b), *b_nended(b), eb)
-        })?;
+        sift_pg_base::host_result!(sift_r3_f2_stage_flush_work(
+            (*b.stage()).cast(),
+            rb,
+            *b_ended(b),
+            *b_nended(b)
+        ))?;
         *b_nended(b) = 0;
         build_rowbuf_reset_impl(rb);
         host_result!(sift_r3_bs_shred_reset_keys_try(b.index().cast()))?;

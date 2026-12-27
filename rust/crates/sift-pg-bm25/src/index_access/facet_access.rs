@@ -46,8 +46,8 @@ unsafe fn facet_sort_next_rs(
     out_cap: c_int,
     out_buf: *mut u8,
     with_count: bool,
-    ok_out: *mut bool,
-    out_len: *mut c_int,
+    ok_out: &mut bool,
+    out_len: &mut c_int,
     out_count: *mut i64,
     eb: &mut SiftErrBuf,
 ) {
@@ -415,8 +415,8 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                     out_cap,
                     out_buf,
                     false,
-                    ok_out,
-                    out_len,
+                    &mut *(ok_out),
+                    &mut *(out_len),
                     ptr::null_mut(),
                     &mut eb,
                 );
@@ -536,8 +536,8 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                     out_cap,
                     out_buf,
                     true,
-                    ok_out,
-                    out_len,
+                    &mut *(ok_out),
+                    &mut *(out_len),
                     out_count,
                     &mut eb,
                 );

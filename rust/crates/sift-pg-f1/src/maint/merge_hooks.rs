@@ -53,7 +53,7 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
     crate::try_status!(unsafe { conn_fill_begin_rs(index, cx, rows, &mut conn, eb) });
     let mut sf = ptr::null_mut();
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_scope_fill_begin(index, cx, rows, &mut sf))
+        crate::guard::run_ffi(eb, || sift_rs_scope_fill_begin(index, cx, rows, &mut sf))
     });
     unsafe { *sf_out = sf.cast() };
     if !sf.is_null() {
@@ -79,9 +79,8 @@ pub(super) unsafe fn seg_spans_rs(
     if !(q.8 && q.9) {
         let mut r = ptr::null();
         let mut n = 0u32;
-        let st = unsafe {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_sb_spans(seg, &mut r, &mut n))
-        };
+        let st =
+            unsafe { crate::guard::run_ffi(eb, || sift_rs_cseg_sb_spans(seg, &mut r, &mut n)) };
         if st == SiftStatus::Ok {
             let e = unsafe { &(*seg).entry };
             let keyed = (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED;
@@ -200,7 +199,7 @@ pub(super) unsafe fn view_open_rs(
         cut_leaf = unsafe { *rc.5.cast::<c_int>() };
     }
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_maint_view_open_segs(
                 index,
                 cx,
@@ -243,7 +242,7 @@ pub(crate) unsafe fn mrg_mostly_dead_rs(
     out: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_maint_mostly_dead_idx(index, e, out)) }
+    unsafe { crate::guard::run_ffi(eb, || sift_rs_maint_mostly_dead_idx(index, e, out)) }
 }
 
 pub(crate) unsafe fn maint_wbuf_read_due_rs(
@@ -264,9 +263,8 @@ pub(crate) unsafe fn maint_buffer_request_rs(
         return SiftStatus::Ok;
     }
     let mut due = false;
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_maint_wbuf_share_due_idx(index, &mut due))
-    };
+    let st =
+        unsafe { crate::guard::run_ffi(eb, || sift_rs_maint_wbuf_share_due_idx(index, &mut due)) };
     if st != SiftStatus::Ok || !due {
         return st;
     }

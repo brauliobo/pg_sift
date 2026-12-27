@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_r3_pin_dv_granule(p_0, p_1, p_2, out))
+            crate::guard::run_ffi(eb, || sift_r3_pin_dv_granule(p_0, p_1, p_2, out))
         })
     }
 }

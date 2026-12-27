@@ -292,7 +292,7 @@ unsafe fn scope_rel_or_hop_index(
     spec: *const CScopeKeyDecl,
     hop: i32,
     rel_out: *mut *mut HostRel,
-    a_out: *mut i16,
+    a_out: &mut i16,
     b_out: *mut i16,
     btree_out: *mut u32,
     err: *mut SiftErrBuf,
@@ -347,7 +347,16 @@ pub(crate) unsafe fn sift_pg_w5b_rel_index(
 ) -> SiftStatus {
     unsafe {
         scope_rel_or_hop_index(
-            13, heap, index, spec, 0, rel_out, m_out, k_out, btree_out, err,
+            13,
+            heap,
+            index,
+            spec,
+            0,
+            rel_out,
+            &mut *(m_out),
+            k_out,
+            btree_out,
+            err,
         )
     }
 }
@@ -364,7 +373,16 @@ pub(crate) unsafe fn sift_pg_w5b_hop_index(
 ) -> SiftStatus {
     unsafe {
         scope_rel_or_hop_index(
-            14, heap, index, spec, hop, rel_out, a_out, b_out, btree_out, err,
+            14,
+            heap,
+            index,
+            spec,
+            hop,
+            rel_out,
+            &mut *(a_out),
+            b_out,
+            btree_out,
+            err,
         )
     }
 }

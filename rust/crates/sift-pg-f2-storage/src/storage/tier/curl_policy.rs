@@ -12,7 +12,6 @@ use sift_f2_tier::curl_state::{
 use sift_f2_tier::fc_shm::curl_is_transient_status;
 
 use crate::f2::storage::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 /// C-ABI mirror of `SiftCurlReq` (`src/col/f2/tier/ffi.h`, 200 bytes).
@@ -527,7 +526,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `c` and `c.rs` are valid.
         let (cr, st) = unsafe { (&*c, curl_st(c)) };
         // SAFETY: drains completed curl messages.
@@ -569,7 +568,8 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Pops one completed transfer for `owner` (`sift_curl_multi_pop`).
@@ -696,7 +696,7 @@ unsafe fn drain_completed_xfers(
         let mut found = false;
         // SAFETY: delegates to `sift_rs_curl_multi_pop`.
         unsafe {
-            let _ = sift_pg_base::guard::run_ffi(eb, || {
+            let _ = crate::guard::run_ffi(eb, || {
                 sift_rs_curl_multi_pop(
                     c,
                     owner,
@@ -748,7 +748,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         let req = unsafe { requests.add(i) };
         // SAFETY: delegates to our own `sift_rs_curl_multi_submit`.
         let s = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_curl_multi_submit(c, owner, req, i as *mut c_void, slot, tier_err, &mut st)
             })
         };
@@ -794,7 +794,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         if !xf.is_null() {
             // SAFETY: cancels any remaining unpopped transfer.
             unsafe {
-                let _ = sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_curl_multi_cancel(c, xf));
+                let _ = crate::guard::run_ffi(&mut eb, || sift_rs_curl_multi_cancel(c, xf));
             }
         }
     }

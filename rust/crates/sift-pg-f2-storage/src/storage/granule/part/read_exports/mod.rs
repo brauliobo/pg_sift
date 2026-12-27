@@ -186,11 +186,12 @@ pub unsafe fn sift_r3_part_dict_load(
     out: *mut *const CPartDict,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = part_dict_load_impl(rel, part, col, kind)? };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -221,7 +222,7 @@ pub unsafe fn sift_r3_part_granule_dir(
     out: *mut *mut CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut len = 0u64;
         let dir = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -240,7 +241,8 @@ pub unsafe fn sift_r3_part_granule_dir(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = dir.cast() };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

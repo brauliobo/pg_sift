@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             let dead = obj.cast::<u64>();
             if !hit {
                 let mut fctx = FdlCtx::new(seg, nf);
-                let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+                let st = crate::guard::run_ffi(&mut eb, || {
                     sift_rs_fdl_dead_sums(
                         (&raw mut fctx).cast(),
                         &FDL_OPS,
@@ -588,7 +588,7 @@ pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
         let mut dm = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let mut fctx = FdlCtx::new(seg, nf);
-        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_fdl_verify(
                 (&raw mut fctx).cast(),
                 &FDL_OPS,

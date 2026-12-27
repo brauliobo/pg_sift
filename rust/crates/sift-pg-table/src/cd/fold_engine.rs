@@ -73,7 +73,7 @@ unsafe fn walk_folded_trail_recs(
                 (ptr::null(), 0, 0, ptr::null());
             // SAFETY: reads trail page `i`.
             host_call(|eb| unsafe {
-                sift_pg_base::guard::run_ffi(eb, || {
+                crate::guard::run_ffi(eb, || {
                     sift_rs_trail_read_page(
                         trail, i, read_fn, read_ctx, &mut pg, &mut nrec, &mut fs, &mut why,
                     )

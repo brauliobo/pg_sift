@@ -23,7 +23,6 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob_u32};
-use crate::ffi_guard;
 
 pub use sift_pg_col::host::types::CGranuleWideVisitFn;
 
@@ -432,10 +431,10 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
             // SAFETY: advances rank cursor to `row`.
             let rk = unsafe { sift_chunk_rank_advance(cr, &mut word, &mut rank, row) } as u32;
             let mut val = T::default();
-            let r = crate::guard::host_try(|eb| {
+            let r = unsafe {
                 // SAFETY: decodes 1 scalar into stack `val`.
-                unsafe { sel_fn(cr, &rk, 1, &mut val, eb) }
-            });
+                sift_pg_base::host_result!(sel_fn(cr, &rk, 1, &mut val))
+            };
             if r.is_ok() {
                 // SAFETY: `out` is writable.
                 unsafe { *out = val };
@@ -447,10 +446,15 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
         // SAFETY: collects valid ranks.
         unsafe { valid_ranks(cr, rows, nr, &mut idx, isnull) };
         let mut vals = vec![T::default(); idx.len().max(1)];
-        let r = crate::guard::host_try(|eb| {
+        let r = unsafe {
             // SAFETY: decodes selected scalars into `vals`.
-            unsafe { sel_fn(cr, idx.as_ptr(), idx.len() as c_int, vals.as_mut_ptr(), eb) }
-        });
+            sift_pg_base::host_result!(sel_fn(
+                cr,
+                idx.as_ptr(),
+                idx.len() as c_int,
+                vals.as_mut_ptr()
+            ))
+        };
         if r.is_ok() {
             let mut k = 0usize;
             for j in 0..nr {

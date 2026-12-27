@@ -552,10 +552,15 @@ fn numeric_round_bounds(
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, down, eb) }
     })?;
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_UP, &mut up, eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_pred_numeric_key_try(
+            scale,
+            datum,
+            SIFT_COL_ROUND_UP,
+            &mut up
+        ))
+    }?;
     Ok(Some((down, up)))
 }
 

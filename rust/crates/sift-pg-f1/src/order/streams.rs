@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_colk_recorded(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut cut = [0; SIFT_COL_CUT_MAX];
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_index_cut`.
@@ -375,5 +375,6 @@ pub unsafe fn sift_rs_colk_recorded(
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = recorded };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

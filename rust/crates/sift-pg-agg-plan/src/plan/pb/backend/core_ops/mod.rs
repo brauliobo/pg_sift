@@ -121,8 +121,7 @@ pub unsafe extern "C" fn ap_pb_walk_tramp(
 ) -> bool {
     let mut stop = false;
     // SAFETY: forwarded from `ap_walk_mut_op` with valid `ctx`, `st`, `err`.
-    let rc =
-        unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_pb_walk_step(ctx, node, &mut stop)) };
+    let rc = unsafe { crate::guard::run_ffi(err, || sift_rs_pb_walk_step(ctx, node, &mut stop)) };
     if rc != SiftStatus::Ok {
         unsafe { *st = rc };
         return true;
@@ -138,8 +137,7 @@ pub unsafe extern "C" fn ap_pb_mut_tramp(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     // SAFETY: forwarded from `ap_walk_mut_op` with valid `ctx`, `st`, `err`.
-    let rc =
-        unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_pb_mut_step(ctx, node, &mut out)) };
+    let rc = unsafe { crate::guard::run_ffi(err, || sift_rs_pb_mut_step(ctx, node, &mut out)) };
     if rc != SiftStatus::Ok {
         unsafe { *st = rc };
         return node;

@@ -479,7 +479,7 @@ unsafe fn live_value_i64(
             is_null,
             err,
             |vp, l, rp, n, vo, no, eb| {
-                sift_pg_base::guard::run_ffi(eb, || {
+                crate::guard::run_ffi(eb, || {
                     sift_rs_granule_point_ints(vp.cast(), l, rp, n, vo, no)
                 });
             },
@@ -514,7 +514,7 @@ unsafe fn live_dict_code(
         let r = row;
         // SAFETY: guarded point str read.
         unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())
             })
         };
@@ -690,7 +690,7 @@ pub(super) unsafe fn append_live_row(
                     &mut is_null,
                     err,
                     |vp, l, rp, n, vo, no, eb| {
-                        sift_pg_base::guard::run_ffi(eb, || {
+                        crate::guard::run_ffi(eb, || {
                             sift_rs_granule_point_f8(vp.cast(), l, rp, n, vo, no)
                         });
                     },

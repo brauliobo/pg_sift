@@ -142,7 +142,7 @@ unsafe fn slot_reserve(l: *mut CShmTidLease, expected: u32) -> bool {
 }
 
 #[inline]
-unsafe fn slot_publish(l: *mut CShmTidLease, loc: *const RelFileLocator, seq: *mut u64) {
+unsafe fn slot_publish(l: *mut CShmTidLease, loc: &RelFileLocator, seq: &mut u64) {
     // SAFETY: caller exclusively owns `l` (`owner == CLAIMING`).
     unsafe {
         let next_seq = (*l).seq.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
@@ -158,11 +158,11 @@ unsafe fn slot_publish(l: *mut CShmTidLease, loc: *const RelFileLocator, seq: *m
 }
 
 #[inline]
-unsafe fn slot_retire(l: *mut CShmTidLease) {
+unsafe fn slot_retire(l: &mut CShmTidLease) {
     // SAFETY: caller exclusively owns `l` (`owner == CLAIMING`).
-    unsafe {
+    {
         fence(Ordering::Release);
-        (*l).owner.store(0, Ordering::Relaxed);
+        l.owner.store(0, Ordering::Relaxed);
     }
 }
 
@@ -240,7 +240,7 @@ unsafe fn dyn_probe_chunk(
             let l = chunk.add(idx as usize);
             let owner = (*l).owner.load(Ordering::Relaxed);
             if (owner == 0 || slot_is_idle(owner)) && slot_reserve(l, owner) {
-                slot_publish(l, loc, seq);
+                slot_publish(l, &*(loc), &mut *(seq));
                 return dyn_slot_handle(sh, k, idx);
             }
         }
@@ -401,7 +401,7 @@ pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor
                             sift_shm_host_backoff_no_cfi(&mut spins);
                         }
                         SlotObs::IdleClaimed => {
-                            slot_retire(l);
+                            slot_retire(&mut *(l));
                             break;
                         }
                         SlotObs::Done => break,
@@ -473,7 +473,7 @@ unsafe fn lease_claim(
         {
             (*idx.home_shard.add(at)).store(home_tag, Ordering::Relaxed);
         }
-        slot_publish(l, loc, seq);
+        slot_publish(l, &*(loc), &mut *(seq));
         true
     }
 }
@@ -609,7 +609,7 @@ pub fn sift_shm_tid_lease_release(slot: i32, seq: u64) {
             let iv = tid_idx_view();
             tid_clear_overflow_locked(iv.as_ref(), slot as usize);
         }
-        slot_retire(l);
+        slot_retire(&mut *(l));
     }
 }
 
@@ -754,7 +754,7 @@ unsafe fn tid_floor_scan_slot(
                 }
                 SlotObs::IdleClaimed => {
                     tid_clear_overflow_locked(iv, i);
-                    slot_retire(l);
+                    slot_retire(&mut *(l));
                     break;
                 }
                 SlotObs::Done => break,

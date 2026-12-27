@@ -2,15 +2,12 @@
 //! `sift_scope_plan::window_core` and `scope_periods_cover`.
 
 use core::ffi::c_int;
-use core::ptr;
 
-use sift_scope_plan::window_core::{WindowBoundItem, windows_whole_units};
-
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::periods::window::{expr_grain, window_extract_bound};
 use crate::plan::scope::pg_leaf::{list_nth, p2u, u2p};
+use sift_scope_plan::window_core::{WindowBoundItem, windows_whole_units};
 
 /// Window bound metadata extracted from a PG `Const` expression.
 #[derive(Clone, Copy, Debug, Default)]
@@ -28,7 +25,7 @@ pub struct SiftRsWindowBound {
 /// `p` must be a valid readable `CScopePlan`.
 pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         // SAFETY: caller passes valid `CScopePlan`.
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
@@ -84,6 +81,6 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
             &hi_vec,
         );
         Ok(())
-    });
+    })();
     ok
 }

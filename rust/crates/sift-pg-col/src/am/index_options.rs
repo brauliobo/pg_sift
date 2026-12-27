@@ -229,7 +229,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 ks[i] = cols[i].k;
             }
             crate::try_status!(unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr())
                 })
             });

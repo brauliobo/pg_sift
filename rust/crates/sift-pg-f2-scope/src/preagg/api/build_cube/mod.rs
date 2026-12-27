@@ -170,7 +170,7 @@ unsafe fn open_packed_source(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
     spec: *const CPreaggIndexSpec,
-    build: *mut SiftDerivedBuildPrefix,
+    build: &mut SiftDerivedBuildPrefix,
     local: *const c_void,
     dicts: *const *const SiftDictEnc,
     remap_local: bool,
@@ -257,23 +257,23 @@ unsafe fn open_packed_source(
                 xmin: (*hdr_mut).lookup_stamp_xmin,
                 reserved: 0,
             };
-            apply_lookup_cert((*build).previous, old, &mut s0, &mut s1);
+            apply_lookup_cert(build.previous, old, &mut s0, &mut s1);
             (*hdr_mut).entity_stamp_lineage = s0.lineage;
             (*hdr_mut).entity_stamp_xmin = s0.xmin;
             (*hdr_mut).lookup_stamp_lineage = s1.lineage;
             (*hdr_mut).lookup_stamp_xmin = s1.xmin;
             source.lookup = dlp;
             source.preagg = (*dlp).preagg.cast();
-            let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
+            let lv = build.lookup_view.cast::<CDerivedListBuildView>();
             source.lookup_current =
-                sift_derived_list_stamps_current((*(*build).previous).verdict, dlp, (*lv).snapshot);
+                sift_derived_list_stamps_current((*build.previous).verdict, dlp, (*lv).snapshot);
             if !source.lookup_current {
                 source.lookup_stale = sift_derived_list_stale_slots(
                     (&(*spec).lookup as *const super::abi::CListLookupSource).cast(),
                     (*spec).plan.ncols,
                     lv,
                     dlp,
-                    (*(*build).previous).verdict,
+                    (*build.previous).verdict,
                 );
             }
         } else if (*spec).granularity != SIFT_PREAGG_GRANULE as i32 {
@@ -339,7 +339,7 @@ unsafe fn ensure_prior_source(
             index,
             r,
             spec,
-            build,
+            &mut *(build),
             local,
             dicts,
             remap_local,

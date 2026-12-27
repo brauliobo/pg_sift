@@ -375,7 +375,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     let at_void: Vec<*const c_void> = at.iter().map(|p| p.cast()).collect();
     let mut joinable = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::compact::exec_core::sift_rs_compact_parts_joinable(
                 rel,
                 src.as_ptr().cast(),
@@ -420,7 +420,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     {
         let cur_cx = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)
             })
         };
@@ -430,7 +430,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         for i in 0..n_us {
             let mut ok = false;
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i], at[i].cast(), &mut ok)
                 })
             };
@@ -448,7 +448,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         (level + 1).min(SIFT_MAX_PART_LEVEL)
     };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::sift_r3_part_write_joined(
                 rel,
                 part_id as u32,
@@ -535,7 +535,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     if !dv.is_null() {
         let mut ext_ign = CExtent::default();
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign)
             })
         };

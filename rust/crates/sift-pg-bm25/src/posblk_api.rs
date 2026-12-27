@@ -56,31 +56,31 @@ pub(crate) unsafe fn sift_posbuf_grow(out: *mut SiftPosBuf, n: u32) {
     unsafe { check_r3(st, &eb) };
 }
 
-unsafe fn posbytes_grow(b: *mut SiftPosBytes, need: usize, eb: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn posbytes_grow(b: &mut SiftPosBytes, need: usize, eb: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `b` is valid.
     unsafe {
-        if need <= (*b).cap {
+        if need <= b.cap {
             return SiftStatus::Ok;
         }
-        let want = if (*b).cap > usize::MAX / 2 {
+        let want = if b.cap > usize::MAX / 2 {
             usize::MAX
         } else {
-            need.max(1024).max((*b).cap * 2)
+            need.max(1024).max(b.cap * 2)
         };
         let mut nb = ptr::null_mut();
-        let st = if (*b).data.is_null() {
-            let cx = if (*b).mcxt.is_null() {
+        let st = if b.data.is_null() {
+            let cx = if b.mcxt.is_null() {
                 pg_mcxt_current()
             } else {
-                (*b).mcxt
+                b.mcxt
             };
             pg_alloc(cx, want, false, true, &mut nb, eb)
         } else {
-            pg_repalloc((*b).data.cast(), want, true, &mut nb, eb)
+            pg_repalloc(b.data.cast(), want, true, &mut nb, eb)
         };
         if st == SiftStatus::Ok {
-            (*b).data = nb.cast::<u8>();
-            (*b).cap = want;
+            b.data = nb.cast::<u8>();
+            b.cap = want;
         }
         st
     }
@@ -95,7 +95,7 @@ unsafe fn append_vec_to_posbytes(
 ) -> SiftStatus {
     // SAFETY: grows `out`, copies bytes, and frees temporary Rust `Vec<u8>`.
     unsafe {
-        let gst = posbytes_grow(out, (*out).len + vlen, eb);
+        let gst = posbytes_grow(&mut *(out), (*out).len + vlen, eb);
         if gst == SiftStatus::Ok {
             if vlen > 0 {
                 ptr::copy_nonoverlapping(vec, (*out).data.add((*out).len), vlen);

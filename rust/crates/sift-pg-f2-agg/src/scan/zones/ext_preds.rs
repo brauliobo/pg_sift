@@ -791,7 +791,7 @@ unsafe fn agg_ext_preds(
     in_p: *const CSiftAggInput,
     desc: *mut c_void,
     out: *mut *mut SiftColPred,
-    nout: *mut c_int,
+    nout: &mut c_int,
     err: *mut SiftErrBuf,
 ) {
     // SAFETY: `spec`, `schema`, `desc`, `out`, `nout` are valid.
@@ -864,7 +864,16 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
             );
             let mut meta = CF2ScanRelMeta::default();
             if sift_pg_scan_rel_meta(rel, !is_index, &mut meta, eb) && !err_failed(eb) {
-                agg_ext_preds(spec, schema, first, ptr::null(), meta.desc, out, nout, eb);
+                agg_ext_preds(
+                    spec,
+                    schema,
+                    first,
+                    ptr::null(),
+                    meta.desc,
+                    out,
+                    &mut *(nout),
+                    eb,
+                );
             }
             err_status(eb)
         });

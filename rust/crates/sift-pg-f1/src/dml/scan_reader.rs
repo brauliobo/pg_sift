@@ -15,13 +15,11 @@ use std::collections::HashMap;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_table_f1::mvcc::DelState;
 
+use crate::abi::consts::SIFT_TBL_REC_DEAD;
 use crate::common::limit_err;
 use crate::dml::mvcc::{
     CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable,
 };
-use crate::ffi_guard;
-
-use crate::abi::consts::SIFT_TBL_REC_DEAD;
 const ANALYZE_ROWS_PER_TARGET: f64 = 4.0;
 const WIN_MIN_ROWS: u32 = 256;
 const WIN_SHARE: u64 = 2;
@@ -674,7 +672,7 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
                 "A unit holds up to {SIFT_COL_UNIT_MAX_ROWS} rows: values of a wide column that are that large and distinct cannot be read together."
             ),
         );
-        return ffi_guard!(err, { Err(e) });
+        return unsafe { crate::guard::run_ffi(err, || Err(e)) };
     }
     let code = (d.offsets.len() - 1) as u32;
     d.bytes.extend_from_slice(data);

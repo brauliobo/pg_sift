@@ -179,25 +179,25 @@ pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut c_v
 }
 
 unsafe fn par_launched_inner(
-    o: *mut CSiftAggParOwner,
+    o: &mut CSiftAggParOwner,
     cx: *mut HostMemCtx,
     b: *mut crate::abi::par::CSiftParMemBudget,
 ) -> Result<(), SiftError> {
     // SAFETY: closes budget admission after workers launch.
     unsafe {
-        if (*o).launch.is_null() {
+        if o.launch.is_null() {
             return Ok(());
         }
         let mut pinfo = [0u64; 4];
-        fast(22, p_u64((*o).launch), p_u64(pinfo.as_mut_ptr()), 0);
+        fast(22, p_u64(o.launch), p_u64(pinfo.as_mut_ptr()), 0);
         let c = (pinfo[1] as u32) + 1;
         let fx = (*b).reserved_bytes.load(Ordering::Relaxed) as usize;
         let ok = c_try(|| sift_par_budget_close(b.cast(), c))?;
         invariant_check(ok, "the launch covers every claimed slot")?;
-        let grant = (*o).grant.as_mut_ptr().cast::<c_void>();
+        let grant = o.grant.as_mut_ptr().cast::<c_void>();
         let total = fx + (c as usize) * ((*b).slot_bytes as usize);
         c_try(|| sift_mem_commit(grant, cx, total))?;
-        (*o).launch = ptr::null_mut();
+        o.launch = ptr::null_mut();
     }
     Ok(())
 }
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_agg_par_launched(
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
-        pwt_pg_entry(|| par_launched_inner(o, cx, b));
+        pwt_pg_entry(|| par_launched_inner(&mut *(o), cx, b));
     }
 }
 
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
                 return Ok(false);
             }
             par_launched_inner(
-                &raw mut (*pn).owner,
+                &mut (*pn).owner,
                 (*pn).mcx,
                 &raw mut (*(*pn).hdr).mem_budget,
             )?;
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
             if (*(*pn).hdr).alone {
                 return Ok(());
             }
-            par_launched_inner(&raw mut (*pn).owner, (*pn).mcx, b)?;
+            par_launched_inner(&mut (*pn).owner, (*pn).mcx, b)?;
             let joined = c_try(|| sift_par_budget_join(b.cast(), gen_v))?;
             invariant_check(joined, "a parallel row scan takes an unclaimed slot")?;
             let body_res = (|| -> Result<(), SiftError> {

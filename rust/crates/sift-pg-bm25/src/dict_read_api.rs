@@ -47,7 +47,7 @@ pub(crate) unsafe fn dict_open_status(
         let dict = &(*hdr).sections[SIFT_SEC_DICT];
         let idx = &(*hdr).sections[SIFT_SEC_DICTIDX];
         let stream_end = u64::from((*sr).npages) * (SIFT_PAGE_PAYLOAD as u64);
-        crate::try_status!(sift_pg_base::guard::run_ffi(eb, || sift_rs_dr_open(
+        crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_dr_open(
             sr.cast(),
             &DR_OPS,
             dict.off,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn dict_lookup_status(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust dict reader lookup.
     unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_dr_lookup((*d).rs, (*d).sr.cast(), &DR_OPS, term, len, info, found_out)
         })
     }
@@ -116,7 +116,7 @@ pub(crate) unsafe fn dict_iter_open_status(
     };
     // SAFETY: opens Rust dict iter and registers drop callback.
     unsafe {
-        crate::try_status!(sift_pg_base::guard::run_ffi(eb, || sift_rs_di_open(
+        crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_di_open(
             (*d).rs,
             (*d).sr.cast(),
             &DR_OPS,
@@ -207,7 +207,7 @@ pub(crate) unsafe fn dict_iter_next_skipping_status(
     > = skip.map(|_| di_skip_wrap_cb as _);
     // SAFETY: advances Rust dict iterator.
     unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_di_next(
                 (*it).rs,
                 (*(*it).d).rs,
@@ -420,7 +420,7 @@ pub(crate) unsafe fn matcher_create_status(
                 eb,
             ));
         }
-        let st2 = sift_pg_base::guard::run_ffi(eb, || {
+        let st2 = crate::guard::run_ffi(eb, || {
             sift_rs_tm_new(
                 kind as c_int,
                 (*leaf).text,

@@ -238,7 +238,7 @@ unsafe fn try_settled_manifest_impl(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
-    out: *mut CSiftManifestRead,
+    out: &mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
     let mut mr: CSiftManifestRead = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
@@ -335,7 +335,7 @@ unsafe fn try_settled_manifest_impl(
             return Err(err_from_buf(st, &eb));
         }
     }
-    unsafe { *out = mr };
+    *out = mr;
     Ok(true)
 }
 
@@ -348,7 +348,7 @@ pub unsafe fn sift_f2_try_settled_manifest(
     unsafe {
         pg_rs_call_out(rel, false, |res, eb| {
             run_ffi(eb, || {
-                *res = try_settled_manifest_impl(rel, spec, budget, out)?;
+                *res = try_settled_manifest_impl(rel, spec, budget, &mut *(out))?;
                 Ok(())
             })
         })

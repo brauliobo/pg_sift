@@ -8,7 +8,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_am::vexpr_ext_ops::{fold_ascii_case, has_high_byte};
 
 use crate::c_host::sift_host_alloc;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::vector_ops::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
@@ -161,7 +160,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let nw = usize::from(n).div_ceil(64);
         // SAFETY: caller provides valid vector pointers.
         let (a_ref, d_ref) = unsafe { (&*a, &mut *d) };
@@ -245,7 +244,8 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Computes `d->valid` and `chk` mask for `VOP_STR_SUBSTR`.

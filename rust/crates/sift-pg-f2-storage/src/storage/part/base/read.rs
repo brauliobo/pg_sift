@@ -502,7 +502,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
     mode: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let nu = n.max(0) as usize;
         if !part_wide(part).is_null() {
             for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, nu) } {
@@ -588,7 +588,8 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -626,7 +627,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let sec = unsafe { sift_part_section(part, tag) };
         if sec.is_null() {
@@ -664,7 +665,8 @@ pub unsafe extern "C" fn sift_r3_part_read_section(
             *out = stored.cast();
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -743,9 +745,8 @@ pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        unsafe { part_read_section_bytes_impl(rel, part, sec, off, len, dst) }
-    })
+    let _f = || unsafe { part_read_section_bytes_impl(rel, part, sec, off, len, dst) };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

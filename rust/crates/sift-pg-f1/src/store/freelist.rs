@@ -1,6 +1,4 @@
 //! Live C-ABI cutover for `src/core/f1/freelist/alloc.c` (deleted), backed by `sift-f1-store`.
-
-use crate::guard::host_try;
 pub(crate) use crate::store::shims::{
     sift_f1c_apply_free_page, sift_f1c_extend_try, sift_f1c_fl_walk_try, sift_f1c_horizon_try,
     sift_f1c_init_new_pages_try, sift_f1c_lock_meta_try, sift_f1c_meta_hwm_head,
@@ -697,8 +695,10 @@ pub(crate) fn rewrite_chain(
         ))
     }?;
     // SAFETY: switches `freelist_head` (and `high_water` if `trim`) atomically under SIFT_HOST_TRY.
-    host_try(|eb| unsafe {
-        sift_f1c_meta_set_fl_hwm_try(index, metabuf, blks[0], trim, newhwm, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_f1c_meta_set_fl_hwm_try(
+            index, metabuf, blks[0], trim, newhwm
+        ))
+    }?;
     Ok(newhwm)
 }

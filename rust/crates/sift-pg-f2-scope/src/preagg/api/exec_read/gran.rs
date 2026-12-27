@@ -36,7 +36,7 @@ fn count_non_pred_leaves(want: &[bool], pred_want: &[bool]) -> i64 {
 }
 
 unsafe fn compute_passthrough_leaves(
-    input: *const CPreaggPartInput,
+    input: &CPreaggPartInput,
     spec: *const CPreaggIndexSpec,
     view: &CGranuleView,
     gm: *const CColDeltaGranMap,
@@ -49,7 +49,7 @@ unsafe fn compute_passthrough_leaves(
         if spec.is_null() || (*spec).dict_leaves.is_null() || dicts.is_null() {
             return ptr::null_mut();
         }
-        let store = (*(*input).base).store;
+        let store = (*input.base).store;
         let ncols = (*store).spec.ncols as usize;
         let mut pass: *mut bool = ptr::null_mut();
         let mut leaf = -1;
@@ -59,14 +59,14 @@ unsafe fn compute_passthrough_leaves(
                 break;
             }
             let ul = leaf as usize;
-            let phys = if !(*input).remap.is_null() {
-                c_int::from(*(*(*input).remap).phys.add(ul))
+            let phys = if !input.remap.is_null() {
+                c_int::from(*(*input.remap).phys.add(ul))
             } else {
                 leaf
             };
             if !*want.add(ul)
                 || (!pred_want.is_null() && *pred_want.add(ul))
-                || bms_is_member(leaf, (*input).local_dicts.cast())
+                || bms_is_member(leaf, input.local_dicts.cast())
                 || (*dicts.add(ul)).is_null()
                 || leaf_has_cd_patch(store, gm, leaf)
                 || phys < 0
@@ -74,9 +74,9 @@ unsafe fn compute_passthrough_leaves(
             {
                 continue;
             }
-            if !(*input).remap.is_null()
-                && !(*(*input).remap).num64_scale.is_null()
-                && *(*(*input).remap).num64_scale.add(ul) >= 0
+            if !input.remap.is_null()
+                && !(*input.remap).num64_scale.is_null()
+                && *(*input.remap).num64_scale.add(ul) >= 0
             {
                 continue;
             }
@@ -97,7 +97,7 @@ unsafe fn compute_passthrough_leaves(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn decode_rowbuf_cols(
-    input: *const CPreaggPartInput,
+    input: &CPreaggPartInput,
     view: *const CGranuleView,
     gm: *const CColDeltaGranMap,
     layout: *const CPartSpec,
@@ -113,13 +113,13 @@ unsafe fn decode_rowbuf_cols(
             rb,
             view,
             layout,
-            (*input).remap,
+            input.remap,
             0,
             c_int::from(nrows),
             col_want,
         );
         if !gm.is_null()
-            && !cd_apply_rowbuf_exec(rb, (*(*input).base).store, gm, col_want, u32::from(nrows))
+            && !cd_apply_rowbuf_exec(rb, (*input.base).store, gm, col_want, u32::from(nrows))
         {
             return false;
         }
@@ -150,7 +150,7 @@ unsafe fn eval_granule_selection(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut rb = ptr::null_mut();
-        if !decode_rowbuf_cols(input, view, gm, layout, want_mask, nrows, &mut rb, cols) {
+        if !decode_rowbuf_cols(&*(input), view, gm, layout, want_mask, nrows, &mut rb, cols) {
             return false;
         }
         let mut unknown = false;
@@ -260,7 +260,7 @@ pub(crate) unsafe fn read_granule_exec(
             }
             sift_part_read_granule_into((*base).rel, part, g, phys_want, gd, bytes);
             view = sift_granule_open_part((*base).rel, part, bytes, (*gd).data_len, gd);
-            pass = compute_passthrough_leaves(input, spec, &view, gm, want, ptr::null(), dicts);
+            pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, ptr::null(), dicts);
             let ncols = layout.ncols as usize;
             let rem_want = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
             let mut any_rem = false;
@@ -277,7 +277,7 @@ pub(crate) unsafe fn read_granule_exec(
                 let rem_cols =
                     host_alloc_bytes(ncols.max(1) * size_of::<CColIn>(), false).cast::<CColIn>();
                 if !decode_rowbuf_cols(
-                    input,
+                    &*(input),
                     &view,
                     gm,
                     layout,
@@ -301,7 +301,7 @@ pub(crate) unsafe fn read_granule_exec(
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
             view = sift_granule_open_part((*base).rel, part, bytes, (*gd).data_len, gd);
-            pass = compute_passthrough_leaves(input, spec, &view, gm, want, pred_want, dicts);
+            pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, pred_want, dicts);
             let decode_want = if !pass.is_null() {
                 let ncols = layout.ncols as usize;
                 let dw = host_alloc_bytes(ncols.max(1), false).cast::<bool>();

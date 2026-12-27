@@ -116,10 +116,10 @@ unsafe fn shard_view(ctrl: *mut c_void, s: usize) -> CDHashShardView {
     }
 }
 
-unsafe fn node_decref(area: *mut c_void, dp: u64, n: *mut DHashNode) {
+unsafe fn node_decref(area: *mut c_void, dp: u64, n: &mut DHashNode) {
     // SAFETY: `n` is a live `DHashNode` in `area`.
     unsafe {
-        if (*n).refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
+        if n.refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
             sift_shm_host_dsa_free(area.cast(), dp);
         }
     }
@@ -227,7 +227,7 @@ unsafe fn evict_one(area: *mut c_void, sh: &CDHashShardView, b: usize) {
                 *link = (*n).next_dp;
                 (*n).next_dp = INVALID_DSA_POINTER;
                 *sh.entries -= 1;
-                node_decref(area, victim, n);
+                node_decref(area, victim, &mut *(n));
                 return;
             }
         }
@@ -447,7 +447,7 @@ pub(crate) unsafe extern "C" fn sift_shm_dhash_take(
                     *link = (*n).next_dp;
                     (*n).next_dp = INVALID_DSA_POINTER;
                     *sh.entries -= 1;
-                    node_decref(l.area, victim, n);
+                    node_decref(l.area, victim, &mut *(n));
                     removed = true;
                     break;
                 }
@@ -553,7 +553,7 @@ pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
         p.val = ptr::null_mut();
         if !loc.is_null() && !(*loc).area.is_null() {
             let n = sift_shm_host_dsa_addr((*loc).area.cast(), dp).cast::<DHashNode>();
-            node_decref((*loc).area, dp, n);
+            node_decref((*loc).area, dp, &mut *(n));
         }
     }
 }
@@ -599,7 +599,7 @@ pub unsafe fn sift_shm_dhash_delete_if(
                             *link = (*n).next_dp;
                             (*n).next_dp = INVALID_DSA_POINTER;
                             *sh.entries -= 1;
-                            node_decref(l.area, victim, n);
+                            node_decref(l.area, victim, &mut *(n));
                             removed += 1;
                         } else {
                             link = &mut (*n).next_dp;

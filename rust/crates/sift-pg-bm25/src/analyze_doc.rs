@@ -3,6 +3,7 @@
 //! (`sift_analyze_source`), delegating directly to `sift_bm25::analyze`.
 
 use crate::guard::opt_slice;
+use crate::guard::run_ffi;
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use std::collections::HashMap;
@@ -14,7 +15,6 @@ use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
 
 use crate::analyze::RsAnalyzer;
-use crate::ffi_guard;
 use crate::{SiftBm25Limits, SiftTermFreq};
 
 /// Analyzes `text[0..len]` into a sorted bag of distinct `SiftTermFreq` entries (`sift_analyze_doc`).
@@ -33,7 +33,7 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
     out_nterms: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees valid `a`.
         let an = unsafe { a.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_analyze_doc: null analyzer".to_owned(),
@@ -136,20 +136,21 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
             });
         }
 
-        if !dl.is_null() {
-            // SAFETY: caller guarantees `dl` is writable.
-            unsafe { *dl = u32::from(doc_len) };
-        }
-        if !out.is_null() {
-            // SAFETY: caller guarantees `out` is writable.
-            unsafe { *out = an.terms.as_mut_ptr() };
-        }
-        if !out_nterms.is_null() {
-            // SAFETY: caller guarantees `out_nterms` is writable.
-            unsafe { *out_nterms = an.terms.len() as c_int };
+        // SAFETY: caller guarantees non-null output pointers are writable.
+        unsafe {
+            if let Some(p) = dl.as_mut() {
+                *p = u32::from(doc_len);
+            }
+            if let Some(p) = out.as_mut() {
+                *p = an.terms.as_mut_ptr();
+            }
+            if let Some(p) = out_nterms.as_mut() {
+                *p = an.terms.len() as c_int;
+            }
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(err, _f) }
 }
 
 /// Reusable spare `SiftTermFreq[n]` buffer owned by `a` (`sift_analyzer_spare_terms`).
@@ -200,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
     out_nterms: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees valid `a`.
         let an = unsafe { a.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_analyzer_expand_prefixes: null analyzer".to_owned(),
@@ -292,7 +293,8 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
             unsafe { *out_nterms = an.terms.len() as c_int };
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(err, _f) }
 }
 
 /// One emitted term from `sift_rs_analyze_emit_word` (word, field word, or prefix term).

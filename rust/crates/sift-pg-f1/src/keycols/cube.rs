@@ -312,10 +312,16 @@ pub unsafe fn sift_rs_col_auto_rows(
         return Ok(());
     }
     let mut pr = [RowsPairC::default(); SIFT_PAGG_MAX_RDIMS * SIFT_PAGG_MAX_RDIMS];
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rows_sample`.
-        unsafe { sift_r3_kc_rows_sample(heap, top.as_ptr(), m as c_int, nst, pr.as_mut_ptr(), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_kc_rows_sample(
+            heap,
+            top.as_ptr(),
+            m as c_int,
+            nst,
+            pr.as_mut_ptr()
+        ))
+    }?;
     let mut best: Option<(usize, usize)> = None;
     for x in 0..m {
         for y in (x + 1)..m {

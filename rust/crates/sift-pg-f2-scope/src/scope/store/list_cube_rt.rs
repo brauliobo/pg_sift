@@ -583,7 +583,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         let mut out_ptr = ptr::null_mut();
         let (mut out_len, mut out_cap) = (0usize, 0usize);
         status = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_slc_builder_finish(
                     lcb,
                     &mut wrote,

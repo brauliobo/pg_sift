@@ -480,7 +480,7 @@ pub(crate) unsafe fn ref_fetch_try(
             if x.gone {
                 let mut put_out = 0;
                 let _ = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_rs_wbuf_arena_put(
                             index,
                             rr.entry.r#gen,
@@ -500,7 +500,7 @@ pub(crate) unsafe fn ref_fetch_try(
         let mut jnull = 0u32;
         let mut enc_out = 0u32;
         res = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_wbuf_encode_row(&mut rr.refpay, schema, &row, &mut jnull, &mut enc_out)
             })
         };
@@ -511,7 +511,7 @@ pub(crate) unsafe fn ref_fetch_try(
         x.live = true;
         let mut put_out = 0;
         res = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_wbuf_arena_put(
                     index,
                     rr.entry.r#gen,

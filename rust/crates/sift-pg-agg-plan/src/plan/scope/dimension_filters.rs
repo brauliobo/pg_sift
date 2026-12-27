@@ -4,9 +4,6 @@
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
-use sift_scope_plan::plan_core::{encode_dim_join_filter, measure_json_store_ok};
-
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{CScopeDimRel, CScopePlan};
 use crate::plan::scope::dim_compose::dimension_groups::{
@@ -18,6 +15,7 @@ use crate::plan::scope::pg_leaf::{
     bms_add, bms_count, bms_free, bms_next, copy_obj, expr_eq, lappend, lappend_int, list_len,
     list_nth, p2u, pg, pg_alloc_typed, rel_at, u2p,
 };
+use sift_scope_plan::plan_core::{encode_dim_join_filter, measure_json_store_ok};
 
 /// Matches a JSONB measure expression against layout measures.
 ///
@@ -29,7 +27,7 @@ pub unsafe fn sift_agg_scope_measure_json(
     is_f8_leaf: *mut bool,
 ) -> c_int {
     let mut res = -1;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if let Some(slot) = unsafe { is_f8_leaf.as_mut() } {
             *slot = false;
         }
@@ -79,7 +77,7 @@ pub unsafe fn sift_agg_scope_measure_json(
             }
         }
         Ok(())
-    });
+    })();
     res
 }
 
@@ -89,7 +87,7 @@ pub unsafe fn sift_agg_scope_measure_json(
 /// `p` must be a valid writable `CScopePlan`; `n` valid PG `Node*` or null.
 pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut c_void) -> c_int {
     let mut slot = -1;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
         };
@@ -120,7 +118,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut c_void) ->
             }
         }
         Ok(())
-    });
+    })();
     slot
 }
 
@@ -134,7 +132,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
     _target: *const c_void,
 ) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -191,7 +189,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
         ok = scope_facts_joininfo_ok(p2u(plan.root), p2u(plan.fact), dim_relids)?;
         bms_free(dim_relids)?;
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -205,7 +203,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
     fclause_out: *mut c_int,
 ) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let (Some(plan), Some(fc_slot)) = (unsafe { p.as_mut() }, unsafe { fclause_out.as_mut() })
         else {
             return Ok(());
@@ -269,7 +267,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
             return Ok(());
         }
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -298,7 +296,7 @@ pub unsafe fn sift_agg_scope_add_dim_out_exprs(
 /// # Safety
 /// `p` must be a valid writable `CScopePlan`; `dim_needed` holds `p.ndim_rels` bools.
 pub unsafe fn sift_agg_scope_topk_collect_quals(p: *mut CScopePlan, dim_needed: *const bool) {
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
         };
@@ -310,5 +308,5 @@ pub unsafe fn sift_agg_scope_topk_collect_quals(p: *mut CScopePlan, dim_needed: 
             }
         }
         Ok(())
-    });
+    })();
 }

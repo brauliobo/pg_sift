@@ -481,12 +481,15 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             i: 0,
         };
         if own_stream {
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: calls Rust visibility stream begin directly with validated `CSiftVis`.
-                unsafe {
-                    sift_rs_vis_stream_begin(vis_ptr, dirty_next, (&raw mut db).cast(), false, eb)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_rs_vis_stream_begin(
+                    vis_ptr,
+                    dirty_next,
+                    (&raw mut db).cast(),
+                    false
+                ))
+            }?;
         }
         let mut run_res = Ok(());
         let mut i = 0usize;

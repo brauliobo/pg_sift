@@ -131,8 +131,8 @@ pub struct SiftSegEntryC {
     pub bytes: u64,
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
+#[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CJrnlCoversInfo {
     pub index_ready: bool,
@@ -193,8 +193,8 @@ pub struct CSiftConnSpecs {
     pub c: [*mut CSiftConnSpec; 8],
 }
 
-#[cfg(feature = "host-pg")]
 #[repr(C)]
+#[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParentKey {
     pub table: u32,

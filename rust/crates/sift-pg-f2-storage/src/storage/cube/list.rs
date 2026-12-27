@@ -12,8 +12,6 @@ use sift_f2_cube::list_cube::{
 
 use crate::c_host::{CAbiHost, sift_host_alloc, sift_host_free};
 use crate::f2::storage::codec::core::export_vec_buf;
-use crate::ffi_guard;
-
 /// C-ABI mirror of `SiftScopeListCubeGroup` in `src/col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -288,7 +286,7 @@ pub(crate) unsafe fn sift_rs_slc_merge(
     out_cap: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if !wrote_out.is_null() {
             // SAFETY: caller guarantees `wrote_out` is writable.
             unsafe { *wrote_out = false };
@@ -315,7 +313,8 @@ pub(crate) unsafe fn sift_rs_slc_merge(
         // SAFETY: caller guarantees `wrote_out` and `out_*` are writable.
         unsafe { export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

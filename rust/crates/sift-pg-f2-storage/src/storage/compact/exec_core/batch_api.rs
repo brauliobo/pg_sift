@@ -217,14 +217,14 @@ pub unsafe fn sift_compact_batch_record_xform(
 unsafe fn stage_outputs(
     b: *mut CSiftCompactBatch,
     run: *mut CSiftCompactChunk,
-    res: *mut CSiftCompactResult,
+    res: &mut CSiftCompactResult,
 ) {
     // SAFETY: copies staged output descriptors into manifest batch & spool.
     unsafe {
         sift_f2c_compact_visit(32);
         let br = &mut *b;
         let rr = &mut *run;
-        (*res).nparts_out = rr.nout;
+        res.nparts_out = rr.nout;
         for i in 0..rr.nout.max(0) as usize {
             let d = &mut *rr.out.add(i);
             sift_manifest_batch_put(br.list, d);
@@ -238,7 +238,7 @@ unsafe fn stage_outputs(
             d.header_blk = INVALID_BLOCK_NUMBER;
         }
         rr.nout = 0;
-        br.stripped = br.stripped.max((*res).stripped);
+        br.stripped = br.stripped.max(res.stripped);
         br.changed = true;
     }
 }
@@ -314,7 +314,7 @@ pub unsafe fn sift_compact_batch_stage(
                 pg_try(move || {
                     let ok = sift_compact_batch_write(b, source, n, mem_ptr, run, res_ptr);
                     if ok {
-                        stage_outputs(b, run, res_ptr);
+                        stage_outputs(b, run, &mut *(res_ptr));
                     }
                     let _ = sift_mem_used(mem_ptr);
                     ok

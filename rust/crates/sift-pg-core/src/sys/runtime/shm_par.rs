@@ -38,13 +38,13 @@ pub struct CShmArena {
 }
 
 #[inline]
-unsafe fn arena_init_raw(a: *mut CShmArena, slab: *mut u8, cap: usize) {
+unsafe fn arena_init_raw(a: &mut CShmArena, slab: *mut u8, cap: usize) {
     // SAFETY: caller passes a valid writable `CShmArena` pointer.
-    unsafe {
-        (*a).base = slab;
-        (*a).cap = cap;
-        (*a).used = 0;
-        (*a).high_water = 0;
+    {
+        a.base = slab;
+        a.cap = cap;
+        a.used = 0;
+        a.high_water = 0;
     }
 }
 
@@ -227,16 +227,16 @@ pub struct CAtomicBound {
 }
 
 #[inline]
-unsafe fn topk_elem(tk: *const CParTopK, i: u32) -> *mut u8 {
+unsafe fn topk_elem(tk: &CParTopK, i: u32) -> *mut u8 {
     // SAFETY: caller ensures `i < tk.k` and `tk.slot` holds `k * elem_size` bytes.
-    unsafe { (*tk).slot.add((i as usize) * (*tk).elem_size) }
+    unsafe { tk.slot.add((i as usize) * tk.elem_size) }
 }
 
 unsafe fn topk_swap(tk: *const CParTopK, i: u32, j: u32) {
     // SAFETY: `i != j`, both in bounds within `tk.slot`, non-overlapping `elem_size` regions.
     unsafe {
-        let a = topk_elem(tk, i);
-        let b = topk_elem(tk, j);
+        let a = topk_elem(&*(tk), i);
+        let b = topk_elem(&*(tk), j);
         let sz = (*tk).elem_size;
         ptr::swap_nonoverlapping(a, b, sz);
     }
@@ -252,7 +252,11 @@ unsafe fn topk_sift_up(tk: *const CParTopK, mut i: u32) {
         let ctx = (*tk).ctx;
         while i > 0 {
             let parent = (i - 1) / 2;
-            if !better(topk_elem(tk, parent).cast(), topk_elem(tk, i).cast(), ctx) {
+            if !better(
+                topk_elem(&*(tk), parent).cast(),
+                topk_elem(&*(tk), i).cast(),
+                ctx,
+            ) {
                 break;
             }
             topk_swap(tk, i, parent);
@@ -274,13 +278,19 @@ unsafe fn topk_sift_down(tk: *const CParTopK, mut i: u32) {
             let mut worst = i;
             let left = 2 * i + 1;
             let right = left + 1;
-            if left < n && better(topk_elem(tk, worst).cast(), topk_elem(tk, left).cast(), ctx) {
+            if left < n
+                && better(
+                    topk_elem(&*(tk), worst).cast(),
+                    topk_elem(&*(tk), left).cast(),
+                    ctx,
+                )
+            {
                 worst = left;
             }
             if right < n
                 && better(
-                    topk_elem(tk, worst).cast(),
-                    topk_elem(tk, right).cast(),
+                    topk_elem(&*(tk), worst).cast(),
+                    topk_elem(&*(tk), right).cast(),
                     ctx,
                 )
             {
@@ -299,9 +309,9 @@ unsafe fn topk_store_into(tk: *mut CParTopK, i: u32, cand: *const c_void) -> boo
     // SAFETY: `i < tk.k` and `cand` points to a readable candidate element.
     unsafe {
         if let Some(store_fn) = (*tk).store {
-            return store_fn(topk_elem(tk, i).cast(), cand, tk);
+            return store_fn(topk_elem(&*(tk), i).cast(), cand, tk);
         }
-        ptr::copy_nonoverlapping(cand.cast::<u8>(), topk_elem(tk, i), (*tk).elem_size);
+        ptr::copy_nonoverlapping(cand.cast::<u8>(), topk_elem(&*(tk), i), (*tk).elem_size);
         true
     }
 }
@@ -437,7 +447,7 @@ pub unsafe extern "C" fn sift_par_topk_merge(
         let mut fill = 0usize;
         for &h in heaps {
             for i in 0..(*h).n {
-                *v.add(fill) = topk_elem(h, i).cast();
+                *v.add(fill) = topk_elem(&*(h), i).cast();
                 fill += 1;
             }
         }

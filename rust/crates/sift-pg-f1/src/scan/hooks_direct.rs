@@ -18,7 +18,7 @@ pub unsafe fn cseg_point_stream_open_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::points_stream::sift_rs_cseg_point_stream_open(
                     seg, col, keys, nkeys, out,
                 )
@@ -41,7 +41,7 @@ pub unsafe fn cseg_point_stream_open_places_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::points_stream::sift_rs_cseg_point_stream_open_places(
                     seg, col, from, to, out,
                 )
@@ -67,7 +67,7 @@ pub unsafe fn cseg_point_tids_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::points::sift_rs_cseg_point_tids(
                     seg, col, keys, nkeys, keep, tids, n, out,
                 )
@@ -92,7 +92,7 @@ pub unsafe fn cseg_point_rows_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::points::sift_rs_cseg_point_rows(seg, col, keys, nkeys, rows, nrows, out)
             }),
         )
@@ -115,7 +115,7 @@ pub unsafe fn cseg_dict_places_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::dict_search_exports::sift_rs_cseg_dict_places(
                     seg, col, op, val, from, to, out,
                 )
@@ -138,7 +138,7 @@ pub unsafe fn cseg_dict_codes_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::points_stream::sift_rs_cseg_dict_codes(seg, col, from, to, keys)
             }),
         )
@@ -162,7 +162,7 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group_range(
                     seg, col, lo, hi, limit, tids, n, out,
                 )
@@ -190,7 +190,7 @@ pub unsafe fn cseg_gorder_tids_group_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group(
                     seg, col, gcol, group, lo, hi, limit, tids, n, out,
                 )
@@ -216,7 +216,7 @@ pub unsafe fn cseg_gorder_tids_keys_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::gorder_scan::sift_rs_cseg_gorder_tids_keys(
                     seg, col, set, nset, limit, tids, n, out,
                 )
@@ -242,7 +242,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_groups(
                     seg, col, set, nset, limit, tids, n, out,
                 )
@@ -268,7 +268,7 @@ pub unsafe fn cseg_prune_full_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::prune::sift_rs_cseg_prune(seg, col, t, keep, ulo, uhi, setcut, sets)
             }),
         )
@@ -291,7 +291,7 @@ pub unsafe fn cseg_prune_sets_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::sets_exports::sift_rs_cseg_prune_sets(
                     seg, col, t, keep, ulo, uhi, setcut,
                 )
@@ -348,7 +348,7 @@ pub unsafe fn cseg_dict_search_try(
     unsafe {
         seg_direct_status(
             seg,
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::seg::dict_search_exports::sift_rs_cseg_dict_search(seg, col, op, out)
             }),
         )

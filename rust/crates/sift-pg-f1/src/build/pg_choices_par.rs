@@ -135,7 +135,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_grp_reason(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: calls `sift_rs_col_group_reason` directly in Rust.
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_col_group_reason(heap, idx, col, &mut out)
         })
     };

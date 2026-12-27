@@ -10,11 +10,11 @@ use sift_abi::SiftStatus as Status;
 
 macro_rules! pg_leaf {
     ($func:path $(, $arg:expr)* $(,)?) => {
-        crate::guard::host_try(|eb| $func($($arg,)* eb))
+        sift_pg_base::host_result!(($func)($($arg),*))
     };
     ([$($out:ident),+ $(,)?], $func:path $(, $arg:expr)* $(,)?) => {{
         $(let mut $out = Default::default();)*
-        crate::guard::host_try(|eb| $func($($arg,)* $(&mut $out,)* eb)).map(|()| ($($out),*))
+        sift_pg_base::host_result!(($func)($($arg,)* $(&mut $out),*)).map(|()| ($($out),*))
     }};
 }
 pub(crate) use pg_leaf;

@@ -154,7 +154,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
     let mut dg = ptr::null();
     // SAFETY: direct Rust call to `sift_r3_pin_dv_granule`.
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg)
         })
     });

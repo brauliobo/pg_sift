@@ -206,7 +206,7 @@ pub(crate) fn alloc_many_rs(
             ptr::null_mut()
         };
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_alloc_extent(index, nblocks, SIFT_PT_DATA, generation, bptr, &mut start)
             })
         };
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn sift_maint_relocate_test(rel: *mut sift_abi::HostRel, r
             let hwm = s.meta_u32(52);
             sift_store_space_exclusive(rel, true);
             let mut r = 0;
-            let _ = sift_pg_base::guard::run_ffi(eb, || sift_rs_f1_recycle(rel, &mut r));
+            let _ = crate::guard::run_ffi(eb, || sift_rs_f1_recycle(rel, &mut r));
             let mut done = false;
             let mut written = 0u64;
             let mut hdr = 0u32;

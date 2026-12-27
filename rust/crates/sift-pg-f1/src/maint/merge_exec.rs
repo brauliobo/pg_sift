@@ -2,7 +2,7 @@
 //! (`tid_peek` / `TidInputs`), demolished from `src/host_pg/f1_pg_merge.c`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
+use crate::guard::run_ffi;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::seg_core::cseg_close_impl;
@@ -215,12 +215,22 @@ pub(crate) fn merge_segments_rs(
 ) -> Result<c_int, SiftError> {
     let caller = unsafe { sift_cpg_mcxt_current() };
     let (mut cx, mut icx) = (ptr::null_mut(), ptr::null_mut());
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(caller, c"sift_col merge".as_ptr(), false, &mut cx, eb)
-    })?;
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(cx, c"sift_col merge inputs".as_ptr(), false, &mut icx, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_mcxt_create(
+            caller,
+            c"sift_col merge".as_ptr(),
+            false,
+            &mut cx
+        ))
+    }?;
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_mcxt_create(
+            cx,
+            c"sift_col merge inputs".as_ptr(),
+            false,
+            &mut icx
+        ))
+    }?;
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let work = (|| -> Result<c_int, SiftError> {
         let info = host_out(MergeRelInfoC::default(), |output, err| unsafe {
@@ -701,7 +711,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_segments(
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         let r = merge_segments_rs(
             index,
             schema,
@@ -720,7 +730,8 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_segments(
             unsafe { *out_n = r };
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(eb, _f) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -735,7 +746,7 @@ pub(crate) unsafe extern "C" fn roll_write_rs_cb(
     nout: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         unsafe { *nout = 0 };
         let sl = MergeSliceC {
             i: 0,
@@ -766,7 +777,8 @@ pub(crate) unsafe extern "C" fn roll_write_rs_cb(
             &sl,
         )?;
         Ok(())
-    })
+    };
+    unsafe { run_ffi(eb, _f) }
 }
 
 pub(crate) fn merge_segments_simple(

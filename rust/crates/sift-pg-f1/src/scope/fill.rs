@@ -111,10 +111,16 @@ unsafe fn list_load(
     budget: &mut usize,
 ) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
     let mut n = 0u64;
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_scan_pairs`.
-        unsafe { sift_r3_scope_scan_pairs(src, snap, count_pair_cb, (&raw mut n).cast(), true, eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_scope_scan_pairs(
+            src,
+            snap,
+            count_pair_cb,
+            (&raw mut n).cast(),
+            true
+        ))
+    }?;
     let pair_sz = size_of::<SiftScopePairC>();
     if n > (*budget / pair_sz) as u64 {
         return Ok(None);
@@ -503,7 +509,7 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
     out: *mut *mut SiftScopeFillHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut snap = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
         let is_par = host_out(false, |output, err| unsafe {
@@ -549,7 +555,8 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = head };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// FFI entrypoint for `sift_scope_fill_carry`.
@@ -563,7 +570,7 @@ pub unsafe fn sift_rs_scope_fill_carry(
     out: *mut *mut SiftScopeFillHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut n: c_int = 0;
         let mut nj = [0; SIFT_SCOPE_MAX];
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_carry_info`.
@@ -602,7 +609,8 @@ pub unsafe fn sift_rs_scope_fill_carry(
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = head };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -714,7 +722,7 @@ pub unsafe fn sift_rs_scope_fill_members(
     out: *mut *const i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `f` is valid and non-null per caller contract.
         let st = unsafe { &mut *(*f).state.cast::<ScopeFillState>() };
         let m = &mut st.maps[scope as usize];
@@ -733,5 +741,6 @@ pub unsafe fn sift_rs_scope_fill_members(
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = m.ids.as_ptr() };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

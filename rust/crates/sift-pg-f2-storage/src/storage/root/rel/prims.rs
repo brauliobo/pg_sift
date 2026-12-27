@@ -654,7 +654,7 @@ pub(super) unsafe fn sift_f2s3_rel_holds_check_try(
 ) -> SiftStatus {
     unsafe {
         if entry.is_null() {
-            return sift_pg_base::guard::run_ffi(err, || {
+            return crate::guard::run_ffi(err, || {
                 crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(
                     rel,
                     0,

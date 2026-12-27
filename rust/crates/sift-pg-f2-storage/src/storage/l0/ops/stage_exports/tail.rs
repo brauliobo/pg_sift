@@ -16,39 +16,42 @@ pub unsafe extern "C" fn sift_r3_stage_add_batch(
     elem: *const *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let nc = spec_ncols(st_spec(st)) as usize;
-        for i in 0..n as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let key = unsafe { keys.add(i).cast::<u8>() };
-            let mut p = ptr::null_mut();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_stage_part_get(rel, st, key, &mut p) }?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let c_ptr = unsafe { cells.add(i * nc * SIZEOF_SIFT_CELL) };
-            let e_ptr = if !elem.is_null() {
+    {
+        let _f = || {
+            let nc = spec_ncols(st_spec(st)) as usize;
+            for i in 0..n as usize {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { elem.add(i * nc) }
-            } else {
-                ptr::null()
-            };
-            stage_row_impl(
-                rel,
-                st,
-                p,
-                key,
+                let key = unsafe { keys.add(i).cast::<u8>() };
+                let mut p = ptr::null_mut();
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_r3_stage_part_get(rel, st, key, &mut p) }?;
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *tids.add(i) },
-                by.xid,
-                by.cid,
-                by.sub,
-                c_ptr,
-                e_ptr,
-                ptr::null(),
-            )?;
-        }
-        Ok(())
-    })
+                let c_ptr = unsafe { cells.add(i * nc * SIZEOF_SIFT_CELL) };
+                let e_ptr = if !elem.is_null() {
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe { elem.add(i * nc) }
+                } else {
+                    ptr::null()
+                };
+                stage_row_impl(
+                    rel,
+                    st,
+                    p,
+                    key,
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe { *tids.add(i) },
+                    by.xid,
+                    by.cid,
+                    by.sub,
+                    c_ptr,
+                    e_ptr,
+                    ptr::null(),
+                )?;
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -60,7 +63,10 @@ pub unsafe extern "C" fn sift_r3_stage_delete(
     by: CStageBy,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, { add_delete_impl(st, key, tid, 0, by, false) })
+    {
+        let _f = || add_delete_impl(st, key, tid, 0, by, false);
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -73,9 +79,10 @@ pub unsafe extern "C" fn sift_r3_stage_delete_update(
     by: CStageBy,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        add_delete_impl(st, key, old_tid, new_tid, by, true)
-    })
+    {
+        let _f = || add_delete_impl(st, key, old_tid, new_tid, by, true);
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

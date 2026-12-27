@@ -164,12 +164,15 @@ fn copy_local(
     let mut buf = [0u8; BLCKSZ];
     while from < to {
         let n = (to - from).min(BLCKSZ as u64);
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: guarded packed read.
-            unsafe {
-                sift_f2b_hook_cow_plan_read_packed(packed.cast(), from, n, buf.as_mut_ptr(), eb)
-            }
-        })?;
+            sift_pg_base::host_result!(sift_f2b_hook_cow_plan_read_packed(
+                packed.cast(),
+                from,
+                n,
+                buf.as_mut_ptr()
+            ))
+        }?;
         unsafe { super::write_scope_data(local.cast(), buf.as_ptr().cast(), n) }?;
         from += n;
     }

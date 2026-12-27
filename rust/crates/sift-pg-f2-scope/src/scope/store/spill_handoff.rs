@@ -240,12 +240,14 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
             unsafe { host_result!(sift_f2b_hook_spill_append(lz4_ptr, w.shm.cast(), w.shm_len)) }?;
         }
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: guarded `sift_lz4w_write` for tail bytes.
-        unsafe {
-            sift_f2b_hook_spill_append(lz4_ptr, bytes.add(take as usize).cast(), len - take, eb)
-        }
-    })?;
+        sift_pg_base::host_result!(sift_f2b_hook_spill_append(
+            lz4_ptr,
+            bytes.add(take as usize).cast(),
+            len - take
+        ))
+    }?;
     // SAFETY: optional SIFT_TESTING gate when directory transitions from inline to spilled.
     if inline_dir && unsafe { sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast()) } {
         // SAFETY: guarded SIFT_TESTING gate callback.
@@ -359,10 +361,15 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_read(
         };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: guarded `sift_scope_spill_read`.
-        unsafe { sift_f2b_hook_spill_read(r.lz4.as_mut_ptr().cast(), off, len, dst, eb) }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_spill_read(
+            r.lz4.as_mut_ptr().cast(),
+            off,
+            len,
+            dst
+        ))
+    }
 }
 
 /// Replaces `sift_handoff_reader_close` (`src/col/f2/scope/handoff.c`).

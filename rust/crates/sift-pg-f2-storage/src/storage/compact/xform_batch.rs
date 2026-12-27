@@ -39,7 +39,6 @@ use crate::f2::storage::compact::xform_ops::{
     CSiftCompactLineageView, c_src_to_rust, opt_off_ptr, pg_dup_slice, rust_src_to_c, to_c_clng_hdr,
 };
 use crate::f2::storage::compact::xform_root_cache::CSiftTransformDirEntry;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 use crate::f2::consts::{
@@ -225,7 +224,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: validates and zero-initializes outputs.
         unsafe { init_ev_outputs(out, ok_out, "null read_event_full arg")? };
         if e.is_null() {
@@ -276,7 +275,8 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
         // SAFETY: `ok_out` non-null.
         unsafe { *ok_out = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Complete `sift_transform_read_cached_part_event` (`transform_log.c`).
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     ok_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if out.is_null() || ok_out.is_null() {
             return Err(invalid_err("null read_cached_part_ev arg"));
         }
@@ -311,7 +311,8 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
         // SAFETY: `ok_out` non-null.
         unsafe { *ok_out = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Complete `sift_transform_read_part_event` (`transform_log.c`).
@@ -325,7 +326,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: validates and zero-initializes outputs.
         unsafe { init_ev_outputs(out, ok_out, "null read_part_ev arg")? };
         if part.is_null() {
@@ -354,7 +355,8 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
         // SAFETY: `ok_out` non-null.
         unsafe { *ok_out = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Direct C-ABI export of `sift_transform_draft_free` (`transform_draft.c`).

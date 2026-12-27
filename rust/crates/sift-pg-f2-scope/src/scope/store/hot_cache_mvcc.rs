@@ -16,7 +16,6 @@ use super::hot_cache::{
     sift_f2b_hook_slab_entry_copy_in, slot_live, sub_drop, with_hot,
 };
 use super::misc_utils::{sift_scope_xs, xs_on};
-use crate::ffi_guard;
 use crate::host::sift_pin_cache_drop_if;
 use crate::shared::SiftCachePin;
 use crate::shared::SiftCacheSlot;
@@ -276,7 +275,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
     val: *const T::Value,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let (copy_in, same) = T::callbacks();
         let Some((cx, copy, mv)) = copy_in_with_vis(copy_in, val, snap, settled, settled_after)?
         else {
@@ -316,7 +315,8 @@ fn put_mvcc_slot<T: MvccPutSlot>(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn finish_mvcc_hit<T: MvccPutSlot>(

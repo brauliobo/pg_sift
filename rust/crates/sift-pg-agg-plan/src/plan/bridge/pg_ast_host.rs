@@ -396,13 +396,16 @@ pub unsafe fn guard_bool<F>(out_b: *mut bool, err: *mut SiftErrBuf, f: F) -> Sif
 where
     F: FnOnce(&mut PgCteHost) -> Result<bool, SiftError>,
 {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees `out_b` is valid and writable.
-        let slot = unsafe { req_mut(out_b, "out_b") }?;
-        let mut host = PgCteHost;
-        *slot = f(&mut host)?;
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: caller guarantees `out_b` is valid and writable.
+            let slot = unsafe { req_mut(out_b, "out_b") }?;
+            let mut host = PgCteHost;
+            *slot = f(&mut host)?;
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Shared zero-sized PG AST host implementing [`PgAstRead`] and per-pass CTE host traits.

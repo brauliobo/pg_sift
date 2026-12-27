@@ -17,7 +17,6 @@ use super::host_palloc;
 use super::impact_members::CScopeKeyRangeChunk;
 use super::lineage_remap::CSiftScopeGenSwap;
 use super::state::{CSiftScopePartMapEntry, alloc_copy_host};
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 /// Exact C ABI mirror of `F2bFlipSpan` (24 bytes) in `f2b_pg_hooks12_ext.c`.
@@ -133,7 +132,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `r` is valid; `hbuf` covers `r.hdr.hot_hdr_off` bytes.
         let reader = unsafe { &mut *r };
         let hdr_wire = to_hdr_wire(&reader.hdr);
@@ -195,7 +194,8 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
         // SAFETY: `ok_out` is writable.
         unsafe { *ok_out = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Checks in-place fast-flip section bounds & WAL page budget (`f2b_fast_flip_inplace`).

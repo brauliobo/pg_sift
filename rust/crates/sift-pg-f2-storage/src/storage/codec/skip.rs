@@ -12,8 +12,6 @@ use sift_granule::{
 
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
-use crate::ffi_guard;
-
 #[derive(Copy, Clone)]
 struct JoinKey {
     col: u16,
@@ -45,7 +43,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
     out_cap: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         *wrote_out = false;
         if n <= 0 || secs.is_null() || sec_lens.is_null() || ngranules.is_null() {
             // SAFETY: caller guarantees `out_*` are writable.
@@ -272,5 +270,6 @@ pub(crate) unsafe fn sift_rs_skip_join(
         // SAFETY: caller guarantees `out_*` are writable.
         unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -260,7 +260,7 @@ fn granule_key_range_impl(
         let col = unsafe { *spec.sort_cols.add(k) } as c_int;
         let st2 =
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())) };
+            unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())) };
         if st2 != SiftStatus::Ok {
             return Err(err_from_buf(st2, &eb));
         }

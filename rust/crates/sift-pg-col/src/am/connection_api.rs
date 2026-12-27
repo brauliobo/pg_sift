@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_col_sketch_columns(
                 flags[i] = (*cols.add(i)).kll;
                 ks[i] = (*cols.add(i)).k;
             }
-            let st = sift_pg_base::guard::run_ffi(eb, || {
+            let st = crate::guard::run_ffi(eb, || {
                 sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr())
             });
             if st == SiftStatus::Ok {
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
                 eb
             ));
             let mut heap = ptr::null_mut();
-            crate::try_status!(sift_pg_base::guard::run_ffi(eb, || {
+            crate::try_status!(crate::guard::run_ffi(eb, || {
                 sift_rs_col_open_heap_briefly(
                     index,
                     ACCESS_SHARE_LOCK,

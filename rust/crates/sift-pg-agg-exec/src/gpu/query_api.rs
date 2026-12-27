@@ -448,7 +448,7 @@ unsafe fn agg_gpu_topn_inner(
     prunable: bool,
     cx: *mut HostMemCtx,
     gpu: *mut CSiftAggGpu,
-    dev: *mut CSiftAggTopNDevice,
+    dev: &mut CSiftAggTopNDevice,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: zeroes `*gpu`.
@@ -526,7 +526,7 @@ unsafe fn agg_gpu_topn_inner(
     // SAFETY: populates covered gens and `*dev`.
     let plan = unsafe { (*gr.run).plan.cast::<CSiftGpuPlan>() };
     gr.skip = unsafe { covered_gens(plan, cx, &mut gr.nskip, eb) }?;
-    unsafe {
+    {
         *dev = CSiftAggTopNDevice {
             cand: cand.cast_const(),
             ncand,
@@ -559,7 +559,7 @@ pub unsafe fn sift_agg_gpu_topn(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             match agg_gpu_topn_inner(
-                spec, inp, quals, heap, index, snap, prunable, cx, gpu, dev, eb,
+                spec, inp, quals, heap, index, snap, prunable, cx, gpu, &mut *dev, eb,
             ) {
                 Ok(v) => {
                     ok = v;

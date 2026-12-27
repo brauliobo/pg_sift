@@ -495,7 +495,7 @@ pub unsafe fn names_sql_dispatch(
     match id {
         40 => {
             unsafe { *isnull = true };
-            unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_col_names_before(fcinfo)) }
+            unsafe { crate::guard::run_ffi(eb, || sift_rs_col_names_before(fcinfo)) }
         }
         41 => {
             unsafe { *out = sift_rs_names_is_following() as usize };
@@ -722,7 +722,7 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
     let idx = index2;
     let mut rekeyed = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             crate::host::table::sift_rs_col_rekey(
                 idx.cast(),
                 pos as c_int,

@@ -257,7 +257,7 @@ unsafe fn diff_dv_inner(
     ng: u32,
     by_granule: bool,
     dirty_bits: *mut u64,
-    reasons: *mut u16,
+    reasons: &mut u16,
 ) {
     // SAFETY: runs inside temp PG MemoryContext; zero live `Drop` locals.
     unsafe {
@@ -539,8 +539,18 @@ pub(super) unsafe fn diff_preagg_dv_bits(
         );
         if !base_current {
             diff_dv_inner(
-                heap, index, base, preagg, source, previous, bpart, dir, ng, by_granule,
-                dirty_bits, reasons,
+                heap,
+                index,
+                base,
+                preagg,
+                source,
+                previous,
+                bpart,
+                dir,
+                ng,
+                by_granule,
+                dirty_bits,
+                &mut *(reasons),
             );
             if (*source).patched || has_batch_cd {
                 if sift_preagg_cd_dirty_granules(

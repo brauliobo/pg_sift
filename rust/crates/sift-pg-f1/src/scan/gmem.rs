@@ -520,13 +520,13 @@ unsafe fn gkept_find(
 
 unsafe fn gkept_extend_in(
     src: *mut crate::abi::src::SiftColSourceC,
-    k: *mut GOrdKept,
+    k: &mut GOrdKept,
     ncx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `src`, `k`, `ncx` are valid.
     unsafe {
-        let g = (*k).g;
+        let g = k.g;
         if !(*g).ent.is_null() || !(*g).str_arr.is_null() {
             return Ok(false);
         }
@@ -536,9 +536,9 @@ unsafe fn gkept_extend_in(
         let mut fresh = 0u64;
         for i in 0..nmem as usize {
             let b = (*mem.add(i)).b;
-            for j in 0..(*k).ncov as usize {
-                if *(*k).cb.add(j) == b {
-                    *cov.add(i) = *(*k).cn.add(j);
+            for j in 0..k.ncov as usize {
+                if *k.cb.add(j) == b {
+                    *cov.add(i) = *k.cn.add(j);
                     break;
                 }
             }
@@ -547,23 +547,13 @@ unsafe fn gkept_extend_in(
             }
             fresh += ((*b).nrows - *cov.add(i)) as u64;
         }
-        if fresh == 0 || (*g).n as u64 + fresh > 2 * (*k).nbuilt as u64 + 1024 {
+        if fresh == 0 || (*g).n as u64 + fresh > 2 * k.nbuilt as u64 + 1024 {
             return Ok(fresh == 0);
         }
         let (pv, pn) = alloc_pair_scratch(fresh as usize, fresh as usize, err)?;
         let mut nv = 0u32;
         let mut nn = 0u32;
-        if !gord_collect(
-            src,
-            (*k).leaf,
-            (*k).gleaf,
-            (*k).gval,
-            cov,
-            pv,
-            &mut nv,
-            pn,
-            &mut nn,
-        ) {
+        if !gord_collect(src, k.leaf, k.gleaf, k.gval, cov, pv, &mut nv, pn, &mut nn) {
             return Ok(false);
         }
         let nb = (*g).nb as usize;
@@ -633,9 +623,9 @@ unsafe fn gkept_extend_in(
         let _ = pfree_try((*g).raw as *mut c_void, err);
         let _ = pfree_try((*g).bstart as *mut c_void, err);
         let _ = pfree_try((*g).bdone as *mut c_void, err);
-        let _ = pfree_try((*k).cb as *mut c_void, err);
-        let _ = pfree_try((*k).cn as *mut c_void, err);
-        let _ = pfree_try((*k).tok as *mut c_void, err);
+        let _ = pfree_try(k.cb as *mut c_void, err);
+        let _ = pfree_try(k.cn as *mut c_void, err);
+        let _ = pfree_try(k.tok as *mut c_void, err);
         (*g).key = nkey;
         (*g).tid = ntid;
         (*g).raw = nraw;
@@ -643,15 +633,15 @@ unsafe fn gkept_extend_in(
         (*g).bdone = nbdone;
         (*g).nvals += nv;
         (*g).n = newn;
-        (*k).cb = ncb;
-        (*k).cn = ncn;
-        (*k).ncov = nmem;
-        (*k).tok = ntok;
-        sift_cache_adopt_in(ncx, (*k).cx);
-        if !(*k).ext_cx.is_null() {
-            sift_cache_delete_context((*k).ext_cx);
+        k.cb = ncb;
+        k.cn = ncn;
+        k.ncov = nmem;
+        k.tok = ntok;
+        sift_cache_adopt_in(ncx, k.cx);
+        if !k.ext_cx.is_null() {
+            sift_cache_delete_context(k.ext_cx);
         }
-        (*k).ext_cx = ncx;
+        k.ext_cx = ncx;
         gkept_stat_bump(1);
         Ok(true)
     }
@@ -680,7 +670,7 @@ unsafe fn gkept_extend(
             err,
         ))?;
         let old = sift_r3_mcxt_switch(tmp);
-        let res = gkept_extend_in(src, k, ncx, err);
+        let res = gkept_extend_in(src, &mut *(k), ncx, err);
         sift_r3_mcxt_switch(old);
         sift_r3_mcxt_delete(tmp);
         if mcxt_parent(ncx) != (*k).cx {

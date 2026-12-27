@@ -458,9 +458,11 @@ pub(crate) unsafe fn fused_spill_finish_part(
             scratch.extend_from_slice(gkey);
             // SAFETY: feeds packed record to active external `sort`.
             unsafe {
-                crate::guard::host_try(|err| {
-                    sift_rs_bsort_put_bytes(sort.0, scratch.as_ptr(), scratch.len() as u32, err)
-                })
+                sift_pg_base::host_result!(sift_rs_bsort_put_bytes(
+                    sort.0,
+                    scratch.as_ptr(),
+                    scratch.len() as u32
+                ))
             }?;
         }
         // SAFETY: drops completed partition.

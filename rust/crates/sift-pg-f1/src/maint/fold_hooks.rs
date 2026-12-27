@@ -410,9 +410,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(
             }
             let mut rem = 0i64;
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(eb, || {
-                    sift_rs_cseg_clear_keys(seg, f.keys, f.n, &mut rem)
-                })
+                crate::guard::run_ffi(eb, || sift_rs_cseg_clear_keys(seg, f.keys, f.n, &mut rem))
             };
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = unsafe { sift_rs_cseg_close(seg, &mut eb2) };
@@ -691,7 +689,7 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
                 eb,
             ));
             *keys = raw.cast();
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_dv_settle_rec_keys(
                     rs,
                     gen_v,

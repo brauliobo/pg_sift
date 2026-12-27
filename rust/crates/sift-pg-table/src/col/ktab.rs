@@ -53,7 +53,6 @@ pub struct SiftCPaggSpecHeadC {
     pub pres: [bool; SIFT_COL_MAX_COLS],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct KtMeas {
     nn: u32,
@@ -72,7 +71,6 @@ struct KtGroup {
     m: [KtMeas; SIFT_KTAB_MEAS],
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct KtHdr {
     leaf: u32,

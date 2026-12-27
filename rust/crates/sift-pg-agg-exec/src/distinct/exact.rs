@@ -622,9 +622,12 @@ impl RsDistinct {
             };
             // SAFETY: feeds packed record to bounded external sort.
             unsafe {
-                crate::guard::host_try(|err| {
-                    sift_rs_bsort_put_raw(sort.0, 0, rec.as_ptr(), rec.len() as u32, err)
-                })
+                sift_pg_base::host_result!(sift_rs_bsort_put_raw(
+                    sort.0,
+                    0,
+                    rec.as_ptr(),
+                    rec.len() as u32
+                ))
             }?;
         }
         // SAFETY: drops partition `p`.

@@ -128,7 +128,7 @@ unsafe fn hash_remove(v: &CMaintFullView, i: i32) {
     }
 }
 
-unsafe fn remove_active(v: &CMaintFullView, s: &CMaintSlot, index: *mut u16, count: *mut u32) {
+unsafe fn remove_active(v: &CMaintFullView, s: &CMaintSlot, index: *mut u16, count: &mut u32) {
     // SAFETY: caller holds `m->lock` exclusively and `s.active_pos < *count`.
     unsafe {
         let pos = usize::from(s.active_pos);
@@ -160,7 +160,8 @@ pub(crate) unsafe extern "C" fn sift_maint_dequeue(
         if slot_is_building_fast(slots, pkeys, idx) {
             *v.nqueued_building_fast -= 1;
         }
-        remove_active(&v, slot, v.queued, v.nqueued);
+        let nq = v.nqueued;
+        remove_active(&v, slot, v.queued, &mut *nq);
     }
 }
 
@@ -173,7 +174,8 @@ pub unsafe fn sift_maint_unclaim(m: *mut sift_abi::HostMaintTable, s: *mut CMain
         let slot = &*s;
         let last_idx = (*v.nclaimed - 1) as usize;
         *v.live.add(usize::from(slot.active_pos)) = *v.live.add(last_idx);
-        remove_active(&v, slot, v.claimed, v.nclaimed);
+        let nc = v.nclaimed;
+        remove_active(&v, slot, v.claimed, &mut *nc);
         *v.live.add(*v.nclaimed as usize) = CMaintLive::default();
     }
 }

@@ -4,14 +4,12 @@
 use core::ffi::c_void;
 pub use sift_pg_agg_exec::shared::plan_group_rawkey::SiftRsRawKeys;
 
+use crate::plan::common::c_slice;
+use crate::plan::common::req_mut;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
 use sift_plan_ir::rawkey::RawKeysCore;
-
-use crate::ffi_guard;
-use crate::plan::common::c_slice;
-use crate::plan::common::req_mut;
 
 /// Creates a new `SiftRsRawKeys` handle.
 pub extern "C" fn sift_rs_rawkeys_new() -> *mut SiftRsRawKeys {
@@ -52,24 +50,27 @@ pub unsafe extern "C" fn sift_rs_rawkeys_code(
     out: *mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid `m`, `out`, and `p[..len]` pointers.
-        let (rk, out_slot, key) = unsafe {
-            (
-                req_mut(m, "sift_rs_rawkeys_code")?,
-                req_mut(out, "sift_rs_rawkeys_code: out")?,
-                c_slice(p.cast::<u8>(), len as usize),
-            )
+    {
+        let _f = || {
+            // SAFETY: caller passes valid `m`, `out`, and `p[..len]` pointers.
+            let (rk, out_slot, key) = unsafe {
+                (
+                    req_mut(m, "sift_rs_rawkeys_code")?,
+                    req_mut(out, "sift_rs_rawkeys_code: out")?,
+                    c_slice(p.cast::<u8>(), len as usize),
+                )
+            };
+            let slot = rk.0.code_mut(key, hash_bytes).map_err(|_| {
+                SiftError::limit(
+                    "an aggregate key column has more distinct values than one interner holds",
+                    "Group by fewer keys, or run the statement with sift.enable_agg = off.",
+                )
+            })?;
+            *out_slot = core::ptr::from_mut(slot);
+            Ok(())
         };
-        let slot = rk.0.code_mut(key, hash_bytes).map_err(|_| {
-            SiftError::limit(
-                "an aggregate key column has more distinct values than one interner holds",
-                "Group by fewer keys, or run the statement with sift.enable_agg = off.",
-            )
-        })?;
-        *out_slot = core::ptr::from_mut(slot);
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Returns resident bytes tracked by `SiftRsRawKeys` (`sift_rawkeys_bytes`).

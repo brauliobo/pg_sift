@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_r3_wide_write(
     admitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let ok = wide_write_impl(
             rel,
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -535,5 +535,6 @@ pub unsafe extern "C" fn sift_r3_wide_write(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *admitted_out = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

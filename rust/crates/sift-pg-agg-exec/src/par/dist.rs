@@ -206,10 +206,10 @@ unsafe extern "C" fn put_plain_cb(arg: *mut c_void, v: u64) {
     }
 }
 
-unsafe fn flush_plain(o: *mut CSiftAggParDistOut, s: &mut PlainSink) -> Result<(), SiftError> {
+unsafe fn flush_plain(o: &mut CSiftAggParDistOut, s: &mut PlainSink) -> Result<(), SiftError> {
     // SAFETY: drains and frees flat distinct set for `s.slot`.
     unsafe {
-        let setp = (*o).flat.add(s.slot as usize);
+        let setp = o.flat.add(s.slot as usize);
         let set = *setp;
         c_try(|| {
             sift_du64_each(
@@ -263,7 +263,7 @@ unsafe extern "C" fn plain_sink(
                     arg: (*o).put_arg,
                     slot,
                 };
-                flush_plain(o, &mut s)?;
+                flush_plain(&mut *(o), &mut s)?;
                 c_try(|| put_plain_cb((&raw mut s).cast(), v))?;
             }
             Ok(())
@@ -335,7 +335,7 @@ pub unsafe fn sift_agg_par_dist_export(
                             arg,
                             slot: k as u32,
                         };
-                        flush_plain(o, &mut s)?;
+                        flush_plain(&mut *(o), &mut s)?;
                     }
                 }
             }
@@ -545,14 +545,14 @@ unsafe fn flush_slot_impl(
 }
 
 unsafe fn flush_fused_impl(
-    d: *mut CSiftAggParDist,
+    d: &mut CSiftAggParDist,
     f: usize,
     b: &mut sift_agg_exec::par::radix_buf::FusedSlotBatch,
 ) -> Result<(), SiftError> {
     let n = b.base.len() as u32;
     // SAFETY: computes group IDs and merges fused distinct batch into `d.g`.
     unsafe {
-        let g = (*d).g;
+        let g = d.g;
         let set = (*g).set;
         for i in 0..(n as usize) {
             b.base.gid[i] = if (*set).nk > 0 {
@@ -586,7 +586,7 @@ pub unsafe fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *const u8) {
             (&mut *(*d).rs).add_rec(
                 bytes,
                 |sl, b| flush_slot_impl(d, sl as usize, b),
-                |f, b| flush_fused_impl(d, f as usize, b),
+                |f, b| flush_fused_impl(&mut *(d), f as usize, b),
             )
         });
     }
@@ -600,7 +600,7 @@ pub unsafe fn sift_agg_par_dist_flush(d: *mut CSiftAggParDist) {
             (&mut *(*d).rs).flush_all(
                 ndist,
                 |sl, b| flush_slot_impl(d, sl as usize, b),
-                |f, b| flush_fused_impl(d, f as usize, b),
+                |f, b| flush_fused_impl(&mut *(d), f as usize, b),
             )
         });
     }
@@ -616,7 +616,7 @@ pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
             (&mut *(*d).rs).flush_all(
                 ndist,
                 |slot, b| flush_slot_impl(d, slot as usize, b),
-                |f, b| flush_fused_impl(d, f as usize, b),
+                |f, b| flush_fused_impl(&mut *(d), f as usize, b),
             )?;
             if (*set).nk == 0 && !(*g).dfused.is_null() && *(*g).dfused.add(sl as usize) >= 0 {
                 let dagg = *(*g).dagg.add(sl as usize) as usize;

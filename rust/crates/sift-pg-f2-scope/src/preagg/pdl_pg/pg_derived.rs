@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus, c_void, host_try};
+use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use core::ffi::c_char;
 
 leaf!(sift_pdl_pg_read_link(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> (out_u2: u64, out_u3: u64));

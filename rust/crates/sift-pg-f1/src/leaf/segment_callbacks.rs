@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             unsafe {
                 pg_rs_call(rel, |eb| {
                     if id == 2 {
-                        sift_pg_base::guard::run_ffi(eb, || {
+                        crate::guard::run_ffi(eb, || {
                             crate::seg::dict_search_exports::sift_rs_look_match(
                                 a.cast(),
                                 i0 as c_int,
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                             )
                         })
                     } else {
-                        sift_pg_base::guard::run_ffi(eb, || {
+                        crate::guard::run_ffi(eb, || {
                             crate::seg::dict_search_exports::sift_rs_look_match_blocks(
                                 a.cast(),
                                 i0 as c_int,
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             unsafe {
                 pg_rs_call(rel, |eb| {
                     if id == 4 {
-                        sift_pg_base::guard::run_ffi(eb, || {
+                        crate::guard::run_ffi(eb, || {
                             crate::seg::dict_search_exports::sift_rs_look_str(
                                 a.cast(),
                                 u0 as u32,
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                             )
                         })
                     } else {
-                        sift_pg_base::guard::run_ffi(eb, || {
+                        crate::guard::run_ffi(eb, || {
                             crate::seg::dict_exports::sift_rs_lazy_get(
                                 a,
                                 u0 as u32,
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                 seg_rs_call(a.cast(), |eb| {
                     if id == 6 {
                         let mut b_out = false;
-                        let s = sift_pg_base::guard::run_ffi(eb, || {
+                        let s = crate::guard::run_ffi(eb, || {
                             crate::seg::probe::sift_rs_probe_ok(
                                 a.cast_mut().cast(),
                                 b.cast_mut().cast(),
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                         s
                     } else {
                         let mut p_out = ptr::null_mut();
-                        let s = sift_pg_base::guard::run_ffi(eb, || {
+                        let s = crate::guard::run_ffi(eb, || {
                             crate::seg::probe::sift_rs_probe_open(
                                 a.cast_mut().cast(),
                                 b.cast_mut().cast(),
@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_r3_mem_pressure(t: *mut SiftMemTrackerC, exact: bool) 
 pub(crate) unsafe fn mem_assert_within(
     t: *mut SiftMemTrackerC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::host_try(|err| unsafe { sift_r3_mem_assert_within(t, err) })
+    unsafe { sift_pg_base::host_result!(sift_r3_mem_assert_within(t)) }
 }
 
 pub(crate) unsafe fn sift_r3_mem_assert_within(
@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_r3_sw_write(
     data: *const c_void,
     len: usize,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|err| unsafe { sift_rs_r3_sw_write(sw.cast(), data, len, err) })
+    unsafe { sift_pg_base::host_result!(sift_rs_r3_sw_write(sw.cast(), data, len)) }
 }
 
 pub(crate) unsafe fn sift_r3_sw_write_file(

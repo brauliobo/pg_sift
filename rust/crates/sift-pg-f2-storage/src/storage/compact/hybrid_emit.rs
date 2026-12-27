@@ -40,7 +40,7 @@ use crate::guard::opt_slice;
 
 unsafe fn push_sec(
     secs: *mut CCrcSecInput,
-    nsec_inout: *mut c_int,
+    nsec_inout: &mut c_int,
     tag: u16,
     data: *const c_void,
     len: u64,
@@ -689,7 +689,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 unsafe {
                     push_sec(
                         secs,
-                        nsec_inout,
+                        &mut *(nsec_inout),
                         SiftSectionTag::SecKeyMarks as u16,
                         checked,
                         marks_len,
@@ -706,7 +706,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
         unsafe {
             push_sec(
                 secs,
-                nsec_inout,
+                &mut *(nsec_inout),
                 SiftSectionTag::SecColStats as u16,
                 stats_ptr.cast(),
                 stats_len,
@@ -730,7 +730,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 ptr::copy_nonoverlapping(nrows.to_le_bytes().as_ptr(), b.add(16), 8);
                 push_sec(
                     secs,
-                    nsec_inout,
+                    &mut *(nsec_inout),
                     SiftSectionTag::SecMergeableStats as u16,
                     merged,
                     mlen,
@@ -776,7 +776,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             let _ = sift_aux_charge(&mut aux, swlen);
             push_sec(
                 secs,
-                nsec_inout,
+                &mut *(nsec_inout),
                 SiftSectionTag::SecSkipIndex as u16,
                 swire.cast(),
                 swlen,
@@ -798,7 +798,13 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             };
             // SAFETY: appends source gens section.
             unsafe {
-                push_sec(secs, nsec_inout, tag, gptr.cast(), (gens.len() * 8) as u64);
+                push_sec(
+                    secs,
+                    &mut *(nsec_inout),
+                    tag,
+                    gptr.cast(),
+                    (gens.len() * 8) as u64,
+                );
             }
         }
     }

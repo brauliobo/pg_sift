@@ -147,7 +147,7 @@ pub unsafe fn sift_cf_cc_filter_live(
     let mut handled = false;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_cf_cc_filter_live(
                 sift_cc_rs_handle(cc),
                 t,
@@ -342,7 +342,7 @@ pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_v
     let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
     unsafe { check_pg_st(st_i, &eb) };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_dyn_builder_add_jsonb_bytes(handle_rs(b), data_out.cast(), length_out)
         })
     };

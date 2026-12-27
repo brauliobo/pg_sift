@@ -87,7 +87,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut elen = 0u32;
         // SAFETY: reads net ecube blob.
         let e = unsafe { net_blob_impl(seg, u, 1, &mut elen)? };
@@ -110,7 +110,8 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
         // SAFETY: `out` is valid.
         unsafe { *out = r };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -349,7 +350,7 @@ pub unsafe fn sift_rs_cseg_net_finish(
     at: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `net` is valid initialized StringInfo.
         let cur_len = unsafe { (*net).len as u64 };
         let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));
@@ -369,7 +370,8 @@ pub unsafe fn sift_rs_cseg_net_finish(
             let _ = si_append(net.cast(), &trailer);
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

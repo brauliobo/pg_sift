@@ -342,9 +342,14 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
     }
     k.scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
     // SAFETY: params is the validated nest loop parameter list.
-    crate::guard::host_try(|eb| unsafe {
-        super::keyed::sift_keyed_slots(params, k.inner, &mut k.key_slot, &mut k.hit_slot, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(super::keyed::sift_keyed_slots(
+            params,
+            k.inner,
+            &mut k.key_slot,
+            &mut k.hit_slot
+        ))
+    }?;
     Ok(true)
 }
 

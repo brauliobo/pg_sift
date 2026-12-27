@@ -188,9 +188,12 @@ pub(super) unsafe fn par_morsel_run_rs(
             m.have_px = true;
         }
         if (r.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
-            return crate::guard::host_try(|eb| {
-                f2e_morsel_slab(scan, (&raw const e).cast_mut().cast(), m.px, r.l0_head, eb)
-            });
+            return sift_pg_base::host_result!(f2e_morsel_slab(
+                scan,
+                (&raw const e).cast_mut().cast(),
+                m.px,
+                r.l0_head
+            ));
         }
         if m.pin.is_null() || m.part_gen != r.desc.part_gen || m.part_id != r.part_id {
             let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;

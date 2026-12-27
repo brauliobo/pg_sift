@@ -321,12 +321,14 @@ impl SiftColDeadRs {
             unsafe { host_result!(sift_r3_dv_test_phase_wait()) }?;
 
             if found.nslots > 0 {
-                crate::guard::host_try(|eb5| {
+                unsafe {
                     // SAFETY: `self.index` and `self.log` are valid.
-                    unsafe {
-                        sift_r3_dv_stamp_format(self.index, self.log, SIFT_COL_FORMAT_TOMBDV, eb5)
-                    }
-                })?;
+                    sift_pg_base::host_result!(sift_r3_dv_stamp_format(
+                        self.index,
+                        self.log,
+                        SIFT_COL_FORMAT_TOMBDV
+                    ))
+                }?;
                 // SAFETY: `found.slots` holds `found.nslots` valid `SiftTombC`.
                 unsafe {
                     sift_r3_dv_append_many(self.index, self.log, found.slots, found.nslots as c_int)

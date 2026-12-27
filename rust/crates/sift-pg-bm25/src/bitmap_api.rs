@@ -311,7 +311,7 @@ pub unsafe fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is valid.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_cur_peek_gid(&CUR_HOST_OPS, c, target, &mut gid)
         })
     };
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_cur_peek_pages(c: *const SiftCur, pages_out: *mut u64)
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: caller provides valid pointers.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_cur_peek_pages(&CUR_HOST_OPS, c, pages_out, &mut ok)
         })
     };
@@ -460,7 +460,7 @@ pub unsafe extern "C" fn sift_cur_count(c: *mut SiftCur) -> u64 {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is valid.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cur_count(&CUR_HOST_OPS, c, &mut total))
+        crate::guard::run_ffi(&mut eb, || sift_rs_cur_count(&CUR_HOST_OPS, c, &mut total))
     };
     // SAFETY: zero live `Drop` locals.
     unsafe { cur_check(st, &eb) };
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_tids(c: *mut SiftCur, out: *mut u64) -> usize {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: caller provides valid pointers.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cur_tids(&CUR_HOST_OPS, c, out, &mut n))
+        crate::guard::run_ffi(&mut eb, || sift_rs_cur_tids(&CUR_HOST_OPS, c, out, &mut n))
     };
     // SAFETY: zero live `Drop` locals.
     unsafe { cur_check(st, &eb) };

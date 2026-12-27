@@ -15,8 +15,6 @@ use super::map_cells::sift_host_pg_mcxt_delete;
 use super::over_core::{CSiftF2ScopeCell, CSiftScopeNewest, sift_f2b_hook_key_runs, span_empty};
 use super::over_dv::sift_f2b_hook_sc_parts;
 use super::{host_palloc, host_pfree, status_to_err};
-use crate::ffi_guard;
-
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
 const ADDED_TOP_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
@@ -315,7 +313,7 @@ pub unsafe fn sift_rs_f2b_added_keys(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         *keys = ptr::null_mut();
         *n_out = 0;
         // SAFETY: gets `p`.
@@ -355,7 +353,8 @@ pub unsafe fn sift_rs_f2b_added_keys(
             *n_out = buf.len() as u32;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Replaces `sift_f2_scope_added_top_ring` (`src/col/f2/scope/added.c`).

@@ -177,7 +177,7 @@ fn journal_step() -> Result<(), SiftError> {
         None
     });
     if let Some(steps) = hit {
-        crate::guard::host_try(|eb| unsafe { super::host_b2::step_err(i64::from(steps), eb) })?;
+        unsafe { sift_pg_base::host_result!(super::host_b2::step_err(i64::from(steps))) }?;
     }
     Ok(())
 }
@@ -403,7 +403,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
     arg: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         let g = unsafe { &*arg.cast::<GroupTagsCtx<'_>>() };
         let gen_val = catmemo_begin(1)?;
         let idx_oid = unsafe { sift_cpg_rel_oid(g.j.index) };
@@ -518,7 +518,8 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             unsafe { super::host_b2::tags_add(tags, ch.keys.cast(), u64::from(ch.n)) };
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 pub(super) fn journals_changed(
@@ -727,14 +728,15 @@ pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
     counted_out: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         let mut j = ScopeJournals::empty(index, scope);
         let res = journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j);
         SJ.with(|s| s.borrow_mut().fail_at = 0);
         unsafe { *counted_out = j.n as c_int };
         let close_res = j.close();
         res.map(|_| ()).and(close_res)
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 /// `sift_scope_take` in Rust.
@@ -897,9 +899,14 @@ pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Resu
             }?;
             for &idx in &ordered[..nordered as usize] {
                 let (rel, jidx, skey) = all[idx as usize];
-                crate::guard::host_try(|eb| unsafe {
-                    super::ffi::sift_sc_enable(rel.cast(), jidx.cast(), read_after, skey, eb)
-                })?;
+                unsafe {
+                    sift_pg_base::host_result!(super::ffi::sift_sc_enable(
+                        rel.cast(),
+                        jidx.cast(),
+                        read_after,
+                        skey
+                    ))
+                }?;
             }
         }
         Ok(())

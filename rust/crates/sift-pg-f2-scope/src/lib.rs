@@ -14,7 +14,7 @@ mod f2 {
     pub use crate::{consts, cube, preagg, scope};
 }
 #[cfg(feature = "host-pg")]
-use sift_pg_base::{abi, c_host, ffi_catch_or, ffi_guard, guard, pg, try_status};
+use sift_pg_base::{abi, c_host, ffi_catch_or, guard, pg, try_status};
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{kll, kll_wire};
 

@@ -759,7 +759,7 @@ pub(super) unsafe fn point_leaf_field(
     err: *mut SiftErrBuf,
     field: fn(&PointLeafC) -> u32,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: reads point leaf directory for `seg`.
         let pl = unsafe { seg_points_read_impl(seg)? };
         // SAFETY: `out` is valid and `col` is within `pl`.
@@ -771,7 +771,8 @@ pub(super) unsafe fn point_leaf_field(
             };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe fn row_point_leaf<'a>(

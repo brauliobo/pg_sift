@@ -476,7 +476,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     let mut deb = SiftErrBuf::zeroed();
                     // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus`.
                     let dst = unsafe {
-                        sift_pg_base::guard::run_ffi(&mut deb, || {
+                        crate::guard::run_ffi(&mut deb, || {
                             sift_r3_dv_read_stream(
                                 rel.raw(),
                                 (&raw const *d).cast::<CPartDesc>(),

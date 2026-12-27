@@ -9,8 +9,6 @@ use sift_codec::{CcAlg, CcKind, CcMode, CcPolicy, encode_chunk, encode_strs};
 
 use crate::c_host::CAbiHost;
 use crate::f2::storage::common::corrupt_data;
-use crate::ffi_guard;
-
 const PREFIX_MAX: usize = 31;
 const PREFIX_DIGITS: usize = 18;
 const PREFIX_SAMPLE: usize = 64;
@@ -399,7 +397,7 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
     consumed_out: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if b.is_null() || cx.is_null() || avail < 8 {
             return Err(corrupt_data(
                 "sift: a prefixed chunk is shorter than its prefix",
@@ -423,5 +421,6 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
         unsafe { ptr::write(cx, pfx) };
         *consumed_out = need;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

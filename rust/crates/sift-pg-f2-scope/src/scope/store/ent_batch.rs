@@ -58,22 +58,19 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         }
     }
     if at.is_empty() {
-        return crate::guard::host_try(|eb| {
+        return unsafe {
             // SAFETY: resets `r->n = 0`.
-            unsafe {
-                sift_f2b_hook_span_rows_decode_rest(
-                    p,
-                    s,
-                    g,
-                    r,
-                    ptr::null(),
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    eb,
-                )
-            }
-        });
+            sift_pg_base::host_result!(sift_f2b_hook_span_rows_decode_rest(
+                p,
+                s,
+                g,
+                r,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut()
+            ))
+        };
     }
     let n = at.len();
     let time = host_palloc(n * size_of::<i64>(), false)? as *mut i64;

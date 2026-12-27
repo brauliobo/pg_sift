@@ -215,15 +215,18 @@ pub unsafe fn sift_rs_scope_hop_journal(
     out: *mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut member = 0i16;
-        let mut scope_key = 0i16;
-        {
-            sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key)
+    {
+        let _f = || {
+            let mut member = 0i16;
+            let mut scope_key = 0i16;
+            {
+                sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key)
+            };
+            unsafe { *out = journal_index_inner(rel, member, scope_key, btree)? };
+            Ok(())
         };
-        unsafe { *out = journal_index_inner(rel, member, scope_key, btree)? };
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }
 
 /// `sift_scope_journal_make` in Rust.
@@ -352,9 +355,13 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
             ))
         }?;
     }
-    crate::guard::host_try(|eb| unsafe {
-        super::ffi::sift_sc_validate_finish(limit, sorted.as_ptr(), sorted.len() as i32, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(super::ffi::sift_sc_validate_finish(
+            limit,
+            sorted.as_ptr(),
+            sorted.len() as i32
+        ))
+    }?;
     sift_rs_f2b_pending_journal_clear();
     Ok(())
 }
@@ -364,7 +371,8 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
 /// # Safety
 /// `index` and `eb` must be valid.
 pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        unsafe { host_result!(super::host_b2::journal_alter_check(index.cast())) }
-    })
+    {
+        let _f = || unsafe { host_result!(super::host_b2::journal_alter_check(index.cast())) };
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }

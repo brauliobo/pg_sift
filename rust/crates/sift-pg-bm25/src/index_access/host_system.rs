@@ -31,7 +31,7 @@ impl Bm25aCall {
     }
 
     pub(crate) unsafe fn invoke(mut self, leaf: LeafFn, op: c_int) -> Result<Self, SiftError> {
-        crate::guard::host_try(|err| unsafe { leaf(op, &mut self, err) })?;
+        unsafe { sift_pg_base::host_result!(leaf(op, &mut self)) }?;
         Ok(self)
     }
 

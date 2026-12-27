@@ -129,16 +129,16 @@ pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool
     }
 }
 
-unsafe fn wts_size(w: *const CSiftScopeWeights) -> Result<usize, SiftError> {
+unsafe fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {
     // SAFETY: computes DSM space required for `ScopeWtsHdr` + variable-length entries.
     unsafe {
-        let n = ((*w).mask as usize) + 1;
+        let n = (w.mask as usize) + 1;
         let mut b = offset_of!(ScopeWtsHdr, entries) + n * size_of::<CSiftScopeMemberWeight>();
-        if !(*w).byval {
+        if !w.byval {
             for i in 0..n {
-                let e = &*(*w).entries.add(i);
+                let e = &*w.entries.add(i);
                 if e.count != 0 {
-                    let tl = i32::from((*w).typlen);
+                    let tl = i32::from(w.typlen);
                     let sz = c_try(|| datumGetSize(e.member, false, tl))?;
                     b += maxalign(sz);
                 }
@@ -455,7 +455,7 @@ pub unsafe fn sift_agg_par_run(
                         let _ = pg_op(3, &[0, p_u64(pcxt), msz])?;
                     }
                     if !wt.is_null() {
-                        let wsz = wts_size(wt)?;
+                        let wsz = wts_size(&*(wt))?;
                         let _ = pg_op(3, &[0, p_u64(pcxt), wsz as u64])?;
                     }
                     let _ = pg_op(3, &[0, p_u64(pcxt), snap_sz as u64])?;
@@ -506,7 +506,7 @@ pub unsafe fn sift_agg_par_run(
                         }
                         if !wt.is_null() {
                             let n = ((*wt).mask as usize) + 1;
-                            let wsz = wts_size(wt)?;
+                            let wsz = wts_size(&*(wt))?;
                             let sh = c_try(|| shm_toc_allocate(toc, wsz))?.cast::<ScopeWtsHdr>();
                             (*sh).col = (*wt).col;
                             (*sh).mask = (*wt).mask;

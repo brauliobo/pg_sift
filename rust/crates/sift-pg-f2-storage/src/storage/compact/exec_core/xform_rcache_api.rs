@@ -247,12 +247,15 @@ fn guard_bool<F>(ok_out: *mut bool, err: *mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce() -> Result<bool, SiftError>,
 {
-    crate::ffi_guard!(err, {
-        let ok = f()?;
-        // SAFETY: `ok_out` is a valid stack output from `pg_rs_call_out`.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let ok = f()?;
+            // SAFETY: `ok_out` is a valid stack output from `pg_rs_call_out`.
+            unsafe { *ok_out = ok };
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }
 
 unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {

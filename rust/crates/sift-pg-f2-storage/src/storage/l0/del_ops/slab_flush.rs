@@ -464,7 +464,7 @@ pub(crate) unsafe fn next_forced_blocker_impl(
         let mut foldable = false;
         if st_op == SiftStatus::Ok && tv.pd_head() != INVALID_BLOCK_NO {
             let mut stamp = CChainStamp::default();
-            st_op = sift_pg_base::guard::run_ffi(err, || {
+            st_op = crate::guard::run_ffi(err, || {
                 sift_r3_pend_del_stamp(
                     rel,
                     pid,
@@ -474,7 +474,7 @@ pub(crate) unsafe fn next_forced_blocker_impl(
                 )
             });
             if st_op == SiftStatus::Ok && stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
-                st_op = sift_pg_base::guard::run_ffi(err, || {
+                st_op = crate::guard::run_ffi(err, || {
                     sift_r3_pend_del_foldable(
                         rel,
                         pid,

@@ -119,11 +119,7 @@ unsafe fn expr_label(sub: *mut c_void, e_in: *mut c_void) -> Result<String, Sift
     }
 }
 
-unsafe fn arm_col(
-    t: *const CTwoPlan,
-    a: *const CTwoArm,
-    e: *const c_void,
-) -> Result<*mut c_void, SiftError> {
+unsafe fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const c_void) -> Result<*mut c_void, SiftError> {
     if node_tag(e.cast()) != PWT_TAG_VAR {
         return Ok(ptr::null_mut());
     }
@@ -131,20 +127,20 @@ unsafe fn arm_col(
     let vno = vf[0] as u32;
     let vatt = vf[1] as i64 as i32;
     // SAFETY: reads `t->srti` and `a->cols`.
-    unsafe {
-        if vno == (*t).srti && vatt > 0 && vatt <= list_len((*a).cols) {
-            Ok(list_nth_ptr((*a).cols, vatt - 1))
+    {
+        if vno == t.srti && vatt > 0 && vatt <= list_len(a.cols) {
+            Ok(list_nth_ptr(a.cols, vatt - 1))
         } else {
             Ok(ptr::null_mut())
         }
     }
 }
 
-unsafe fn dim_var_in_plan(t: *const CTwoPlan, varno: i32) -> Result<bool, SiftError> {
+unsafe fn dim_var_in_plan(t: &CTwoPlan, varno: i32) -> Result<bool, SiftError> {
     // SAFETY: checks `bms_is_member` across `t->dim[0..ndims]`.
     unsafe {
-        for d in 0..((*t).ndims as usize) {
-            let rels = (*(*t).dim.add(d)).rels;
+        for d in 0..(t.ndims as usize) {
+            let rels = (*t.dim.add(d)).rels;
             if c_try(|| bms_is_member(varno, rels))? {
                 return Ok(true);
             }
@@ -161,9 +157,9 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut c_void, SiftError> {
         for i in 0..nk {
             let te = list_nth_ptr((*t).scan_tlist, i);
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
-            let c = arm_col(t, (*t).arm, e)?;
+            let c = arm_col(&*(t), &*((*t).arm), e)?;
             let label = if node_tag(e.cast()) == PWT_TAG_VAR
-                && dim_var_in_plan(t, node_fields(0, e)?[0] as i32)?
+                && dim_var_in_plan(&*(t), node_fields(0, e)?[0] as i32)?
             {
                 let vf = node_fields(0, e)?;
                 let rte = plan_op(2, &[p_u64((*t).root), 0, vf[0], vf[1]])?;
@@ -195,7 +191,7 @@ unsafe fn outer_key(
         for i in 0..nk {
             let te = list_nth_ptr((*t).scan_tlist, i);
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
-            let c = arm_col(t, a, e)?;
+            let c = arm_col(&*(t), &*(a), e)?;
             if !c.is_null() {
                 let sc = stripped(c)?;
                 if c_try(|| equal(sc.cast(), sg.cast()))? {
@@ -261,7 +257,7 @@ unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut c_void) -> Result<u8, SiftE
         let mut states = vec![0u8; narms.max(1)];
         for (k, st) in states.iter_mut().enumerate().take(narms) {
             let a = (*t).arm.add(k);
-            let c_raw = arm_col(t, a, arg)?;
+            let c_raw = arm_col(&*(t), &*(a), arg)?;
             if c_raw.is_null() {
                 *st = 1;
             } else {

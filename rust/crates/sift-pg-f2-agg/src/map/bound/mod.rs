@@ -111,7 +111,7 @@ unsafe fn save_span_flags(mr: &CMapPreagg, sp: &mut CMapCombineSpan) {
 /// # Safety
 /// `m` and `sp` must be valid pointers (or null).
 pub(crate) unsafe fn sift_agg_map_release_bound(m: *mut CMapPreagg, sp: *mut CMapCombineSpan) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if m.is_null() || sp.is_null() {
             return Ok(());
         }
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_agg_map_release_bound(m: *mut CMapPreagg, sp: *mut CMa
             }
         }
         Ok(())
-    });
+    })();
 }
 
 unsafe fn pre_checks_rs(
@@ -459,60 +459,63 @@ pub(crate) unsafe fn map_apply_bound_rs(
     sp: *mut CMapCombineSpan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        if m.is_null() || o.is_null() || sp.is_null() {
-            return Ok(());
-        }
-        // SAFETY: pointers checked non-null.
-        unsafe {
-            let mr = &mut *m;
-            let spr = &mut *sp;
-            mr.pb = spr.pb;
-            mr.pb.record = if spr.has_record {
-                ptr::addr_of!(spr.record)
-            } else {
-                ptr::null()
-            };
-            mr.use_vq_cells = spr.use_vq_cells;
-            mr.use_month_cells = spr.use_month_cells;
-            mr.has_const_month = spr.has_const_month;
-            mr.const_month = spr.const_month;
-            if spr.pruned {
+    let _ = {
+        let _f = || {
+            if m.is_null() || o.is_null() || sp.is_null() {
                 return Ok(());
             }
-            let cd = mr
-                .pb
-                .pp
-                .add(40)
-                .cast::<CSiftPreaggCubeDesc>()
-                .add(mr.pb.cube as usize);
-            if (spr.need_live || spr.whole) && !spr.gran.pruned_all {
-                mr.members_read += sum_gran_elements(&*cd, &spr.gran);
-                mr.member_rows_read += (*o).nrows();
-            }
-            if !spr.gran.pruned_all && spr.gran.ncells > 0 {
-                let rows = if !spr.match_rows.is_null() {
-                    spr.match_rows
+            // SAFETY: pointers checked non-null.
+            unsafe {
+                let mr = &mut *m;
+                let spr = &mut *sp;
+                mr.pb = spr.pb;
+                mr.pb.record = if spr.has_record {
+                    ptr::addr_of!(spr.record)
                 } else {
-                    mr.match_rows
+                    ptr::null()
                 };
-                fold_with_ctx_rs(
-                    m,
-                    o,
-                    cd,
-                    ptr::addr_of!(spr.gran),
-                    ptr::addr_of!(spr.plan),
-                    rows,
-                    spr.nmatch,
-                    true,
-                    err,
-                );
-                return_on_error!(err, Ok(()));
+                mr.use_vq_cells = spr.use_vq_cells;
+                mr.use_month_cells = spr.use_month_cells;
+                mr.has_const_month = spr.has_const_month;
+                mr.const_month = spr.const_month;
+                if spr.pruned {
+                    return Ok(());
+                }
+                let cd = mr
+                    .pb
+                    .pp
+                    .add(40)
+                    .cast::<CSiftPreaggCubeDesc>()
+                    .add(mr.pb.cube as usize);
+                if (spr.need_live || spr.whole) && !spr.gran.pruned_all {
+                    mr.members_read += sum_gran_elements(&*cd, &spr.gran);
+                    mr.member_rows_read += (*o).nrows();
+                }
+                if !spr.gran.pruned_all && spr.gran.ncells > 0 {
+                    let rows = if !spr.match_rows.is_null() {
+                        spr.match_rows
+                    } else {
+                        mr.match_rows
+                    };
+                    fold_with_ctx_rs(
+                        m,
+                        o,
+                        cd,
+                        ptr::addr_of!(spr.gran),
+                        ptr::addr_of!(spr.plan),
+                        rows,
+                        spr.nmatch,
+                        true,
+                        err,
+                    );
+                    return_on_error!(err, Ok(()));
+                }
+                sift_agg_map_release_bound(m, sp);
             }
-            sift_agg_map_release_bound(m, sp);
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 
@@ -530,223 +533,243 @@ pub(crate) unsafe fn map_try_bound_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut done = false;
-    let _ = crate::ffi_guard!(err, {
-        if m.is_null() || o.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `m` and `o` checked non-null.
-        unsafe {
-            let mr = &mut *m;
-            let or = &*o;
-            if !sp.is_null() {
-                ptr::write_bytes(sp, 0, 1);
-            }
-            if !or.patch.is_null() && mr.pb.stored.is_null() {
-                set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, false);
+    let _ = {
+        let _f = || {
+            if m.is_null() || o.is_null() {
                 return Ok(());
             }
-            if !mr.pb.usable || (!mr.pb.stored.is_null() && or.vis == SIFT_GVIS_PER_ROW as u32) {
-                return Ok(());
-            }
-            let cd = mr
-                .pb
-                .pp
-                .add(40)
-                .cast::<CSiftPreaggCubeDesc>()
-                .add(mr.pb.cube as usize);
-            let mut pruned = false;
-            let mut nmatch = 1u32;
-            let pre_rc = pre_checks_rs(m, o, cd, &mut pruned, &mut nmatch, err);
-            return_on_error!(err, Ok(()));
-            match pre_rc {
-                0 => {}
-                1 => {
-                    set_miss(miss_reason, miss_fixable, SLUG_VARIANT_EXC, true);
-                    return Ok(());
-                }
-                2 => {
-                    set_miss(miss_reason, miss_fixable, SLUG_LOOKUP_STALE, true);
-                    return Ok(());
-                }
-                3 => {
-                    set_miss(miss_reason, miss_fixable, SLUG_PRED_NOT_IN_CUBE, true);
-                    return Ok(());
-                }
-                4 => {
-                    set_miss(miss_reason, miss_fixable, SLUG_UNSETTLED_VIS, true);
-                    return Ok(());
-                }
-                _ => {
-                    set_miss(miss_reason, miss_fixable, SLUG_DEAD_ROWS, true);
-                    return Ok(());
-                }
-            }
-            if pruned {
+            // SAFETY: `m` and `o` checked non-null.
+            unsafe {
+                let mr = &mut *m;
+                let or = &*o;
                 if !sp.is_null() {
-                    let spr = &mut *sp;
-                    save_span_flags(mr, spr);
-                    spr.pruned = true;
-                } else {
-                    sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.u).stats.cast());
+                    ptr::write_bytes(sp, 0, 1);
                 }
-                done = true;
-                return Ok(());
-            }
-            let mut gran: CLiveGran = core::mem::zeroed();
-            let mut need_live = false;
-            let mut whole = false;
-            let mut old_cx = ptr::null_mut();
-            let read_rc = read_gran_rs(
-                m,
-                o,
-                cd,
-                !sp.is_null(),
-                &mut gran,
-                &mut need_live,
-                &mut whole,
-                &mut old_cx,
-                err,
-            );
-            return_on_error!(err, Ok(()));
-            if read_rc == 1 {
-                set_miss(miss_reason, miss_fixable, SLUG_COST_EXCEEDS, false);
-                return Ok(());
-            }
-            if sp.is_null() && (need_live || whole) && !gran.pruned_all {
-                mr.members_read += sum_gran_elements(&*cd, &gran);
-                mr.member_rows_read += or.nrows();
-            }
-            if need_live && !gran.pruned_all && gran.ncells > 0 {
-                let subtracted = sift_pg_map_live_subtract(
-                    mr.pb.stored,
-                    mr.pb.record.cast(),
+                if !or.patch.is_null() && mr.pb.stored.is_null() {
+                    set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, false);
+                    return Ok(());
+                }
+                if !mr.pb.usable || (!mr.pb.stored.is_null() && or.vis == SIFT_GVIS_PER_ROW as u32)
+                {
+                    return Ok(());
+                }
+                let cd = mr
+                    .pb
+                    .pp
+                    .add(40)
+                    .cast::<CSiftPreaggCubeDesc>()
+                    .add(mr.pb.cube as usize);
+                let mut pruned = false;
+                let mut nmatch = 1u32;
+                let pre_rc = pre_checks_rs(m, o, cd, &mut pruned, &mut nmatch, err);
+                return_on_error!(err, Ok(()));
+                match pre_rc {
+                    0 => {}
+                    1 => {
+                        set_miss(miss_reason, miss_fixable, SLUG_VARIANT_EXC, true);
+                        return Ok(());
+                    }
+                    2 => {
+                        set_miss(miss_reason, miss_fixable, SLUG_LOOKUP_STALE, true);
+                        return Ok(());
+                    }
+                    3 => {
+                        set_miss(miss_reason, miss_fixable, SLUG_PRED_NOT_IN_CUBE, true);
+                        return Ok(());
+                    }
+                    4 => {
+                        set_miss(miss_reason, miss_fixable, SLUG_UNSETTLED_VIS, true);
+                        return Ok(());
+                    }
+                    _ => {
+                        set_miss(miss_reason, miss_fixable, SLUG_DEAD_ROWS, true);
+                        return Ok(());
+                    }
+                }
+                if pruned {
+                    if !sp.is_null() {
+                        let spr = &mut *sp;
+                        save_span_flags(mr, spr);
+                        spr.pruned = true;
+                    } else {
+                        sift_pg_map_note_elem_hit(
+                            mr.pb.stored,
+                            o,
+                            mr.pb.cube,
+                            (*mr.u).stats.cast(),
+                        );
+                    }
+                    done = true;
+                    return Ok(());
+                }
+                let mut gran: CLiveGran = core::mem::zeroed();
+                let mut need_live = false;
+                let mut whole = false;
+                let mut old_cx = ptr::null_mut();
+                let read_rc = read_gran_rs(
+                    m,
                     o,
                     cd,
-                    mr.pb.dict.as_ptr().cast(),
-                    (*mr.spec).agg.cast(),
-                    (*mr.spec).naggs,
-                    mr.pb.meas,
-                    mr.pb.nn_meas,
-                    mr.pb.bcol >= 0,
-                    mr.pb.has_dist,
-                    mr.pb.is_per_fact,
-                    mr.pb.cd_att_bloom,
-                    mr.pb.cd_inputs.cast(),
+                    !sp.is_null(),
                     &mut gran,
+                    &mut need_live,
+                    &mut whole,
+                    &mut old_cx,
                     err,
                 );
-                if err_failed(err) {
-                    if !old_cx.is_null() {
-                        sift_r3_pg_mcxt_switch(old_cx);
-                    }
+                return_on_error!(err, Ok(()));
+                if read_rc == 1 {
+                    set_miss(miss_reason, miss_fixable, SLUG_COST_EXCEEDS, false);
                     return Ok(());
                 }
-                if !subtracted {
-                    set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, true);
-                    gran.ncells = 0;
+                if sp.is_null() && (need_live || whole) && !gran.pruned_all {
+                    mr.members_read += sum_gran_elements(&*cd, &gran);
+                    mr.member_rows_read += or.nrows();
                 }
-            }
-            if gran.pruned_all {
-                done = true;
-                if !sp.is_null() {
-                    let spr = &mut *sp;
-                    spr.pb = mr.pb;
-                    spr.gran = gran;
-                    spr.nmatch = nmatch;
-                    spr.need_live = need_live;
-                    spr.whole = whole;
-                    spr.done = true;
-                    spr.use_vq_cells = mr.use_vq_cells;
-                    spr.use_month_cells = mr.use_month_cells;
-                    spr.has_const_month = mr.has_const_month;
-                    spr.const_month = mr.const_month;
-                }
-            } else if gran.ncells > 0 {
-                let mut plan: CMapCellPlan = core::mem::zeroed();
-                let vrc = verify_and_plan_rs(m, o, cd, &gran, nmatch, &mut plan, err);
-                if err_failed(err) {
-                    if !old_cx.is_null() {
-                        sift_r3_pg_mcxt_switch(old_cx);
+                if need_live && !gran.pruned_all && gran.ncells > 0 {
+                    let subtracted = sift_pg_map_live_subtract(
+                        mr.pb.stored,
+                        mr.pb.record.cast(),
+                        o,
+                        cd,
+                        mr.pb.dict.as_ptr().cast(),
+                        (*mr.spec).agg.cast(),
+                        (*mr.spec).naggs,
+                        mr.pb.meas,
+                        mr.pb.nn_meas,
+                        mr.pb.bcol >= 0,
+                        mr.pb.has_dist,
+                        mr.pb.is_per_fact,
+                        mr.pb.cd_att_bloom,
+                        mr.pb.cd_inputs.cast(),
+                        &mut gran,
+                        err,
+                    );
+                    if err_failed(err) {
+                        if !old_cx.is_null() {
+                            sift_r3_pg_mcxt_switch(old_cx);
+                        }
+                        return Ok(());
                     }
-                    return Ok(());
+                    if !subtracted {
+                        set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, true);
+                        gran.ncells = 0;
+                    }
                 }
-                match vrc {
-                    1 => set_miss(miss_reason, miss_fixable, SLUG_PRED_NOT_IN_CUBE, true),
-                    2 => set_miss(miss_reason, miss_fixable, SLUG_KMAP_COLL, false),
-                    3 => set_miss(miss_reason, miss_fixable, SLUG_SCOPE_UNSCALABLE, false),
-                    0 => {
-                        if mr.pb.has_dist
-                            && !sift_agg_map_dist_gran_ok(m, o, cd, &gran, plan.cells, plan.ncells)
-                        {
-                            set_miss(miss_reason, miss_fixable, SLUG_DIST_OVERFLOW, false);
-                        } else if !sp.is_null() {
-                            let spr = &mut *sp;
-                            save_span_flags(mr, spr);
-                            spr.gran = gran;
-                            spr.plan = plan;
-                            spr.nmatch = nmatch;
-                            spr.need_live = need_live;
-                            spr.whole = whole;
-                            spr.has_plan = true;
-                            if !spr.gran.span.is_null() {
-                                sift_pg_map_span_ref(spr.gran.span);
-                            }
-                            if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
-                                let p =
-                                    host_alloc_in(mr.gcx.cast(), (nmatch as usize) * 4, 4, false)
-                                        .cast::<u32>();
-                                if p.is_null() {
+                if gran.pruned_all {
+                    done = true;
+                    if !sp.is_null() {
+                        let spr = &mut *sp;
+                        spr.pb = mr.pb;
+                        spr.gran = gran;
+                        spr.nmatch = nmatch;
+                        spr.need_live = need_live;
+                        spr.whole = whole;
+                        spr.done = true;
+                        spr.use_vq_cells = mr.use_vq_cells;
+                        spr.use_month_cells = mr.use_month_cells;
+                        spr.has_const_month = mr.has_const_month;
+                        spr.const_month = mr.const_month;
+                    }
+                } else if gran.ncells > 0 {
+                    let mut plan: CMapCellPlan = core::mem::zeroed();
+                    let vrc = verify_and_plan_rs(m, o, cd, &gran, nmatch, &mut plan, err);
+                    if err_failed(err) {
+                        if !old_cx.is_null() {
+                            sift_r3_pg_mcxt_switch(old_cx);
+                        }
+                        return Ok(());
+                    }
+                    match vrc {
+                        1 => set_miss(miss_reason, miss_fixable, SLUG_PRED_NOT_IN_CUBE, true),
+                        2 => set_miss(miss_reason, miss_fixable, SLUG_KMAP_COLL, false),
+                        3 => set_miss(miss_reason, miss_fixable, SLUG_SCOPE_UNSCALABLE, false),
+                        0 => {
+                            if mr.pb.has_dist
+                                && !sift_agg_map_dist_gran_ok(
+                                    m,
+                                    o,
+                                    cd,
+                                    &gran,
+                                    plan.cells,
+                                    plan.ncells,
+                                )
+                            {
+                                set_miss(miss_reason, miss_fixable, SLUG_DIST_OVERFLOW, false);
+                            } else if !sp.is_null() {
+                                let spr = &mut *sp;
+                                save_span_flags(mr, spr);
+                                spr.gran = gran;
+                                spr.plan = plan;
+                                spr.nmatch = nmatch;
+                                spr.need_live = need_live;
+                                spr.whole = whole;
+                                spr.has_plan = true;
+                                if !spr.gran.span.is_null() {
+                                    sift_pg_map_span_ref(spr.gran.span);
+                                }
+                                if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
+                                    let p = host_alloc_in(
+                                        mr.gcx.cast(),
+                                        (nmatch as usize) * 4,
+                                        4,
+                                        false,
+                                    )
+                                    .cast::<u32>();
+                                    if p.is_null() {
+                                        if !old_cx.is_null() {
+                                            sift_r3_pg_mcxt_switch(old_cx);
+                                        }
+                                        return Ok(());
+                                    }
+                                    ptr::copy_nonoverlapping(mr.match_rows, p, nmatch as usize);
+                                    spr.match_rows = p;
+                                }
+                                done = true;
+                            } else {
+                                fold_with_ctx_rs(
+                                    m,
+                                    o,
+                                    cd,
+                                    &gran,
+                                    &plan,
+                                    mr.match_rows,
+                                    nmatch,
+                                    false,
+                                    err,
+                                );
+                                if err_failed(err) {
                                     if !old_cx.is_null() {
                                         sift_r3_pg_mcxt_switch(old_cx);
                                     }
                                     return Ok(());
                                 }
-                                ptr::copy_nonoverlapping(mr.match_rows, p, nmatch as usize);
-                                spr.match_rows = p;
+                                done = true;
                             }
-                            done = true;
-                        } else {
-                            fold_with_ctx_rs(
-                                m,
-                                o,
-                                cd,
-                                &gran,
-                                &plan,
-                                mr.match_rows,
-                                nmatch,
-                                false,
-                                err,
-                            );
-                            if err_failed(err) {
-                                if !old_cx.is_null() {
-                                    sift_r3_pg_mcxt_switch(old_cx);
-                                }
-                                return Ok(());
+                            if sp.is_null() || !done {
+                                budget_release(
+                                    (*mr.u).budget,
+                                    SPILL_MEMORY_CLASS as usize,
+                                    plan.reserved,
+                                );
                             }
-                            done = true;
                         }
-                        if sp.is_null() || !done {
-                            budget_release(
-                                (*mr.u).budget,
-                                SPILL_MEMORY_CLASS as usize,
-                                plan.reserved,
-                            );
-                        }
+                        _ => {}
                     }
-                    _ => {}
+                } else if !miss_reason.is_null() && (*miss_reason).is_null() {
+                    set_miss(miss_reason, miss_fixable, SLUG_GRAN_SKIPPED, false);
                 }
-            } else if !miss_reason.is_null() && (*miss_reason).is_null() {
-                set_miss(miss_reason, miss_fixable, SLUG_GRAN_SKIPPED, false);
+                if !old_cx.is_null() {
+                    sift_r3_pg_mcxt_switch(old_cx);
+                }
+                if done && sp.is_null() {
+                    sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.u).stats.cast());
+                }
             }
-            if !old_cx.is_null() {
-                sift_r3_pg_mcxt_switch(old_cx);
-            }
-            if done && sp.is_null() {
-                sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.u).stats.cast());
-            }
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     // SAFETY: caller provides a valid writable `out` pointer (or null).
     unsafe { finish_out(out, err, done) }
 }

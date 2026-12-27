@@ -19,7 +19,6 @@ use crate::common::{
     TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{Q_REL_NAME, Q_WAL_NEWLEN, Q_WAL_OLDLEN, heap_freetuple, tbl_q, tbl_q_cstr};
-use crate::ffi_guard;
 use crate::host_helpers::cstr_bytes;
 use sift_pg_base::c_host::sift_host_stringinfo_append;
 use sift_pg_base::guard::opt_slice;
@@ -157,11 +156,12 @@ pub unsafe fn sift_rs_tbl_wal_check_size(
     oldlen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees `relname` is a valid C string.
         let name = core::str::from_utf8(unsafe { cstr_bytes(relname) }).unwrap_or("");
         check_size_impl(name, newlen, oldlen)
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn decoded_impl(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {

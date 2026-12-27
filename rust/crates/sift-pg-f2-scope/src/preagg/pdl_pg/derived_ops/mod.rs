@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_derived_guard_run_direct(
         };
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
-            crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 fn_cb(arg);
             })
         };
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_host_derived_run_with_try_post(
 ) {
     pg_call(|| {
         let mut eb = sift_abi::SiftErrBuf::zeroed();
-        let st = unsafe { crate::f2::preagg::host_try::host_try_unit(&mut eb, || body(ctx)) };
+        let st = unsafe { sift_pg_f2_storage::host::host_try_unit(&mut eb, || body(ctx)) };
         if st != SiftStatus::Ok {
             if let Some(f) = on_catch_pre {
                 unsafe { f(ctx) };

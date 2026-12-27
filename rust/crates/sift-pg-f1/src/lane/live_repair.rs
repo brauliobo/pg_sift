@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/core/f1/live/repair.c` (deleted), backed by `sift-f1-store`.
 
 use crate::common::host_out;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::store::shims::{sift_f1c_live_rewrite_page_try, sift_f1c_read_page_raw_try};
 use crate::store::store::rel_name;
 use sift_abi::align::align8;
@@ -254,7 +254,9 @@ fn run_live_walk<'a>(
         let blk = l.first + i;
         let nbytes = page_bytes(l, i);
         // SAFETY: reads raw 8 KiB page copy under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_f1c_read_page_raw_try(l.index, blk, page.as_mut_ptr(), eb) })?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f1c_read_page_raw_try(l.index, blk, page.as_mut_ptr()))
+        }?;
         let h_ok = header_ok(l, i, &page);
         let s_ok = special_ok(&page, l.seg_gen);
         if !h_ok && !s_ok {

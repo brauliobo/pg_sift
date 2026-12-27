@@ -1,6 +1,4 @@
 //! Rust-owned parallel scan streaming, plan building, and morsel orchestration
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
@@ -214,7 +212,12 @@ where
     let mut part_out = ptr::null_mut();
     let mut recovery_out = false;
     unsafe {
-        host_try(|eb| f2e_stream_begin(caller, &mut scx, &mut part_out, &mut recovery_out, eb))
+        sift_pg_base::host_result!(f2e_stream_begin(
+            caller,
+            &mut scx,
+            &mut part_out,
+            &mut recovery_out
+        ))
     }?;
 
     let part_cx = part_out;

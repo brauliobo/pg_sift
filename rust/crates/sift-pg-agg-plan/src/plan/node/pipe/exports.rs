@@ -3,19 +3,17 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::abi::star::SIFT_STAR_MAX_KEYS;
+use crate::plan::common::write_opt;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::pipe_ops::{
     PIPE_MAX_DIMS, PIPE_SERIES_DIM, compute_resid_below, compute_slot_layout, count_active,
     mask_any_active, pay_vec_type, run_finish, run_pipe, run_unmatched, semi_pass_dim,
 };
-use sift_vec::VEC_WORDS;
-
-use crate::ffi_guard;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::abi::star::SIFT_STAR_MAX_KEYS;
-use crate::plan::common::write_opt;
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_vec::VEC_WORDS;
 
 use super::{PipeBridge, SAGG_ARG_MAX, SAGG_ARG_MIN, agg_is_gen, agg_kind_reads_col, stop_dim_of};
 
@@ -299,10 +297,12 @@ pub unsafe fn sift_rs_pipe_unmatched(
     dim: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PipeBridge::new(pipe, true);
-        run_unmatched(&mut host, d.max(0) as usize, dim as usize)
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let mut host = PipeBridge::new(pipe, true);
+            run_unmatched(&mut host, d.max(0) as usize, dim as usize)
+        })
+    }
 }
 
 /// PG main-thread pipeline finish (`sift_agg_pipe_finish`).
@@ -313,10 +313,12 @@ pub unsafe extern "C" fn sift_rs_pipe_finish(
     pipe: *mut CSiftAggPipe,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PipeBridge::new(pipe, true);
-        run_finish(&mut host)
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let mut host = PipeBridge::new(pipe, true);
+            run_finish(&mut host)
+        })
+    }
 }
 
 /// Checks if a `CSiftAggPipe` is eligible for pure compute-thread execution (no PG ops).

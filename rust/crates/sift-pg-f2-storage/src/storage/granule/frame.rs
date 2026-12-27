@@ -22,8 +22,6 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_scope_alloc_huge, sift_f2d_scope_free,
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err, unsupported_err};
-use crate::ffi_guard;
-
 const FRAME_HDR_BYTES: u32 = 8;
 
 pub type CFramePutFn =
@@ -322,7 +320,7 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: decodes string frame `frame`.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
             })
         };
@@ -421,7 +419,7 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
     alg: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let raw_bytes = (cnt.max(0) as usize) * 8;
         let mut planes = vec![0u8; raw_bytes];
         // SAFETY: byte-split encodes `cnt` doubles into `planes`.
@@ -456,7 +454,8 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
             unsafe { host_result!(sift_f2d_gran_sb_append(s, planes.as_ptr(), raw_bytes)) }?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe fn for_each_frame_slice(

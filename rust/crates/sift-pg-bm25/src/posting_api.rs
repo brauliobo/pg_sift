@@ -114,11 +114,11 @@ pub(super) unsafe fn raise_corrupt_blob(info: *const SiftTermInfo) -> ! {
     unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
 
-unsafe fn raise_malformed_blob(info: *const SiftTermInfo, detail: *const c_char) -> ! {
+unsafe fn raise_malformed_blob(info: &SiftTermInfo, detail: *const c_char) -> ! {
     let mut eb = SiftErrBuf::zeroed();
     eb.status = SiftStatus::ErrCorruptIndex as u32;
     // SAFETY: `info` is valid; `detail` is static C string.
-    let off = unsafe { (*info).post_off };
+    let off = info.post_off;
     let msg = format!("sift: term blob at {off} is malformed");
     copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
     drop(msg);
@@ -145,12 +145,12 @@ unsafe fn blob_len_checked(info: *const SiftTermInfo) -> usize {
     len as usize
 }
 
-unsafe fn post_stream_preferred(info: *const SiftTermInfo, len: usize) -> bool {
+unsafe fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
     // SAFETY: `info` is valid; delegates to Rust policy helper.
     unsafe {
         sift_rs_post_stream_preferred(
-            (*info).flags,
-            (*info).df,
+            info.flags,
+            info.df,
             len,
             blob_keep_min(),
             pg_segcache_can_keep(len + SIFT_KERN_PAD),
@@ -175,7 +175,7 @@ pub(crate) unsafe extern "C" fn sift_post_blob_range(
         *off = (*info).post_off;
         let blen = blob_len_checked(info);
         *len = blen as u64;
-        !post_stream_preferred(info, blen)
+        !post_stream_preferred(&*(info), blen)
     }
 }
 
@@ -202,9 +202,9 @@ pub(crate) unsafe extern "C" fn sift_post_blob_cached(
     }
 }
 
-unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: *const SiftTermInfo) -> *mut u8 {
+unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: &SiftTermInfo) -> *mut u8 {
     // SAFETY: computes buffer size and allocates SIMD-aligned buffer in `mcxt`.
-    let size = unsafe { sift_rs_post_cursor_buf_size((*info).flags, (*info).df) };
+    let size = sift_rs_post_cursor_buf_size(info.flags, info.df);
     pg_post_stat(0, 1);
     pg_post_stat(1, size as u64);
     let mut raw = ptr::null_mut();
@@ -346,7 +346,7 @@ unsafe fn post_attach(
     unsafe {
         (*c).info = *info;
         (*c).mcxt = mcxt;
-        (*c).curbuf = cursor_buf_alloc(mcxt, info);
+        (*c).curbuf = cursor_buf_alloc(mcxt, &*(info));
         if blob.is_null() {
             if !sift_rs_post_validate_inline(
                 (*info).flags,
@@ -395,7 +395,7 @@ unsafe fn post_attach(
             raise_corrupt_blob(info);
         }
         if rc == 2 {
-            raise_malformed_blob(info, detail);
+            raise_malformed_blob(&*(info), detail);
         }
         if rc == 3 {
             sift_codec_corrupt(detail);
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_post_open(
     // SAFETY: checks stream preference and opens accordingly.
     unsafe {
         if ((*info).flags & SIFT_TERM_INLINE) == 0
-            && post_stream_preferred(info, blob_len_checked(info))
+            && post_stream_preferred(&*(info), blob_len_checked(info))
         {
             return sift_post_open_stream(sr, info, mcxt);
         }
@@ -710,10 +710,10 @@ pub unsafe fn sift_post_open_stream(
         (*c).mcxt = mcxt;
         (*c).sr = sr;
         (*c).bloblen = len;
-        (*c).curbuf = cursor_buf_alloc(mcxt, info);
+        (*c).curbuf = cursor_buf_alloc(mcxt, &*(info));
         (*c).posoff = (*info).post_off + (len as u64);
         let mut meta = SiftPostStreamOpenOut::default();
-        let ost = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let ost = crate::guard::run_ffi(&mut eb, || {
             sift_rs_ps_open(
                 c.cast(),
                 &PS_OPS,
@@ -768,7 +768,7 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
         (*c).mcxt = mcxt;
         (*c).bounds = ptr::null_mut();
         (*c).pos_cache = ptr::null_mut();
-        (*c).curbuf = cursor_buf_alloc(mcxt, &raw const (*src).info);
+        (*c).curbuf = cursor_buf_alloc(mcxt, &(*src).info);
         if !(*src).stream.is_null() {
             (*c).stream = sift_rs_ps_clone((*src).stream);
             rs_register_drop(mcxt, (*c).stream.cast(), ps_drop_void);

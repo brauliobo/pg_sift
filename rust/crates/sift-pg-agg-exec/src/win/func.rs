@@ -61,7 +61,7 @@ unsafe fn lag_value(
     n: *const c_void,
     typid: u32,
     arg_type: u32,
-    fs: *mut CSiftWinFuncSpec,
+    fs: &mut CSiftWinFuncSpec,
 ) -> Result<bool, SiftError> {
     if node_tag(n.cast()) != PWT_TAG_CONST {
         return Ok(false);
@@ -78,23 +78,23 @@ unsafe fn lag_value(
     }
     // SAFETY: `fs` is valid.
     unsafe {
-        (*fs).has_default = true;
+        fs.has_default = true;
         if typid == FLOAT8OID {
-            (*fs).default_val = CSiftWinVal::from_f64(f64::from_bits(cf[2]));
+            fs.default_val = CSiftWinVal::from_f64(f64::from_bits(cf[2]));
         } else if typid == FLOAT4OID {
-            (*fs).default_val = CSiftWinVal::from_f64(f4_datum_wide(cf[2]));
+            fs.default_val = CSiftWinVal::from_f64(f4_datum_wide(cf[2]));
         } else if typid == BOOLOID {
-            (*fs).default_val = CSiftWinVal::from_i64(i64::from((cf[2] & 0xff) != 0));
+            fs.default_val = CSiftWinVal::from_i64(i64::from((cf[2] & 0xff) != 0));
         } else if arg_type == SVEC_STRVIEW || arg_type == SVEC_DATUM {
             let (len, byval) = pg_type_len_byval(typid)?;
             let cp = c_try(|| datumCopy(cf[2], byval, i32::from(len)))?;
-            (*fs).default_val = CSiftWinVal::from_i64(cp as i64);
+            fs.default_val = CSiftWinVal::from_i64(cp as i64);
         } else if typid == INT2OID {
-            (*fs).default_val = CSiftWinVal::from_i64(i64::from(cf[2] as i16));
+            fs.default_val = CSiftWinVal::from_i64(i64::from(cf[2] as i16));
         } else if typid == INT4OID || typid == DATEOID {
-            (*fs).default_val = CSiftWinVal::from_i64(i64::from(cf[2] as i32));
+            fs.default_val = CSiftWinVal::from_i64(i64::from(cf[2] as i32));
         } else {
-            (*fs).default_val = CSiftWinVal::from_i64(cf[2] as i64);
+            fs.default_val = CSiftWinVal::from_i64(cf[2] as i64);
         }
     }
     Ok(true)
@@ -126,8 +126,8 @@ unsafe fn kind_of(wf: *const c_void) -> Result<Option<u32>, SiftError> {
 unsafe fn int4_arg(
     inp: *mut CSiftAggInput,
     n: *const c_void,
-    fs: *mut CSiftWinFuncSpec,
-    slot_out: *mut c_int,
+    fs: &mut CSiftWinFuncSpec,
+    slot_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let tag = node_tag(n.cast());
     // SAFETY: populates constant or Var int4 argument in `fs`.
@@ -137,9 +137,9 @@ unsafe fn int4_arg(
             if (cf[0] as u32) != INT4OID {
                 return Ok(false);
             }
-            (*fs).nth_const = true;
-            (*fs).nth_null = cf[1] != 0;
-            (*fs).nth_val = if cf[1] != 0 {
+            fs.nth_const = true;
+            fs.nth_null = cf[1] != 0;
+            fs.nth_val = if cf[1] != 0 {
                 0
             } else {
                 i64::from(cf[2] as i32)
@@ -202,7 +202,14 @@ pub unsafe fn sift_agg_win_func_spec(
                 (*fs).frame_end = (*fr).frame_end;
             }
             if kind == SWIN_NTILE {
-                if nargs != 1 || !int4_arg(inp, list_nth_ptr(args, 0), fs, (*s).arg_slot.add(fu))? {
+                if nargs != 1
+                    || !int4_arg(
+                        inp,
+                        list_nth_ptr(args, 0),
+                        &mut *(fs),
+                        &mut *((*s).arg_slot.add(fu)),
+                    )?
+                {
                     return Ok(false);
                 }
                 if !(*fs).nth_const {
@@ -257,7 +264,12 @@ pub unsafe fn sift_agg_win_func_spec(
                 return Ok(false);
             }
             if kind == SWIN_NTH_VALUE
-                && !int4_arg(inp, list_nth_ptr(args, 1), fs, (*s).arg2_slot.add(fu))?
+                && !int4_arg(
+                    inp,
+                    list_nth_ptr(args, 1),
+                    &mut *(fs),
+                    &mut *((*s).arg2_slot.add(fu)),
+                )?
             {
                 return Ok(false);
             }
@@ -282,7 +294,7 @@ pub unsafe fn sift_agg_win_func_spec(
                         list_nth_ptr(args, 2),
                         *(*s).arg_typid.add(fu),
                         (*fs).arg_type,
-                        fs,
+                        &mut *(fs),
                     )?
                 {
                     return Ok(false);

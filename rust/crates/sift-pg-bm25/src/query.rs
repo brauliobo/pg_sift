@@ -15,7 +15,6 @@ use sift_bm25::query::{
 use sift_host::SiftError;
 
 use crate::analyze::RsAnalyzer;
-use crate::ffi_guard;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
 
 use crate::host_ops::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compile};
@@ -550,7 +549,7 @@ pub unsafe fn sift_rs_query_weigh(
     utf8: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees valid `raw`.
         let raw_q = unsafe { raw.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_query_weigh: null query".to_owned(),
@@ -591,7 +590,8 @@ pub unsafe fn sift_rs_query_weigh(
         raw_q.root = unsafe { rust_node_to_c(&rust_raw.root, false, utf8, &mut res)? };
         raw_q.nleaves = rust_raw.nleaves as c_int;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Deparses a `SiftQuery` into a `CurrentMemoryContext`-allocated NUL-terminated string.

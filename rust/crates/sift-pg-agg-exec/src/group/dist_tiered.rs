@@ -187,15 +187,15 @@ pub(crate) unsafe fn try_ensure_fused_arrays(
 
 #[inline]
 unsafe fn ensure_tiered_arrays(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: allocates `dstate.{tiered,gflat,tier}` in `g->cx`.
     unsafe {
         let ds = &mut (*set).dstate;
-        let nd = (*g).ndist.max(1) as usize;
-        let cx = (*g).cx;
+        let nd = g.ndist.max(1) as usize;
+        let cx = g.cx;
         if ds.tiered.is_null() {
             let p = alloc_pg_bytes(cx, nd * size_of::<*mut c_void>(), 8, true, err);
             if p.is_null() {
@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
 ) -> SiftStatus {
     // SAFETY: inserts batch rows into Tier 0/1/2 distinct state, flushing to dist on overflow.
     unsafe {
-        crate::try_status!(ensure_tiered_arrays(g, set, err));
+        crate::try_status!(ensure_tiered_arrays(&mut *(g), set, err));
         let a = (*(*g).spec).agg.add(j as usize);
         let v = &**argvec.add(j as usize);
         let slot = *(*g).dslot.add(j as usize) as u32;

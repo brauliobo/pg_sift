@@ -11,6 +11,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::Crc32cHasher;
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
 
+use crate::abi::consts::SIFT_BATCH_DIRECT;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CDv, CDvGran, CPartHeaderData, INVALID_BLOCK_NUMBER, pg_alloc, pg_free,
@@ -20,9 +21,6 @@ use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
-use crate::ffi_guard;
-
-use crate::abi::consts::SIFT_BATCH_DIRECT;
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
 const SIFT_BATCH_STAGED_PUBLISHED: c_int = 2;
 const SIFT_BATCH_STAGED_TRIGGERS: c_int = 3;
@@ -390,85 +388,88 @@ pub unsafe fn sift_rs_f2_part_key_sig(
     sig_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `sig_out` is writable.
-        unsafe { *sig_out = 0 };
-        let mut raw = ptr::null_mut();
-        let mut len = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads `SEC_SCHEMA`.
-        let st =
+    {
+        let _f = || {
+            // SAFETY: `sig_out` is writable.
+            unsafe { *sig_out = 0 };
+            let mut raw = ptr::null_mut();
+            let mut len = 0u64;
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: reads `SEC_SCHEMA`.
+            let st =
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_SCHEMA, &mut len, &mut raw, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if raw.is_null() {
-            return Ok(());
-        }
-        let res = (|| -> Result<u32, sift_host::SiftError> {
-            let schema = raw.cast::<u8>();
-            // SAFETY: reads schema header `[ncols, flags_nsort]`.
-            let (h0, h1) = unsafe {
-                (
-                    ptr::read_unaligned(schema.cast::<u16>()),
-                    ptr::read_unaligned(schema.add(2).cast::<u16>()),
-                )
-            };
-            let mut nids: c_int = 0;
-            let mut ids_ptr = ptr::null();
-            // SAFETY: parses schema column identities (attnum array stride 8).
-            unsafe {
-                crate::host::sift_rs_tbl_f2_schema_identities(
-                    schema.cast(),
-                    len,
-                    &mut nids,
-                    &mut ids_ptr,
-                )
-            }?;
-            let ids = ids_ptr.cast::<i16>();
-            if ids.is_null() {
-                return Ok(0);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
             }
-            let nsort = usize::from(h1 & 0x00FF);
-            if nsort > SIFT_KEY_ORDER_MAX {
-                return Err(corrupt_err(format!(
-                    "The schema section of a part sorts by {nsort} columns."
-                )));
+            if raw.is_null() {
+                return Ok(());
             }
-            let sort_off = (4 + usize::from(h0) + 1) & !1usize;
-            // SAFETY: `sort_off` lies inside schema section.
-            let sort = unsafe { schema.add(sort_off) };
-            let mut cols = [KeyCol::default(); SIFT_KEY_ORDER_MAX];
-            for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
-                // SAFETY: reads `uint16` sort col index and trailing `uint8` flag.
-                let c = unsafe { ptr::read_unaligned(sort.add(k * 2).cast::<u16>()) } as usize;
-                if c >= nids as usize {
-                    return Err(corrupt_err(
-                        "The schema section of a part sorts by a column it does not have.",
-                    ));
-                }
-                let (attnum, flags) = unsafe {
+            let res = (|| -> Result<u32, sift_host::SiftError> {
+                let schema = raw.cast::<u8>();
+                // SAFETY: reads schema header `[ncols, flags_nsort]`.
+                let (h0, h1) = unsafe {
                     (
-                        ptr::read_unaligned(ids.byte_add(c * 8)),
-                        *sort.add(nsort * 2 + k),
+                        ptr::read_unaligned(schema.cast::<u16>()),
+                        ptr::read_unaligned(schema.add(2).cast::<u16>()),
                     )
                 };
-                *slot = KeyCol {
-                    attnum,
-                    flags,
-                    pad: 0,
-                };
-            }
-            Ok(compute_key_sig(&cols[..nsort]))
-        })();
-        // SAFETY: frees `SEC_SCHEMA` buffer.
-        unsafe { pg_free(raw) };
-        let sig = res?;
-        // SAFETY: `sig_out` is writable.
-        unsafe { *sig_out = sig };
-        Ok(())
-    })
+                let mut nids: c_int = 0;
+                let mut ids_ptr = ptr::null();
+                // SAFETY: parses schema column identities (attnum array stride 8).
+                unsafe {
+                    crate::host::sift_rs_tbl_f2_schema_identities(
+                        schema.cast(),
+                        len,
+                        &mut nids,
+                        &mut ids_ptr,
+                    )
+                }?;
+                let ids = ids_ptr.cast::<i16>();
+                if ids.is_null() {
+                    return Ok(0);
+                }
+                let nsort = usize::from(h1 & 0x00FF);
+                if nsort > SIFT_KEY_ORDER_MAX {
+                    return Err(corrupt_err(format!(
+                        "The schema section of a part sorts by {nsort} columns."
+                    )));
+                }
+                let sort_off = (4 + usize::from(h0) + 1) & !1usize;
+                // SAFETY: `sort_off` lies inside schema section.
+                let sort = unsafe { schema.add(sort_off) };
+                let mut cols = [KeyCol::default(); SIFT_KEY_ORDER_MAX];
+                for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
+                    // SAFETY: reads `uint16` sort col index and trailing `uint8` flag.
+                    let c = unsafe { ptr::read_unaligned(sort.add(k * 2).cast::<u16>()) } as usize;
+                    if c >= nids as usize {
+                        return Err(corrupt_err(
+                            "The schema section of a part sorts by a column it does not have.",
+                        ));
+                    }
+                    let (attnum, flags) = unsafe {
+                        (
+                            ptr::read_unaligned(ids.byte_add(c * 8)),
+                            *sort.add(nsort * 2 + k),
+                        )
+                    };
+                    *slot = KeyCol {
+                        attnum,
+                        flags,
+                        pad: 0,
+                    };
+                }
+                Ok(compute_key_sig(&cols[..nsort]))
+            })();
+            // SAFETY: frees `SEC_SCHEMA` buffer.
+            unsafe { pg_free(raw) };
+            let sig = res?;
+            // SAFETY: `sig_out` is writable.
+            unsafe { *sig_out = sig };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

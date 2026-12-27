@@ -1,6 +1,4 @@
 //! Pure-Rust manifest builder/transaction state and RAII guards (split from `mf_io.rs`).
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -408,9 +406,14 @@ pub fn write_pages_inner(rel: *mut HostRel, blks: &[u32], imgs: &[u8]) -> Result
     if blks.is_empty() {
         return Ok(());
     }
-    host_try(|eb| unsafe {
-        sift_mf_pg_write_pages_try(rel, blks.as_ptr(), imgs.as_ptr(), blks.len() as c_int, eb)
-    })
+    unsafe {
+        sift_pg_base::host_result!(sift_mf_pg_write_pages_try(
+            rel,
+            blks.as_ptr(),
+            imgs.as_ptr(),
+            blks.len() as c_int
+        ))
+    }
 }
 
 pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {

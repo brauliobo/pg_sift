@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
     out: *mut u32,
     eb: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         let meta = unsafe { rel_meta_info(rel)? };
         let prefix: &[u8] = if meta.relkind as u8 == b'i' {
             b"index_"
@@ -427,7 +427,8 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
         // SAFETY: caller provides valid out pointer.
         unsafe { *out = oid };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 /// Public C entrypoint `sift_col_row_key_check`.

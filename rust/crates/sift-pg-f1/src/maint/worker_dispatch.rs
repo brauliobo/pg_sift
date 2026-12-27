@@ -130,12 +130,12 @@ pub(super) unsafe fn prepare_promotion(
     crate::try_status!(unsafe { sift_rs_cwbuf_flag_sealed(index, s.cast(), eb) });
     let mut bpages = 0u64;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_cwbuf_summary(index, s.cast(), &mut ps.records, &mut bpages)
         })
     });
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_cwbuf_stream_open(index, s.cast(), schema, &mut ps.xw, &mut ps.st)
         })
     };
@@ -204,14 +204,12 @@ pub(super) unsafe fn finish_write(
             sift_rs_maint_scope_run_begin(ps.index, ps.sf, ps.cx, &mut run, eb)
         });
         crate::try_status!(unsafe {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cwbuf_stream_rewind(ps.st))
+            crate::guard::run_ffi(eb, || sift_rs_cwbuf_stream_rewind(ps.st))
         });
         loop {
             let mut got = false;
             crate::try_status!(unsafe {
-                sift_pg_base::guard::run_ffi(eb, || {
-                    sift_rs_cwbuf_stream_next(ps.st, ps.ba, &mut got)
-                })
+                crate::guard::run_ffi(eb, || sift_rs_cwbuf_stream_next(ps.st, ps.ba, &mut got))
             });
             if !got {
                 break;
@@ -256,13 +254,11 @@ pub(super) unsafe fn commit_promotion(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ps = unsafe { Box::from_raw(state.cast::<PromoteState>()) };
-    crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_cwbuf_stream_close(ps.st))
-    });
+    crate::try_status!(unsafe { crate::guard::run_ffi(eb, || sift_rs_cwbuf_stream_close(ps.st)) });
     if success {
         let (mut npages, mut pages) = (0, ptr::null_mut());
         crate::try_status!(unsafe {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_cwbuf_pages(ps.index, ps.s.cast(), &mut npages, &mut pages)
             })
         });
@@ -284,7 +280,7 @@ pub(super) unsafe fn commit_promotion(
             )
         });
         return unsafe {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_cwbuf_arena_drop(ps.index, (*ps.s).seg_gen))
+            crate::guard::run_ffi(eb, || sift_rs_cwbuf_arena_drop(ps.index, (*ps.s).seg_gen))
         };
     }
     SiftStatus::Ok
@@ -335,7 +331,7 @@ pub(super) unsafe fn rebaseline_track(
 ) -> bool {
     let mut done = false;
     let _ = unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_track_rebaseline(index, heap, &mut done))
+        crate::guard::run_ffi(eb, || sift_rs_col_track_rebaseline(index, heap, &mut done))
     };
     if done {
         let msg = c"column track re-baseline finished";
@@ -364,17 +360,13 @@ pub(super) unsafe fn track_step(
         if !unsafe { crate::track::sift_col_track_on(index) } {
             let mut cl = false;
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(eb, || {
-                    sift_rs_col_track_clean_orphans(heapoid, &mut cl)
-                })
+                crate::guard::run_ffi(eb, || sift_rs_col_track_clean_orphans(heapoid, &mut cl))
             };
             step = if cl { 0 } else { 2 };
         } else {
             let mut rable = false;
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(eb, || {
-                    sift_rs_col_track_rearmable(index, heap, &mut rable)
-                })
+                crate::guard::run_ffi(eb, || sift_rs_col_track_rearmable(index, heap, &mut rable))
             };
             if rable {
                 let (_, lkc) = unsafe {
@@ -387,7 +379,7 @@ pub(super) unsafe fn track_step(
                 let mut armed = false;
                 if lkc != 0 {
                     let _ = unsafe {
-                        sift_pg_base::guard::run_ffi(eb, || {
+                        crate::guard::run_ffi(eb, || {
                             sift_rs_col_track_rearm(index, heap, &mut armed)
                         })
                     };
@@ -408,9 +400,7 @@ pub(super) unsafe fn track_step(
                 }
                 let mut cl = false;
                 let _ = unsafe {
-                    sift_pg_base::guard::run_ffi(eb, || {
-                        sift_rs_col_track_clean_orphans(heapoid, &mut cl)
-                    })
+                    crate::guard::run_ffi(eb, || sift_rs_col_track_clean_orphans(heapoid, &mut cl))
                 };
                 step = if cl { 0 } else { 2 };
             }
@@ -541,7 +531,7 @@ pub(super) unsafe fn read_directory(
 crate::col::maintenance_request!(SqlStatusAux { flag0: bool, flag1: bool, flag2: bool, flag3: bool, number0: i64, number1: i64, number2: i64, number3: i64, arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |cr, eb| {
     let index = cr.arg0;
     let mut why = ptr::null();
-    crate::try_status!(unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_maint_rewrite_due_idx(index.cast(), &mut why)) });
+    crate::try_status!(unsafe { crate::guard::run_ffi(eb, || sift_rs_maint_rewrite_due_idx(index.cast(), &mut why)) });
     cr.arg0 = why.cast_mut().cast();
     if !cr.flag0 {
         let heapoid = unsafe { sift_cpg_rel_indrelid(index.cast()) };

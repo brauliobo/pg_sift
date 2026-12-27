@@ -76,9 +76,8 @@ unsafe extern "C" fn errctx_diagnostic_callback(arg: *mut c_void) {
 }
 
 #[inline]
-fn is_our_cb(cb: *const CErrorContextCallback) -> (bool, bool) {
-    // SAFETY: `cb` is non-null.
-    let Some(func) = (unsafe { (*cb).callback }) else {
+fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
+    let Some(func) = cb.callback else {
         return (false, false);
     };
     let normal = core::ptr::fn_addr_eq(func, errctx_callback as unsafe extern "C" fn(*mut c_void));
@@ -155,7 +154,7 @@ pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool 
     // SAFETY: walks PostgreSQL `error_context_stack`.
     let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
     while !cb.is_null() {
-        let (ours, is_diag) = is_our_cb(cb);
+        let (ours, is_diag) = is_our_cb(unsafe { &*(cb) });
         if ours {
             // SAFETY: `arg` is `CErrCtx` when callback matches ours.
             let ctx = unsafe { &*(*cb).arg.cast::<CErrCtx>() };
@@ -183,7 +182,7 @@ pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
     // SAFETY: walks PostgreSQL `error_context_stack`.
     let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
     while !cb.is_null() {
-        let (ours, _) = is_our_cb(cb);
+        let (ours, _) = is_our_cb(unsafe { &*(cb) });
         if ours {
             // SAFETY: `arg` is mutable `CErrCtx`.
             let ctx = unsafe { &mut *(*cb).arg.cast::<CErrCtx>() };
@@ -206,7 +205,7 @@ pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
     // SAFETY: walks PostgreSQL `error_context_stack`.
     let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
     while !cb.is_null() {
-        let (ours, _) = is_our_cb(cb);
+        let (ours, _) = is_our_cb(unsafe { &*(cb) });
         if ours {
             // SAFETY: `arg` is `CErrCtx`.
             let ctx = unsafe { &*(*cb).arg.cast::<CErrCtx>() };
@@ -229,7 +228,7 @@ pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
     // SAFETY: walks PostgreSQL `error_context_stack`.
     let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
     while !cb.is_null() {
-        let (ours, _) = is_our_cb(cb);
+        let (ours, _) = is_our_cb(unsafe { &*(cb) });
         if ours {
             // SAFETY: `arg` is mutable `CErrCtx`.
             let ctx = unsafe { &mut *(*cb).arg.cast::<CErrCtx>() };

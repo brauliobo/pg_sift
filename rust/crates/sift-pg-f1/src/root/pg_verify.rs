@@ -183,7 +183,7 @@ unsafe fn dup_key(cv: &ColVerifyRs) -> Result<Option<i64>, SiftError> {
 }
 
 unsafe extern "C" fn cb_put_key(cv_p: *mut c_void, key: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `cv_p` is valid `*mut ColVerifyRs`.
         let cv = unsafe { &*(cv_p.cast::<ColVerifyRs>()) };
         let mut r = RootOwner {
@@ -195,7 +195,8 @@ unsafe extern "C" fn cb_put_key(cv_p: *mut c_void, key: u64, err: *mut SiftErrBu
         };
         // SAFETY: pushes key into PG tuplesort.
         unsafe { r.try_call() }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn cb_put_row(
@@ -203,7 +204,7 @@ unsafe extern "C" fn cb_put_row(
     rh: *const RowHashC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `cv_p` and `rh` are valid.
         let (cv, h) = unsafe { (&*(cv_p.cast::<ColVerifyRs>()), &*rh) };
         let mut r = RootOwner {
@@ -221,7 +222,8 @@ unsafe extern "C" fn cb_put_row(
         };
         // SAFETY: inserts `RowHashC` tuple into PG tuplesort.
         unsafe { r.try_call() }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn cb_next_row(
@@ -230,13 +232,14 @@ unsafe extern "C" fn cb_next_row(
     more: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `cv_p`, `rh`, `more` are valid.
         let m = unsafe { next_row_raw(&*(cv_p.cast::<ColVerifyRs>()), rh)? };
         // SAFETY: `more` is non-null.
         unsafe { *more = m };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn cb_check_shape_wide(
@@ -246,7 +249,7 @@ unsafe extern "C" fn cb_check_shape_wide(
     col: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `def` and `row` are valid pointers.
         let (d, rr) = unsafe { (&*def, &*row) };
         // SAFETY: `col` is within `0..rr.ncols`.
@@ -288,7 +291,8 @@ unsafe extern "C" fn cb_check_shape_wide(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn cb_check_interval_wide(hi: i64, lo: i64, months: i64, ok_out: *mut bool) {
@@ -308,13 +312,14 @@ unsafe extern "C" fn cb_rows_within(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `sift_colk_rows_within` is a direct Rust function.
         let ok = unsafe { crate::store::eng::sift_colk_rows_within(seg.cast(), lo, hi) };
         // SAFETY: `ok_out` is non-null.
         unsafe { *ok_out = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe extern "C" fn cb_arrlen_head(def: *const SiftColDef) -> bool {

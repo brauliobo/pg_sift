@@ -59,7 +59,7 @@ fn col_def_is_wide(d: &CColDef) -> bool {
 
 unsafe fn f2as_range_col(
     in_p: *const c_void,
-    schema: *const CSiftColSchema,
+    schema: &CSiftColSchema,
     first: *const c_int,
     n: *const c_void,
     err: *mut SiftErrBuf,
@@ -84,7 +84,7 @@ unsafe fn f2as_range_col(
         };
         let fa = unsafe { *first.add(a + 1) };
         if ka == nr.i32s[2] && fa >= 0 {
-            let d = unsafe { (*schema).cols.add(fa as usize) };
+            let d = unsafe { schema.cols.add(fa as usize) };
             return if is_table || unsafe { col_def_is_range_shape(&*d) } {
                 d
             } else {
@@ -149,7 +149,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 return false;
             }
             let farg0 = unsafe { sift_r3_pg_list_nth(ar.p[1].cast(), 0) };
-            let d = unsafe { f2as_range_col(in_p, schema.cast(), first, farg0, err) };
+            let d = unsafe { f2as_range_col(in_p, &*(schema.cast()), first, farg0, err) };
             if d.is_null() {
                 return false;
             }
@@ -197,7 +197,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             }
             return true;
         }
-        let d = unsafe { f2as_range_col(in_p, schema.cast(), first, arg, err) };
+        let d = unsafe { f2as_range_col(in_p, &*(schema.cast()), first, arg, err) };
         if d.is_null() {
             return false;
         }

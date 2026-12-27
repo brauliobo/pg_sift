@@ -830,7 +830,7 @@ pub(crate) unsafe fn part_baseline_inner(
         return_on_error!(err, ptr::null());
         let mut why = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_dvd_deserialize(
                 hdr_p.cast(),
                 len as u32,

@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
             let mut need = false;
             if n > 0 {
                 status = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_rs_f2b_cow_needs_repack(rel, root, &mut need)
                     })
                 };
@@ -608,7 +608,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                             );
                         }
                         status = unsafe {
-                            sift_pg_base::guard::run_ffi(err, || {
+                            crate::guard::run_ffi(err, || {
                                 sift_rs_f2b_cow_write(rel, build, ptr::null(), dir)
                             })
                         };
@@ -695,7 +695,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     let mut dj = CScopeDeltaJournalHdr::default();
     let mut is_dj = false;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj)
         })
     });

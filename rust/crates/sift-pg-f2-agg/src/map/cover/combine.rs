@@ -81,14 +81,14 @@ pub(super) unsafe fn stored_is_day_for_leaf_rs(stored: *const c_void, date_leaf:
     }
 }
 
-unsafe fn mark_stored_part_rejected(m: *mut CMapPreagg, stored: *const c_void) {
+unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg, stored: *const c_void) {
     // SAFETY: `m` valid.
     unsafe {
-        let n = sift_pg_map_list_len((*m).stored.cast());
+        let n = sift_pg_map_list_len(m.stored.cast());
         for idx in 0..n {
-            if sift_pg_map_list_nth((*m).stored.cast(), idx).cast_const() == stored {
+            if sift_pg_map_list_nth(m.stored.cast(), idx).cast_const() == stored {
                 if idx < 64 {
-                    (*m).part_rejected_mask |= 1u64 << (idx as u32);
+                    m.part_rejected_mask |= 1u64 << (idx as u32);
                 }
                 return;
             }
@@ -139,7 +139,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
                 cd,
                 ptr::addr_of_mut!(mr.pb.pbind).cast(),
             ) {
-                mark_stored_part_rejected(m, stored);
+                mark_stored_part_rejected(&mut *(m), stored);
             }
             return false;
         }
@@ -167,7 +167,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
                         mr.pb.db.req[i].phys_leaf,
                     )
                 {
-                    mark_stored_part_rejected(m, stored);
+                    mark_stored_part_rejected(&mut *(m), stored);
                     break;
                 }
             }
@@ -210,14 +210,14 @@ pub(super) unsafe fn bind_payload_cb_rs(
 }
 
 unsafe fn lazy_open_stored_rs(
-    m: *mut CMapPreagg,
-    cand: *mut CMapLazyStored,
+    m: &mut CMapPreagg,
+    cand: &mut CMapLazyStored,
     idx_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: `m` and `cand` valid.
     unsafe {
-        (*cand).opened = true;
+        cand.opened = true;
         let st = host_alloc_in(
             ptr::null_mut::<HostMemCtx>(),
             size_of::<CMapPreaggStored>(),
@@ -227,13 +227,13 @@ unsafe fn lazy_open_stored_rs(
         if st.is_null() {
             return ptr::null_mut();
         }
-        let u = &*(*m).u;
+        let u = &*m.u;
         let opened = sift_pg_map_stored_open(
             st,
             u.vet_heap.cast(),
             u.host,
-            (*cand).oid,
-            (*(*m).spec).fact_quals,
+            cand.oid,
+            (*m.spec).fact_quals,
             (*u.x).elem.group_leaf,
             err,
         );
@@ -241,8 +241,8 @@ unsafe fn lazy_open_stored_rs(
             crate::common::host_free_ptr(st);
             return ptr::null_mut();
         }
-        *idx_out = sift_pg_map_list_len((*m).stored.cast());
-        (*m).stored = sift_pg_map_list_append((*m).stored.cast(), st, err).cast();
+        *idx_out = sift_pg_map_list_len(m.stored.cast());
+        m.stored = sift_pg_map_list_append(m.stored.cast(), st, err).cast();
         return_on_error!(err, ptr::null_mut());
         st
     }
@@ -379,9 +379,9 @@ pub(super) unsafe fn open_month_day_recs_rs(
                     has_month |= !map_date_day_dim(dk) && map_month_dim(dk);
                 }
                 if ms.is_null() && has_month && !has_day {
-                    ms = lazy_open_stored_rs(m, cand, &mut mi, err);
+                    ms = lazy_open_stored_rs(&mut *(m), &mut *(cand), &mut mi, err);
                 } else if ds.is_null() && has_day && !has_month {
-                    ds = lazy_open_stored_rs(m, cand, &mut di, err);
+                    ds = lazy_open_stored_rs(&mut *(m), &mut *(cand), &mut di, err);
                 }
                 return_on_error!(err, false);
                 if !ms.is_null() && !ds.is_null() {

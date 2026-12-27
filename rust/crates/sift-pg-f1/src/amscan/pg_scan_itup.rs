@@ -63,7 +63,7 @@ use super::pg_ops::{
 };
 
 unsafe fn am_scan_source(
-    so: *mut ColScanOpaqueC,
+    so: &mut ColScanOpaqueC,
     idx: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     flags: u32,
@@ -71,30 +71,26 @@ unsafe fn am_scan_source(
 ) -> Result<*mut crate::abi::src::SiftColSourceC, SiftError> {
     // SAFETY: `so` and `idx` are valid; uses Rust `sift_rs_col_*` source APIs.
     unsafe {
-        if !(*so).src.is_null() {
+        if !so.src.is_null() {
             let mut cur = false;
             let mut eb = SiftErrBuf::zeroed();
-            let st = sift_rs_col_current((*so).src, &mut cur, &mut eb);
+            let st = sift_rs_col_current(so.src, &mut cur, &mut eb);
             crate::common::check_host_st(st, &eb)?;
-            if (*so).sflags != flags
-                || (*so).ssnap != snap
-                || !cur
-                || !sift_col_covers((*so).src, keys)
-            {
-                let st2 = sift_rs_col_close((*so).src.cast(), &mut eb);
+            if so.sflags != flags || so.ssnap != snap || !cur || !sift_col_covers(so.src, keys) {
+                let st2 = sift_rs_col_close(so.src.cast(), &mut eb);
                 crate::common::check_host_st(st2, &eb)?;
-                (*so).src = ptr::null_mut();
-                mcxt_reset((*so).scx);
+                so.src = ptr::null_mut();
+                mcxt_reset(so.scx);
             }
         }
-        if (*so).src.is_null() {
+        if so.src.is_null() {
             let mut out = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             let st = sift_rs_col_open(
-                (*so).heap,
+                so.heap,
                 idx,
                 snap,
-                (*so).scx,
+                so.scx,
                 flags,
                 ptr::null(),
                 keys,
@@ -102,11 +98,11 @@ unsafe fn am_scan_source(
                 &mut eb,
             );
             crate::common::check_host_st(st, &eb)?;
-            (*so).src = out.cast();
-            (*so).sflags = flags;
-            (*so).ssnap = snap;
+            so.src = out.cast();
+            so.sflags = flags;
+            so.ssnap = snap;
         }
-        Ok((*so).src)
+        Ok(so.src)
     }
 }
 
@@ -197,7 +193,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 } else {
                     ptr::null()
                 };
-                (*so).src = am_scan_source(so, idx.cast(), snap.cast(), flags, kr_ptr)?;
+                (*so).src = am_scan_source(&mut *(so), idx.cast(), snap.cast(), flags, kr_ptr)?;
                 if sat {
                     let mut wt = ptr::null_mut();
                     let mut nw: u32 = 0;

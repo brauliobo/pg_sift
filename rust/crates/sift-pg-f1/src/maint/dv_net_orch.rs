@@ -7,7 +7,6 @@ use crate::seg::seg_core::cseg_live_impl;
 use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_base::guard::host_try;
 use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -15,7 +14,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-use crate::ffi_guard;
 use crate::maint::pick::{SiftDvMoveC, sift_rs_dv_rekey_target};
 use crate::seg::SiftColSegmentC;
 use crate::seg::maint_exports::{sift_rs_cseg_clear_rows, sift_rs_cseg_row_keys};
@@ -58,14 +56,13 @@ impl DvSettleRs {
             let seg = unsafe { cseg_open_impl(self.index, &self.segs[pos], self.segcx) }?;
             self.seg = seg;
         }
-        host_try(|eb| unsafe {
-            crate::col::pg_prim::sift_cpg_mem_assert(
+        unsafe {
+            sift_pg_base::host_result!(crate::col::pg_prim::sift_cpg_mem_assert(
                 c"col_dv_settle".as_ptr(),
                 self.cxt,
-                crate::col::pg_prim::sift_cpg_mem_budget(2, 1, 1),
-                eb,
-            )
-        })?;
+                crate::col::pg_prim::sift_cpg_mem_budget(2, 1, 1)
+            ))
+        }?;
         Ok(self.seg)
     }
 
@@ -115,13 +112,14 @@ pub unsafe fn sift_rs_dv_settle_new(
 /// # Safety
 /// `st` must come from `sift_rs_dv_settle_new`.
 pub unsafe fn sift_rs_dv_settle_free(st: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if !st.is_null() {
             let mut boxed = unsafe { Box::from_raw(st.cast::<DvSettleRs>()) };
             boxed.close_seg()?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Checks if a decoded DV record `(gen, part, row_lo, span)` still has live rows in its segment.

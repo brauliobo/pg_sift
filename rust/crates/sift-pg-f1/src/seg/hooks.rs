@@ -141,7 +141,7 @@ pub unsafe fn sift_r3_cseg_super_meta(
             *keyed = false;
             return SiftStatus::Ok;
         }
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cseg_super_count(seg, count)?;
             sift_rs_cseg_super_keyed(seg, keyed)
         })
@@ -168,9 +168,9 @@ pub unsafe fn sift_r3_cseg_super_blob(
         match which {
             0 => sift_rs_cseg_super_cube(seg, k, len, out, err),
             1 => sift_rs_cseg_super_extra(seg, k, len, out, err),
-            2 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_super_rollup(seg, k, len, out)),
-            3 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_super_days(seg, k, len, out)),
-            _ => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_super_sets(seg, k, len, out)),
+            2 => crate::guard::run_ffi(err, || sift_rs_cseg_super_rollup(seg, k, len, out)),
+            3 => crate::guard::run_ffi(err, || sift_rs_cseg_super_days(seg, k, len, out)),
+            _ => crate::guard::run_ffi(err, || sift_rs_cseg_super_sets(seg, k, len, out)),
         }
     }
 }
@@ -191,7 +191,7 @@ pub unsafe fn sift_r3_cseg_super_flags(
     };
     // SAFETY: caller guarantees valid `seg` and non-null output pointers.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cseg_super_has_rollup(seg, k, has_rollup)?;
             sift_rs_cseg_super_has_sets(seg, k, has_sets)?;
             sift_rs_cseg_super_dset_mask(seg, k, dset_mask)

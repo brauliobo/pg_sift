@@ -1,7 +1,5 @@
 //! Rust orchestration for `SIFT_TESTING` Format 1 scope, tomblog, connection, and
 //! write-buffer SQL tests (demolished from `col_f1_op_b_test.c`).
-
-use crate::guard::host_try;
 use crate::test::scope_ops;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -786,7 +784,13 @@ pub(super) fn dispatch_wbuf_prepare(fcinfo: *mut HostCallInfo) -> Result<usize, 
 
 /// Acquires/releases maint lock around `sift_rs_test_wbuf_delete` (`id = 133`).
 pub(super) fn lock_maint_for_wbuf_del(index: *mut HostRel) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I, eb) })
+    unsafe {
+        sift_pg_base::host_result!(sift_cpg_lock_page(
+            index,
+            SIFT_MAINT_LOCK_BLKNO,
+            EXCL_LOCK_I
+        ))
+    }
 }
 
 pub(super) fn unlock_maint_after_wbuf_del(

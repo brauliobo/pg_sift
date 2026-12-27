@@ -99,11 +99,11 @@ fn batch_rows(b: &CF2Batch) -> c_int {
 }
 
 #[inline]
-unsafe fn leaf_add_arr(leaves: *mut c_int, nleaves: *mut c_int, leaf: c_int) {
-    let mut n = unsafe { *nleaves } as usize;
+unsafe fn leaf_add_arr(leaves: *mut c_int, nleaves: &mut c_int, leaf: c_int) {
+    let mut n = *nleaves as usize;
     let buf = unsafe { slice::from_raw_parts_mut(leaves, n + 1) };
     push_unique_leaf(buf, &mut n, leaf);
-    unsafe { *nleaves = n as c_int };
+    *nleaves = n as c_int;
 }
 
 /// Rust-migrated `ord_sink` (replaces `f2as_hooks_ext.c`).
@@ -794,8 +794,8 @@ pub(crate) unsafe fn ord_begin_init_impl(
             *kl_arr.add(k) = kl;
             *desc_arr.add(k) = (sf & SIFT_KEY_DESC) != 0;
             *nf_arr.add(k) = (sf & SIFT_KEY_NULLS_FIRST) != 0;
-            leaf_add_arr(leaves, nleaves, kl);
-            leaf_add_arr(all_leaves, nall_leaves, kl);
+            leaf_add_arr(leaves, &mut *(nleaves), kl);
+            leaf_add_arr(all_leaves, &mut *(nall_leaves), kl);
         }
     }
     let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) }.max(0) as usize;
@@ -816,17 +816,17 @@ pub(crate) unsafe fn ord_begin_init_impl(
         let lf = unsafe { *ret_leaf.add(j) };
         let byval =
             unsafe { crate::leaf::pg_leaf::sift_f2as_pg_tupdesc_byval(itupdesc.cast(), att - 1) };
-        unsafe { leaf_add_arr(all_leaves, nall_leaves, lf) };
+        unsafe { leaf_add_arr(all_leaves, &mut *(nall_leaves), lf) };
         if byval {
             unsafe {
                 *ret_slot.add(j) = nret_byval;
-                leaf_add_arr(leaves, nleaves, lf);
+                leaf_add_arr(leaves, &mut *(nleaves), lf);
             }
             nret_byval += 1;
         } else {
             unsafe {
                 *ret_slot.add(j) = -1;
-                leaf_add_arr(byref_leaves, nbyref_leaves, lf);
+                leaf_add_arr(byref_leaves, &mut *(nbyref_leaves), lf);
             }
             itup_ok = false;
         }

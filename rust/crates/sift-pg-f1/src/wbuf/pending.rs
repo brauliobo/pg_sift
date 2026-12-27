@@ -652,10 +652,18 @@ pub unsafe fn sift_rs_cwbuf_seal(
         // SAFETY: checks arena fullness via `SIFT_HOST_TRY`.
         unsafe { seal_limit_try(index, limit_pages, output, eb) }
     })?;
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: seals lane via `SIFT_HOST_TRY`.
-        unsafe { lane_seal_try(index, force, wbuf_hs(format), format, limit, false, out, eb) }
-    })?;
+        sift_pg_base::host_result!(lane_seal_try(
+            index,
+            force,
+            wbuf_hs(format),
+            format,
+            limit,
+            false,
+            out
+        ))
+    }?;
     Ok(())
 }
 

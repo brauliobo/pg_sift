@@ -83,18 +83,18 @@ unsafe fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_
 
 unsafe fn cursor_epoch_id(
     cut: *const c_void,
-    spec: *const CSiftPartSpec,
-    cur: *const CStageSliceCursor,
+    spec: &CSiftPartSpec,
+    cur: &CStageSliceCursor,
 ) -> i64 {
     // SAFETY: `cut`, `spec`, and `cur` point to valid C structs.
     let slot = unsafe { (*cut.cast::<CSiftCompactCut>()).slot } as usize;
     // SAFETY: `slot < 2` (`SIFT_MANIFEST_TIME_COLS`).
-    let tc = unsafe { (*spec).time_cols[slot] } - 1;
+    let tc = spec.time_cols[slot] - 1;
     if tc < 0 {
         return SIFT_EPOCH_NULL;
     }
     // SAFETY: `cur` points to a valid `StageSliceCursor`.
-    let (cols, row) = unsafe { ((*cur).cols, (*cur).row as usize) };
+    let (cols, row) = (cur.cols, cur.row as usize);
     // SAFETY: `tc` indexes `cur->cols`.
     let cv = unsafe { &*cols.add(tc as usize) };
     // SAFETY: `row` is in bounds for the current chunk.
@@ -133,7 +133,7 @@ unsafe fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
     let (key_hi, key_lo, spec) = unsafe { ((*cur).key_hi, (*cur).key_lo, (*cur).spec) };
     let epoch = if !lt.cut.is_null() {
         // SAFETY: computes cursor epoch.
-        unsafe { cursor_epoch_id(lt.cut, spec, cur) }
+        unsafe { cursor_epoch_id(lt.cut, &*(spec), &*(cur)) }
     } else {
         0
     };

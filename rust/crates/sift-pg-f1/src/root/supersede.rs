@@ -305,8 +305,8 @@ pub(crate) unsafe fn supersede_impl(
 }
 
 #[inline]
-fn tid_parts(tid: *const CItemPointerData) -> (u32, u16) {
-    let t = unsafe { *tid };
+fn tid_parts(tid: &CItemPointerData) -> (u32, u16) {
+    let t = *tid;
     ((u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo), t.ip_posid)
 }
 
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(
     index: *mut sift_abi::HostRel,
     tid: *const CItemPointerData,
 ) {
-    let (blk, off) = tid_parts(tid);
+    let (blk, off) = tid_parts(unsafe { &*(tid) });
     unsafe {
         pg_result(ptr::null_mut(), || {
             let ent = SiftTombC {

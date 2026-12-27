@@ -1,5 +1,4 @@
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_live_impl;
@@ -278,7 +277,12 @@ pub fn col_read(
     vec: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_try(|eb| sift_rs_col_read(unit.cast(), col as c_int, sel.cast(), vec.cast(), eb))
+        sift_pg_base::host_result!(sift_rs_col_read(
+            unit.cast(),
+            col as c_int,
+            sel.cast(),
+            vec.cast()
+        ))
     }
 }
 
@@ -377,7 +381,13 @@ pub fn col_add_batches(
     src: *mut crate::abi::src::SiftColSourceC,
     batches: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_rs_col_add_batches(src, batches.cast(), nbatches as c_int, eb)) }
+    unsafe {
+        sift_pg_base::host_result!(sift_rs_col_add_batches(
+            src,
+            batches.cast(),
+            nbatches as c_int
+        ))
+    }
 }
 
 pub fn col_row_tids(
@@ -387,7 +397,12 @@ pub fn col_row_tids(
     tids: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_try(|eb| sift_rs_col_row_tids(unit.cast(), ords.cast(), n as u32, tids.cast(), eb))
+        sift_pg_base::host_result!(sift_rs_col_row_tids(
+            unit.cast(),
+            ords.cast(),
+            n as u32,
+            tids.cast()
+        ))
     }
 }
 

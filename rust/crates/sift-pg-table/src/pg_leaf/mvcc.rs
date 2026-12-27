@@ -178,7 +178,7 @@ fn cnt_sel(sel: *const u64) -> u16 {
 }
 
 #[inline]
-unsafe fn ins_all_vis(v: *const CSiftTblVis, gb: *const CSiftF2GranuleBuf) -> bool {
+unsafe fn ins_all_vis(v: &CSiftTblVis, gb: *const CSiftF2GranuleBuf) -> bool {
     let g = unsafe { &*gb };
     if g.is_all_frozen {
         return true;
@@ -187,7 +187,7 @@ unsafe fn ins_all_vis(v: *const CSiftTblVis, gb: *const CSiftF2GranuleBuf) -> bo
         return false;
     }
     let desc = unsafe { &(*g.pin).desc };
-    unsafe { sift_vis_part_inserts_settled(desc, (*v).snap_xmin) }
+    unsafe { sift_vis_part_inserts_settled(desc, v.snap_xmin) }
 }
 
 unsafe fn dv_dead_res(
@@ -504,7 +504,7 @@ pub unsafe fn vis_inserts_try(
         };
         unsafe { *sel.add(w) = word };
     }
-    if unsafe { ins_all_vis(vr, g) } {
+    if unsafe { ins_all_vis(&*(vr), g) } {
         *out = g.nrows;
         return Ok(());
     }

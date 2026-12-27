@@ -134,7 +134,7 @@ unsafe fn f2as_dyn_member_var(
     td: *mut c_void,
     n: *const c_void,
     want_str: bool,
-    aout: *mut i16,
+    aout: &mut i16,
     kout: *mut *const c_char,
     lout: *mut u32,
     err: *mut SiftErrBuf,
@@ -227,7 +227,7 @@ unsafe fn f2as_dyn_extract_int(
     if e.is_null() {
         return false;
     }
-    if unsafe { f2as_dyn_member_var(spec, host_rf.p[1], e, false, aout, kout, lout, err) } {
+    if unsafe { f2as_dyn_member_var(spec, host_rf.p[1], e, false, &mut *(aout), kout, lout, err) } {
         return gk.is_null()
             || unsafe { CStr::from_ptr(gk).to_bytes() == CStr::from_ptr(*kout).to_bytes() };
     }
@@ -288,7 +288,18 @@ unsafe fn dyn_member_side(
     key: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if unsafe { f2as_dyn_member_var(spec, td, node, true, attno, key, ptr::null_mut(), err) } {
+    if unsafe {
+        f2as_dyn_member_var(
+            spec,
+            td,
+            node,
+            true,
+            &mut *(attno),
+            key,
+            ptr::null_mut(),
+            err,
+        )
+    } {
         return true;
     }
     let mut jr = SiftF2AsPgReq::default().b(1, true).p(0, node);

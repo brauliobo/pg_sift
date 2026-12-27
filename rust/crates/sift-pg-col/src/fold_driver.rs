@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_srcfold_drain(f: *mut c_void, src: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::try_status!(granules::sift_cm_fold_drain(f, src, eb));
-            sift_pg_base::guard::run_ffi(eb, || srcfold_drain_driver(f, src))
+            crate::guard::run_ffi(eb, || srcfold_drain_driver(f, src))
         })
     }
 }

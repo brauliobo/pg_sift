@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_r3_drop_list_orphans(
 
 unsafe fn drop_cond_lock_rel(
     relid: u32,
-    out_flag: *mut bool,
+    out_flag: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let (st, lc) = unsafe {
@@ -238,7 +238,7 @@ unsafe fn drop_cond_lock_rel(
         return Err(st);
     }
     if lc == 0 {
-        unsafe { *out_flag = false };
+        *out_flag = false;
         return Ok(false);
     }
     Ok(true)
@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_r3_drop_clean_heap_orphans(
         unsafe { *out_clean = false };
         return SiftStatus::Ok;
     }
-    match unsafe { drop_cond_lock_rel(heapoid, out_clean, eb) } {
+    match unsafe { drop_cond_lock_rel(heapoid, &mut *(out_clean), eb) } {
         Ok(true) => {}
         Ok(false) => return SiftStatus::Ok,
         Err(st) => return st,
@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_r3_drop_cond_lock_delete(
     out_locked: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { drop_cond_lock_rel(relid, out_locked, eb) } {
+    match unsafe { drop_cond_lock_rel(relid, &mut *(out_locked), eb) } {
         Ok(true) => {}
         Ok(false) => return SiftStatus::Ok,
         Err(st) => return st,

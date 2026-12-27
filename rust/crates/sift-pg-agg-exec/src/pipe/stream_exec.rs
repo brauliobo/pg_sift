@@ -14,7 +14,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::vec::CSiftBatchSel;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::host::sift_agg_input_bind;
 use crate::host::sift_col_nan_numeric;
 use crate::host::sift_rs_stream_build_spec;
@@ -641,7 +641,7 @@ unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftErro
         cb_sql_stream(STR_OP_EXEC_END_RESCAN_EXPLAIN, &mut ca)?;
     }
     if !st.cx.is_null() {
-        host_try(|e| unsafe { sift_host_pg_mcxt_delete(st.cx.cast(), e) })?;
+        unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_delete(st.cx.cast())) }?;
     }
     st.run = ptr::null_mut();
     st.src = ptr::null_mut();

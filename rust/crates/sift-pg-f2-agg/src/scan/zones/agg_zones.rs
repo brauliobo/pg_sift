@@ -121,7 +121,7 @@ unsafe fn range_test(
     in_r: &CSiftAggInput,
     first: *const c_int,
     r: &CSiftAggRange,
-    out: *mut CSiftColPrune,
+    out: &mut CSiftColPrune,
 ) -> bool {
     // SAFETY: `in_r`, `first`, `out` are valid; allocates in `CurrentMemoryContext`.
     unsafe {
@@ -247,7 +247,7 @@ unsafe fn net_test(
     cr: &CSiftColRelPrefix,
     in_r: &CSiftAggInput,
     q: *const c_void,
-    out: *mut CSiftColPrune,
+    out: &mut CSiftColPrune,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut ways = Vec::new();
@@ -477,7 +477,7 @@ pub(crate) unsafe fn zone_tests_impl(
                         &*cr,
                         in_b.as_ref(),
                         clause,
-                        zones.add(*n as usize),
+                        &mut *(zones.add(*n as usize)),
                         err,
                     ))
             {
@@ -516,7 +516,12 @@ pub(crate) unsafe fn zone_tests_impl(
                         .cast::<CSiftColPrune>();
                 ok = true;
                 for r in 0..nr {
-                    if !range_test(in_b.as_ref(), first, &*set.range.add(r), kids.add(r)) {
+                    if !range_test(
+                        in_b.as_ref(),
+                        first,
+                        &*set.range.add(r),
+                        &mut *(kids.add(r)),
+                    ) {
                         ok = false;
                         break;
                     }

@@ -225,7 +225,7 @@ unsafe fn row_write(
 }
 
 unsafe fn put_row(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     rs: *mut AggRows,
     set: *mut CAggSet,
     keyvec: *const *const c_void,
@@ -236,7 +236,7 @@ unsafe fn put_row(
 ) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let set_base = (*g).set;
+        let set_base = g.set;
         let s = set.offset_from(set_base) as u16;
         let part = part_of(hash, (*rs).level, (*rs).nparts);
         let rec = &raw mut (*rs).rec;
@@ -244,7 +244,7 @@ unsafe fn put_row(
         crate::try_status!(put_bytes(rec, &0u32.to_ne_bytes(), err));
         crate::try_status!(put_bytes(rec, &s.to_ne_bytes(), err));
         crate::try_status!(put_bytes(rec, &hash.to_ne_bytes(), err));
-        let spec = (*g).spec;
+        let spec = g.spec;
         let nkeys = (*spec).nkeys;
         for i in 0..(*rs).nslots {
             let v = if i < nkeys {
@@ -293,17 +293,17 @@ pub unsafe fn sift_rs_group_rows_stats(g: *const c_void, puts: *mut u64, bytes: 
 }
 
 unsafe fn rows_key_hash(
-    g: *mut CSiftAggGroup,
-    set: *const CAggSet,
+    g: &mut CSiftAggGroup,
+    set: &CAggSet,
     keyvec: *const *const c_void,
     r: u16,
 ) -> u64 {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let mut nulls: u64 = 0;
-        let nk = (*set).nk;
-        let kidx = (*set).kidx.as_ptr();
-        let gkeys = (*g).gkeys;
+        let nk = set.nk;
+        let kidx = set.kidx.as_ptr();
+        let gkeys = g.gkeys;
         for i in 0..nk {
             let k = *kidx.add(i as usize);
             let v = (*keyvec.add(k as usize)).cast::<SiftVec>();
@@ -363,11 +363,20 @@ pub unsafe extern "C" fn sift_rs_group_rows_split(
                 }
                 let row_idx = *sel.add(k);
                 let h = if !gkeys.is_null() || hash.is_null() {
-                    rows_key_hash(g, set.cast(), keyvec, row_idx)
+                    rows_key_hash(&mut *(g), &*(set.cast()), keyvec, row_idx)
                 } else {
                     *hash.add(k)
                 };
-                crate::try_status!(put_row(g, rs, set.cast(), keyvec, argvec, h, row_idx, err));
+                crate::try_status!(put_row(
+                    &mut *(g),
+                    rs,
+                    set.cast(),
+                    keyvec,
+                    argvec,
+                    h,
+                    row_idx,
+                    err
+                ));
             } else {
                 *sel.add(kept as usize) = *sel.add(k);
                 *slots.add(kept as usize) = *slots.add(k);

@@ -118,7 +118,7 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
 ) -> SiftStatus {
     unsafe {
         let mut r = 0;
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
                 rel,
                 (*e).part_id,
@@ -151,7 +151,7 @@ pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             super::write_host::wr_probe_index_parts_rs(
                 rel,
                 heap,

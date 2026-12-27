@@ -195,9 +195,8 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             copy
         };
         // SAFETY: sorts `v[..n]` in place via Rust `sift_rs_stage_sort_dels`.
-        let _ = unsafe {
-            sift_pg_base::guard::run_ffi(ptr::null_mut(), || sift_rs_stage_sort_dels(v, ndels))
-        };
+        let _ =
+            unsafe { crate::guard::run_ffi(ptr::null_mut(), || sift_rs_stage_sort_dels(v, ndels)) };
         let mut top_xid = 0u32;
         // SAFETY: records phase visit and gets top xid if `at_end`.
         let rc_p = unsafe {
@@ -227,7 +226,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let (mut from, mut to, mut nupd) = (i, i, 0);
             // SAFETY: finds delete run within `[r_lo, r_hi)`.
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_stage_find_del_run(
                         v,
                         ndels,
@@ -320,7 +319,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let (mut from2, mut to2, mut nupd2) = (i, i, 0);
             // SAFETY: recomputes run within locked entry bounds.
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_stage_find_del_run(
                         v, ndels, i, e_lo, e_hi, &mut from2, &mut to2, &mut nupd2,
                     )
@@ -330,7 +329,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let mut nrecs: c_int = 0;
             // SAFETY: builds `SiftPendDelRec` array.
             let rc_b = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_rs_stage_build_run_recs(
                         v, from2, to2, nupd2, at_end, top_xid, &mut recs, &mut nrecs,
                     )
@@ -344,7 +343,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let mut bslab = 0u32;
             // SAFETY: routes deletes under partition lock via Rust `sift_r3_del_route`.
             let rc_dr = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_r3_del_route(rel, e_pid, e_lo, recs, nrecs, spec, &mut bslab)
                 })
             };
@@ -574,8 +573,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
         }
     };
     if written {
-        let rc =
-            unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_renew_part(st, victim)) };
+        let rc = unsafe { crate::guard::run_ffi(err, || sift_r3_stage_renew_part(st, victim)) };
         if rc != SiftStatus::Ok {
             return rc;
         }

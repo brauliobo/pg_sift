@@ -480,10 +480,10 @@ pub(crate) fn range_cube_dims(
             continue;
         }
         if have {
-            let r_m = crate::guard::host_try(|eb| {
+            let r_m = unsafe {
                 // SAFETY: merges `c` into `out`.
-                unsafe { sift_f2b_hook_scube_merge(out, c.as_ptr(), eb) }
-            });
+                sift_pg_base::host_result!(sift_f2b_hook_scube_merge(out, c.as_ptr()))
+            };
             // SAFETY: frees `c`.
             unsafe { sift_f2b_hook_scube_free(c.as_mut_ptr()) };
             if let Err(e) = r_m {

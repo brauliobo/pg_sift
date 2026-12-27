@@ -116,7 +116,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
     };
     let mut w: CDvWalk = unsafe { zeroed() };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_r3_dv_walk_begin(&mut w, rel, d.cast(), grows))
+        crate::guard::run_ffi(err, || sift_r3_dv_walk_begin(&mut w, rel, d.cast(), grows))
     };
     if st != SiftStatus::Ok {
         return st;
@@ -128,7 +128,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         let mut g: CDvGran = unsafe { zeroed() };
         let mut more = false;
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || sift_r3_dv_walk_next(&mut w, &mut g, &mut more))
+            crate::guard::run_ffi(err, || sift_r3_dv_walk_next(&mut w, &mut g, &mut more))
         };
         if st != SiftStatus::Ok {
             unsafe { sift_dv_walk_end(&mut w) };
@@ -140,8 +140,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         let id = g.granule_id as usize;
         unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(caller_cx) };
         let mut all = ptr::null_mut();
-        let st =
-            unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_dv_gran_bits(&g, &mut all)) };
+        let st = unsafe { crate::guard::run_ffi(err, || sift_r3_dv_gran_bits(&g, &mut all)) };
         if st != SiftStatus::Ok {
             unsafe {
                 crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(walk.cx);
@@ -500,7 +499,7 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
         unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx_out, &mut part, err) };
     let st = if st == SiftStatus::Ok {
         unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::part::read_exports::sift_r3_part_codec_dicts(
                     rel,
                     part,
@@ -539,7 +538,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
         let mut nb = 0;
         let mut blocks = ptr::null_mut();
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::part::base::read::sift_r3_part_blocks(
                     part,
                     &mut nb,
@@ -555,7 +554,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
             return st;
         }
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || sift_r3_dv_release(rel, (&raw const d).cast()))
+            crate::guard::run_ffi(err, || sift_r3_dv_release(rel, (&raw const d).cast()))
         };
         if st != SiftStatus::Ok {
             return st;

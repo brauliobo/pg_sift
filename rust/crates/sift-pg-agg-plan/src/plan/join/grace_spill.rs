@@ -632,7 +632,9 @@ pub unsafe fn sift_rs_gjoin_next_step(
                 let (bset, part) = (j.frames[f_idx].bset, j.frames[f_idx].part);
                 // SAFETY: reads build-only row.
                 match unsafe { GraceJoin::next_rec(bset, part, &mut j.frames[f_idx].bsc, err) } {
-                    Ok(Some((_, hdr, _, pay))) => return emit_build_only(pair_out, pay, hdr.plen),
+                    Ok(Some((_, hdr, _, pay))) => {
+                        return emit_build_only(unsafe { &mut *(pair_out) }, pay, hdr.plen);
+                    }
                     Ok(None) => {
                         // SAFETY: closes partition.
                         unsafe { j.frames[f_idx].part_done() };
@@ -708,7 +710,9 @@ pub unsafe fn sift_rs_gjoin_next_step(
         }
         // SAFETY: reads next NULL-key build row.
         match unsafe { GraceJoin::next_rec(j.null_bset, 0, &mut j.null_sc, err) } {
-            Ok(Some((_, hdr, _, pay))) => return emit_build_only(pair_out, pay, hdr.plen),
+            Ok(Some((_, hdr, _, pay))) => {
+                return emit_build_only(unsafe { &mut *(pair_out) }, pay, hdr.plen);
+            }
             Ok(None) => {
                 // SAFETY: frees NULL-key spill set.
                 unsafe {
@@ -771,9 +775,9 @@ pub unsafe fn sift_rs_gjoin_stats(h: *const GraceJoinHandle) -> *const CSiftGrac
 }
 
 #[inline]
-fn emit_build_only(pair_out: *mut CSiftJoinPair, pay: *const u8, blen: u32) -> c_int {
+fn emit_build_only(pair_out: &mut CSiftJoinPair, pay: *const u8, blen: u32) -> c_int {
     // SAFETY: `pair_out` is writable.
-    unsafe {
+    {
         *pair_out = CSiftJoinPair {
             probe: ptr::null(),
             plen: 0,

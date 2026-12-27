@@ -1,14 +1,11 @@
 //! Live `plan_query` / `plan_scope` invocation and `PlanDecision` accessors.
 
+use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPlanDecision, SiftRsPlannerConfig, SiftRsQueryIr};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_plan_ir::PlanDecision;
 use sift_planner::{PlannerConfig, plan_query};
 use sift_scope_plan::{ScopePlanChoice, plan_scope};
-
-use crate::ffi_guard;
-
-use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPlanDecision, SiftRsPlannerConfig, SiftRsQueryIr};
 
 /// Runs `sift_planner::plan_query(ir, catalog, cfg)` and returns an owned decision handle.
 ///
@@ -21,7 +18,7 @@ pub unsafe extern "C" fn sift_rs_plan_query(
     out: *mut *mut SiftRsPlanDecision,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller provides valid pointers for `ir`, `catalog`, `cfg`, and `out`.
         let ir_ref = unsafe { ir.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_plan_query: ir is null".to_owned(),
@@ -41,7 +38,8 @@ pub unsafe extern "C" fn sift_rs_plan_query(
         let decision = plan_query(&ir_ref.inner, &cat_ref.inner, &pcfg);
         *out_slot = Box::into_raw(Box::new(SiftRsPlanDecision { inner: decision }));
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Runs `sift_scope_plan::plan_scope(ir, catalog)` and wraps the result as a `SiftRsPlanDecision`.
@@ -54,7 +52,7 @@ pub unsafe extern "C" fn sift_rs_plan_scope(
     out: *mut *mut SiftRsPlanDecision,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller provides valid `ir` pointer.
         let ir_ref = unsafe { ir.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_plan_scope: ir is null".to_owned(),
@@ -78,5 +76,6 @@ pub unsafe extern "C" fn sift_rs_plan_scope(
         }
         *out_slot = Box::into_raw(Box::new(SiftRsPlanDecision { inner: decision }));
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

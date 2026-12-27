@@ -390,7 +390,7 @@ unsafe fn value_read(
     }
 }
 
-unsafe fn present_column(p: *mut c_void, out: *mut CSiftAggCol) -> Result<bool, SiftError> {
+unsafe fn present_column(p: *mut c_void, out: &mut CSiftAggCol) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
@@ -480,7 +480,7 @@ pub unsafe fn each_kind_slot_inner(p: *mut c_void, n: *const c_void) -> Result<c
 unsafe fn value_column(
     p: *mut c_void,
     e: *const c_void,
-    out: *mut CSiftAggCol,
+    out: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
@@ -533,7 +533,7 @@ pub unsafe fn unnest_column_inner(
         let elem_relid = er.execute()?.i32s[0];
         let en = node_inspect(e)?;
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
-            return present_column(p, out);
+            return present_column(p, &mut *(out));
         }
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] >= SIFT_AGG_ELEM_VATT {
             *out = sift_agg_elem_vatt_col(en.i32s[1], en.u32s[0]);
@@ -577,7 +577,7 @@ pub unsafe fn unnest_column_inner(
             return members_column_inner(p, e, out);
         }
         if el.r#fn >= SAGG_E_EACH && (en.tag != TAG_VAR || en.i32s[1] == 2) {
-            return value_column(p, e, out);
+            return value_column(p, e, &mut *(out));
         }
         if en.tag != TAG_VAR
             || en.i32s[0] != elem_relid

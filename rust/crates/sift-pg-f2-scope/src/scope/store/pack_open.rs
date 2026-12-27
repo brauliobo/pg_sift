@@ -8,8 +8,6 @@ use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_buffile_seek;
-use crate::ffi_guard;
-
 use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 
 pub use sift_abi::ffi::CSiftManifestScopeRef;
@@ -70,7 +68,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
     len: u64,
     out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| unsafe { sift_rs_f2b_scope_file_seek(file, off, eb) })?;
+    unsafe { sift_pg_base::host_result!(sift_rs_f2b_scope_file_seek(file, off)) }?;
     if len > 0 {
         unsafe { sift_pg_base::c_host::buffile_read_exact(file, out, len as usize) }?;
     }
@@ -110,12 +108,13 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_open(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: guarded ctree open inside `SIFT_HOST_TRY`.
             unsafe { sift_f2b_hook_ctree_open_run(rel, part, m, flags, output, eb) }
         })?;
         *ok_out = ok;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

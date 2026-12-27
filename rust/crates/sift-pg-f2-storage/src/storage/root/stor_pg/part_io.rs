@@ -522,7 +522,7 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
 ) -> SiftStatus {
     if !guard.is_null() {
         return unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, out)
             })
         };
@@ -563,7 +563,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         let mut eb = SiftErrBuf::zeroed();
         let mut exts_unused = ptr::null_mut();
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_extlist_read(
                     rel,
                     extlist,

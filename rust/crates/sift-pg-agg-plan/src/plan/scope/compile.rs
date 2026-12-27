@@ -5,12 +5,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_scope_plan::plan_core::{compile_agg_arg_ok, is_int_oid};
-use sift_scope_plan::scan_core::{
-    SAGG_AVG_DISTINCT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_SUM_DISTINCT,
-};
-
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
     CScopeKeyGroup, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, pg_regrow_array, plain_agg_col,
@@ -57,6 +51,10 @@ use crate::plan::scope::plan_path::{
     plan_out_walk_and_exprs,
 };
 use sift_pg_agg_abi::acc::CSiftAggCall;
+use sift_scope_plan::plan_core::{compile_agg_arg_ok, is_int_oid};
+use sift_scope_plan::scan_core::{
+    SAGG_AVG_DISTINCT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_SUM_DISTINCT,
+};
 
 use sift_scope_plan::spec::SCOPE_COL_KEY;
 use sift_scope_plan::spec::SCOPE_COL_KEYS;
@@ -112,7 +110,7 @@ unsafe fn compile_agg_arg_rs(p: *mut CScopePlan, arg: *const c_void, g: &mut CSi
 
 pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c_void) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -227,13 +225,13 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
         }
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -307,13 +305,13 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
         plan.spec.ranged = nlo > 0 || nhi > 0;
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -425,7 +423,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
         }
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -435,7 +433,7 @@ pub unsafe fn compile_target_rs(
     out: *mut c_void,
 ) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -468,7 +466,7 @@ pub unsafe fn compile_target_rs(
         unsafe { sift_rs_scope_plan_order_target_plan(p, out_exprs.cast()) };
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -478,7 +476,7 @@ pub unsafe fn compile_scan_rs(
     out: *mut c_void,
 ) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -519,6 +517,6 @@ pub unsafe fn compile_scan_rs(
             plan.why = SCAN_FACT_FALLBACK_WHY.as_ptr();
         }
         Ok(())
-    });
+    })();
     ok
 }

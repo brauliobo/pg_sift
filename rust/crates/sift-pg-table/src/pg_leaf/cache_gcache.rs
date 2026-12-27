@@ -257,10 +257,10 @@ unsafe fn dlist_push_tail(head: *mut CDlistNode, node: *mut CDlistNode) {
     }
 }
 
-unsafe fn dlist_delete(node: *mut CDlistNode) {
+unsafe fn dlist_delete(node: &mut CDlistNode) {
     unsafe {
-        (*(*node).prev).next = (*node).next;
-        (*(*node).next).prev = (*node).prev;
+        (*node.prev).next = node.next;
+        (*node.next).prev = node.prev;
     }
 }
 
@@ -306,7 +306,7 @@ pub unsafe fn gc_g_oldest_tick() -> u64 {
 pub unsafe fn gc_g_drop_entry(e_raw: *mut c_void, gb: *mut c_void) {
     let e = unsafe { &mut *e_raw.cast::<CF2GcEntry>() };
     unsafe {
-        dlist_delete(&raw mut e.hold.node);
+        dlist_delete(&mut e.hold.node);
         *gb.cast::<*mut c_void>() = ptr::null_mut();
         *gb.byte_add(376).cast::<*mut c_void>() = ptr::null_mut();
         *gb.byte_add(368).cast::<*mut c_void>() = ptr::null_mut();
@@ -433,7 +433,7 @@ pub unsafe fn gc_g_release_hold(e_raw: *mut c_void) {
     if h.refs == 0 {
         h.tick = sift_cache_tick();
         unsafe {
-            dlist_delete(&raw mut h.node);
+            dlist_delete(&mut h.node);
             dlist_push_tail(&raw mut (*h.queue).eligible, &raw mut h.node);
         }
     }
@@ -467,7 +467,7 @@ pub unsafe fn gc_f_key(
     let mut eb = SiftErrBuf::zeroed();
     let view = unsafe { gb.byte_add(112).cast() };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok)
         })
     };

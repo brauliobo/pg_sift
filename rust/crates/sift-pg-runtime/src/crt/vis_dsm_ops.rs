@@ -247,10 +247,10 @@ unsafe fn create_seg_raw(
     size: usize,
     why_out: *mut c_char,
     why_cap: usize,
-    shortage_out: *mut bool,
+    shortage_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    unsafe { *shortage_out = false };
+    *shortage_out = false;
     let mut own = EntryOwnerState::default();
     own.i32s_0 = 0;
     let st = unsafe { own.call(err) };
@@ -268,7 +268,7 @@ unsafe fn create_seg_raw(
             "could not resize shared memory segment \"/PostgreSQL.0\" to {size} bytes: No space left on device (test)"
         );
         copy_c_msg(why_out, why_cap, msg.as_bytes());
-        unsafe { *shortage_out = true };
+        *shortage_out = true;
         return Ok(ptr::null_mut());
     }
     let _ = name;
@@ -297,7 +297,7 @@ unsafe fn create_seg_raw(
         let _ = unsafe { core_clear_saved_err(true) };
         let mlen = (eb.msg_len as usize).min(eb.msg.len());
         copy_c_msg(why_out, why_cap, &eb.msg[..mlen]);
-        unsafe { *shortage_out = true };
+        *shortage_out = true;
         return Ok(ptr::null_mut());
     }
     if !err.is_null() {
@@ -347,7 +347,7 @@ pub(crate) unsafe fn dsm_host_dir_segment(
                 core::mem::size_of::<DsmDir>(),
                 why_out,
                 why_cap,
-                shortage_out,
+                &mut *(shortage_out),
                 err,
             )
         } {
@@ -472,11 +472,12 @@ pub(crate) unsafe fn dsm_host_create_entry(
         *out_seg = ptr::null_mut();
         *shortage_out = false;
     }
-    let seg = match unsafe { create_seg_raw(name, size, why_out, why_cap, shortage_out, err) } {
-        Ok(s) if s.is_null() => return SiftStatus::Ok,
-        Ok(s) => s,
-        Err(st) => return st,
-    };
+    let seg =
+        match unsafe { create_seg_raw(name, size, why_out, why_cap, &mut *(shortage_out), err) } {
+            Ok(s) if s.is_null() => return SiftStatus::Ok,
+            Ok(s) => s,
+            Err(st) => return st,
+        };
     let mut r = EntrySegmentPin::default();
     r.b0 = true;
     r.b1 = true;

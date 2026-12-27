@@ -16,8 +16,6 @@ use sift_host::SiftError;
 
 use super::host_palloc;
 use super::lineage_remap::{CScopeGenerationRunV3, CSiftScopeGenSwap};
-use crate::ffi_guard;
-
 pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
 
 pub use crate::f2::scope::store::common::CScopePartitionV3;
@@ -131,16 +129,19 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
     eoff_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: borrows input slices and writes `nr + 1` offsets into `eoff_out`.
-        unsafe {
-            let ls = opt_slice(lens, nr as usize);
-            let nl = opt_slice(len_null, nr as usize);
-            let eoff = compute_elem_offsets(ls, nl);
-            sift_pg_base::guard::write_slice(eoff_out, eoff.as_ref());
-        }
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: borrows input slices and writes `nr + 1` offsets into `eoff_out`.
+            unsafe {
+                let ls = opt_slice(lens, nr as usize);
+                let nl = opt_slice(len_null, nr as usize);
+                let eoff = compute_elem_offsets(ls, nl);
+                sift_pg_base::guard::write_slice(eoff_out, eoff.as_ref());
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /* ---- 3. slot.c & dims.c FFI ---- */

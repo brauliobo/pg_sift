@@ -123,15 +123,15 @@ const fn maxalign(len: usize) -> usize {
 
 #[inline]
 unsafe fn share_records(
-    sh: *mut DerivedParallelC,
+    sh: &mut DerivedParallelC,
     records: *mut SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
 ) {
     // SAFETY: `sh` and `records` point to valid DSM memory.
     unsafe {
         let n = (*build).ledger.n as u32;
-        let at = (*sh).nrecords.fetch_add(n, Ordering::SeqCst);
-        if n > 0 && at <= (*sh).record_cap && n <= (*sh).record_cap - at {
+        let at = sh.nrecords.fetch_add(n, Ordering::SeqCst);
+        if n > 0 && at <= sh.record_cap && n <= sh.record_cap - at {
             ptr::copy_nonoverlapping(
                 (*build).ledger.records,
                 records.add(at as usize),
@@ -144,35 +144,35 @@ unsafe fn share_records(
 
 #[inline]
 unsafe fn range_headers(
-    sh: *const DerivedParallelC,
+    sh: &DerivedParallelC,
     part: *const SiftDerivedSourcePart,
 ) -> *mut CPreaggRange {
     // SAFETY: follows `[part; 1]` and `[SiftDerivedRecord; record_cap]` in DSM.
     unsafe {
         part.add(1)
             .cast::<SiftDerivedRecord>()
-            .add((*sh).record_cap as usize)
+            .add(sh.record_cap as usize)
             .cast_mut()
             .cast::<CPreaggRange>()
     }
 }
 
 #[inline]
-unsafe fn range_buffer(sh: *const DerivedParallelC, ranges: *const CPreaggRange) -> *mut u8 {
+unsafe fn range_buffer(sh: &DerivedParallelC, ranges: *const CPreaggRange) -> *mut u8 {
     // SAFETY: follows `[CPreaggRange; nranges]` in DSM.
-    unsafe { ranges.add((*sh).nranges as usize).cast_mut().cast::<u8>() }
+    unsafe { ranges.add(sh.nranges as usize).cast_mut().cast::<u8>() }
 }
 
-unsafe fn reserve_range(sh: *mut DerivedParallelC, len: usize) -> u64 {
+unsafe fn reserve_range(sh: &mut DerivedParallelC, len: usize) -> u64 {
     let bytes = maxalign(len) as u64;
     // SAFETY: `sh` points to shared DSM.
-    unsafe {
-        let mut off = (*sh).range_used.load(Ordering::SeqCst);
+    {
+        let mut off = sh.range_used.load(Ordering::SeqCst);
         loop {
-            if bytes > ((*sh).range_bytes as u64) - off {
+            if bytes > (sh.range_bytes as u64) - off {
                 return u64::MAX;
             }
-            match (*sh).range_used.compare_exchange_weak(
+            match sh.range_used.compare_exchange_weak(
                 off,
                 off + bytes,
                 Ordering::SeqCst,
@@ -205,11 +205,11 @@ unsafe extern "C" fn stage_range_cb(
         if range.len > 0 {
             // SiftPreaggSecHdr.flags is u16 at offset 6
             range.format_flags = u32::from(data.byte_add(6).cast::<u16>().read());
-            range.buffer_offset = reserve_range(sh, range.len as usize);
+            range.buffer_offset = reserve_range(&mut *(sh), range.len as usize);
             if range.buffer_offset != u64::MAX {
                 ptr::copy_nonoverlapping(
                     data.cast::<u8>(),
-                    range_buffer(sh, stage.ranges).add(range.buffer_offset as usize),
+                    range_buffer(&*(sh), stage.ranges).add(range.buffer_offset as usize),
                     range.len as usize,
                 );
             } else if by_granule {
@@ -247,7 +247,7 @@ unsafe fn build_range_one(
         let end = (((at as u64) + 1) * ng / nr) as u32;
         let mut stage = RangeStage {
             shared: sh,
-            ranges: range_headers(sh, part),
+            ranges: range_headers(&*(sh), part),
             first,
             end,
             at,
@@ -278,7 +278,7 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> *const c_vo
         let sh = input.shared;
         let range = &*input.ranges.add(at as usize);
         if range.buffer_offset != u64::MAX {
-            return range_buffer(sh, input.ranges)
+            return range_buffer(&*(sh), input.ranges)
                 .add(range.buffer_offset as usize)
                 .cast();
         }
@@ -355,29 +355,29 @@ pub unsafe fn sift_rs_derived_par_zero_ranges(
     // SAFETY: `parts` is the shared DSM parts buffer.
     unsafe {
         if (*sh).nranges > 0 {
-            ptr::write_bytes(range_headers(sh, parts), 0, (*sh).nranges as usize);
+            ptr::write_bytes(range_headers(&*(sh), parts), 0, (*sh).nranges as usize);
         }
     }
 }
 
-unsafe fn par_claim_next(sh: *mut DerivedParallelC, limit: u32) -> Option<u32> {
+unsafe fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
     // SAFETY: atomic claim on shared parallel work counter.
-    unsafe {
+    {
         if sift_maint_step_lock_waiter() {
-            (*sh).next.store(limit, Ordering::SeqCst);
+            sh.next.store(limit, Ordering::SeqCst);
             return None;
         }
-        let at = (*sh).next.fetch_add(1, Ordering::SeqCst);
+        let at = sh.next.fetch_add(1, Ordering::SeqCst);
         if at >= limit { None } else { Some(at) }
     }
 }
 
-unsafe fn par_init_build(sh: *mut DerivedParallelC, build: *mut SiftDerivedBuildPrefix) -> bool {
+unsafe fn par_init_build(sh: &mut DerivedParallelC, build: *mut SiftDerivedBuildPrefix) -> bool {
     // SAFETY: initializes per-worker build budget and progress flags.
     unsafe {
         let is_worker = sift_host_preagg_is_parallel_worker();
-        (*build).budget = (*sh).budget;
-        (*build).report_progress = (*sh).report_progress && !is_worker;
+        (*build).budget = sh.budget;
+        (*build).report_progress = sh.report_progress && !is_worker;
         (*build).no_yield = true;
         is_worker
     }
@@ -404,8 +404,8 @@ pub unsafe fn sift_rs_derived_par_build_parts(
             c"sift derived parallel part".as_ptr(),
         );
         let saved_no_yield = (*build).no_yield;
-        let is_worker = par_init_build(sh, build);
-        while let Some(at) = par_claim_next(sh, (*sh).n as u32) {
+        let is_worker = par_init_build(&mut *(sh), build);
+        while let Some(at) = par_claim_next(&mut *(sh), (*sh).n as u32) {
             let before_rescanned = (*build).base_rows_rescanned;
             let before_progress = (*build).progress_rows;
             let old = MemoryContextSwitchTo(cx.cast());
@@ -418,7 +418,7 @@ pub unsafe fn sift_rs_derived_par_build_parts(
                 build,
             );
             if !records.is_null() {
-                share_records(sh, records, build);
+                share_records(&mut *(sh), records, build);
             }
             MemoryContextSwitchTo(old);
             MemoryContextReset(cx.cast());
@@ -463,8 +463,8 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
         } else {
             ptr::null_mut()
         };
-        let is_worker = par_init_build(sh, build);
-        while let Some(at) = par_claim_next(sh, (*sh).ndirty as u32) {
+        let is_worker = par_init_build(&mut *(sh), build);
+        while let Some(at) = par_claim_next(&mut *(sh), (*sh).ndirty as u32) {
             let r = &*dirty.add(at as usize);
             let part = parts.add(r.part_idx as usize);
             let before_rescanned = (*build).base_rows_rescanned;
@@ -500,7 +500,7 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
                 sift_preagg_index_part(heap, index, base.cast(), spec.cast(), part, build);
             }
             if !records.is_null() {
-                share_records(sh, records, build);
+                share_records(&mut *(sh), records, build);
             }
             MemoryContextSwitchTo(old);
             MemoryContextReset(cx.cast());
@@ -595,7 +595,7 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
                     build,
                 );
                 if !records.is_null() {
-                    share_records(sh, records, build);
+                    share_records(&mut *(sh), records, build);
                 }
                 MemoryContextSwitchTo(old);
                 MemoryContextReset(cx.cast());
@@ -753,7 +753,7 @@ pub unsafe fn sift_rs_derived_par_collect_ranges(
         } else {
             (*build).base_rows_rescanned += (*sh).rows_rescanned.load(Ordering::SeqCst);
         }
-        let ranges = range_headers(sh, part);
+        let ranges = range_headers(&*(sh), part);
         #[cfg(feature = "testing")]
         for i in 0..((*sh).nranges as usize) {
             let r = &*ranges.add(i);

@@ -84,7 +84,7 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
     let m = unsafe { &mut *ROW_MEMO.0.get() };
     if !m.hooked {
         // SAFETY: registers PG xact/syscache callbacks once.
-        crate::guard::host_try(|eb| unsafe { sift_r3_rows_register_hooks(eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_r3_rows_register_hooks()) }?;
         m.hooked = true;
     }
     if m.trigger != ev.tg_oid {
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
     ev: *const TrackTriggerEventC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         // SAFETY: `ev` is populated on stack by C trampoline.
         let ev = unsafe { &*ev };
         if ev.called_as_trigger && ev.fired_after && ev.fired_for_row && !ev.fired_by_insert {
@@ -185,10 +185,14 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
             if heapoid == ev.tg_relid {
                 heap = ev.tg_relation.cast();
             } else {
-                crate::guard::host_try(|heb6| {
+                unsafe {
                     // SAFETY: opens heap with RowExclusiveLock.
-                    unsafe { sift_r3_rows_table_open(heapoid, ROW_EXCLUSIVE_LOCK, &mut heap, heb6) }
-                })?;
+                    sift_pg_base::host_result!(sift_r3_rows_table_open(
+                        heapoid,
+                        ROW_EXCLUSIVE_LOCK,
+                        &mut heap
+                    ))
+                }?;
                 opened_heap = true;
             }
             // SAFETY: `index`, `heap`, `ev.tg_relation` are valid open Relations.
@@ -226,5 +230,6 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
         // SAFETY: closes previously opened index (NoLock = 0).
         let _ = unsafe { sift_r3_trk_index_close(index, 0, &mut heb_ic) };
         body_res
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }

@@ -8,8 +8,8 @@ use std::panic;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::{Host, RelHandle, SiftError};
 
-use crate::ffi_guard;
 use sift_pg_base::c_host::CAbiHost;
+use sift_pg_base::guard::run_ffi;
 
 static HANDLE_LIVE: AtomicU64 = AtomicU64::new(0);
 static HANDLE_DROPPED: AtomicU64 = AtomicU64::new(0);
@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_rs_selftest_roundtrip(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let f = || {
         // SAFETY: caller provides a valid writable `out` pointer (or null, checked below).
         let slot = unsafe { out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_selftest_roundtrip: out pointer must not be null".to_owned(),
@@ -46,20 +46,25 @@ pub unsafe extern "C" fn sift_rs_selftest_roundtrip(
         let pc = sift_simd::popcount_u64(x) as u64;
         *slot = x.wrapping_mul(3).wrapping_add(pc);
         Ok(())
-    })
+    };
+    // SAFETY: caller upholds `err` contract.
+    unsafe { run_ffi(err, f) }
 }
 
-/// Intentionally panics inside `ffi_guard!` to prove `catch_unwind` converts a
+/// Intentionally panics inside `run_ffi` to prove `catch_unwind` converts a
 /// Rust panic into `SiftStatus::ErrPanic` without crashing the host process.
 ///
 /// # Safety
 /// `err` must be null or a valid writable `SiftErrBuf`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_selftest_panic(err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let _guard = UnwindGuard;
-        panic!("intentional phase 0 selftest panic");
-    })
+    // SAFETY: caller upholds `err` contract.
+    unsafe {
+        run_ffi(err, || {
+            let _guard = UnwindGuard;
+            panic!("intentional phase 0 selftest panic");
+        })
+    }
 }
 
 /// Invokes `sift_host_buf_read` on an out-of-range block so PostgreSQL raises
@@ -74,12 +79,15 @@ pub unsafe extern "C" fn sift_rs_selftest_host_err(
     bad_blkno: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let _guard = UnwindGuard;
-        let mut page = [0u8; SIFT_RS_BLCKSZ];
-        CAbiHost.read_page(RelHandle::from_raw(rel), bad_blkno, &mut page)?;
-        Ok(())
-    })
+    // SAFETY: caller upholds `err` contract.
+    unsafe {
+        run_ffi(err, || {
+            let _guard = UnwindGuard;
+            let mut page = [0u8; SIFT_RS_BLCKSZ];
+            CAbiHost.read_page(RelHandle::from_raw(rel), bad_blkno, &mut page)?;
+            Ok(())
+        })
+    }
 }
 
 /// Allocates a heap-backed Rust handle owned by a host `MemoryContextCallback`.
@@ -92,16 +100,19 @@ pub unsafe extern "C" fn sift_rs_selftest_handle_new(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let mut ptr: *mut c_void = core::ptr::null_mut();
-    let st = ffi_guard!(err, {
-        let payload = vec![(tag & 0xFF) as u8; 4096];
-        let boxed = Box::new(SelftestHandle {
-            _tag: tag,
-            _payload: payload,
-        });
-        HANDLE_LIVE.fetch_add(1, Ordering::Relaxed);
-        ptr = Box::into_raw(boxed).cast::<c_void>();
-        Ok(())
-    });
+    // SAFETY: caller upholds `err` contract.
+    let st = unsafe {
+        run_ffi(err, || {
+            let payload = vec![(tag & 0xFF) as u8; 4096];
+            let boxed = Box::new(SelftestHandle {
+                _tag: tag,
+                _payload: payload,
+            });
+            HANDLE_LIVE.fetch_add(1, Ordering::Relaxed);
+            ptr = Box::into_raw(boxed).cast::<c_void>();
+            Ok(())
+        })
+    };
     if st.is_ok() {
         ptr
     } else {

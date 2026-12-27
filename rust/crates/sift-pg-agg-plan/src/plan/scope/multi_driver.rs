@@ -168,7 +168,7 @@ fn init_semi_pair_plan(
     scratch: &mut ScratchPlan,
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
-    semi: *const CSiftScopeSemi,
+    semi: &CSiftScopeSemi,
     map_rel: *mut c_void,
     period_rel: *mut c_void,
     rs: &[i32],
@@ -189,8 +189,8 @@ fn init_semi_pair_plan(
         if check_outer {
             (*p).outer = is_outer;
         }
-        (*p).folded = (*semi).folded;
-        (*p).folded_member_att = (*semi).folded_att;
+        (*p).folded = semi.folded;
+        (*p).folded_member_att = semi.folded_att;
         (*p).period_rel = period_rel;
         (*p).map_rel = map_rel;
         if !sift_agg_scope_pairs_ok(p) || !sift_agg_scope_pairs_joined(p) || (*p).outer {
@@ -367,7 +367,16 @@ pub unsafe fn sift_agg_scope_try_map_each(
                 },
                 |scratch, fi, pi| {
                     let Some((p, fact, pairs)) = init_semi_pair_plan(
-                        scratch, scope, root, semi, map_rel, period_rel, &rtis, fi, pi, true,
+                        scratch,
+                        scope,
+                        root,
+                        &*(semi),
+                        map_rel,
+                        period_rel,
+                        &rtis,
+                        fi,
+                        pi,
+                        true,
                     )?
                     else {
                         return Ok(false);
@@ -567,7 +576,16 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
                 },
                 |scratch, fi, pi| {
                     let Some((p, _, _)) = init_semi_pair_plan(
-                        scratch, scope, root, semi, map_rel, period_rel, &rtis, fi, pi, false,
+                        scratch,
+                        scope,
+                        root,
+                        &*(semi),
+                        map_rel,
+                        period_rel,
+                        &rtis,
+                        fi,
+                        pi,
+                        false,
                     )?
                     else {
                         return Ok(false);

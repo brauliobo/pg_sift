@@ -304,15 +304,15 @@ fn sum_add_i128(lo: &mut u64, hi: &mut i64, x: i64) {
     *hi = (s >> 64) as i64;
 }
 
-unsafe fn dict_code(pd: *const SiftPartDictC, p: *const c_char, len: u32) -> i64 {
+unsafe fn dict_code(pd: &SiftPartDictC, p: *const c_char, len: u32) -> i64 {
     // SAFETY: `pd` is a valid part dict.
     unsafe {
-        for c in 0..((*pd).n as usize) {
-            let o0 = *(*pd).off.add(c);
-            let o1 = *(*pd).off.add(c + 1);
+        for c in 0..(pd.n as usize) {
+            let o0 = *pd.off.add(c);
+            let o1 = *pd.off.add(c + 1);
             if o1 - o0 == len {
                 let s = core::slice::from_raw_parts(
-                    (*pd).bytes.cast::<u8>().add(o0 as usize),
+                    pd.bytes.cast::<u8>().add(o0 as usize),
                     len as usize,
                 );
                 let q = core::slice::from_raw_parts(p.cast::<u8>(), len as usize);
@@ -354,7 +354,7 @@ unsafe fn oracle_ints(
                 *(*out).add(r) = if cell.isnull {
                     0
                 } else {
-                    dict_code(pd, cell.p, cell.len)
+                    dict_code(&*(pd), cell.p, cell.len)
                 };
             }
         }

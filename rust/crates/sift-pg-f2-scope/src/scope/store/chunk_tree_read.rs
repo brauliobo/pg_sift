@@ -39,10 +39,14 @@ pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
 }
 
 pub(crate) fn seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: raises `SIFT_SEG_CORRUPT` inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_cow_seg_corrupt(r.rel, part_gen_of(r), msg.as_ptr(), eb) }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_cow_seg_corrupt(
+            r.rel,
+            part_gen_of(r),
+            msg.as_ptr()
+        ))
+    }
 }
 
 pub(crate) fn packed_read(

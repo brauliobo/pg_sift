@@ -269,7 +269,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
     out: *mut *mut CPendDelRec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let recs = read_chain_impl(
             rel, part_id, head, settled, n_out, pages_out, npages_out, snap, false,
         )?;
@@ -289,7 +289,8 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = recs };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub unsafe fn sift_r3_pend_del_trim_settled(
@@ -322,12 +323,15 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         return Ok(());
     }
     let mut page_buf = [0u8; BLCKSZ];
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_del_pd_read_page_try(rel, s.tail_blk, part_id as u32, page_buf.as_mut_ptr(), eb)
-        }
-    })?;
+        sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
+            rel,
+            s.tail_blk,
+            part_id as u32,
+            page_buf.as_mut_ptr()
+        ))
+    }?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let pd = unsafe { &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>() };
     let nrecs = pd.nrecs;
@@ -432,12 +436,15 @@ pub unsafe fn sift_r3_pend_del_settleable(
     while k < npages {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let blk = unsafe { *pages.add(k as usize) };
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_buf.as_mut_ptr(), eb)
-            }
-        })?;
+            sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
+                rel,
+                blk,
+                part_id as u32,
+                page_buf.as_mut_ptr()
+            ))
+        }?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let pd = unsafe { &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>() };
         let held = pd_held(page_buf.as_ptr());
@@ -479,7 +486,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_passthrough(
     a5: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let mut eb = SiftErrBuf::zeroed();
         let st = match op {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -505,5 +512,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_passthrough(
         }
         let _ = a0;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

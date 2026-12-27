@@ -290,7 +290,7 @@ pub unsafe extern "C" fn trail_page_at_cb(
         let mut pg = ptr::null();
         let mut why = ptr::null();
         rs_void(t.rel, |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_trail_read_page(t.rs, i, trail_read_blk_cb, ctx, &mut pg, nr, fs, &mut why)
             })
         });
@@ -318,7 +318,7 @@ unsafe extern "C" fn fo_open_hook_cb(
     // SAFETY: `ctx` points to active `FoldState`.
     unsafe {
         let f = &mut *ctx.cast::<FoldState>();
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_pg_cd_fo_open_hook_try(
                 f.store,
                 f.folded_leaf.as_mut_ptr(),

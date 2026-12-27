@@ -258,12 +258,17 @@ pub(crate) fn preagg_read_raw(
     len: u64,
     out: *mut u8,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: `sift_r3_part_read_sec_bytes_try` wraps PG read in `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_part_read_sec_bytes_try(rel, part, sec_tag, sec_base + off, len, out.cast(), eb)
-        }
-    })?;
+        sift_pg_base::host_result!(sift_r3_part_read_sec_bytes_try(
+            rel,
+            part,
+            sec_tag,
+            sec_base + off,
+            len,
+            out.cast()
+        ))
+    }?;
     Ok(())
 }
 

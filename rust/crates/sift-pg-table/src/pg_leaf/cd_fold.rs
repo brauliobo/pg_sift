@@ -54,7 +54,6 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_fold_group::sift_col_delta_fold_apply_group;
 use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_MVCC};
 use crate::f2::api_aux::sift_tbl_blob_release_ref;
-use crate::ffi_guard;
 #[cfg(feature = "testing")]
 use crate::host::read_parts_vec;
 use crate::host::sift_cache_commit;

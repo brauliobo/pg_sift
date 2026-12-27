@@ -116,7 +116,7 @@ pub(super) unsafe fn added_part_granule(
             if members.is_null() {
                 return SiftStatus::ErrOom;
             }
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_f2b_filter_added_granule(
                     r.member,
                     r.member_null,

@@ -72,9 +72,7 @@ pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(g);
         let _ = rs_out(rel, false, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_f1_gnav_step(nav, g, 0, ptr::null_mut(), out)
-            })
+            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 0, ptr::null_mut(), out))
         });
     }
 }
@@ -88,7 +86,7 @@ pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) ->
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(g);
         rs_out(rel, false, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 1, rv, out))
+            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 1, rv, out))
         })
     }
 }
@@ -102,7 +100,7 @@ pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) ->
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(g);
         rs_out(rel, false, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 2, rv, out))
+            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 2, rv, out))
         })
     }
 }
@@ -205,7 +203,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
     // SAFETY: switches to rowcxt and pushes errctx, runs Rust sampler, restores both.
     unsafe {
         run_with_scan_ctx(scan, 3, 4, true, |rs, found, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_f1_scan_sample_blk(rs, scan, scanstate, found)
             })
         })
@@ -226,7 +224,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
         rs_out(rel.cast(), false, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_f1_scan_sample_tup(rs, scan, scanstate, slot, out)
             })
         })
@@ -247,7 +245,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     // SAFETY: pushes errctx, invokes Rust analyze tuple step, pops errctx.
     unsafe {
         run_with_scan_ctx(scan, 5, 2, false, |rs, found, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_f1_scan_analyze_tup(rs, scan, slot, liverows, deadrows, found)
             })
         })

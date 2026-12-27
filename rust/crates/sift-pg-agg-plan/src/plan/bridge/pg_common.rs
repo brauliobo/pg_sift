@@ -267,7 +267,9 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard!`, drops all Rust locals
     // before raising any non-Ok `SiftStatus` into PostgreSQL.
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| crate::ffi_guard!(eb, { f() }));
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+            crate::guard::run_ffi(eb, || f())
+        });
     }
 }
 

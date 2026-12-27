@@ -115,7 +115,7 @@ pub(super) unsafe fn ks_store_of_col(
 pub unsafe fn ks_init_store(store: u32, err: *mut SiftErrBuf) -> SiftStatus {
     let mut rel = ptr::null_mut();
     crate::try_status!(unsafe { sift_cpg_table_open(store, 8, &mut rel, err) });
-    let st = unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_ks_finish_layout(rel)) };
+    let st = unsafe { crate::guard::run_ffi(err, || sift_rs_ks_finish_layout(rel)) };
     unsafe { sift_cpg_table_close(rel, NO_LOCK) };
     st
 }

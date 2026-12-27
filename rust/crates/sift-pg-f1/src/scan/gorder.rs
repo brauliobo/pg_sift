@@ -69,26 +69,26 @@ fn gord_prefix(s: &[u8]) -> i64 {
     (p ^ 0x8000_0000_0000_0000u64) as i64
 }
 
-unsafe fn gmem_sort(g: *mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `g` is valid and `b < (*g).nb`.
+unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+    // SAFETY: `g` is valid and `b < g.nb`.
     unsafe {
-        if *(*g).bdone.add(b as usize) {
+        if *g.bdone.add(b as usize) {
             return Ok(());
         }
-        let from = *(*g).bstart.add(b as usize) as usize;
-        let to = *(*g).bstart.add(b as usize + 1) as usize;
-        if (*g).ent.is_null() {
-            core::slice::from_raw_parts_mut((*g).raw.add(from), to - from).sort_unstable();
+        let from = *g.bstart.add(b as usize) as usize;
+        let to = *g.bstart.add(b as usize + 1) as usize;
+        if g.ent.is_null() {
+            core::slice::from_raw_parts_mut(g.raw.add(from), to - from).sort_unstable();
             for i in from..to {
-                let p = *(*g).raw.add(i);
-                *(*g).key.add(i) = p.key;
-                *(*g).tid.add(i) = p.tid;
+                let p = *g.raw.add(i);
+                *g.key.add(i) = p.key;
+                *g.tid.add(i) = p.tid;
             }
         } else {
-            let ent = (*g).ent;
-            let collid = (*g).collid;
+            let ent = g.ent;
+            let collid = g.collid;
             let mut failed: Option<SiftStatus> = None;
-            core::slice::from_raw_parts_mut((*g).raw.add(from), to - from).sort_by(|x, y| {
+            core::slice::from_raw_parts_mut(g.raw.add(from), to - from).sort_by(|x, y| {
                 if failed.is_some() {
                     return Ordering::Equal;
                 }
@@ -114,10 +114,10 @@ unsafe fn gmem_sort(g: *mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result
             }
             let mut run = from as i64;
             for i in from..to {
-                let e = &*ent.add((*(*g).raw.add(i)).tid as usize);
+                let e = &*ent.add((*g.raw.add(i)).tid as usize);
                 if i > from {
-                    let prev_len = *(*g).len.add(i - 1);
-                    let prev_s = *(*g).str_arr.add(i - 1);
+                    let prev_len = *g.len.add(i - 1);
+                    let prev_s = *g.str_arr.add(i - 1);
                     let diff = e.len != prev_len
                         || (e.len > 0
                             && core::slice::from_raw_parts(e.s as *const u8, e.len as usize)
@@ -129,13 +129,13 @@ unsafe fn gmem_sort(g: *mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result
                         run = i as i64;
                     }
                 }
-                *(*g).key.add(i) = run;
-                *(*g).tid.add(i) = e.tid;
-                *(*g).str_arr.add(i) = e.s;
-                *(*g).len.add(i) = e.len;
+                *g.key.add(i) = run;
+                *g.tid.add(i) = e.tid;
+                *g.str_arr.add(i) = e.s;
+                *g.len.add(i) = e.len;
             }
         }
-        *(*g).bdone.add(b as usize) = true;
+        *g.bdone.add(b as usize) = true;
         Ok(())
     }
 }
@@ -164,7 +164,7 @@ unsafe fn gmem_sort_range(
         }
         let mut b = l;
         while b < (*g).nb && bstart[b as usize] < to {
-            gmem_sort(g, b, err)?;
+            gmem_sort(&mut *(g), b, err)?;
             b += 1;
         }
         Ok(())
@@ -187,7 +187,7 @@ unsafe fn gmem_rank(
             return Ok((*g).nvals);
         }
         let b = d as u32;
-        gmem_sort(g, b, err)?;
+        gmem_sort(&mut *(g), b, err)?;
         let mut lo = *(*g).bstart.add(b as usize);
         let mut hi = *(*g).bstart.add(b as usize + 1);
         while lo < hi {
@@ -261,7 +261,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
         *(*g).bstart = 0;
         for b in 0..nb as u32 {
             if *(*g).bstart.add(b as usize + 1) - *(*g).bstart.add(b as usize) <= 1 {
-                gmem_sort(g, b, err)?;
+                gmem_sort(&mut *(g), b, err)?;
             }
         }
         let _ = pfree_try(pv as *mut c_void, err);
@@ -799,9 +799,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_open(
                 return Ok(-1);
             }
             if !src_field::<bool>(src, CS_OFF_MEM_LOADED) {
-                check_status(sift_pg_base::guard::run_ffi(err, || {
-                    sift_rs_scan_load_wbuf(src)
-                }))?;
+                check_status(crate::guard::run_ffi(err, || sift_rs_scan_load_wbuf(src)))?;
             }
             if nfree == 0 {
                 *src_field_mut::<c_int>(src, CS_OFF_NGB) = 0;

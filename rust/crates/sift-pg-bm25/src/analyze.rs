@@ -6,6 +6,10 @@ use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 
+use crate::{
+    SiftAnalyzerConfig, SiftBm25Limits, SiftTermFreq, SiftToken, SiftTokenStream, c_array_bytes,
+    c_str_bytes, write_c_array,
+};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::stem::stem_en_in_place;
 use sift_bm25::analyze::{
@@ -15,12 +19,6 @@ use sift_bm25::analyze::{
 use sift_bm25::varint::{term_hash, term_hash64};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-use crate::{
-    SiftAnalyzerConfig, SiftBm25Limits, SiftTermFreq, SiftToken, SiftTokenStream, c_array_bytes,
-    c_str_bytes, write_c_array,
-};
 
 use crate::consts::{SIFT_STEM_NONE, SIFT_STEM_TS};
 const SIFT_STEM_EN: u8 = 1;
@@ -783,7 +781,7 @@ pub unsafe extern "C" fn sift_rs_analyze_next(
     has_next: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees valid pointers.
         let an = unsafe { a.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_analyze_next: null analyzer".to_owned(),
@@ -848,7 +846,8 @@ pub unsafe extern "C" fn sift_rs_analyze_next(
             unsafe { *has_next = true };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Folds `s[0..len]` without tokenizing or stemming (`sift_analyze_fold` backend).

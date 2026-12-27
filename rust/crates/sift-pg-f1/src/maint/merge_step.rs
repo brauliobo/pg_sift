@@ -314,9 +314,11 @@ pub unsafe fn sift_rs_maint_scope_merge_step(
     out_prog: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let p = scope_merge_step_impl(index, force)?;
-        *out_prog = p;
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(eb, || {
+            let p = scope_merge_step_impl(index, force)?;
+            *out_prog = p;
+            Ok(())
+        })
+    }
 }

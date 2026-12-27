@@ -257,9 +257,12 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 SIFT_BOUND_BYTES,
             );
             if cnt >= 64 {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_rowbuf_cluster_gated_try(rb, spec, *w.tier(), w.cluster_gate(), eb)
-                })?;
+                sift_pg_base::host_result!(sift_r3_bs_rowbuf_cluster_gated_try(
+                    rb,
+                    spec,
+                    *w.tier(),
+                    w.cluster_gate()
+                ))?;
             }
 
             ensure_gran_arrays_impl(w, g)?;

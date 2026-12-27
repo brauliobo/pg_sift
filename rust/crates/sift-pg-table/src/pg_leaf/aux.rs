@@ -27,7 +27,6 @@ use crate::f2::defaults_paths::{CR3PathDefMeta, sift_rs_tbl_f2_paths_distinct};
 use crate::f2::vac_dml_scan::{
     sift_rs_f2_path_ready_drop, sift_rs_f2_path_ready_has, sift_rs_f2_path_ready_put,
 };
-use crate::ffi_guard;
 use crate::host::{
     pg_mcxt_delete, sift_col_shred_leaf, sift_col_shred_nleaves, sift_defaults_add,
     sift_defaults_add_dropped, sift_defaults_check, sift_defaults_decode, sift_defaults_encode,
@@ -50,7 +49,6 @@ use crate::types::{
 };
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::host_try;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_pg_col::compress::{sift_colz_available, sift_colz_decompress};
 use sift_pg_core::sys::root::extent::sift_ext_vec_add;
@@ -223,18 +221,20 @@ pub unsafe fn upg_corrupt_try(
     msg: *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                a: 6,
-                b: 0,
-                cp0: msg.cast(),
-                ..Default::default()
-            },
-        )
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            cd_op(
+                2,
+                &mut CSiftF2PgIo {
+                    p0: rel.cast(),
+                    a: 6,
+                    b: 0,
+                    cp0: msg.cast(),
+                    ..Default::default()
+                },
+            )
+        })
+    }
 }
 
 fn fmt_size_pretty(bytes: u64) -> String {
@@ -553,9 +553,14 @@ pub unsafe fn def_build_col_remap_try(
                 unsafe { sift_r3_rs_num64_datum(e.i, sc, &mut num_d) }?;
             } else {
                 let cur_cx = unsafe { sift_r3_mcxt_current() };
-                host_try(|eb| unsafe {
-                    sift_r3_rs_num64_exc_datum(e.s.cast(), e.slen, cur_cx, &mut num_d, eb)
-                })?;
+                unsafe {
+                    sift_pg_base::host_result!(sift_r3_rs_num64_exc_datum(
+                        e.s.cast(),
+                        e.slen,
+                        cur_cx,
+                        &mut num_d
+                    ))
+                }?;
             }
             let num_ptr = num_d as usize as *mut c_void;
             d_op(

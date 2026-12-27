@@ -396,8 +396,8 @@ pub(crate) fn sift_lease_invalidate_db(db: u32) {
 }
 
 unsafe fn chunk_take(
-    cur: *const AtomicU64,
-    end: *const AtomicU64,
+    cur: &AtomicU64,
+    end: &AtomicU64,
     n: u64,
     min: u64,
     first: &mut u64,
@@ -407,14 +407,14 @@ unsafe fn chunk_take(
     // SAFETY: lock-free CAS on monotonic chunk range `[cur, end)`.
     unsafe {
         loop {
-            let e = (*end).load(Ordering::Relaxed);
+            let e = end.load(Ordering::Relaxed);
             fence(Ordering::Acquire);
-            let c = (*cur).load(Ordering::Relaxed);
+            let c = cur.load(Ordering::Relaxed);
             if c >= e || e - c < min {
                 return false;
             }
             let k = n.min(e - c);
-            if (*cur)
+            if cur
                 .compare_exchange(c, c + k, Ordering::AcqRel, Ordering::Relaxed)
                 .is_ok()
             {
@@ -479,7 +479,7 @@ pub(crate) unsafe fn sift_rs_lease_take_step(
         };
         let mut first = 0u64;
         let mut got = 0u64;
-        if chunk_take(cur, end, n, min, &mut first, &mut got) {
+        if chunk_take(&*(cur), &*(end), n, min, &mut first, &mut got) {
             if (*sv.seq).load(Ordering::Relaxed) == seq {
                 tick_sample(&sv);
                 *out_first = first;
@@ -612,7 +612,8 @@ pub unsafe extern "C" fn sift_lease_take_try(
         };
         let mut got = 0u64;
         let mut f = 0u64;
-        if chunk_take(cur, end, n, n, &mut f, &mut got) && (*sv.seq).load(Ordering::Relaxed) == seq
+        if chunk_take(&*(cur), &*(end), n, n, &mut f, &mut got)
+            && (*sv.seq).load(Ordering::Relaxed) == seq
         {
             *first = f;
             true

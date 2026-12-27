@@ -276,7 +276,7 @@ pub(crate) unsafe fn dict_add_status(
 ) -> SiftStatus {
     // SAFETY: adds one term entry via Rust dict driver.
     unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_dw_add(
                 (*w).rs,
                 w.cast(),
@@ -344,7 +344,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
     let mut root_n: u32 = 0;
     // SAFETY: finishes dict writer and streams dict/dictidx/dictroot/FST to `w->sw`.
     unsafe {
-        crate::try_status!(sift_pg_base::guard::run_ffi(eb, || sift_rs_dw_finish(
+        crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_dw_finish(
             (*w).rs,
             w.cast(),
             &DW_OPS,

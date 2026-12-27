@@ -68,7 +68,7 @@ pub unsafe fn bl_op(op: u32, r: &mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftS
 #[inline(always)]
 pub unsafe fn bl_op_res(op: u32, r: &mut SiftF2BlReq) -> Result<(), SiftError> {
     // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
-    crate::guard::host_try(|eb| unsafe { bl_op(op, r, eb) })
+    unsafe { sift_pg_base::host_result!(bl_op(op, r)) }
 }
 
 #[inline]

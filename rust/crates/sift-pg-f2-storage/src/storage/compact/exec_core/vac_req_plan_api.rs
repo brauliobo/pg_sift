@@ -423,14 +423,10 @@ pub(crate) unsafe fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
     }
 }
 
-unsafe fn pressure_target(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    selected: bool,
-) -> bool {
+unsafe fn pressure_target(rel: *mut HostRel, e: &CSiftPartitionEntry, selected: bool) -> bool {
     // SAFETY: checks relation-wide L0 pressure target with per-backend version cache.
     unsafe {
-        if (*e).l0_count < 2 || !sift_f2_l0_crowded(rel) {
+        if e.l0_count < 2 || !sift_f2_l0_crowded(rel) {
             return false;
         }
         if selected {
@@ -457,11 +453,11 @@ unsafe fn pressure_target(
                 w.target = target;
             });
         }
-        PRESSURE_CACHE.with(|c| c.borrow().target == (*e).part_id)
+        PRESSURE_CACHE.with(|c| c.borrow().target == e.part_id)
     }
 }
 
-unsafe fn part_settled(rel: *mut HostRel, part: *const CSiftPartDesc, horizon: u64) -> bool {
+unsafe fn part_settled(rel: *mut HostRel, part: &CSiftPartDesc, horizon: u64) -> bool {
     // SAFETY: checks whether part's DV has settled before `horizon`.
     unsafe {
         let mut d = *part;
@@ -529,7 +525,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         let mut chain: CSiftCompactChain = zeroed();
         chain.policy = sift_f2_compact_policy(rel);
         chain.fold_gens = folds;
-        chain.l0_crowded = pressure_target(rel, e, selected);
+        chain.l0_crowded = pressure_target(rel, &*(e), selected);
         chain.keep_dead = keep_dead;
         chain.rewrite_dead = (compact & SIFT_COMPACT_REWRITE_DEAD) != 0;
         chain.mode = mode;
@@ -580,7 +576,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         }
         for i in 0..np.max(0) as usize {
             if (*parts.add(i)).level == 0 {
-                *settled.add(i) = part_settled(rel, parts.add(i), horizon);
+                *settled.add(i) = part_settled(rel, &*(parts.add(i)), horizon);
             }
         }
         let mut filtered = ptr::null_mut();
@@ -648,7 +644,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         {
             for i in 0..np.max(0) as usize {
                 if (*parts.add(i)).level != 0 {
-                    *settled.add(i) = part_settled(rel, parts.add(i), horizon);
+                    *settled.add(i) = part_settled(rel, &*(parts.add(i)), horizon);
                 }
             }
             pg_result(rel, || {

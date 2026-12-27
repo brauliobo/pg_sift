@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for tombstone log iterators (`sift_tomb_{key,walk,each}_*`, `sift_dv_next`).
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -18,7 +17,6 @@ use sift_maint::tomb_ops::{
 use crate::common::invariant_err;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::tomb::runtime::{
     CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombWalk, CTombSortRunCur, sift_dv_decode,
@@ -36,10 +34,12 @@ unsafe fn key_enter_inner(w: &mut CSiftTombKeyWalk) -> Result<(), SiftError> {
     w.arr = ptr::null();
     w.n = 0;
     if w.stage < t.spilled.nruns {
-        host_try(|eb| {
+        unsafe {
             // SAFETY: seeks run cursor to `w.key`.
-            unsafe { sift_f1lt_srun_cur_seek_try(&mut w.cur, &t.spilled, w.stage, w.key, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(
+                &mut w.cur, &t.spilled, w.stage, w.key
+            ))
+        }?;
     } else if w.stage == t.spilled.nruns {
         // SAFETY: `t.ents` holds `t.nents` entries.
         let (lo, cnt) = find_tomb_run(
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
     cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `w` and `t` are valid.
         let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
         // SAFETY: `t` is valid.
@@ -146,7 +146,8 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
         };
         // SAFETY: enters stage 0.
         unsafe { key_enter_inner(wk) }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTomb, SiftError> {
@@ -548,10 +549,15 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
     while it.run < log.spilled.nruns {
         let run_idx = it.run;
         if it.cur.run.is_null() {
-            host_try(|eb| {
+            unsafe {
                 // SAFETY: seeks cursor to start of `run_idx`.
-                unsafe { sift_f1lt_srun_cur_seek_try(&mut it.cur, &log.spilled, run_idx, 0, eb) }
-            })?;
+                sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(
+                    &mut it.cur,
+                    &log.spilled,
+                    run_idx,
+                    0
+                ))
+            }?;
         }
         let mut chunk = ptr::null();
         let n = host_out(0u32, |output, eb| {

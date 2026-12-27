@@ -97,12 +97,15 @@ unsafe fn prune_rows_zone(
         }
     }
     if nc > 0 {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: loads remaining chunks under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_lazy_granule_load_try(index, lg_void, chunks.as_ptr(), nc as c_int, eb)
-            }
-        })?;
+            sift_pg_base::host_result!(sift_f2d_lazy_granule_load_try(
+                index,
+                lg_void,
+                chunks.as_ptr(),
+                nc as c_int
+            ))
+        }?;
     }
     let nw = (nrows as usize).div_ceil(64);
     let mut zmask = [0u64; SIFT_CFILT_WORDS + 2];
@@ -331,7 +334,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
     all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
         let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
         // SAFETY: `k < prr.npred`.
@@ -375,7 +378,8 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
         }?;
         *all_out = verdict == Z_ALL;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub unsafe fn sift_rs_f2_pull_prune_all(

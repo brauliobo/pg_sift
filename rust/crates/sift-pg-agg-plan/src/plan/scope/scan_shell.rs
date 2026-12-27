@@ -423,10 +423,17 @@ pub fn replay_into_impl(dsm: *const c_void, gj: *mut CSiftGraceJoin) -> Result<(
         } {
             break;
         }
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: `gj`, `key`, `pay` are valid.
-            unsafe { sift_rs_gjoin_build((*gj).rs, key, klen, key_null, pay, plen, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_rs_gjoin_build(
+                (*gj).rs,
+                key,
+                klen,
+                key_null,
+                pay,
+                plen
+            ))
+        }?;
     }
     Ok(())
 }

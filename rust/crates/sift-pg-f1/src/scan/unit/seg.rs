@@ -136,11 +136,11 @@ unsafe fn units_allvisible_impl(
 }
 
 #[inline]
-unsafe fn keep_all(c: *const ColCursorC, first: u32, n: u32) -> bool {
+unsafe fn keep_all(c: &ColCursorC, first: u32, n: u32) -> bool {
     // SAFETY: `c.keep` covers `first..first+n`.
     unsafe {
         for i in 0..n {
-            if !bit_test((*c).keep, first + i) {
+            if !bit_test(c.keep, first + i) {
                 return false;
             }
         }
@@ -160,7 +160,7 @@ pub(crate) unsafe fn col_super_take_impl(
         if (*c).cur + SIFT_SUPER_MIN_FAN > (*c).end
             || (*c).cur < (*c).nosuper_to
             || cseg_super_fan(seg) == 0
-            || !keep_all(c, (*c).cur, SIFT_SUPER_MIN_FAN)
+            || !keep_all(&*(c), (*c).cur, SIFT_SUPER_MIN_FAN)
         {
             return Ok(false);
         }
@@ -173,7 +173,7 @@ pub(crate) unsafe fn col_super_take_impl(
             cseg_super_range(seg, k, &mut first, &mut n);
             if n < SIFT_SUPER_MIN_FAN
                 || (*c).cur + n > (*c).end
-                || !keep_all(c, (*c).cur, n)
+                || !keep_all(&*(c), (*c).cur, n)
                 || !units_allvisible_impl(src, seg, (*c).cur, n, err)?
             {
                 continue;
@@ -614,7 +614,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                 for u in 0..nsb {
                     let mut dirty = false;
                     if *exact.add(u as usize) {
-                        check_status(sift_pg_base::guard::run_ffi(err, || {
+                        check_status(crate::guard::run_ffi(err, || {
                             crate::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, &mut dirty)
                         }))?;
                     }

@@ -29,7 +29,6 @@ use crate::f2::storage::compact::hybrid_ops::CSiftChunkRef;
 use crate::f2::storage::part::tid::{
     CTidHashBuild, sift_tid_hash_build_add, sift_tid_hash_build_begin, sift_tid_hash_build_end,
 };
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::storage::abi::consts::{
@@ -543,50 +542,53 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
     // SAFETY: the caller provides the live hybrid context.
     let h = unsafe { &*hx };
     let build = |out: &mut *mut c_char, err| {
-        ffi_guard!(err, {
-            // SAFETY: the context holds one input per generation.
-            // SAFETY: `grans` and `dir` hold `ng` entries.
-            // SAFETY: `dir` holds `ng` entries.
-            let (cins, cgrs, cdir) = unsafe {
-                (
-                    opt_slice(h.in_parts, h.ngens.max(0) as usize),
-                    opt_slice(grans, ng as usize),
-                    opt_slice(dir, ng as usize),
-                )
-            };
-            // SAFETY: zero-init `CTidHashBuild` and begin via pure Rust `tid_ffi`.
-            let mut b: CTidHashBuild = unsafe { core::mem::zeroed() };
-            // SAFETY: `tid_ffi` pure Rust builder.
-            unsafe { sift_tid_hash_build_begin(&mut b, nrows, ng, len) };
-            let mut eb = SiftErrBuf::default();
-            for (g, og) in cgrs.iter().enumerate() {
-                let (tids, owned) = if !og.tids.is_null() {
-                    (og.tids, false)
-                } else {
-                    let hin = &cins[usize::from(og.src_part)];
-                    let mut tp = ptr::null_mut();
-                    // SAFETY: reads granule TIDs via `sift_f2d_part_read_tids_try`.
-                    let st = unsafe {
-                        sift_f2d_part_read_tids_try(
-                            h.rel, hin.part, hin.dir, og.src_g, &mut tp, &mut eb,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
-                    (tp, true)
+        {
+            let _f = || {
+                // SAFETY: the context holds one input per generation.
+                // SAFETY: `grans` and `dir` hold `ng` entries.
+                // SAFETY: `dir` holds `ng` entries.
+                let (cins, cgrs, cdir) = unsafe {
+                    (
+                        opt_slice(h.in_parts, h.ngens.max(0) as usize),
+                        opt_slice(grans, ng as usize),
+                        opt_slice(dir, ng as usize),
+                    )
                 };
-                // SAFETY: `tid_ffi` pure Rust builder add.
-                unsafe { sift_tid_hash_build_add(&mut b, tids, u32::from(cdir[g].nrows)) };
-                if owned && !tids.is_null() {
-                    // SAFETY: frees PG-allocated TIDs.
-                    unsafe { pg_free(tids) };
+                // SAFETY: zero-init `CTidHashBuild` and begin via pure Rust `tid_ffi`.
+                let mut b: CTidHashBuild = unsafe { core::mem::zeroed() };
+                // SAFETY: `tid_ffi` pure Rust builder.
+                unsafe { sift_tid_hash_build_begin(&mut b, nrows, ng, len) };
+                let mut eb = SiftErrBuf::default();
+                for (g, og) in cgrs.iter().enumerate() {
+                    let (tids, owned) = if !og.tids.is_null() {
+                        (og.tids, false)
+                    } else {
+                        let hin = &cins[usize::from(og.src_part)];
+                        let mut tp = ptr::null_mut();
+                        // SAFETY: reads granule TIDs via `sift_f2d_part_read_tids_try`.
+                        let st = unsafe {
+                            sift_f2d_part_read_tids_try(
+                                h.rel, hin.part, hin.dir, og.src_g, &mut tp, &mut eb,
+                            )
+                        };
+                        if st != SiftStatus::Ok {
+                            return Err(err_from_buf(st, &eb));
+                        }
+                        (tp, true)
+                    };
+                    // SAFETY: `tid_ffi` pure Rust builder add.
+                    unsafe { sift_tid_hash_build_add(&mut b, tids, u32::from(cdir[g].nrows)) };
+                    if owned && !tids.is_null() {
+                        // SAFETY: frees PG-allocated TIDs.
+                        unsafe { pg_free(tids) };
+                    }
                 }
-            }
-            // SAFETY: `tid_ffi` pure Rust builder finish.
-            *out = unsafe { sift_tid_hash_build_end(&mut b, dir, ng) };
-            Ok(())
-        })
+                // SAFETY: `tid_ffi` pure Rust builder finish.
+                *out = unsafe { sift_tid_hash_build_end(&mut b, dir, ng) };
+                Ok(())
+            };
+            unsafe { crate::guard::run_ffi(err, _f) }
+        }
     };
     // SAFETY: the builder returns before the frame can raise a PostgreSQL error.
     unsafe { crate::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), build) }
@@ -601,141 +603,150 @@ pub unsafe fn sift_dicts_section(
     codecs: *const CSiftHybridDictPlan,
 ) -> CPartBuf {
     let encode = |sec_out: &mut CPartBuf, err| {
-        ffi_guard!(err, {
-            let ncols = nc.max(0) as usize;
-            // SAFETY: each supplied column array has `ncols` entries.
-            let ds = unsafe { opt_slice(dicts, ncols) };
-            // SAFETY: a supplied plan and its codecs live through encoding.
-            let plan = unsafe { codecs.as_ref() }.filter(|p| !p.fsst_raw.is_null());
-            let (fraw, flen, fzstd, fsst) = if let Some(dp) = plan {
-                // SAFETY: codec metadata and optional symbol tables are indexed by column.
-                unsafe {
-                    let tables = dp
-                        .codecs
-                        .cast::<sift_pg_col::host::types::CPartCodecs>()
-                        .as_ref()
-                        .map_or(ptr::null_mut(), |c| c.fsst);
-                    (
-                        opt_slice(dp.fsst_raw, ncols),
-                        opt_slice(dp.fsst_rawlen, ncols),
-                        opt_slice(dp.is_zstd, ncols),
-                        tables,
-                    )
-                }
-            } else {
-                (&[][..], &[][..], &[][..], ptr::null_mut())
-            };
-            let nd = (0..ncols)
-                .filter(|&c| !ds[c].is_null() || (plan.is_some() && !fraw[c].is_null()))
-                .count();
-            if nd == 0 {
-                return Ok(());
-            }
-            let mut eb = SiftErrBuf::default();
-            let hdr = [(nd as u32).to_le_bytes(), 0u32.to_le_bytes()].concat();
-            // SAFETY: appends 8-byte header to `sec_out`.
-            let st = unsafe { sift_f2d_part_buf_append_try(sec_out, hdr.as_ptr(), 8, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            let dir_zeros = vec![0u8; nd * 24];
-            // SAFETY: reserves `nd * 24` directory bytes.
-            let st = unsafe {
-                sift_f2d_part_buf_append_try(
-                    sec_out,
-                    dir_zeros.as_ptr(),
-                    dir_zeros.len() as u64,
-                    &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            let mut entries: Vec<[u8; 24]> = Vec::with_capacity(nd);
-            for c in 0..ncols {
-                if !ds[c].is_null() {
-                    // SAFETY: `SiftCcPolicy` is POD; filled by `sift_cc_policy_tier`.
-                    let mut pol: crate::codec_policy::SiftCcPolicy = unsafe { core::mem::zeroed() };
-                    // SAFETY: pure Rust policy fill + direct Rust-to-Rust `part_put_str_dict_impl`.
+        {
+            let _f = || {
+                let ncols = nc.max(0) as usize;
+                // SAFETY: each supplied column array has `ncols` entries.
+                let ds = unsafe { opt_slice(dicts, ncols) };
+                // SAFETY: a supplied plan and its codecs live through encoding.
+                let plan = unsafe { codecs.as_ref() }.filter(|p| !p.fsst_raw.is_null());
+                let (fraw, flen, fzstd, fsst) = if let Some(dp) = plan {
+                    // SAFETY: codec metadata and optional symbol tables are indexed by column.
                     unsafe {
-                        crate::f2::storage::granule::enc::f8::sift_cc_policy_tier(
-                            &mut pol,
-                            2,
-                            compress_alg,
-                        );
-                    }
-                    let ent_struct =
-                        crate::f2::storage::granule::part::write::part_put_str_dict_impl(
-                            sec_out,
-                            c as c_int,
-                            ds[c].cast(),
-                            (&raw const pol).cast(),
-                        )?;
-                    let mut ent = [0u8; 24];
-                    // SAFETY: `CDictsEntry` is 24-byte POD `#[repr(C)]`.
-                    unsafe {
-                        ptr::copy_nonoverlapping(
-                            (&raw const ent_struct).cast::<u8>(),
-                            ent.as_mut_ptr(),
-                            24,
-                        );
-                    }
-                    entries.push(ent);
-                } else if plan.is_some() && !fraw[c].is_null() {
-                    let off = sec_out.len;
-                    let kind: u16 = if fzstd[c] { 2 } else { 1 };
-                    let nchunks: u16 = kind << SIFT_DICT_KIND_SHIFT;
-                    let nsym = if fzstd[c] {
-                        flen[c]
-                    } else if fsst.is_null() {
-                        0
-                    } else {
-                        // SAFETY: the first word of each present FSST table is its symbol count.
-                        unsafe { (*fsst.add(c)).cast::<u32>().as_ref().copied().unwrap_or(0) }
-                    };
-                    let mut ent = [0u8; 24];
-                    ent[0..2].copy_from_slice(&(c as u16).to_le_bytes());
-                    ent[2..4].copy_from_slice(&nchunks.to_le_bytes());
-                    ent[4..8].copy_from_slice(&nsym.to_le_bytes());
-                    ent[8..16].copy_from_slice(&off.to_le_bytes());
-                    ent[16..24].copy_from_slice(&u64::from(flen[c]).to_le_bytes());
-                    entries.push(ent);
-                    // SAFETY: appends raw codec dictionary bytes.
-                    let st = unsafe {
-                        sift_f2d_part_buf_append_try(
-                            sec_out,
-                            fraw[c].cast::<u8>(),
-                            u64::from(flen[c]),
-                            &mut eb,
+                        let tables = dp
+                            .codecs
+                            .cast::<sift_pg_col::host::types::CPartCodecs>()
+                            .as_ref()
+                            .map_or(ptr::null_mut(), |c| c.fsst);
+                        (
+                            opt_slice(dp.fsst_raw, ncols),
+                            opt_slice(dp.fsst_rawlen, ncols),
+                            opt_slice(dp.is_zstd, ncols),
+                            tables,
                         )
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
                     }
-                    // SAFETY: pads `sec_out` to 8-byte alignment.
-                    let cur_len = sec_out.len;
-                    let pad = ((8 - (cur_len & 7)) & 7) as usize;
-                    if pad > 0 {
-                        let z = [0u8; 8];
-                        // SAFETY: appends padding zeros.
+                } else {
+                    (&[][..], &[][..], &[][..], ptr::null_mut())
+                };
+                let nd = (0..ncols)
+                    .filter(|&c| !ds[c].is_null() || (plan.is_some() && !fraw[c].is_null()))
+                    .count();
+                if nd == 0 {
+                    return Ok(());
+                }
+                let mut eb = SiftErrBuf::default();
+                let hdr = [(nd as u32).to_le_bytes(), 0u32.to_le_bytes()].concat();
+                // SAFETY: appends 8-byte header to `sec_out`.
+                let st = unsafe { sift_f2d_part_buf_append_try(sec_out, hdr.as_ptr(), 8, &mut eb) };
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
+                }
+                let dir_zeros = vec![0u8; nd * 24];
+                // SAFETY: reserves `nd * 24` directory bytes.
+                let st = unsafe {
+                    sift_f2d_part_buf_append_try(
+                        sec_out,
+                        dir_zeros.as_ptr(),
+                        dir_zeros.len() as u64,
+                        &mut eb,
+                    )
+                };
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
+                }
+                let mut entries: Vec<[u8; 24]> = Vec::with_capacity(nd);
+                for c in 0..ncols {
+                    if !ds[c].is_null() {
+                        // SAFETY: `SiftCcPolicy` is POD; filled by `sift_cc_policy_tier`.
+                        let mut pol: crate::codec_policy::SiftCcPolicy =
+                            unsafe { core::mem::zeroed() };
+                        // SAFETY: pure Rust policy fill + direct Rust-to-Rust `part_put_str_dict_impl`.
+                        unsafe {
+                            crate::f2::storage::granule::enc::f8::sift_cc_policy_tier(
+                                &mut pol,
+                                2,
+                                compress_alg,
+                            );
+                        }
+                        let ent_struct =
+                            crate::f2::storage::granule::part::write::part_put_str_dict_impl(
+                                sec_out,
+                                c as c_int,
+                                ds[c].cast(),
+                                (&raw const pol).cast(),
+                            )?;
+                        let mut ent = [0u8; 24];
+                        // SAFETY: `CDictsEntry` is 24-byte POD `#[repr(C)]`.
+                        unsafe {
+                            ptr::copy_nonoverlapping(
+                                (&raw const ent_struct).cast::<u8>(),
+                                ent.as_mut_ptr(),
+                                24,
+                            );
+                        }
+                        entries.push(ent);
+                    } else if plan.is_some() && !fraw[c].is_null() {
+                        let off = sec_out.len;
+                        let kind: u16 = if fzstd[c] { 2 } else { 1 };
+                        let nchunks: u16 = kind << SIFT_DICT_KIND_SHIFT;
+                        let nsym = if fzstd[c] {
+                            flen[c]
+                        } else if fsst.is_null() {
+                            0
+                        } else {
+                            // SAFETY: the first word of each present FSST table is its symbol count.
+                            unsafe { (*fsst.add(c)).cast::<u32>().as_ref().copied().unwrap_or(0) }
+                        };
+                        let mut ent = [0u8; 24];
+                        ent[0..2].copy_from_slice(&(c as u16).to_le_bytes());
+                        ent[2..4].copy_from_slice(&nchunks.to_le_bytes());
+                        ent[4..8].copy_from_slice(&nsym.to_le_bytes());
+                        ent[8..16].copy_from_slice(&off.to_le_bytes());
+                        ent[16..24].copy_from_slice(&u64::from(flen[c]).to_le_bytes());
+                        entries.push(ent);
+                        // SAFETY: appends raw codec dictionary bytes.
                         let st = unsafe {
-                            sift_f2d_part_buf_append_try(sec_out, z.as_ptr(), pad as u64, &mut eb)
+                            sift_f2d_part_buf_append_try(
+                                sec_out,
+                                fraw[c].cast::<u8>(),
+                                u64::from(flen[c]),
+                                &mut eb,
+                            )
                         };
                         if st != SiftStatus::Ok {
                             return Err(err_from_buf(st, &eb));
                         }
+                        // SAFETY: pads `sec_out` to 8-byte alignment.
+                        let cur_len = sec_out.len;
+                        let pad = ((8 - (cur_len & 7)) & 7) as usize;
+                        if pad > 0 {
+                            let z = [0u8; 8];
+                            // SAFETY: appends padding zeros.
+                            let st = unsafe {
+                                sift_f2d_part_buf_append_try(
+                                    sec_out,
+                                    z.as_ptr(),
+                                    pad as u64,
+                                    &mut eb,
+                                )
+                            };
+                            if st != SiftStatus::Ok {
+                                return Err(err_from_buf(st, &eb));
+                            }
+                        }
                     }
                 }
-            }
-            // SAFETY: patches `entries` at byte offset 8 inside `sec_out->data`.
-            unsafe {
-                let dst = sec_out.data.add(8);
-                for (k, e) in entries.iter().enumerate() {
-                    ptr::copy_nonoverlapping(e.as_ptr(), dst.add(k * 24), 24);
+                // SAFETY: patches `entries` at byte offset 8 inside `sec_out->data`.
+                unsafe {
+                    let dst = sec_out.data.add(8);
+                    for (k, e) in entries.iter().enumerate() {
+                        ptr::copy_nonoverlapping(e.as_ptr(), dst.add(k * 24), 24);
+                    }
                 }
-            }
-            Ok(())
-        })
+                Ok(())
+            };
+            unsafe { crate::guard::run_ffi(err, _f) }
+        }
     };
     // SAFETY: the zeroed part buffer is empty and encoding finishes before a PG error raise.
     unsafe { crate::storage::common::pg_rs_call_out(ptr::null_mut(), core::mem::zeroed(), encode) }

@@ -1,16 +1,9 @@
 //! Rust JSONB document walker for `sift.suggest_paths` (replacing C `walk_container` /
 //! `walk_value` / `skip_container` / `suggest_doc` in `col_suggest_hooks.c`).
-
-use crate::guard::host_try;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_shred::suggest::SuggestTree;
-
-use crate::ffi_guard;
 use crate::{
     shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
     shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING, shred::pg::sift_r3_check_stack_depth,
@@ -18,7 +11,10 @@ use crate::{
     shred::pg::sift_r3_jb_iter_init, shred::pg::sift_r3_jb_iter_next,
     shred::pg::sift_r3_jb_root_info, shred::pg::sift_r3_numeric_out,
 };
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::c_host::sift_host_free;
+use sift_shred::suggest::SuggestTree;
 
 pub(super) const WJB_DONE: c_int = 0;
 pub(super) use crate::common::WJB_ELEM;
@@ -58,9 +54,14 @@ fn walk_container(
     let res = (|| -> Result<(), SiftError> {
         loop {
             // SAFETY: advances pooled JSONB iterator.
-            host_try(|eb| unsafe {
-                sift_r3_jb_iter_next(&mut it, jbv.as_mut_ptr().cast(), &mut val, &mut tok, eb)
-            })?;
+            unsafe {
+                sift_pg_base::host_result!(sift_r3_jb_iter_next(
+                    &mut it,
+                    jbv.as_mut_ptr().cast(),
+                    &mut val,
+                    &mut tok
+                ))
+            }?;
             match tok {
                 WJB_DONE | WJB_END_OBJECT | WJB_END_ARRAY => return Ok(()),
                 WJB_BEGIN_OBJECT | WJB_BEGIN_ARRAY => continue,
@@ -164,7 +165,7 @@ pub unsafe extern "C" fn sift_rs_suggest_walk_doc(
     cont_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut is_scalar = false;
         let mut cont = ptr::null();
         let mut cont_len = 0;
@@ -185,5 +186,6 @@ pub unsafe extern "C" fn sift_rs_suggest_walk_doc(
         // SAFETY: `cont_out` is writable.
         unsafe { *cont_out = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

@@ -205,7 +205,7 @@ fn source_price_impl(
     s: *const CSiftAggRelSource,
     key: i16,
     filter_only: bool,
-    open: *mut f64,
+    open: &mut f64,
     total: *mut f64,
 ) -> Result<(), SiftError> {
     // SAFETY: caller provides valid `s`.
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_agg_source_scan_price(
     total: *mut f64,
 ) {
     ile_pg_entry!((), {
-        source_price_impl(root, rel, s, key, false, open, total)
+        source_price_impl(root, rel, s, key, false, unsafe { &mut *(open) }, total)
     })
 }
 
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_agg_source_filter_price(
     total: *mut f64,
 ) {
     ile_pg_entry!((), {
-        source_price_impl(root, rel, s, key, true, open, total)
+        source_price_impl(root, rel, s, key, true, unsafe { &mut *(open) }, total)
     })
 }
 

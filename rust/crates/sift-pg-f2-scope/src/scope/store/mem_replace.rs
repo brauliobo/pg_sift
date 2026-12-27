@@ -385,7 +385,7 @@ fn translate_stored_st(
     words: *const i64,
     nwords: u32,
     changed: *mut *mut i64,
-    nchanged: *mut u32,
+    nchanged: &mut u32,
     limit: u32,
     all_stored: *mut bool,
     err: *mut SiftErrBuf,
@@ -478,7 +478,7 @@ fn translate_transient_st(
     words: *const i64,
     nwords: u32,
     changed: *mut *mut i64,
-    nchanged: *mut u32,
+    nchanged: &mut u32,
     limit: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -615,7 +615,16 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate_stored(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match translate_stored_st(sc, words, nwords, changed, nchanged, limit, all_stored, err) {
+    match translate_stored_st(
+        sc,
+        words,
+        nwords,
+        changed,
+        unsafe { &mut *(nchanged) },
+        limit,
+        all_stored,
+        err,
+    ) {
         Ok(ok) => {
             *ok_out = ok;
             SiftStatus::Ok
@@ -639,7 +648,15 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate_transient(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match translate_transient_st(sc, words, nwords, changed, nchanged, limit, err) {
+    match translate_transient_st(
+        sc,
+        words,
+        nwords,
+        changed,
+        unsafe { &mut *(nchanged) },
+        limit,
+        err,
+    ) {
         Ok(ok) => {
             *ok_out = ok;
             SiftStatus::Ok

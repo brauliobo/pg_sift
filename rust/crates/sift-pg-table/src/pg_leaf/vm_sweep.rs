@@ -803,7 +803,6 @@ pub unsafe fn vm_io_try(
 #[cfg(feature = "testing")]
 mod test_vm_lease {
     use super::*;
-    use crate::ffi_guard;
     use crate::host::{
         sift_shm_tid_lease_acquire, sift_shm_tid_lease_release, sift_tid_dyn_test_disable,
     };
@@ -837,33 +836,36 @@ mod test_vm_lease {
         out_nfilled: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        ffi_guard!(err, {
-            let lim = n.clamp(0, SIFT_SHM_TID_LEASES as c_int) as usize;
-            LEASE_FILL.with(|cell| {
-                let mut st = cell.borrow_mut();
-                if !st.reg {
-                    unsafe { sift_shm_register_before_exit(unfill_cb, 0) };
-                    st.reg = true;
-                }
-                if n >= SIFT_SHM_TID_LEASES as c_int {
-                    sift_tid_dyn_test_disable(true);
-                }
-                while st.filled.len() < lim {
-                    let loc = RelFileLocator {
-                        spc_oid: 1,
-                        db_oid: 2,
-                        rel_number: 4_000_000 + st.filled.len() as u32,
-                    };
-                    let mut seq = 0u64;
-                    let slot = unsafe { sift_shm_tid_lease_acquire(&loc, &mut seq) };
-                    if slot < 0 {
-                        break;
+        {
+            let _f = || {
+                let lim = n.clamp(0, SIFT_SHM_TID_LEASES as c_int) as usize;
+                LEASE_FILL.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    if !st.reg {
+                        unsafe { sift_shm_register_before_exit(unfill_cb, 0) };
+                        st.reg = true;
                     }
-                    st.filled.push((slot, seq));
-                }
-                unsafe { *out_nfilled = st.filled.len() as c_int };
-            });
-            Ok(())
-        })
+                    if n >= SIFT_SHM_TID_LEASES as c_int {
+                        sift_tid_dyn_test_disable(true);
+                    }
+                    while st.filled.len() < lim {
+                        let loc = RelFileLocator {
+                            spc_oid: 1,
+                            db_oid: 2,
+                            rel_number: 4_000_000 + st.filled.len() as u32,
+                        };
+                        let mut seq = 0u64;
+                        let slot = unsafe { sift_shm_tid_lease_acquire(&loc, &mut seq) };
+                        if slot < 0 {
+                            break;
+                        }
+                        st.filled.push((slot, seq));
+                    }
+                    unsafe { *out_nfilled = st.filled.len() as c_int };
+                });
+                Ok(())
+            };
+            unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+        }
     }
 }

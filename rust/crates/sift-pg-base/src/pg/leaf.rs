@@ -16,7 +16,7 @@ macro_rules! pg_leaf {
     (@methods call) => {
         #[inline]
         pub unsafe fn try_call(&mut self) -> Result<(), sift_host::SiftError> {
-            $crate::guard::host_try(|err| unsafe { self.call(err) })
+            unsafe { $crate::host_result!(self.call()) }
         }
 
         #[inline]

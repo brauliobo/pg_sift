@@ -97,11 +97,11 @@ unsafe fn sift_r3_kll_granule_read_col(
     // SAFETY: direct Rust calls to `sift_rs_granule_f8` / `sift_rs_granule_ints`.
     unsafe {
         if is_f8 {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::host::f2_part::sift_rs_granule_f8(v, col, values.cast(), isnull)
             })
         } else {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::host::f2_part::sift_rs_granule_ints(v, col, values.cast(), isnull)
             })
         }

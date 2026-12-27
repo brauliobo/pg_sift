@@ -156,17 +156,17 @@ unsafe fn reserve_chunk(
     }
 }
 
-unsafe fn spill_close(l: *mut CSiftRadixLocal) -> Result<(), SiftError> {
+unsafe fn spill_close(l: &mut CSiftRadixLocal) -> Result<(), SiftError> {
     // SAFETY: closes spill BufFile and deletes spill MemoryContext if open.
     unsafe {
-        if !(*l).spill_file.is_null() {
-            let f = (*l).spill_file;
-            (*l).spill_file = ptr::null_mut();
+        if !l.spill_file.is_null() {
+            let f = l.spill_file;
+            l.spill_file = ptr::null_mut();
             c_try(|| BufFileClose(f))?;
         }
-        if !(*l).spill_cx.is_null() {
-            let cx = (*l).spill_cx;
-            (*l).spill_cx = ptr::null_mut();
+        if !l.spill_cx.is_null() {
+            let cx = l.spill_cx;
+            l.spill_cx = ptr::null_mut();
             c_try(|| MemoryContextDelete(cx))?;
         }
     }
@@ -189,7 +189,7 @@ unsafe fn append_block(l: *mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<()
             return Ok(());
         }
         if !(*l).spill_file.is_null() && (*l).spill_part != p {
-            spill_close(l)?;
+            spill_close(&mut *(l))?;
         }
         if (*l).spill_file.is_null() {
             let w = par_worker_num() + 1;
@@ -407,7 +407,7 @@ pub unsafe fn sift_radix_local_dist_add(l: *mut CSiftRadixLocal, s: *mut CSiftAg
 unsafe fn local_free(l: *mut CSiftRadixLocal) -> Result<(), SiftError> {
     // SAFETY: frees spill file, HT, owned stage buffer, rec buffer, and `l`.
     unsafe {
-        spill_close(l)?;
+        spill_close(&mut *(l))?;
         if (*l).has_ht {
             sift_ht_destroy(&raw mut (*l).ht);
         }

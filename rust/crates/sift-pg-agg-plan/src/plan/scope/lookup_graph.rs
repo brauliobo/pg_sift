@@ -2,14 +2,7 @@
 //! `#![forbid(unsafe_code)]` `sift_scope_plan::lookup_core` and `scope_lookup_map_rt`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
 
-use sift_scope_plan::lookup_core::{
-    LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups,
-    lookup_group_rows_clamp, lookup_total_cost,
-};
-
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{CScopeLookupGroup, CScopePlan, pg_regrow_array};
 use crate::plan::scope::dim_map::layout_dims_vec;
@@ -22,10 +15,14 @@ use crate::plan::scope::pg_leaf::{
     cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, p2u, u2p,
 };
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
+use sift_scope_plan::lookup_core::{
+    LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups,
+    lookup_group_rows_clamp, lookup_total_cost,
+};
 
 pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_void) -> c_int {
     let mut col = -1;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
         };
@@ -38,13 +35,13 @@ pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_vo
             }
         }
         Ok(())
-    });
+    })();
     col
 }
 
 pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -95,13 +92,13 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
         plan.spec.nlookups = plan.nlookup_rels;
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
         };
@@ -147,13 +144,13 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
             has_keys_col,
         );
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) -> f64 {
     let mut total = 0.0;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
         };
@@ -174,7 +171,7 @@ pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) ->
         let cpu_op = cost_snapshot()?.0;
         total = lookup_total_cost(&dcs, &rrs, &nks, out_rows, cpu_op);
         Ok(())
-    });
+    })();
     total
 }
 
@@ -200,7 +197,7 @@ pub unsafe fn sift_agg_scope_lookup_group_rows(
     dim: *mut f64,
 ) -> bool {
     let mut found = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let (Some(plan), Some(dim_slot)) = (unsafe { p.as_ref() }, unsafe { dim.as_mut() }) else {
             return Ok(());
         };
@@ -215,7 +212,7 @@ pub unsafe fn sift_agg_scope_lookup_group_rows(
             }
         }
         Ok(())
-    });
+    })();
     found
 }
 
@@ -227,7 +224,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
     has_map_key: bool,
 ) -> c_int {
     let mut slot = -1;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -272,13 +269,13 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
         };
         slot = s;
         Ok(())
-    });
+    })();
     slot
 }
 
 pub unsafe fn sift_agg_scope_lookup_paths(p: *mut CScopePlan) -> *mut c_void {
     let mut paths = 0u64;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
         };
@@ -287,6 +284,6 @@ pub unsafe fn sift_agg_scope_lookup_paths(p: *mut CScopePlan) -> *mut c_void {
             paths = lappend(paths, p2u(path))?;
         }
         Ok(())
-    });
+    })();
     u2p(paths)
 }

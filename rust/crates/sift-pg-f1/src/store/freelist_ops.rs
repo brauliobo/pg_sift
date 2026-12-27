@@ -9,7 +9,6 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::common::invariant_err;
-use crate::ffi_guard;
 use crate::store::freelist::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFreePlan, CUT_ONLINE, alloc_blocks_below_rs,
     alloc_blocks_rs, coalesce_exts, extend_rel, free_own_pages, free_tail, is_space_exclusive,
@@ -125,12 +124,12 @@ pub unsafe fn sift_rs_f1_alloc_extent(
         let mut got = 0u32;
         let first = alloc_blocks_rs(index, metabuf, nblocks, nblocks, &mut got)?;
         if !bufs.is_null() {
-            crate::guard::host_try(|eb2| {
+            unsafe {
                 // SAFETY: initializes and logs `nblocks` new pages under SIFT_HOST_TRY.
-                unsafe {
-                    sift_f1c_init_new_pages_try(index, first, nblocks, ptype, generation, bufs, eb2)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_f1c_init_new_pages_try(
+                    index, first, nblocks, ptype, generation, bufs
+                ))
+            }?;
         }
         Ok(first)
     })?;
@@ -148,26 +147,31 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
     buf_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let buf = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
-            let mut got = 0u32;
-            let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
-            if first != INVALID_BLOCK_NUMBER {
-                host_out(INVALID_BUFFER, |output, eb2| {
-                    // SAFETY: initializes single reused page under SIFT_HOST_TRY.
-                    unsafe {
-                        sift_f1c_init_new_pages_try(index, first, 1, ptype, generation, output, eb2)
-                    }
-                })
-            } else {
-                let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
-                Ok(buf)
-            }
-        })?;
-        // SAFETY: `buf_out` is writable.
-        unsafe { *buf_out = buf };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let buf = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
+                let mut got = 0u32;
+                let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
+                if first != INVALID_BLOCK_NUMBER {
+                    host_out(INVALID_BUFFER, |output, eb2| {
+                        // SAFETY: initializes single reused page under SIFT_HOST_TRY.
+                        unsafe {
+                            sift_f1c_init_new_pages_try(
+                                index, first, 1, ptype, generation, output, eb2,
+                            )
+                        }
+                    })
+                } else {
+                    let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
+                    Ok(buf)
+                }
+            })?;
+            // SAFETY: `buf_out` is writable.
+            unsafe { *buf_out = buf };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

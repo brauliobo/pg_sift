@@ -161,7 +161,7 @@ unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
 /// # Safety
 /// `w` must be valid; `rdep` is null or initialized.
 unsafe fn emit_slot_append(
-    w: *mut SiftLookupDepsWriter,
+    w: &mut SiftLookupDepsWriter,
     rdep: *mut SiftRdepBuilder,
     spec64: u64,
     dst_g: u32,
@@ -186,7 +186,7 @@ unsafe fn emit_slot_append(
     drop(rdep_fks);
     drop(rdep_maps);
     // SAFETY: `w` is valid; zero live `Drop` locals remain after `spool_write_vec` copies out.
-    let spool = unsafe { (*w).spool };
+    let spool = w.spool;
     // SAFETY: `spool` is valid.
     unsafe { spool_write_vec(spool, spool_bytes) };
 }
@@ -559,7 +559,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
                 app
             };
             // SAFETY: emits to spool and rdep.
-            unsafe { emit_slot_append(w, rdep, spec64, dst_g, app) };
+            unsafe { emit_slot_append(&mut *(w), rdep, spec64, dst_g, app) };
             return true;
         }
     }
@@ -599,7 +599,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
                 app
             };
             // SAFETY: emits to spool and rdep.
-            unsafe { emit_slot_append(w, rdep, spec64, dst_g, app) };
+            unsafe { emit_slot_append(&mut *(w), rdep, spec64, dst_g, app) };
             return true;
         }
         let mut old_gd = SiftDerivedGranDeps::default();

@@ -254,7 +254,7 @@ pub(super) unsafe fn colb_spill_price(
             let blk_sz =
                 (share / (nr as usize * 2)).clamp(F1_ROWFILE_BLOCK_MIN, F1_ROWFILE_BLOCK_MAX);
             let st2 = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_rs_colb_spill_row_bytes(
                         cr.schema,
                         const_arr.as_ptr(),
@@ -456,7 +456,7 @@ pub(super) unsafe fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError
     let mut eb = SiftErrBuf::zeroed();
     let b_ptr: *mut c_void = ptr::from_mut(b).cast();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_colb_spill_finish_drain(
                 s.g.n,
                 !s.plan.is_null(),
@@ -553,7 +553,7 @@ pub(super) unsafe fn sample_cb_impl(
             let mut n = 0u32;
             let mut eb = SiftErrBuf::zeroed();
             let st1 = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_rs_scope_fill_member(
                         b.sfill,
                         k.scope,
@@ -565,7 +565,7 @@ pub(super) unsafe fn sample_cb_impl(
             };
             let st2 = if st1 == SiftStatus::Ok {
                 unsafe {
-                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                    crate::guard::run_ffi(&mut eb, || {
                         sift_rs_scope_fill_expand(
                             b.sfill,
                             k.scope,

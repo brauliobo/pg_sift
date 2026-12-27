@@ -15,7 +15,6 @@ use sift_keystore::{
 
 use crate::common::{invariant_err, limit_err};
 use crate::consts::SIFT_MAX_EXTENTS;
-use crate::ffi_guard;
 use crate::ks::run::{
     CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run,
     refresh_view, rel_name, sift_cdict_find_ordered, sift_cdict_str, sift_ks_cdict_info,
@@ -497,7 +496,7 @@ pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
     nrel_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut nrel = 0i32;
         if nold > 0 && !old.is_null() {
             // SAFETY: `old` holds `nold` entries.
@@ -535,5 +534,6 @@ pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
         // SAFETY: `nrel_out` is writable.
         unsafe { *nrel_out = nrel };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

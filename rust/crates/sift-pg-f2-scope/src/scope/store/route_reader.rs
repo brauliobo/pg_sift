@@ -88,10 +88,17 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     handle_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let opened = SafeRouteReader::open(sec_len, |off, dst| {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: `read_sec` wraps PG `sift_part_read_section_bytes` in `SIFT_HOST_TRY`.
-            unsafe { read_sec(rel, part, sec, off, dst.len() as u64, dst.as_mut_ptr(), eb) }
-        })
+            sift_pg_base::host_result!(read_sec(
+                rel,
+                part,
+                sec,
+                off,
+                dst.len() as u64,
+                dst.as_mut_ptr()
+            ))
+        }
     })?;
     match opened {
         Some(inner) => {

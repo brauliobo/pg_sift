@@ -8,6 +8,8 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 
+#[cfg(feature = "host-pg")]
+use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -17,10 +19,6 @@ use sift_table_f1::relcache::{
     match_wbuf_gens, plan_append_rec, plan_overflow_write,
 };
 use sift_table_f1::relcache::{find_page_rec_offset, vers_offmask_rank};
-
-use crate::ffi_guard;
-#[cfg(feature = "host-pg")]
-use crate::guard::{opt_slice, opt_slice_mut};
 
 /// C-ABI `SiftTblVerPage` matching `src/table/f1/ffi.h` (88 bytes).
 #[repr(C)]
@@ -241,7 +239,7 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
     rec_out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if rec_out.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_f1_tbl_page_rec: rec_out must not be null".to_owned(),
@@ -259,7 +257,8 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
             unsafe { *rec_out = page.add(byte_off) };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Computes `(xmin, cmin)` for 1-based TID offset `off` inside a Format 1 `SiftTblVerPage`

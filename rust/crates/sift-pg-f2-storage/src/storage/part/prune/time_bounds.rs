@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `SiftPart.hdr` is `SiftPartHeaderData` at offset 0.
         let hdr = unsafe { &*part.cast::<CPartHeaderData>() };
         let ncols = u64::from(hdr.ncols);
@@ -317,7 +317,8 @@ pub unsafe fn sift_rs_f2_granule_spans(
         // SAFETY: `n_out` is writable.
         unsafe { *n_out = n as c_int };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

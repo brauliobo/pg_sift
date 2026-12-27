@@ -183,7 +183,7 @@ pub(super) fn read_derived_state(
     let nl_p = nleaves_out as *mut i32;
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     let st = unsafe {
-        crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
             if sift_derived_meta_has_dir_rs(meta.compat_flags) {
                 let cursor =
                     sift_derived_cursor_open(index.cast(), (&raw const meta).cast(), ledger_p);

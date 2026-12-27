@@ -16,8 +16,6 @@ use crate::common::{
     INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_UNDEFINED_COLUMN,
     TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err,
 };
-use crate::ffi_guard;
-
 pub use sift_abi::ffi::CSiftConnStamp;
 
 pub use sift_pg_col::host::types::{
@@ -362,12 +360,15 @@ pub unsafe fn sift_rs_conn_serving_index(
     out_oid: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let oid = serving_index_impl(parent, key, want_major)?;
-        // SAFETY: caller provides writable `out_oid`.
-        unsafe { *out_oid = oid };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let oid = serving_index_impl(parent, key, want_major)?;
+            // SAFETY: caller provides writable `out_oid`.
+            unsafe { *out_oid = oid };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 fn serving_parent_impl(
@@ -623,18 +624,21 @@ pub unsafe fn sift_rs_conn_route_format1(
     out_f1: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut f1 = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_route_format1_precheck_try(heap, index, output, eb) }
-        })?;
-        if !f1 {
-            f1 = any_parent_check(heap, index, 0, true)?;
-        }
-        // SAFETY: caller provides writable `out_f1`.
-        unsafe { *out_f1 = f1 };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let mut f1 = sift_pg_base::guard::host_out(false, |output, eb| {
+                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+                unsafe { sift_r3_conn_route_format1_precheck_try(heap, index, output, eb) }
+            })?;
+            if !f1 {
+                f1 = any_parent_check(heap, index, 0, true)?;
+            }
+            // SAFETY: caller provides writable `out_f1`.
+            unsafe { *out_f1 = f1 };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Entrypoint for `sift_conn_route_check_parents`.
@@ -659,16 +663,19 @@ pub unsafe fn sift_rs_conn_route_alter(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
+    {
+        let _f = || {
+            let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
+                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+                unsafe { sift_r3_conn_format_major_try(index, output, eb) }
+            })?;
+            let _ = any_parent_check(heap, index, major, false)?;
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_format_major_try(index, output, eb) }
-        })?;
-        let _ = any_parent_check(heap, index, major, false)?;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { host_result!(sift_r3_conn_journal_alter_try(heap, index)) }?;
-        Ok(())
-    })
+            unsafe { host_result!(sift_r3_conn_journal_alter_try(heap, index)) }?;
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 use crate::types::{sift_cpg_pfree, sift_cpg_rel_oid};

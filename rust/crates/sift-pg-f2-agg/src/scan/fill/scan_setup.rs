@@ -278,7 +278,7 @@ unsafe fn lane_cols(s: *mut CAggScan, head: c_int, headerless: bool, err: *mut S
 
 unsafe fn member_cols(
     s: *mut CAggScan,
-    n: *mut CAggCol,
+    n: &mut CAggCol,
     c: &CSiftAggCol,
     headerless: bool,
     err: *mut SiftErrBuf,
@@ -289,7 +289,7 @@ unsafe fn member_cols(
         if err_failed(err) || m.is_null() {
             return;
         }
-        (*n).member = m;
+        n.member = m;
         let def = &*(*s).defs.add((c.jleaf - 1) as usize);
         (*s).members |=
             (*m).group >= 0 || (c.typid != sift_abi::pg::FLOAT8OID && def.store == SIFT_COLS_F8);
@@ -410,7 +410,7 @@ pub(super) unsafe fn col_for(
         let n = col_gate((*s).cols.add(((*s).ncols - 1) as usize), gate);
         (*n).jmember = c.jmember;
         if c.jmember > 0 {
-            member_cols(s, n, &c, headerless, err);
+            member_cols(s, &mut *(n), &c, headerless, err);
         } else if (*n).cls == SAGG_C_DATUM {
             (*n).nan_ok = true;
             (*n).def = (*s).defs.add(leaf as usize);
@@ -470,11 +470,7 @@ struct BqColsCtx {
     err: *mut SiftErrBuf,
 }
 
-unsafe fn input_col_cb(
-    arg: *mut c_void,
-    c: *const CSiftAggInCol,
-    takes_nan: bool,
-) -> *const CSiftVec {
+unsafe fn input_col_cb(arg: *mut c_void, c: &CSiftAggInCol, takes_nan: bool) -> *const CSiftVec {
     // SAFETY: `arg` points to `BqColsCtx`.
     unsafe {
         let b = &*arg.cast::<BqColsCtx>();
@@ -484,9 +480,9 @@ unsafe fn input_col_cb(
             AGG_DCAP_BLOCK
         };
         let mut sc: CSiftAggCol = core::mem::zeroed();
-        sc.attno = c_int::from((*c).attno);
-        sc.typid = (*c).typid;
-        sc.scale = c_int::from((*c).scale);
+        sc.attno = c_int::from(c.attno);
+        sc.typid = c.typid;
+        sc.scale = c_int::from(c.scale);
         let col = col_for(
             b.s,
             b.first,
@@ -510,12 +506,12 @@ unsafe fn input_col_cb(
 
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     // SAFETY: forwards to `input_col_cb`.
-    unsafe { input_col_cb(arg, c, false) }
+    unsafe { input_col_cb(arg, &*(c), false) }
 }
 
 unsafe extern "C" fn pg_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     // SAFETY: forwards to `input_col_cb`.
-    unsafe { input_col_cb(arg, c, true) }
+    unsafe { input_col_cb(arg, &*(c), true) }
 }
 
 unsafe fn setup_spec(

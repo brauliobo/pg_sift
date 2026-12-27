@@ -519,7 +519,7 @@ unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
             return;
         }
         let mut eb = SiftErrBuf::zeroed();
-        let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let rc = crate::guard::run_ffi(&mut eb, || {
             sift_rs_l0_batch_tid_bounds(st.rel, b.cast::<u8>(), st.spec, &mut st.tmin, &mut st.tmax)
         });
         if rc != SiftStatus::Ok {
@@ -672,7 +672,7 @@ unsafe extern "C" fn dd_batch_cb(ctx: *mut c_void, b: *const c_void) {
         }
         let d = &mut *ctx.cast::<DirDecodeCtx>();
         let mut eb = SiftErrBuf::zeroed();
-        let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let rc = crate::guard::run_ffi(&mut eb, || {
             sift_rs_l0_decode_batch_cols(d.rel, d.rb.cast(), d.spec, b.cast::<u8>(), d.tid, d.want)
         });
         if rc != SiftStatus::Ok {

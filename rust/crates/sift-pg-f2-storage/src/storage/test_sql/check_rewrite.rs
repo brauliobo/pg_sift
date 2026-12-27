@@ -109,7 +109,7 @@ fn rewrite_dicts_unsorted(
     // SAFETY: `sift_rs_cc_encode_strs` returns `SiftStatus`.
     check_st(
         unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cc_encode_strs(
                     off.as_ptr(),
                     bytes.as_ptr().cast(),

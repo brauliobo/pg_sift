@@ -169,11 +169,12 @@ pub unsafe extern "C" fn sift_r3_l0_href_chain_read(
     out: *mut *mut CL0HeapRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = href_chain_read_impl(io, tail, n, pages, npages, why, bad_blk)? };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -379,7 +380,7 @@ pub unsafe fn sift_r3_l0_href_append(
             let mut is_href = false;
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let rc1 = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::guard::run_ffi(&mut eb, || {
                     sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)
                 })
             };

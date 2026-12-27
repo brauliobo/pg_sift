@@ -57,12 +57,12 @@ use crate::f2::storage::build::scan::sparse_gran::gran_remaps;
 unsafe fn slab_href_wanted(
     rel: *mut HostRel,
     info: &CScanPgInfo,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     l0_head: u32,
 ) -> Result<bool, SiftError> {
     let mut n = 0u32;
     let mut refs_ptr = ptr::null_mut();
-    unsafe { sift_r3_l0_href_refs(rel, (*e).part_id, l0_head, &mut n, &mut refs_ptr) }?;
+    unsafe { sift_r3_l0_href_refs(rel, e.part_id, l0_head, &mut n, &mut refs_ptr) }?;
     let refs = unsafe { crate::guard::opt_slice(refs_ptr, n as usize) };
     let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
     let blks: Vec<u32> = refs
@@ -172,7 +172,7 @@ pub(crate) unsafe fn slab_wanted_impl(
     let mut is_href = false;
     unsafe { sift_r3_l0_slab_is_href(rel, pid, l0_head, &mut is_href) }?;
     if (info.flag(FLG_TID_RANGE) || !info.bridge.is_null()) && is_href {
-        return unsafe { slab_href_wanted(rel, &info, e, l0_head) };
+        return unsafe { slab_href_wanted(rel, &info, &*(e), l0_head) };
     }
     if info.flag(FLG_KEYS_IN_OR_MULTI) && !is_href {
         return unsafe { slab_batch_chain_wanted(rel, &info, e, l0_head) };
@@ -495,7 +495,7 @@ pub(crate) unsafe fn load_decode_payload(
             if payload_tids {
                 let mut reb = SiftErrBuf::zeroed();
                 let st = unsafe {
-                    sift_pg_base::guard::run_ffi(&mut reb, || {
+                    crate::guard::run_ffi(&mut reb, || {
                         sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n)
                     })
                 };

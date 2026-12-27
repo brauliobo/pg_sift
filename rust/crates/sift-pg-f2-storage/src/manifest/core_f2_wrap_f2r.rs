@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try(
     let mut a = pg_leaf!(Cf2StoreOpen; p2: d.cast_mut(), p1: open_cx, p0: rel, n0: part_id);
     unsafe {
         let status = a.try_call();
-        write_extents(status, out_ext, out_n, a.p3.cast(), a.i0 as c_int)
+        write_extents(status, out_ext, &mut *(out_n), a.p3.cast(), a.i0 as c_int)
     }
 }
 
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     let mut a = pg_leaf!(Cf2DvExtents; p1: d.cast_mut(), p0: rel);
     unsafe {
         let status = a.try_call();
-        write_extents(status, out_ext, out_n, a.p2.cast(), a.i0 as c_int)
+        write_extents(status, out_ext, &mut *(out_n), a.p2.cast(), a.i0 as c_int)
     }
 }
 
@@ -803,7 +803,7 @@ pub(crate) unsafe fn sift_f2r_pg_xlog_catch_rel(x: *mut CSiftXlog, holdoff: u32,
 unsafe fn write_extents(
     status: Result<(), sift_host::SiftError>,
     out_ext: *mut *mut CSiftExtent,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     ext: *mut CSiftExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {

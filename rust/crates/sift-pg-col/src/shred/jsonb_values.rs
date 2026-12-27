@@ -165,7 +165,7 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure(
     let mut sh = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_shred_create(spec.cast(), ptr::null(), true, &mut sh)
         })
     };
@@ -221,15 +221,13 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     if !rc.is_null() {
         unsafe { sift_shred_recheck_begin(rc.cast::<CSiftShredRecheck>()) };
     }
-    if unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_shred_begin(sh)) }
-        != SiftStatus::Ok
-    {
+    if unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_shred_begin(sh)) } != SiftStatus::Ok {
         ok = false;
     }
     let mut entered = false;
     if ok
         && unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_shred_enter(sh, false, &mut entered))
+            crate::guard::run_ffi(&mut eb, || sift_rs_shred_enter(sh, false, &mut entered))
         } != SiftStatus::Ok
     {
         ok = false;
@@ -244,7 +242,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
             let mut k = SIFT_SHRED_SKIP;
             let nmlen = unsafe { core::ffi::CStr::from_ptr(nm) }.to_bytes().len() as c_int;
             if unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_shred_key(sh, nm, nmlen, &mut k))
+                crate::guard::run_ffi(&mut eb, || sift_rs_shred_key(sh, nm, nmlen, &mut k))
             } != SiftStatus::Ok
             {
                 ok = false;
@@ -272,9 +270,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
                 unsafe { sift_rs_shred_array(sh, dc_res, &mut eb) }
             } else {
                 unsafe {
-                    sift_pg_base::guard::run_ffi(&mut eb, || {
-                        sift_rs_shred_value_rc(sh, dc_res, rc.cast())
-                    })
+                    crate::guard::run_ffi(&mut eb, || sift_rs_shred_value_rc(sh, dc_res, rc.cast()))
                 }
             };
             if st != SiftStatus::Ok {
@@ -288,8 +284,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     }
     if ok {
         unsafe { sift_shred_leave(sh) };
-        if unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_shred_finish(sh)) }
-            != SiftStatus::Ok
+        if unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_shred_finish(sh)) } != SiftStatus::Ok
         {
             ok = false;
         }

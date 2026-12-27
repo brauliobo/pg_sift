@@ -698,7 +698,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             tmp.col_digests = ev.col_digests.cast_mut();
             // SAFETY: clones `tmp` into PG-allocated `dr`, then frees `ev`.
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_xform_draft_clone(&tmp, &mut dr))
+                crate::guard::run_ffi(&mut eb, || sift_rs_xform_draft_clone(&tmp, &mut dr))
             };
             // SAFETY: frees event backing unconditionally.
             unsafe { sift_transform_event_free(&mut ev) };

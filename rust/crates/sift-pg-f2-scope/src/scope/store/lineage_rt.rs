@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_read_run(
     }
     let mut parsed = false;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_lineage_parse_bytes(raw.cast(), len, log, &mut parsed)
         })
     });
@@ -214,7 +214,7 @@ unsafe fn attach_prepared_to_edit(
     pr_ptr: *mut CLineagePrepared,
     ed_ptr: *mut CManifestEditPartial,
     re: *mut *mut c_void,
-    nr: *mut i32,
+    nr: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (pr, ed) = unsafe { (&mut *pr_ptr, &mut *ed_ptr) };
@@ -223,7 +223,7 @@ unsafe fn attach_prepared_to_edit(
         return SiftStatus::Ok;
     }
     if pr.xform.nold_ext > 0 {
-        let cur_n = unsafe { *nr } as usize;
+        let cur_n = *nr as usize;
         let add_n = pr.xform.nold_ext as usize;
         let new_bytes = (cur_n + add_n) * size_of::<CSiftExtent>();
         let old_re = unsafe { *re };
@@ -248,7 +248,7 @@ unsafe fn attach_prepared_to_edit(
     ed.update_scopes = &mut pr.xform.sref;
     ed.nupdate_scopes = 1;
     ed.release = unsafe { (*re).cast() };
-    ed.nrelease = unsafe { *nr };
+    ed.nrelease = *nr;
     SiftStatus::Ok
 }
 
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_attach_run(
     if rs != SiftStatus::Ok {
         return rs;
     }
-    unsafe { attach_prepared_to_edit(pr.cast(), ed.cast(), re, nr, err) }
+    unsafe { attach_prepared_to_edit(pr.cast(), ed.cast(), re, &mut *(nr), err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_lineage_abort_run(
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
     let mut log: CSiftLineageLog = unsafe { core::mem::zeroed() };
     let mut got = false;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, &mut log, &mut got))
+        crate::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, &mut log, &mut got))
     });
     if got {
         let fm = if donly {
@@ -414,7 +414,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
     let mut log: CSiftLineageLog = unsafe { core::mem::zeroed() };
     let mut got_log = false;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_lineage_read(rel, &mut log, &mut got_log)
         })
     });
@@ -692,9 +692,7 @@ unsafe fn lineage_prune_in_cx(
         };
     }
     let mut got = false;
-    let rs = unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, log, &mut got))
-    };
+    let rs = unsafe { crate::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, log, &mut got)) };
     if rs != SiftStatus::Ok || !got || log.hdr.nevents == 0 {
         return rs;
     }

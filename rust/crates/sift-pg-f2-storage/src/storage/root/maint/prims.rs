@@ -130,7 +130,7 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
         sift_pg_base::guard::host_out(0, |output, eb| f2e_open(fcinfo, 0, &mut idx, output, eb))?;
 
         let mut result_out = core::ptr::null_mut();
-        if let Err(e) = crate::guard::host_try(|eb| f2e_srf(fcinfo, 0, &mut result_out, eb)) {
+        if let Err(e) = sift_pg_base::host_result!(f2e_srf(fcinfo, 0, &mut result_out)) {
             f2e_close(idx.cast(), true, core::ptr::null_mut());
             return Err(e);
         }
@@ -235,7 +235,7 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
             return SiftStatus::Ok;
         }
         let mut item: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::packed::sift_rs_pack_item(rel, d.cast(), part_id, &mut item)
         });
         if st == SiftStatus::Ok {
@@ -299,7 +299,7 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::guard::host_try(|eb| f2e_inspect_open(handle_buf, info_out, relid, eb))?;
+            sift_pg_base::host_result!(f2e_inspect_open(handle_buf, info_out, relid))?;
             let info = &*info_out;
             if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
                 let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;

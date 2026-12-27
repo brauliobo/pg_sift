@@ -3,7 +3,6 @@
 //! `sift_f2_agg::{scan::scan_plan, unnest::dict_pair}`.
 
 use core::ffi::c_void;
-use core::ptr;
 
 use sift_f2_agg::unnest::dict_pair::{
     DictPairSlot, SVEC_BOOL, SVEC_I32, UDM_PAIR_HT_CAP, compute_dict_map_needs,
@@ -88,7 +87,7 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
     nmiss_out: *mut u32,
 ) -> bool {
     let mut has_multi = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if pair_ht.is_null() || pair_used.is_null() {
             return Ok(());
         }
@@ -151,7 +150,7 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
         }
         has_multi = res.has_multi;
         Ok(())
-    });
+    })();
     has_multi
 }
 
@@ -172,28 +171,24 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_finish(
     match_out: *mut u32,
     m: u32,
 ) -> bool {
-    let mut has_multi = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let nu = nuniq as usize;
-        let nm = nmiss as usize;
-        let mu = m as usize;
-        // SAFETY: caller guarantees valid slices.
-        let (mm, dn, us, mr, muid, ht_c, mout) = unsafe {
-            (
-                opt_slice(mmatch, nu),
-                opt_slice(dim_next, if unique_keys { 0 } else { dim_nrows as usize }),
-                opt_slice(uniq_slot, nu),
-                opt_slice(miss_row, nm),
-                opt_slice(miss_uid, nm),
-                opt_slice_mut(pair_ht, UDM_PAIR_HT_CAP),
-                opt_slice_mut(match_out, mu),
-            )
-        };
-        let mut ht_rs = pair_ht_from_c(ht_c);
-        has_multi = dict_pair_finish_batch(mm, unique_keys, dn, us, mr, muid, &mut ht_rs, mout);
-        pair_ht_to_c(ht_c, &ht_rs);
-        Ok(())
-    });
+    let nu = nuniq as usize;
+    let nm = nmiss as usize;
+    let mu = m as usize;
+    // SAFETY: caller guarantees valid slices.
+    let (mm, dn, us, mr, muid, ht_c, mout) = unsafe {
+        (
+            opt_slice(mmatch, nu),
+            opt_slice(dim_next, if unique_keys { 0 } else { dim_nrows as usize }),
+            opt_slice(uniq_slot, nu),
+            opt_slice(miss_row, nm),
+            opt_slice(miss_uid, nm),
+            opt_slice_mut(pair_ht, UDM_PAIR_HT_CAP),
+            opt_slice_mut(match_out, mu),
+        )
+    };
+    let mut ht_rs = pair_ht_from_c(ht_c);
+    let has_multi = dict_pair_finish_batch(mm, unique_keys, dn, us, mr, muid, &mut ht_rs, mout);
+    pair_ht_to_c(ht_c, &ht_rs);
     has_multi
 }
 
@@ -260,27 +255,22 @@ pub unsafe fn sift_f2rs_unnest_dict_map_needs(
     nall_rslots: i32,
     fact_need_out: *mut bool,
 ) -> bool {
-    let mut need_e0 = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let nc = ncols.max(0) as usize;
-        // SAFETY: caller guarantees valid slices.
-        unsafe {
-            need_e0 = compute_dict_map_needs(
-                nc,
-                eused0,
-                force_all_fact,
-                has_rslot_elem_use,
-                opt_slice(nan_refused, nc),
-                opt_slice(direct_slots, ndirect.max(0) as usize),
-                opt_slice(non_dict_dim_fslots, nfslots.max(0) as usize),
-                opt_slice(on_dim_rslots, non_rslots.max(0) as usize),
-                opt_slice(all_rslots, nall_rslots.max(0) as usize),
-                opt_slice_mut(fact_need_out, nc),
-            );
-        }
-        Ok(())
-    });
-    need_e0
+    let nc = ncols.max(0) as usize;
+    // SAFETY: caller guarantees valid slices.
+    unsafe {
+        compute_dict_map_needs(
+            nc,
+            eused0,
+            force_all_fact,
+            has_rslot_elem_use,
+            opt_slice(nan_refused, nc),
+            opt_slice(direct_slots, ndirect.max(0) as usize),
+            opt_slice(non_dict_dim_fslots, nfslots.max(0) as usize),
+            opt_slice(on_dim_rslots, non_rslots.max(0) as usize),
+            opt_slice(all_rslots, nall_rslots.max(0) as usize),
+            opt_slice_mut(fact_need_out, nc),
+        )
+    }
 }
 
 /// # Safety

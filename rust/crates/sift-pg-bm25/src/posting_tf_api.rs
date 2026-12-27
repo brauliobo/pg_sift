@@ -245,22 +245,22 @@ pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
     }
 }
 
-unsafe fn fill_uniform_bounds_free(c: *mut CSiftPostingCursor, gids: *mut u32, lo: u32, cnt: u32) {
+unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, lo: u32, cnt: u32) {
     // SAFETY: allocates `CGroupBounds` in `c->mcxt`, fills uniform bounds, and frees optional `gids`.
     unsafe {
-        (*c).nbounds = cnt as c_int;
+        c.nbounds = cnt as c_int;
         let mut braw = ptr::null_mut();
         let bytes = (cnt.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
         let mut eb = SiftErrBuf::zeroed();
-        let st = pg_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
+        let st = pg_alloc(c.mcxt, bytes, false, true, &mut braw, &mut eb);
         if st != SiftStatus::Ok {
             if !gids.is_null() {
                 pg_pfree(gids);
             }
             check_r3(st, &eb);
         }
-        (*c).bounds = braw.cast::<CGroupBounds>();
-        sift_rs_post_fill_uniform_bounds((*c).bounds, gids, lo, cnt, (*c).info.max_bound);
+        c.bounds = braw.cast::<CGroupBounds>();
+        sift_rs_post_fill_uniform_bounds(c.bounds, gids, lo, cnt, c.info.max_bound);
         if !gids.is_null() {
             pg_pfree(gids);
         }
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_post_bounds(
                 *gids.add(ng as usize) = (*g).gid;
                 ng += 1;
             }
-            fill_uniform_bounds_free(c, gids, 0, ng);
+            fill_uniform_bounds_free(&mut *(c), gids, 0, ng);
             sift_post_rewind(c);
             *n = (*c).nbounds;
             return (*c).bounds;
@@ -370,11 +370,11 @@ pub unsafe extern "C" fn sift_post_bounds(
                 raise_corrupt_blob(&raw const (*c).info);
             }
             if mode > 0 {
-                fill_uniform_bounds_free(c, ptr::null_mut(), lo, cnt as u32);
+                fill_uniform_bounds_free(&mut *(c), ptr::null_mut(), lo, cnt as u32);
             } else {
                 let gid = host_alloc_arr_checked::<u32>(pg_mcxt_current(), cnt, false, true);
                 let got = sift_cur_gids(&raw mut (*c).cur, gid);
-                fill_uniform_bounds_free(c, gid, 0, got);
+                fill_uniform_bounds_free(&mut *(c), gid, 0, got);
             }
             sift_post_rewind(c);
         }
@@ -454,7 +454,7 @@ unsafe fn tf_check_bounds(c: *const CSiftPostingCursor, pos: CTfPos, n: u32) {
 
 unsafe fn post_tf_fast(
     c: *mut CSiftPostingCursor,
-    g: *const SiftGrp,
+    g: &SiftGrp,
     n: u32,
     off: u32,
     cnt: u32,
@@ -465,7 +465,7 @@ unsafe fn post_tf_fast(
     unsafe {
         if ((*c).info.flags & SIFT_TERM_INLINE) != 0 {
             ptr::copy_nonoverlapping(
-                (*c).info.inline_tf.as_ptr().add(((*g).base + off) as usize),
+                (*c).info.inline_tf.as_ptr().add((g.base + off) as usize),
                 tf,
                 cnt as usize,
             );
@@ -475,7 +475,7 @@ unsafe fn post_tf_fast(
             ptr::write_bytes(tf, 1, cnt as usize);
             return true;
         }
-        if u64::from((*g).base) + u64::from(n) > u64::from((*c).info.df) {
+        if u64::from(g.base) + u64::from(n) > u64::from((*c).info.df) {
             sift_codec_corrupt(c"tf stream: a group lies past the last posting".as_ptr());
         }
         if !(*c).stream.is_null() {
@@ -485,7 +485,7 @@ unsafe fn post_tf_fast(
                 c.cast(),
                 &PS_OPS,
                 (*c).cur.u.gr.i,
-                (*g).base,
+                g.base,
                 n,
                 off,
                 cnt,
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut
         } else {
             sift_grp_count(g) as u32
         };
-        if post_tf_fast(c, g, n, 0, n, tf, false) {
+        if post_tf_fast(c, &*(g), n, 0, n, tf, false) {
             return;
         }
         let mut pos = if !(*c).gs.is_null() {
@@ -580,7 +580,7 @@ pub(crate) unsafe extern "C" fn sift_post_block_tf(
         if u64::from(blk_rank) + u64::from(blk_cnt) > u64::from(n) {
             sift_codec_corrupt(c"tf stream: a block lies past its group".as_ptr());
         }
-        if post_tf_fast(c, g, n, blk_rank, blk_cnt, tf, true) {
+        if post_tf_fast(c, &*(g), n, blk_rank, blk_cnt, tf, true) {
             return;
         }
         let mut pos = if !(*c).gs.is_null() {

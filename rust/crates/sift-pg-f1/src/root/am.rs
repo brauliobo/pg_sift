@@ -397,11 +397,14 @@ pub(crate) unsafe fn sift_rs_col_ends_rows(
     out: *mut bool,
     eb: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: caller provides a valid out pointer.
-        unsafe { *out = ends_rows_impl(heapoid)? };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: caller provides a valid out pointer.
+            unsafe { *out = ends_rows_impl(heapoid)? };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }
 
 /// # Safety

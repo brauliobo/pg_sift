@@ -447,16 +447,22 @@ fn guard_res<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
     err: *mut SiftErrBuf,
     f: F,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let v = f()?;
-        // SAFETY: `out` is a valid stack pointer from `pg_rs_call_out`.
-        unsafe { *out = v };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let v = f()?;
+            // SAFETY: `out` is a valid stack pointer from `pg_rs_call_out`.
+            unsafe { *out = v };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
+    {
+        let _f = || f();
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// Top-level `pg_rs_call` wrapper that runs `f` inside `ffi_guard!` and raises

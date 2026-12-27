@@ -105,10 +105,15 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
     }
     // SAFETY: `storage` is valid.
     let summaries = unsafe { (*storage).summaries };
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: opens scope ref into `meta`.
-        unsafe { sift_f2b_hook_storage_open_ref(summaries.cast(), sref, meta, flags, eb) }
-    })?;
+        sift_pg_base::host_result!(sift_f2b_hook_storage_open_ref(
+            summaries.cast(),
+            sref,
+            meta,
+            flags
+        ))
+    }?;
     *ok_out = true;
     Ok(())
 }
@@ -129,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f2b_storage_publish(
     let summaries = unsafe { (*storage).summaries };
     // SAFETY: commits 1 scope ref via CAS.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out)
         })
     }
@@ -187,10 +192,16 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
         *released_out = false;
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: commits directory edit and releases replaced extents.
-        unsafe { sift_f2b_hook_commit_scopes_run(rel, refs, nrefs, committed, released_out, eb) }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_commit_scopes_run(
+            rel,
+            refs,
+            nrefs,
+            committed,
+            released_out
+        ))
+    }
 }
 
 /// Replaces `sift_f2s_release_made_quiet` (`src/col/f2/scope/storage.c`).
@@ -225,10 +236,16 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
         unsafe { *applied_out = true };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: performs CAS directory commit with rollback cleanup.
-        unsafe { sift_f2b_hook_commit_scopes_cas_run(rel, refs, expect, nrefs, applied_out, eb) }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_commit_scopes_cas_run(
+            rel,
+            refs,
+            expect,
+            nrefs,
+            applied_out
+        ))
+    }
 }
 
 fn readiness_memo_eval(

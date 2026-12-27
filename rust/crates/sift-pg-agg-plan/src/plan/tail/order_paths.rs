@@ -10,8 +10,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_cost::plan_tail::{order_plan::ordered_copy_costs, run_plan_tail_entry};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 
@@ -487,40 +485,42 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
     rte: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let (ru, relu, rteu) = (p2u(root), p2u(rel), p2u(rte));
-        if node_get(55, 0, 1)[0] == 0
-            || (node_get(2, rteu, 0)[0] & 0xFF) != 2
-            || node_get(48, relu, 4)[3] == 0
-            || node_get(47, ru, 3)[0] == 0
-            || ((node_get(48, relu, 0)[0] >> 16) & 0xFF) as u32 != RELOPT_BASEREL
-        {
-            return Ok(());
-        }
-        let subroot = node_get(48, relu, 4)[3];
-        let final_rel = pg_try(116, &[subroot, node_get(55, 0, 6)[3], 0, 0, 2])?[0];
-        let ctp = node_get(48, final_rel, 1)[3];
-        if ctp == 0 {
-            return Ok(());
-        }
-        let qpks = node_get(47, ru, 3)[0];
-        let out = run_order_entry(27, &[ru, relu, qpks, subroot, ctp])?;
-        if out[0] != 0 {
-            let lat = node_get(48, relu, 5)[0];
-            let sp = pg_try(
-                97,
-                &[
-                    ru,
-                    relu,
-                    out[0],
-                    u64::from(trivial_target(relu, rti)?),
-                    qpks,
-                    lat,
-                    3,
-                ],
-            )?[0];
-            let _ = pg_try(103, &[relu, sp, 0, 0])?;
-        }
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let (ru, relu, rteu) = (p2u(root), p2u(rel), p2u(rte));
+            if node_get(55, 0, 1)[0] == 0
+                || (node_get(2, rteu, 0)[0] & 0xFF) != 2
+                || node_get(48, relu, 4)[3] == 0
+                || node_get(47, ru, 3)[0] == 0
+                || ((node_get(48, relu, 0)[0] >> 16) & 0xFF) as u32 != RELOPT_BASEREL
+            {
+                return Ok(());
+            }
+            let subroot = node_get(48, relu, 4)[3];
+            let final_rel = pg_try(116, &[subroot, node_get(55, 0, 6)[3], 0, 0, 2])?[0];
+            let ctp = node_get(48, final_rel, 1)[3];
+            if ctp == 0 {
+                return Ok(());
+            }
+            let qpks = node_get(47, ru, 3)[0];
+            let out = run_order_entry(27, &[ru, relu, qpks, subroot, ctp])?;
+            if out[0] != 0 {
+                let lat = node_get(48, relu, 5)[0];
+                let sp = pg_try(
+                    97,
+                    &[
+                        ru,
+                        relu,
+                        out[0],
+                        u64::from(trivial_target(relu, rti)?),
+                        qpks,
+                        lat,
+                        3,
+                    ],
+                )?[0];
+                let _ = pg_try(103, &[relu, sp, 0, 0])?;
+            }
+            Ok(())
+        })
+    }
 }

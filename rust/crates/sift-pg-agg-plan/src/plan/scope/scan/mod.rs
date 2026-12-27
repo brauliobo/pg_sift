@@ -21,7 +21,6 @@ use sift_scope_plan::scan_core::{
     weigh_rows_sorted, weight_capacity as scan_weight_cap,
 };
 
-use crate::ffi_guard;
 use crate::plan::abi::scope::{
     CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col,
 };

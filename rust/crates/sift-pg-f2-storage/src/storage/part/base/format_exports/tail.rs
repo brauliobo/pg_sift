@@ -121,11 +121,12 @@ pub unsafe extern "C" fn sift_r3_part_open(
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = open_at_impl(rel, header_blk, part_gen, -1)? };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -137,7 +138,7 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let pgen = unsafe { *pd_part_gen_mut(d.cast_mut()) };
         if (pd_ext_flags(d) & SIFT_PART_EXT_REMOTE) != 0 {
@@ -181,7 +182,8 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = open_at_impl(rel, hblk, pgen, hint)? };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

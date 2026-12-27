@@ -276,7 +276,7 @@ unsafe fn col_unordered_next(
                     let mut ktids = [0u64; COL_LAZY_MAX as usize];
                     let want = COL_LAZY_MAX.min(COL_LAZY_FIRST.max((*so).nlazy.saturating_mul(2)));
                     let mut got = 0u32;
-                    check_status(sift_pg_base::guard::run_ffi(err, || {
+                    check_status(crate::guard::run_ffi(err, || {
                         sift_rs_col_point_next((*so).src, ktids.as_mut_ptr(), want, &mut got)
                     }))?;
                     (*so).n = got;

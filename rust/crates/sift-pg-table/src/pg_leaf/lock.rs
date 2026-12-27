@@ -26,7 +26,6 @@ use crate::common::{
     CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk, SIFT_PD_TID_MASK,
 };
 use crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
-use crate::ffi_guard;
 use crate::host::{
     sift_cache_charge, sift_dsm_why, sift_esc_buckets, sift_esc_entries,
     sift_f2_pg_check_interrupts_try, sift_fast_intent_bytes, sift_fast_intent_init,
@@ -295,16 +294,19 @@ unsafe extern "C" fn spill_create_and_write(
     file_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            cp0: data.cast(),
-            u0: (n as u64) * (size_of::<CSiftTouched>() as u64),
-            ..Default::default()
+    {
+        let _f = || {
+            let mut io = CSiftF2PgIo {
+                cp0: data.cast(),
+                u0: (n as u64) * (size_of::<CSiftTouched>() as u64),
+                ..Default::default()
+            };
+            lock_op(1, &mut io)?;
+            unsafe { *file_out = io.p1 };
+            Ok(())
         };
-        lock_op(1, &mut io)?;
-        unsafe { *file_out = io.p1 };
-        Ok(())
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 unsafe extern "C" fn spill_append(
@@ -313,15 +315,18 @@ unsafe extern "C" fn spill_append(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            p1: file_slot.cast(),
-            cp0: data.cast(),
-            u0: (n as u64) * (size_of::<CSiftTouched>() as u64),
-            ..Default::default()
+    {
+        let _f = || {
+            let mut io = CSiftF2PgIo {
+                p1: file_slot.cast(),
+                cp0: data.cast(),
+                u0: (n as u64) * (size_of::<CSiftTouched>() as u64),
+                ..Default::default()
+            };
+            lock_op(2, &mut io)
         };
-        lock_op(2, &mut io)
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 unsafe extern "C" fn spill_seek_start(
@@ -330,17 +335,20 @@ unsafe extern "C" fn spill_seek_start(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            p1: file,
-            b0: aborting,
-            b1: true,
-            ..Default::default()
+    {
+        let _f = || {
+            let mut io = CSiftF2PgIo {
+                p1: file,
+                b0: aborting,
+                b1: true,
+                ..Default::default()
+            };
+            let r = lock_op(3, &mut io);
+            unsafe { *ok_out = io.b1 };
+            r
         };
-        let r = lock_op(3, &mut io);
-        unsafe { *ok_out = io.b1 };
-        r
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 unsafe extern "C" fn spill_read_recs(
@@ -351,18 +359,21 @@ unsafe extern "C" fn spill_read_recs(
     got_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            p1: file,
-            p2: dst.cast(),
-            u0: (want as u64) * (size_of::<CSiftTouched>() as u64),
-            b0: aborting,
-            ..Default::default()
+    {
+        let _f = || {
+            let mut io = CSiftF2PgIo {
+                p1: file,
+                p2: dst.cast(),
+                u0: (want as u64) * (size_of::<CSiftTouched>() as u64),
+                b0: aborting,
+                ..Default::default()
+            };
+            let r = lock_op(4, &mut io);
+            unsafe { *got_out = (io.u1 / (size_of::<CSiftTouched>() as u64)) as u32 };
+            r
         };
-        let r = lock_op(4, &mut io);
-        unsafe { *got_out = (io.u1 / (size_of::<CSiftTouched>() as u64)) as u32 };
-        r
-    })
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 unsafe extern "C" fn spill_close_file(file: *mut c_void) {
@@ -386,10 +397,13 @@ unsafe extern "C" fn spill_invoke_batch(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { fn_ptr(recs, n, arg) };
-        Ok(())
-    })
+    {
+        let _f = || {
+            unsafe { fn_ptr(recs, n, arg) };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 static SPILL_HOST_OPS: CSpillHostOps = CSpillHostOps {

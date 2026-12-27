@@ -396,7 +396,7 @@ unsafe fn base_part_pruned(
     base: *const c_void,
     spec: *const c_void,
     source: *const SiftDerivedSourcePart,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     lctx: *const CLookupPlanCtx,
     budget: *mut SiftPlanBudget,
@@ -406,7 +406,7 @@ unsafe fn base_part_pruned(
     // SAFETY: checks preconditions with zero live `Drop` locals.
     unsafe {
         if base.is_null()
-            || !(*ledger).lookup_certified
+            || !ledger.lookup_certified
             || view.is_null()
             || (*view).snapshot.is_null()
             || (*view).cache_failed
@@ -424,12 +424,12 @@ unsafe fn base_part_pruned(
             (*lctx).cert_dirty
         } else {
             let mut hdr = (*view).header;
-            hdr.entity_stamp_lineage = (*ledger).certified_lookup[0].lineage;
-            hdr.entity_stamp_xmin = (*ledger).certified_lookup[0].xmin;
-            hdr.entity_stamp_reserved = (*ledger).certified_lookup[0].reserved;
-            hdr.lookup_stamp_lineage = (*ledger).certified_lookup[1].lineage;
-            hdr.lookup_stamp_xmin = (*ledger).certified_lookup[1].xmin;
-            hdr.lookup_stamp_reserved = (*ledger).certified_lookup[1].reserved;
+            hdr.entity_stamp_lineage = ledger.certified_lookup[0].lineage;
+            hdr.entity_stamp_xmin = ledger.certified_lookup[0].xmin;
+            hdr.entity_stamp_reserved = ledger.certified_lookup[0].reserved;
+            hdr.lookup_stamp_lineage = ledger.certified_lookup[1].lineage;
+            hdr.lookup_stamp_xmin = ledger.certified_lookup[1].xmin;
+            hdr.lookup_stamp_reserved = ledger.certified_lookup[1].reserved;
             sift_host_lookup_spec_dirty_view(spec, view, &hdr, &mut fk, pcx.cast())
         };
         let mut pruned = false;
@@ -463,7 +463,7 @@ use range::plan_payload_range;
 unsafe fn route_range_pruned(
     index: *mut sift_abi::HostRel,
     lctx: *mut CLookupPlanCtx,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     rec: *const SiftDerivedRecord,
     range: &CDerivedPayloadRange,
     spec: *const c_void,
@@ -477,7 +477,7 @@ unsafe fn route_range_pruned(
         if lctx.is_null() || (*lctx).route.is_null() {
             return false;
         }
-        if (*ledger).lookup_certified {
+        if ledger.lookup_certified {
             return (*lctx).cert_dirty_ready
                 && (*lctx).cert_route_exact
                 && lookup_route_payload_clean(
@@ -599,7 +599,7 @@ pub unsafe fn sift_lookup_plan_part(
                     base,
                     spec,
                     source,
-                    ledger,
+                    &*(ledger),
                     view,
                     lctx,
                     budget,
@@ -647,7 +647,7 @@ pub unsafe fn sift_lookup_plan_part(
             if route_range_pruned(
                 index,
                 lctx,
-                ledger,
+                &*(ledger),
                 rec_ref,
                 &range,
                 spec,
@@ -673,7 +673,7 @@ pub unsafe fn sift_lookup_plan_part(
                     base,
                     spec,
                     source,
-                    ledger,
+                    &*(ledger),
                     view,
                     lctx,
                     budget,

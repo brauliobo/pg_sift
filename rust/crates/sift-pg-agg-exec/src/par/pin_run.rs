@@ -272,12 +272,12 @@ pub unsafe extern "C" fn sift_agg_pinrun_window(r: *mut CSiftAggPinRun) -> *mut 
     unsafe { (*r).win }
 }
 
-unsafe fn pin_replay_from(r: *mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> {
+unsafe fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> {
     // SAFETY: replays handed-over granules from `first..items` on leader.
     unsafe {
-        let items = sift_pin_win_items((*r).win);
+        let items = sift_pin_win_items(r.win);
         for i in first..items {
-            let win = (*r).win;
+            let win = r.win;
             c_try(|| sift_pin_win_replay(win, i))?;
         }
     }
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                             (*r).d.scratch_bytes
                         ),
                     )?;
-                    pin_replay_from(r, 0)?;
+                    pin_replay_from(&mut *(r), 0)?;
                 } else {
                     let cx = c_try(|| {
                         sift_mem_allocset_create(mcxt_cur(), c"sift agg pin run".as_ptr())
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                         }
                         Ok((_, _)) if (*r).grp.is_null() => {
                             c_try(|| MemoryContextDelete(cx.cast()))?;
-                            pin_replay_from(r, 0)?;
+                            pin_replay_from(&mut *(r), 0)?;
                         }
                         Ok((_, done)) => {
                             let kept = !sift_agg_gsink_full(((*r).sink).cast());
@@ -425,10 +425,10 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                     c_try(|| sift_pin_win_replay(win, job))?;
                                 }
                                 if !done {
-                                    pin_replay_from(r, (*r).fed)?;
+                                    pin_replay_from(&mut *(r), (*r).fed)?;
                                 }
                             } else {
-                                pin_replay_from(r, 0)?;
+                                pin_replay_from(&mut *(r), 0)?;
                             }
                             let left = if kept {
                                 (*r).npending + if done { 0 } else { items - (*r).fed }

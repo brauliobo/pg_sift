@@ -260,6 +260,12 @@ macro_rules! host_result {
     ($($call:ident)::+($($arg:expr),* $(,)?)) => {
         $crate::guard::host_try(|err| $($call)::+($($arg,)* err))
     };
+    (($callee:expr)($($arg:expr),* $(,)?)) => {
+        $crate::guard::host_try(|err| ($callee)($($arg,)* err))
+    };
+    ($recv:ident.$method:ident($($arg:expr),* $(,)?)) => {
+        $crate::guard::host_try(|err| $recv.$method($($arg,)* err))
+    };
 }
 
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.

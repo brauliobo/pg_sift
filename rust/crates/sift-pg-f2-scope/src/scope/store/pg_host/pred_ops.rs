@@ -198,18 +198,18 @@ unsafe fn pred_lf(
 }
 
 unsafe fn pred_null_match(
-    p: *const CScopeParts,
+    p: &CScopeParts,
     nl: bool,
     tag: u8,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
-    let store = unsafe { &*(*p).store.cast::<CF2Store>() };
+    let pr = unsafe { &*p.predicate.cast::<ScopePredicate>() };
+    let store = unsafe { &*p.store.cast::<CF2Store>() };
     let d = unsafe { &*(*store.schema).cols.add(pr.null_leaf as usize) };
     let res = super::super::cfg_hooks::sift_rs_f2b_cfg_null_match(
         d.r#type,
-        unsafe { sift_pg_store_is_table((*p).store) },
+        unsafe { sift_pg_store_is_table(p.store) },
         pr.want_null,
         nl,
         tag,
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_pg_pred_slab(
             unsafe { *cv.tag.add(row as usize) }
         };
         let mut ok = false;
-        let st2 = unsafe { pred_null_match(p, nl, tg, &mut ok, err) };
+        let st2 = unsafe { pred_null_match(&*(p), nl, tg, &mut ok, err) };
         if st2 == SiftStatus::Ok {
             unsafe { *ok_out = ok };
         }

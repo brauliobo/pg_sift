@@ -1,8 +1,6 @@
 //! BM25 build document extraction: TOAST streaming, BuildText spill buffer,
 //! JSONB/TSVector/OutputFunctionCall key extraction, and single-document sorted
 //! run writing.
-
-use crate::guard::host_try;
 use crate::index_access::build_progress::{
     extract_analyze_source_rs, extract_buffile_read_at_rs, extract_tsort_begin_rs, table_open_rs,
 };
@@ -222,9 +220,15 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
         unsafe { table_open_rs(info.toast_relid, true, &mut tin.rel) }?;
         let cx = unsafe { crate::index_access::host_system::bm25a_mcxt_current() };
         let blcksz = bm25a_blcksz();
-        host_try(|eb| unsafe {
-            bm25a_palloc_try(cx, 4 + blcksz, false, false, &mut tin.slice_buf, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(bm25a_palloc_try(
+                cx,
+                4 + blcksz,
+                false,
+                false,
+                &mut tin.slice_buf
+            ))
+        }?;
         if info.codec >= 0 {
             let mut hdr = [0u8; 4];
             if !tin.read_exact(&mut hdr)? {
@@ -490,9 +494,13 @@ impl DocSortState {
     fn put_event(&mut self, e: &DocOccurrence) -> Result<(), SiftError> {
         let mut buf = [0u8; 2 * SIFT_MAX_TERM_BYTES + 1 + 3 * 4 + 1];
         let len = encode_event(e, &mut buf);
-        host_try(|eb| unsafe {
-            bm25a_extract_tsort_bytea_put_try(self.sort, buf.as_ptr(), len, eb)
-        })
+        unsafe {
+            sift_pg_base::host_result!(bm25a_extract_tsort_bytea_put_try(
+                self.sort,
+                buf.as_ptr(),
+                len
+            ))
+        }
     }
 
     fn get_event(&mut self) -> Result<bool, SiftError> {
@@ -635,9 +643,14 @@ unsafe extern "C" fn source_read_cb(arg: *mut c_void, off: c_int, dst: *mut u8, 
         let u = off.max(0) as usize;
         let out = unsafe { crate::guard::opt_slice_mut(dst, n) };
         out.copy_from_slice(&sr.flat[u..u + n]);
-    } else if let Err(e) =
-        host_try(|eb| unsafe { extract_buffile_read_at_rs(sr.file, i64::from(off), dst, len, eb) })
-    {
+    } else if let Err(e) = unsafe {
+        sift_pg_base::host_result!(extract_buffile_read_at_rs(
+            sr.file,
+            i64::from(off),
+            dst,
+            len
+        ))
+    } {
         sr.err = Some(e);
     }
 }

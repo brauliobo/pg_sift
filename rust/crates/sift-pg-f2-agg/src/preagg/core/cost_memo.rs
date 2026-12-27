@@ -477,7 +477,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             let mut header = SiftDerivedLinkHeader::default();
             let mut stats = CPreaggCubeStatsCache::default();
             let mut hit = false;
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_agg_preagg_cached_header(
                     ctx.index,
                     ptr::addr_of!(meta).cast(),
@@ -592,7 +592,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 facts.family_meta = core::mem::zeroed();
                 if !def_p.is_null() && (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0 {
                     let mut ok_fm = false;
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_rs_agg_preagg_cached_family_meta(
                             ctx.index,
                             ptr::addr_of!(meta).cast(),

@@ -24,7 +24,6 @@ struct ParPlanHead {
     morsel: u32,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 struct ParMutexTail {
     nattached: c_int,
@@ -34,14 +33,12 @@ struct ParMutexTail {
     stream_done: bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 struct ParUnitsPair {
     units: u64,
     units_n: i64,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 struct ParBindPair {
     bind: u64,

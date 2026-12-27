@@ -70,11 +70,9 @@ pub(crate) unsafe fn cchunk_decode_lane_try(
         SIFT_COLL_CODE => unsafe { sift_rs_cchunk_decode_codes(c, ndict, dst.cast(), err) },
         SIFT_COLL_I64 => unsafe { sift_rs_cchunk_decode(c, dst.cast(), err) },
         SIFT_COLL_F64 => unsafe {
-            sift_pg_base::guard::run_ffi(err, || sift_rs_cchunk_decode_f8(c, dst.cast()))
+            crate::guard::run_ffi(err, || sift_rs_cchunk_decode_f8(c, dst.cast()))
         },
-        _ => unsafe {
-            sift_pg_base::guard::run_ffi(err, || sift_rs_cchunk_decode_u32(c, dst.cast()))
-        },
+        _ => unsafe { crate::guard::run_ffi(err, || sift_rs_cchunk_decode_u32(c, dst.cast())) },
     }
 }
 
@@ -274,7 +272,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                     ));
                     let mut got = false;
                     loop {
-                        let st = sift_pg_base::guard::run_ffi(eb, || {
+                        let st = crate::guard::run_ffi(eb, || {
                             sift_rs_f1_dv_next(w.as_mut_ptr().cast(), o.rec.cast(), &mut got)
                         });
                         if st != SiftStatus::Ok {
@@ -301,7 +299,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                                 seq: 0,
                             };
                             let mut v = 0i32;
-                            let st = sift_pg_base::guard::run_ffi(eb, || {
+                            let st = crate::guard::run_ffi(eb, || {
                                 sift_rs_f1_tomb_verdict(src.snap, &head, &mut v)
                             });
                             if st != SiftStatus::Ok {
@@ -660,7 +658,7 @@ pub(crate) unsafe fn open_pg_try(
         }
         let mut leader_end = false;
         crate::try_status!(unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_scan_view_load(src_ptr.cast(), heap, view, keys, &mut leader_end)
             })
         });
@@ -707,7 +705,7 @@ pub(crate) unsafe fn open_pg_try(
         }
         unsafe { sift_col_segments_opened += i64::from(src.nseg) };
         crate::try_status!(unsafe {
-            sift_pg_base::guard::run_ffi(err, || sift_rs_col_dv_open(src_ptr.cast()))
+            crate::guard::run_ffi(err, || sift_rs_col_dv_open(src_ptr.cast()))
         });
         let s =
             unsafe { sift_rs_vis_begin(&raw mut src.vis, heap, snapshot, ptr::null_mut(), 0, err) };

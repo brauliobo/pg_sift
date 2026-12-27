@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_r3_trk_track_deaf(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust `sift_rs_col_track_deaf`.
-    unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_col_track_deaf(heap, out_why)) }
+    unsafe { crate::guard::run_ffi(eb, || sift_rs_col_track_deaf(heap, out_why)) }
 }
 
 pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
     let mut orig = SwapOriginC::default();
     let mut got = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_col_swap_origin_evidence(heap, index, ctid, (&raw mut orig).cast(), &mut got)
         })
     };
@@ -425,7 +425,7 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
 ) -> SiftStatus {
     let mut may = false;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_col_hear_may_make(heap, index, concurrent, &mut may)
         })
     });
@@ -482,11 +482,9 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
             });
         }
     }
+    crate::try_status!(unsafe { crate::guard::run_ffi(eb, || sift_rs_col_hear_drop_all(index)) });
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_drop_all(index))
-    });
-    crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_create(heap, index))
+        crate::guard::run_ffi(eb, || sift_rs_col_hear_create(heap, index))
     });
     crate::pg_value!(unsafe { pg::raw::command_counter_increment(eb) });
     if concurrent {
@@ -494,7 +492,7 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
         let ric = rc as u32;
         if oid_is_valid(ric) {
             crate::try_status!(unsafe {
-                sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_defer_swap(ric, index.cast()))
+                crate::guard::run_ffi(eb, || sift_rs_col_hear_defer_swap(ric, index.cast()))
             });
         }
     }

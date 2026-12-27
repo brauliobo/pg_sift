@@ -55,7 +55,7 @@ enum TestSpanKind {
 unsafe fn test_sets_like_span(
     seg: *mut SiftColSegmentC,
     kind: TestSpanKind,
-    off: *mut u64,
+    off: &mut u64,
     len: *mut u64,
     used: *mut *mut u8,
     out: *mut bool,
@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_run_span(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: marks run spans in `used`.
-    unsafe { test_sets_like_span(seg, TestSpanKind::Runs, off, len, used, out) }
+    unsafe { test_sets_like_span(seg, TestSpanKind::Runs, &mut *(off), len, used, out) }
 }
 
 /// # Safety
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_set_span(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: marks set spans in `used`.
-    unsafe { test_sets_like_span(seg, TestSpanKind::Sets, off, len, used, out) }
+    unsafe { test_sets_like_span(seg, TestSpanKind::Sets, &mut *(off), len, used, out) }
 }
 
 /// # Safety

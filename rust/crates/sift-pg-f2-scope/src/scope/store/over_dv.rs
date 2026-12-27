@@ -191,10 +191,16 @@ fn gone_open(
             let g = unsafe { *g_arr.add(k) };
             let mut rows_ptr = ptr::null();
             let mut n = 0u32;
-            let r_str = crate::guard::host_try(|eb| {
+            let r_str = unsafe {
                 // SAFETY: reads gone rows in granule `g`.
-                unsafe { sift_f2b_hook_granule_gone(p, slot_ptr, g, &mut rows_ptr, &mut n, eb) }
-            });
+                sift_pg_base::host_result!(sift_f2b_hook_granule_gone(
+                    p,
+                    slot_ptr,
+                    g,
+                    &mut rows_ptr,
+                    &mut n
+                ))
+            };
             if let Err(e) = r_str {
                 // SAFETY: frees `g_arr`.
                 unsafe { host_pfree(g_arr as *mut c_void) };
@@ -234,21 +240,18 @@ fn gone_open(
             ))
         }?;
         for gr in &grans {
-            let r_x = crate::guard::host_try(|eb| {
+            let r_x = unsafe {
                 // SAFETY: decodes rows of granule and appends into `rowset`.
-                unsafe {
-                    sift_f2b_hook_gone_materialize_gran(
-                        p,
-                        rowset,
-                        page,
-                        gr.slot_idx,
-                        gr.g,
-                        gr.rows.as_ptr(),
-                        gr.rows.len() as u32,
-                        eb,
-                    )
-                }
-            });
+                sift_pg_base::host_result!(sift_f2b_hook_gone_materialize_gran(
+                    p,
+                    rowset,
+                    page,
+                    gr.slot_idx,
+                    gr.g,
+                    gr.rows.as_ptr(),
+                    gr.rows.len() as u32
+                ))
+            };
             if let Err(e) = r_x {
                 let mut eb = SiftErrBuf::uninit_header();
                 // SAFETY: restores memory context on failure.
@@ -267,12 +270,17 @@ fn gone_open(
             }
         }
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: finishes rowset, restores context, sets `gone_loaded`/`gone_read` and xs stats.
-        unsafe {
-            sift_f2b_hook_gone_materialize_end(p, rowset, page, old_cx, ok, grans.len() as u32, eb)
-        }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_gone_materialize_end(
+            p,
+            rowset,
+            page,
+            old_cx,
+            ok,
+            grans.len() as u32
+        ))
+    }
 }
 
 #[derive(Copy, Clone, Default)]

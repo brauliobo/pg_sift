@@ -15,10 +15,8 @@ use sift_f2_fsm::wire::{SIFT_FSM_KEEP_SLABS, SIFT_FSM_SLAB_FIRST, SIFT_TAIL_SHRI
 use sift_f2_fsm::{FsmEngine, NoopLifecycle};
 use sift_host::{BlockNo, SiftError};
 
-use crate::c_host::CAbiHost;
-use crate::ffi_guard;
-
 use super::{CSiftFsmStats, CSiftTailCoarse, require_rel};
+use crate::c_host::CAbiHost;
 
 fn fsm_engine_for(
     rel: *mut HostRel,
@@ -38,18 +36,21 @@ unsafe fn query_fsm_engine<T, F>(
 where
     F: FnOnce(&FsmEngine<'static, CAbiHost, NoopLifecycle>) -> Result<T, SiftError>,
 {
-    ffi_guard!(err, {
-        if out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: format!("{fn_name}: out pointer must not be null"),
-            });
-        }
-        let eng = fsm_engine_for(rel, fn_name)?;
-        let val = f(&eng)?;
-        // SAFETY: `out` is non-null and writable per caller contract.
-        unsafe { *out = val };
-        Ok(())
-    })
+    {
+        let _f = || {
+            if out.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: format!("{fn_name}: out pointer must not be null"),
+                });
+            }
+            let eng = fsm_engine_for(rel, fn_name)?;
+            let val = f(&eng)?;
+            // SAFETY: `out` is non-null and writable per caller contract.
+            unsafe { *out = val };
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }
 
 unsafe fn query_slab_dir<T, F>(

@@ -412,7 +412,7 @@ unsafe extern "C" fn dump_docs_cb(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: dumps docs batch into run IO.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_r3_dump_docs(
                 &raw mut (*ds).io,
                 &raw mut (*ds).prev,
@@ -442,7 +442,7 @@ unsafe extern "C" fn dump_term_cb(
     // SAFETY: dumps term header into run IO.
     unsafe {
         let haspos = ((*info).flags & SIFT_TERM_POS) != 0;
-        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_r3_dump_term(&raw mut (*ds).io, term, len, u64::from((*info).df), haspos)
         });
         check_r3(st, &eb);

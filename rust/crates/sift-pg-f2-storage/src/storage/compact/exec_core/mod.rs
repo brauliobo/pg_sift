@@ -231,12 +231,12 @@ pub unsafe fn sift_rs_compact_bits_of(
             (*dead_out).stripped = dv_max_xid;
         }
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: walks DV stream and populates bitmaps under SIFT_HOST_TRY.
-        unsafe {
-            sift_f2d_compact_dv_walk_bits_try(rel, d, ngranules, grows, hc, sealed, dead_out, eb)
-        }
-    })?;
+        sift_pg_base::host_result!(sift_f2d_compact_dv_walk_bits_try(
+            rel, d, ngranules, grows, hc, sealed, dead_out
+        ))
+    }?;
     let _ = (
         sift_f2d_xid_horizon_next,
         sift_f2d_xid_horizon_status,
@@ -278,10 +278,12 @@ pub unsafe fn sift_rs_compact_ranges_begin(
     n: c_int,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: creates key range cache under SIFT_HOST_TRY.
-        unsafe { sift_f2d_compact_ranges_begin_try(rel, part_id, spec, parts, n, out_ptr, eb) }
-    })?;
+        sift_pg_base::host_result!(sift_f2d_compact_ranges_begin_try(
+            rel, part_id, spec, parts, n, out_ptr
+        ))
+    }?;
     Ok(())
 }
 

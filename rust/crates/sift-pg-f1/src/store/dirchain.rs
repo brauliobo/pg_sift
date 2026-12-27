@@ -564,7 +564,7 @@ fn fill_c_chain_outputs(
     leaf_slice: &[CSiftChainRef],
     blocks_slice: &[u32],
     segs_out: *mut *mut CSiftSegEntry,
-    chain_out: *mut CSiftDirChain,
+    chain_out: &mut CSiftDirChain,
 ) -> Result<i32, SiftError> {
     fn alloc_copy_t<T: Copy>(src: &[T], cap: usize) -> Result<*mut T, SiftError> {
         // SAFETY: allocates output array in CurrentMemoryContext.
@@ -725,7 +725,15 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_load(
         (r.segs, r.nall, r.inner, r.leaf, r.blocks)
     };
     let n = fill_c_chain_outputs(
-        root, 0, &segs, nall, &inner, &leaf, &blocks, segs_out, chain_out,
+        root,
+        0,
+        &segs,
+        nall,
+        &inner,
+        &leaf,
+        &blocks,
+        segs_out,
+        unsafe { &mut *(chain_out) },
     )?;
     // SAFETY: `n_out` is writable.
     unsafe { *n_out = n };
@@ -747,7 +755,15 @@ pub unsafe fn sift_rs_f1_dirchain_read(
 ) -> Result<(), sift_host::SiftError> {
     let r = chain_read_rs(index, root, version, keys)?;
     let n = fill_c_chain_outputs(
-        root, room, &r.segs, r.nall, &r.inner, &r.leaf, &r.blocks, segs_out, chain_out,
+        root,
+        room,
+        &r.segs,
+        r.nall,
+        &r.inner,
+        &r.leaf,
+        &r.blocks,
+        segs_out,
+        unsafe { &mut *(chain_out) },
     )?;
     // SAFETY: `n_out` is writable.
     unsafe { *n_out = n };

@@ -401,7 +401,7 @@ pub(crate) unsafe fn col_net_write_rs(
     let mut at = 0u64;
     let mut net_pages = 0u32;
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_net_pages(seg, &mut at, &mut net_pages))
+        crate::guard::run_ffi(eb, || sift_rs_cseg_net_pages(seg, &mut at, &mut net_pages))
     });
     let sr_npages = unsafe { *(&raw const (*seg).sr).byte_add(120).cast::<u32>() };
     let keep_pages = sr_npages - net_pages;
@@ -568,7 +568,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_pagg_rewrite_cb(
     rw: *mut SiftCPaggSpecC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
+    unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
 }
 
 pub(crate) unsafe extern "C" fn sift_cpg_mnt_repair_gate_cb(g: c_int) {
@@ -632,7 +632,7 @@ pub(super) unsafe fn rebaseline_step_rs(
     if heapoid != 0 && !in_rec {
         let mut locked = false;
         crate::try_status!(unsafe {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 crate::col::track::hear::sift_rs_col_hear_lock_briefly(
                     heapoid,
                     SHARE_UPDATE_EXCLUSIVE_LOCK,
@@ -666,7 +666,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                     }
                     let mut rable = false;
                     let _ = unsafe {
-                        sift_pg_base::guard::run_ffi(eb, || {
+                        crate::guard::run_ffi(eb, || {
                             sift_rs_col_track_rearmable(index.cast(), heap, &mut rable)
                         })
                     };
@@ -682,7 +682,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                         if lkc != 0 {
                             let _ = unsafe { pg::raw::active_snapshot_set(false, eb) };
                             let _ = unsafe {
-                                sift_pg_base::guard::run_ffi(eb, || {
+                                crate::guard::run_ffi(eb, || {
                                     sift_rs_col_track_rearm(index.cast(), heap, &mut rearmed)
                                 })
                             };

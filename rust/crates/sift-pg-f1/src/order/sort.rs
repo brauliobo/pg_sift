@@ -193,12 +193,15 @@ pub(crate) unsafe fn colsort_begin_impl(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_switch`.
     let old = unsafe { sift_r3_mcxt_switch(cx) };
     let res = (|| -> Result<*mut c_void, SiftError> {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-            unsafe {
-                sift_r3_mcxt_create(cx, c"sift_col merge sort row".as_ptr(), true, &mut rcx, eb)
-            }
-        })?;
+            sift_pg_base::host_result!(sift_r3_mcxt_create(
+                cx,
+                c"sift_col merge sort row".as_ptr(),
+                true,
+                &mut rcx
+            ))
+        }?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_begin`.
         pg_ts = unsafe { sift_r3_sort_pg_begin(cx, nleaf, work_kb) }?;
         let mut buf = zero_si();
@@ -260,10 +263,12 @@ unsafe fn put_row(
         rg.rows[i] += 1;
         result
     } else {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_put_tuple`.
-            unsafe { sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.row, &k, &mut s.buf, eb) }
-        })
+            sift_pg_base::host_result!(sift_r3_sort_pg_put_tuple(
+                s.pg_ts, s.schema, &s.row, &k, &mut s.buf
+            ))
+        }
     };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cbatch_row_free`.
     unsafe { sift_cbatch_row_free(&mut s.row) };
@@ -350,10 +355,12 @@ unsafe fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
                 &mut k,
             );
         }
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_pg_put_tuple`.
-            unsafe { sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_sort_pg_put_tuple(
+                s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf
+            ))
+        }?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
         unsafe { host_mcxt_reset(s.rcx) }?;
     }

@@ -1,4 +1,3 @@
-use crate::guard::host_try;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -10,7 +9,7 @@ use bindings_2::*;
 pub(crate) trait Request {
     unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus;
     fn execute(&mut self) -> Result<(), SiftError> {
-        host_try(|err| unsafe { self.call(err) })
+        unsafe { sift_pg_base::host_result!(self.call()) }
     }
 }
 macro_rules! request {

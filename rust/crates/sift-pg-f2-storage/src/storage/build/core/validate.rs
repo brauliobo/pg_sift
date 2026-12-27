@@ -382,7 +382,7 @@ unsafe fn validate_parallel(
     heap: *mut HostRel,
     index: *mut HostRel,
     ins: *mut c_void,
-    state: *mut CValidateIndexState,
+    state: &mut CValidateIndexState,
     snapshot: *mut HostSnap,
     build: *const CBuildSnapshot,
     plan_ptr: *mut CValidationPlan,
@@ -497,7 +497,7 @@ unsafe fn validate_parallel(
             (*plan_ptr).windows = (*claims).windows;
             (*plan_ptr).next = (*claims).next;
             (*plan_ptr).completed = (*claims).completed;
-            (*state).htups = (*sh_ptr).scanned.load(Ordering::Relaxed) as f64;
+            state.htups = (*sh_ptr).scanned.load(Ordering::Relaxed) as f64;
             *worker_blocks = (*sh_ptr).blocks.load(Ordering::Relaxed);
             Ok(())
         })();
@@ -715,7 +715,7 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
                 heap,
                 index,
                 ins,
-                state,
+                &mut *(state),
                 snapshot,
                 build,
                 plan_ptr,

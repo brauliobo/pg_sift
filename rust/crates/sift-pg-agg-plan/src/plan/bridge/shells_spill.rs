@@ -135,16 +135,16 @@ pub unsafe extern "C" fn sift_gjoin_probe(
     }
 }
 
-unsafe fn gjoin_drive(j: *mut CSiftGraceJoin, is_next: bool, pair: *mut CSiftJoinPair) -> bool {
+unsafe fn gjoin_drive(j: &mut CSiftGraceJoin, is_next: bool, pair: *mut CSiftJoinPair) -> bool {
     let mut got = false;
     // SAFETY: no Drop locals live across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             loop {
                 let act = if is_next {
-                    sift_rs_gjoin_next_step((*j).rs, pair, eb)
+                    sift_rs_gjoin_next_step(j.rs, pair, eb)
                 } else {
-                    sift_rs_gjoin_probe_step((*j).rs, pair, eb)
+                    sift_rs_gjoin_probe_step(j.rs, pair, eb)
                 };
                 if act == -1 {
                     return SiftStatus::from_u32((*eb).status);
@@ -159,14 +159,14 @@ unsafe fn gjoin_drive(j: *mut CSiftGraceJoin, is_next: bool, pair: *mut CSiftJoi
                 }
                 let mut a = planner_pg::SiftJoinMatchFn::default();
 
-                a.arg0 = (*j).match_fn.cast_mut();
-                a.arg1 = (*j).match_ctx;
+                a.arg0 = j.match_fn.cast_mut();
+                a.arg1 = j.match_ctx;
                 a.arg2 = pair.cast();
                 let st = a.call(eb);
                 if !st.is_ok() {
                     return st;
                 }
-                let act2 = sift_rs_gjoin_probe_confirm((*j).rs, a.value0 != 0, pair, eb);
+                let act2 = sift_rs_gjoin_probe_confirm(j.rs, a.value0 != 0, pair, eb);
                 if act2 == -1 {
                     return SiftStatus::from_u32((*eb).status);
                 }
@@ -185,12 +185,12 @@ pub unsafe extern "C" fn sift_gjoin_probe_next(
     pair: *mut CSiftJoinPair,
 ) -> bool {
     // SAFETY: `j` and `pair` are valid.
-    unsafe { gjoin_drive(j, false, pair) }
+    unsafe { gjoin_drive(&mut *(j), false, pair) }
 }
 
 pub unsafe extern "C" fn sift_gjoin_next(j: *mut CSiftGraceJoin, pair: *mut CSiftJoinPair) -> bool {
     // SAFETY: `j` and `pair` are valid.
-    unsafe { gjoin_drive(j, true, pair) }
+    unsafe { gjoin_drive(&mut *(j), true, pair) }
 }
 
 pub unsafe extern "C" fn sift_gjoin_stats(j: *const CSiftGraceJoin) -> *const CSiftGraceStats {

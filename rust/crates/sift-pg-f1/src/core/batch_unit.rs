@@ -19,7 +19,6 @@ use crate::core::chunk_dec::sift_rs_cchunk_decode_sel;
 use crate::core::f1_limit;
 use crate::core::unit_read::{sift_rs_cunit_chunk, sift_rs_cunit_keys, sift_rs_cunit_row_keys};
 use crate::core::{SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftColBatchC, bit_test};
-use crate::ffi_guard;
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_rs_cdict_intern};
 use crate::table::col::dict_order::sift_cdict_get;
 use crate::table::host_helpers::host_alloc;
@@ -256,7 +255,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
     dst: *mut SiftColBatchC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() || dst.is_null() {
             return Ok(());
         }
@@ -515,5 +514,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             dr.nrows += 1;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

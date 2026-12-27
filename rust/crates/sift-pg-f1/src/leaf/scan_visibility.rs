@@ -381,7 +381,7 @@ pub(crate) unsafe fn cseg_gorder_tids_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cseg_gorder_tids(seg, col, false, lo, hi, limit, tids, n, out)
         })
     }
@@ -398,7 +398,7 @@ pub(crate) unsafe fn cseg_gorder_count_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cseg_gorder_count(seg, col, is_str, false, lo, hi, out)
         })
     }
@@ -476,7 +476,7 @@ unsafe fn hf_tomb_call(
     let src = unsafe { &mut *src_p };
     if write_mask {
         unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_tomb_deleted_blocks(
                     src.hflog.cast(),
                     src.snap,
@@ -490,7 +490,7 @@ unsafe fn hf_tomb_call(
         }
     } else {
         unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_tomb_deleted_in(
                     src.hflog.cast(),
                     src.snap,
@@ -610,7 +610,7 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
 ) -> SiftStatus {
     let rr = unsafe { &*r };
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cseg_gorder_strkeys(
                 seg,
                 col,
@@ -654,7 +654,7 @@ pub(crate) unsafe fn cseg_gorder_each_exact_try(
 ) -> SiftStatus {
     let mut ctx = ExactCtxC { seg, exact, n: 0 };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cseg_gorder_each(
                 seg,
                 col,

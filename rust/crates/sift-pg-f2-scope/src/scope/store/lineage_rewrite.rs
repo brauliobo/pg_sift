@@ -164,15 +164,12 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         match new_gens.binary_search(&mg) {
             Ok(idx) => old_to_new.push(idx as u32),
             Err(_) => {
-                return crate::guard::host_try(|eb| {
+                return unsafe {
                     // SAFETY: raises `SIFT_INVARIANT`.
-                    unsafe {
-                        sift_f2b_hook_ent_route_invariant(
-                            c"handoff ent_route: resolved part_gen missing".as_ptr(),
-                            eb,
-                        )
-                    }
-                });
+                    sift_pg_base::host_result!(sift_f2b_hook_ent_route_invariant(
+                        c"handoff ent_route: resolved part_gen missing".as_ptr()
+                    ))
+                };
             }
         }
     }
@@ -180,15 +177,12 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     let mut triples: Vec<CSiftEntRoutePartTriple> = read_typed_vec(old_sec, triples_off, nent)?;
     for t in &mut triples {
         if t.part_idx >= ph.nparts {
-            return crate::guard::host_try(|eb| {
+            return unsafe {
                 // SAFETY: raises `SIFT_INVARIANT`.
-                unsafe {
-                    sift_f2b_hook_ent_route_invariant(
-                        c"handoff ent_route: part_idx out of range".as_ptr(),
-                        eb,
-                    )
-                }
-            });
+                sift_pg_base::host_result!(sift_f2b_hook_ent_route_invariant(
+                    c"handoff ent_route: part_idx out of range".as_ptr()
+                ))
+            };
         }
         t.part_idx = old_to_new[t.part_idx as usize];
     }

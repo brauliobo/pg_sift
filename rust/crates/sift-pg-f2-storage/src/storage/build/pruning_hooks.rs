@@ -102,7 +102,7 @@ pub unsafe fn sift_f2d_pin_zones_try(
 ) -> SiftStatus {
     unsafe {
         let mut out_c = ptr::null();
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin, leaf, &mut out_c)
         });
         *out_ptr = out_c.cast_mut().cast();
@@ -118,7 +118,7 @@ pub unsafe fn sift_f2d_skip_open_try(
 ) -> SiftStatus {
     let mut r = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r)
         })
     };
@@ -137,7 +137,7 @@ pub unsafe fn sift_f2d_skip_query_try(
 ) -> SiftStatus {
     let mut q = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::skip_probe::sift_rs_skip_query(
                 skip.cast(),
                 col_def,
@@ -165,7 +165,7 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
                 index,
                 part,
@@ -193,7 +193,7 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
 ) -> SiftStatus {
     let mut bytes = 0u64;
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
                 rel,
                 lg.cast(),
@@ -237,7 +237,7 @@ pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
 ) -> SiftStatus {
     let mut len = 0u64;
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
                 entries.cast(),
                 nentries,
@@ -261,7 +261,7 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     let mut nb = 0;
     let mut exts = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut exts)
         })
     };
@@ -283,7 +283,7 @@ pub unsafe fn sift_f2d_dv_release_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, d.cast())
         })
     }
@@ -323,7 +323,7 @@ pub(crate) unsafe fn read_col_meta_page(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
                 rel,
                 ptr::null_mut(),
@@ -514,7 +514,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
     let mut refs = ptr::null_mut();
     let mut n = 0;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::manifest::aux::sift_rs_scopedir_read(
                 rel,
                 &meta,
@@ -559,7 +559,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
             (*part).read_uncached = true;
         }
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(rel, part)
             })
         };
@@ -568,7 +568,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
         }
         let st = if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
             unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     crate::f2::storage::compact::xform_gc::sift_rs_xform_verify_full(rel, part)
                 })
             }

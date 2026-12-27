@@ -709,10 +709,11 @@ pub unsafe extern "C" fn cd_fold_collect_rec_try(
     h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         unsafe { sift_col_delta_collect_record(c, rec, h) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub unsafe fn cd_foreign_env(

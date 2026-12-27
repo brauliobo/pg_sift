@@ -75,34 +75,34 @@ pub struct CostPick {
     pub nkeys: i32,
 }
 
-unsafe fn col_ns(sp: *const CSiftAggSpec, c: *const CSiftAggCol, tns: f64, nns: f64) -> f64 {
+unsafe fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 {
     // SAFETY: `sp` and `c` are valid.
-    unsafe {
-        let d = (*c).derive;
+    {
+        let d = c.derive;
         let t = if d > 0 {
-            (*sp).derive[(d - 1) as usize].src.typid
+            sp.derive[(d - 1) as usize].src.typid
         } else {
-            (*c).typid
+            c.typid
         };
         sift_rs_par_col_ns(
             d > 0,
-            (*c).attno > 0 && crate::common::agg_class_of_oid(t) == SAGG_C_TEXT,
+            c.attno > 0 && crate::common::agg_class_of_oid(t) == SAGG_C_TEXT,
             tns,
             nns,
         )
     }
 }
 
-unsafe fn spec_hatt(sp: *const CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
+unsafe fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
     if attno <= 0 {
         return Ok(0);
     }
     // SAFETY: `sp` is valid.
-    unsafe {
-        if (*sp).is_table {
+    {
+        if sp.is_table {
             return Ok(attno as i16);
         }
-        let r = pg_op(8, &[1, u64::from((*sp).relid), attno as u64])?;
+        let r = pg_op(8, &[1, u64::from(sp.relid), attno as u64])?;
         Ok(r[0] as i64 as i16)
     }
 }
@@ -115,7 +115,7 @@ unsafe fn is_key_col(sp: *const CSiftAggSpec, ha: i16) -> Result<bool, SiftError
     unsafe {
         for i in 0..((*sp).nkeys as usize) {
             let k = &*(*sp).key.add(i);
-            if k.derive == 0 && spec_hatt(sp, i32::from(k.attno))? == ha {
+            if k.derive == 0 && spec_hatt(&*(sp), i32::from(k.attno))? == ha {
                 return Ok(true);
             }
         }
@@ -223,7 +223,7 @@ pub unsafe fn key_dist(
 ) -> Result<f64, SiftError> {
     // SAFETY: looks up `pg_statistic.stadistinct` via `pg_op(8, ...)`.
     unsafe {
-        let a = spec_hatt(sp, i32::from((*c).attno))?;
+        let a = spec_hatt(&*(sp), i32::from((*c).attno))?;
         if a <= 0 {
             return Ok(0.0);
         }
@@ -248,7 +248,7 @@ pub unsafe fn cold_ns(
     unsafe {
         for i in 0..((*sp).nkeys as usize) {
             let k = (*sp).key.add(i);
-            let cns = col_ns(sp, k, 1.0, 0.0) - if (*k).derive > 0 { 40.0 } else { 0.0 };
+            let cns = col_ns(&*(sp), &*(k), 1.0, 0.0) - if (*k).derive > 0 { 40.0 } else { 0.0 };
             if cns > 0.0 {
                 let is_small_dict = if (*k).derive == 0 {
                     let nd = key_dist(r, rel, sp, k)?;
@@ -326,7 +326,7 @@ pub unsafe fn scan_ms_of(
             let varattno = vf[1] as i64 as i16;
             let vartype = vf[3] as u32;
             let a = if varno == index_var {
-                spec_hatt(sp, i32::from(varattno))?
+                spec_hatt(&*(sp), i32::from(varattno))?
             } else {
                 varattno
             };
@@ -345,7 +345,7 @@ pub unsafe fn scan_ms_of(
         }
         for i in 0..((*sp).nkeys as usize) {
             let k = (*sp).key.add(i);
-            ns += col_ns(sp, k, tk, 10.0);
+            ns += col_ns(&*(sp), &*(k), tk, 10.0);
             if sift_agg_key_generic(sp, k) {
                 ens += 80.0;
             }
@@ -354,8 +354,8 @@ pub unsafe fn scan_ms_of(
             let a = &*(*sp).agg.add(j);
             let d = is_distinct_kind(a.kind);
             ns += col_ns(
-                sp,
-                &raw const a.arg,
+                &*(sp),
+                &a.arg,
                 if d { 4.0 } else { 80.0 },
                 if (*sp).nkeys == 0 { 2.0 } else { 8.0 },
             ) + if d {

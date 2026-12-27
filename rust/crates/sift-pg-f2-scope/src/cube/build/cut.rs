@@ -50,7 +50,7 @@ unsafe fn member_rows(
 unsafe fn offer_run_topk(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
     gidx: u32,
     rn: &SiftMemberRunC,
@@ -69,8 +69,8 @@ unsafe fn offer_run_topk(
         unsafe {
             if rows.time_null.is_null() || *rows.time_null.add(ri) == 0 {
                 let ts = *rows.time.add(ri);
-                if sift_topk_wants((*k).ring, ts) {
-                    sift_topk_offer_excl((*k).ring, ts, gidx, r, excl);
+                if sift_topk_wants(k.ring, ts) {
+                    sift_topk_offer_excl(k.ring, ts, gidx, r, excl);
                 }
             }
             for q in 1..nrings {
@@ -78,7 +78,7 @@ unsafe fn offer_run_topk(
                     && (rows.extra_null[q - 1].is_null() || *rows.extra_null[q - 1].add(ri) == 0)
                 {
                     let ev = *rows.extra[q - 1].add(ri);
-                    let rq = (*k).ring.add(q);
+                    let rq = k.ring.add(q);
                     if sift_topk_wants(rq, ev) {
                         sift_topk_offer_excl(rq, ev, gidx, r, excl);
                     }
@@ -170,7 +170,7 @@ unsafe fn cut_apply_excl_run(
         }
         if keep_dual {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { offer_run_topk(v, sp, k, &*rows, gidx, rn, true) };
+            unsafe { offer_run_topk(v, sp, &mut *(k), &*rows, gidx, rn, true) };
         }
         return SiftStatus::Ok;
     }
@@ -186,7 +186,7 @@ unsafe fn cut_apply_excl_run(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         crate::try_status!(unsafe { sift_rs_f2a_sbld_member_note(k, mem, coded, err) });
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { offer_run_topk(v, sp, k, &*rows, gidx, rn, true) };
+        unsafe { offer_run_topk(v, sp, &mut *(k), &*rows, gidx, rn, true) };
     }
     SiftStatus::Ok
 }
@@ -622,7 +622,7 @@ pub(super) unsafe fn granule_cut(
                         }
                     }
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { offer_run_topk(v, sp, k, rows, gidx, rn, false) };
+                    unsafe { offer_run_topk(v, sp, &mut *(k), rows, gidx, rn, false) };
                 } else {
                     let mut rids = [0u32; SIFT_GRANULE_ROWS];
                     let rlen = usize::from(rn.len);
@@ -672,7 +672,7 @@ pub(super) unsafe fn granule_cut(
                         break;
                     }
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { offer_run_topk(v, sp, k, rows, gidx, rn, false) };
+                    unsafe { offer_run_topk(v, sp, &mut *(k), rows, gidx, rn, false) };
                 }
             }
             if !status.is_ok() || (mset.head >> 32) != u64::from(ord) {

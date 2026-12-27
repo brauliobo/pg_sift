@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_r3_gpw_codecs_train_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_codecs_train`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_part_codecs_train(rows.cast(), tier, dicts.cast(), promos, adopt, out)
         })
     }
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_range_zone_join`.
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_range_zone_join(buf, rel, part, goff)) }
+    unsafe { crate::guard::run_ffi(err, || sift_rs_range_zone_join(buf, rel, part, goff)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_f2_marks_join`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2_marks_join(rel, src, n, secs.cast(), nsec, ext_flags)
         })
     }
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_r3_gpw_write_version_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write_version`.
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_part_write_version(rel, 0, out)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, 0, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_granule_encode_buf_try(
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_skip_build`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_skip_build(
                 rows,
                 gstart,
@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_write_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write`.
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_in_memory`.
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_part_in_memory(rel, pin, desc_out, out)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_part_in_memory(rel, pin, desc_out, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_section_try(
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_granule_cols` with `want = null`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_part_read_granule_cols(rel, part, g, core::ptr::null(), gd_out, out)
         })
     }

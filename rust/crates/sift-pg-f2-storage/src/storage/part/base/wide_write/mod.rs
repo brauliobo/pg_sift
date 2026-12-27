@@ -62,12 +62,13 @@ impl WideSpool {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             && unsafe { sift_r3_pf_temp_file_limit() } != 0
         {
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: `sift_host_buffile_create_temp` runs under `SIFT_HOST_TRY`.
-                unsafe {
-                    crate::c_host::sift_host_buffile_create_temp(false, (&raw mut self.file), eb)
-                }
-            })?;
+                sift_pg_base::host_result!(crate::c_host::sift_host_buffile_create_temp(
+                    false,
+                    (&raw mut self.file)
+                ))
+            }?;
             if !self.mem.is_empty() {
                 let _ = self.write_file(&self.mem)?;
                 self.mem = Vec::new();

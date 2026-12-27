@@ -22,16 +22,16 @@ use crate::pg::externs::{BufFileClose, pfree};
 
 use crate::par::exec::*;
 
-unsafe fn recycled(r: *mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void, SiftError> {
+unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void, SiftError> {
     // SAFETY: recycles `l` via `local_reset` or reallocates via `local_free` + `local_new`.
     unsafe {
-        let reset_fn = (*(*r).eng).local_reset.unwrap_or_else(|| unreachable!());
+        let reset_fn = (*r.eng).local_reset.unwrap_or_else(|| unreachable!());
         if c_try(|| reset_fn(l))? {
             return Ok(l);
         }
-        let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
-        let new_fn = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
-        let env = (*(*r).eng).env;
+        let free_fn = (*r.eng).local_free.unwrap_or_else(|| unreachable!());
+        let new_fn = (*r.eng).local_new.unwrap_or_else(|| unreachable!());
+        let env = (*r.eng).env;
         c_try(|| free_fn(l))?;
         c_try(|| new_fn(env, false))
     }
@@ -58,7 +58,7 @@ unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
             check_interrupts()?;
             merge_part_keep_inner(r, l, part, true)?;
             c_try(|| fin_fn(l))?;
-            l = recycled(r, l)?;
+            l = recycled(&mut *(r), l)?;
         }
         c_try(|| free_fn(l))
     }
@@ -82,7 +82,7 @@ unsafe fn emit_parts_inner(
                     return Ok(true);
                 }
                 (*r).emitting = false;
-                (*r).plocal = recycled(r, (*r).plocal)?;
+                (*r).plocal = recycled(&mut *(r), (*r).plocal)?;
             }
             let mut part = 0u32;
             if !claim_part_inner(r, &raw mut part)? {
@@ -114,11 +114,11 @@ unsafe fn emit_parts_inner(
     }
 }
 
-unsafe fn barrier_wait(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
+unsafe fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     let ev = par_barrier_event()?;
     // SAFETY: waits on `phase_barrier` under `c_try`.
     unsafe {
-        let bar = (*(*r).hdr).phase_barrier.as_mut_ptr().cast::<c_void>();
+        let bar = (*r.hdr).phase_barrier.as_mut_ptr().cast::<c_void>();
         c_try(|| {
             let _ = BarrierArriveAndWait(bar, ev);
         })
@@ -128,10 +128,10 @@ unsafe fn barrier_wait(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
 unsafe fn settle_exports(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     // SAFETY: waits for scan export barrier and runs optional overflow check barrier.
     unsafe {
-        barrier_wait(r)?;
+        barrier_wait(&mut *(r))?;
         if (*(*r).hdr).overflow_risk.load(Ordering::Acquire) != 0 {
             check_overflow_inner(r)?;
-            barrier_wait(r)?;
+            barrier_wait(&mut *(r))?;
         }
     }
     Ok(())
@@ -180,7 +180,7 @@ unsafe fn radix_next_inner(
             } else if ph == ovf_p && (*(*r).hdr).overflow_risk.load(Ordering::Acquire) != 0 {
                 par_guarded_run(r, |run| {
                     check_overflow_inner(run)?;
-                    barrier_wait(run)
+                    barrier_wait(&mut *(run))
                 })?;
             }
             par_leave_inner(r)?;
@@ -224,7 +224,7 @@ unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         let loc = (*r).local;
         c_try(|| free_fn(loc))?;
         (*r).local = ptr::null_mut();
-        barrier_wait(r)?;
+        barrier_wait(&mut *(r))?;
         if (*(*r).hdr).aborted.load(Ordering::Acquire) != 0 {
             return Ok(());
         }
@@ -240,7 +240,7 @@ unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
             }
             let pl = (*r).plocal;
             c_try(|| take_sums(pl, l))?;
-            l = recycled(r, l)?;
+            l = recycled(&mut *(r), l)?;
         }
         c_try(|| free_fn(l))?;
         if (*(*r).hdr).aborted.load(Ordering::Acquire) != 0 {
@@ -256,7 +256,7 @@ unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         c_try(|| export_fn(pl, &raw const sink))?;
         c_try(|| free_fn(pl))?;
         (*r).plocal = ptr::null_mut();
-        barrier_wait(r)
+        barrier_wait(&mut *(r))
     }
 }
 
@@ -356,7 +356,7 @@ unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
                 (*r).local = ptr::null_mut();
                 finish_stages_inner(r)?;
             }
-            barrier_wait(r)?;
+            barrier_wait(&mut *(r))?;
         }
         if (*(*r).hdr).aborted.load(Ordering::Acquire) != 0 {
             par_leave_inner(r)?;
@@ -383,10 +383,10 @@ unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
                 (*r).local = ptr::null_mut();
                 finish_stages_inner(r)?;
             }
-            barrier_wait(r)?;
+            barrier_wait(&mut *(r))?;
             if (*(*r).hdr).overflow_risk.load(Ordering::Acquire) != 0 {
                 check_overflow_inner(r)?;
-                barrier_wait(r)?;
+                barrier_wait(&mut *(r))?;
             }
             par_leave_inner(r)?;
             (*r).stage = if (*(*r).hdr).aborted.load(Ordering::Acquire) == 0 {

@@ -58,7 +58,7 @@ unsafe extern "C" {
 /// Invokes a `SIFT_HOST_TRY`-guarded leaf C/PG operation in `f2_test_pg.c`.
 pub fn host_call(op: i32, c: &mut F2tCall) -> Result<(), SiftError> {
     // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
-    crate::guard::host_try(|eb| unsafe { f2t_host_call(op, c, eb) })
+    unsafe { sift_pg_base::host_result!(f2t_host_call(op, c)) }
 }
 
 /// Converts a `SiftStatus` + `SiftErrBuf` from a direct `sift_rs_*`/`sift_r3_*` call.

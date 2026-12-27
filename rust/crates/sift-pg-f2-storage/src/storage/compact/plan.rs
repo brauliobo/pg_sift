@@ -24,7 +24,6 @@ use crate::f2::consts::{
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
 use crate::f2::storage::compact::exec_core::sift_rs_compact_ranges_overlap;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::host::f2c_phase_visit;
 
@@ -398,31 +397,35 @@ pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     f2c_phase_visit(F2C_PV_CMP_PLAN_ALL_CUT);
-    ffi_guard!(err, {
-        // SAFETY: `parts` holds `nparts` valid entries when non-null.
-        let parts_s = unsafe { opt_slice(parts, nparts.max(0) as usize) };
-        let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
-        // SAFETY: `cut` is null or valid.
-        let cut_val = unsafe { cut.as_ref() }.map(to_compact_cut);
-        // SAFETY: reads PG GUC values `sift_dead_rewrite_pct` and `temp_file_limit`.
-        let (dead_pct, allow_reorder) = unsafe {
-            (
-                sift_dead_rewrite_pct.max(0) as u64,
-                sift_r3_temp_file_limit() < 0,
-            )
+    {
+        let _f = || {
+            // SAFETY: `parts` holds `nparts` valid entries when non-null.
+            let parts_s = unsafe { opt_slice(parts, nparts.max(0) as usize) };
+            let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
+            // SAFETY: `cut` is null or valid.
+            let cut_val = unsafe { cut.as_ref() }.map(to_compact_cut);
+            // SAFETY: reads PG GUC values `sift_dead_rewrite_pct` and `temp_file_limit`.
+            let (dead_pct, allow_reorder) = unsafe {
+                (
+                    sift_dead_rewrite_pct.max(0) as u64,
+                    sift_r3_temp_file_limit() < 0,
+                )
+            };
+            let mut hooks = PgPlanHooks {
+                c_parts: parts_s,
+                ranges: ptr::null_mut(),
+                rel: ptr::null_mut(),
+                part_id: 0,
+                dead_pct,
+                allow_reorder,
+            };
+            let groups =
+                plan_compact_all_with_hooks(&mparts, budget, cut_val.as_ref(), &mut hooks)?;
+            let raw = export_groups_to_pg(&groups, ngroups)?;
+            // SAFETY: `out_ptr` is valid per trampoline contract.
+            unsafe { out_ptr.write(raw) };
+            Ok(())
         };
-        let mut hooks = PgPlanHooks {
-            c_parts: parts_s,
-            ranges: ptr::null_mut(),
-            rel: ptr::null_mut(),
-            part_id: 0,
-            dead_pct,
-            allow_reorder,
-        };
-        let groups = plan_compact_all_with_hooks(&mparts, budget, cut_val.as_ref(), &mut hooks)?;
-        let raw = export_groups_to_pg(&groups, ngroups)?;
-        // SAFETY: `out_ptr` is valid per trampoline contract.
-        unsafe { out_ptr.write(raw) };
-        Ok(())
-    })
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }

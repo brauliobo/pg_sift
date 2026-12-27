@@ -64,10 +64,10 @@ unsafe fn bl_buf_blkno(buf: c_int) -> u32 {
 }
 
 /// Runs a boolean heap-reference query, writing its answer only on success.
-unsafe fn bl_flag(mut r: SiftF2BlReq, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn bl_flag(mut r: SiftF2BlReq, out: &mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = r.i32s[2] != 0 };
+        *out = r.i32s[2] != 0;
     }
     st
 }
@@ -347,7 +347,7 @@ pub unsafe fn sift_r3_l0h_vis_pend_del_try(
     let r = SiftF2BlReq::default()
         .with_i32s([4, 2])
         .ptrs((vis.cast_mut(), href.cast_mut()));
-    unsafe { bl_flag(r, out, err) }
+    unsafe { bl_flag(r, &mut *(out), err) }
 }
 
 pub unsafe fn sift_r3_l0h_heap_fetch_try(
@@ -364,7 +364,7 @@ pub unsafe fn sift_r3_l0h_heap_fetch_try(
         href.cast_mut().cast(),
     );
     r.p[2] = out.cast();
-    unsafe { bl_flag(r, ok_out, err) }
+    unsafe { bl_flag(r, &mut *(ok_out), err) }
 }
 
 pub unsafe fn sift_r3_l0h_heap_hit_try(

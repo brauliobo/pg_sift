@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
     event: c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         // SAFETY: single-threaded backend state.
         let st = unsafe { &mut *DROP_ST.0.get() };
         if event == XACT_EVENT_ABORT {
@@ -272,7 +272,8 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
         remove_orphans_impl(funcoid)?;
         // SAFETY: CommandCounterIncrement.
         unsafe { host_result!(sift_r3_drop_cci()) }
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }
 
 /// # Safety
@@ -344,12 +345,13 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> 
                 }
             }
             if npending > 0 {
-                crate::guard::host_try(|eb_w| {
+                unsafe {
                     // SAFETY: waits for pending xids in a short transaction.
-                    unsafe {
-                        sift_r3_drop_worker_wait_xids(pending.as_ptr(), npending as c_int, eb_w)
-                    }
-                })?;
+                    sift_pg_base::host_result!(sift_r3_drop_worker_wait_xids(
+                        pending.as_ptr(),
+                        npending as c_int
+                    ))
+                }?;
                 npending = 0;
                 nap_ms = ORPHAN_NAP_START_MS;
                 // SAFETY: reads current timestamp.
@@ -426,7 +428,7 @@ pub unsafe extern "C" fn sift_rs_col_track_convert(
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         // SAFETY: runs superuser check and converts legacy trigger dependencies.
         let n: c_int = host_out(0, |output, heb| unsafe {
             sift_r3_drop_convert_impl(output, heb)
@@ -434,5 +436,6 @@ pub unsafe extern "C" fn sift_rs_col_track_convert(
         // SAFETY: `out_n` is non-null.
         unsafe { *out_n = n };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }

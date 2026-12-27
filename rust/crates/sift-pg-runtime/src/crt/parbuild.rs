@@ -88,11 +88,11 @@ pub unsafe extern "C" fn sift_par_barrier_join(
 }
 
 #[inline]
-unsafe fn is_aborted(m: *const CParMember) -> bool {
+unsafe fn is_aborted(m: &CParMember) -> bool {
     let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
     // SAFETY: reads `b->aborted` atomically.
     unsafe {
-        sift_r3_host_par_barrier_ptrs((*m).b, &mut joined_ptr, &mut aborted_ptr);
+        sift_r3_host_par_barrier_ptrs(m.b, &mut joined_ptr, &mut aborted_ptr);
         (*aborted_ptr).load(Ordering::Acquire) != 0
     }
 }
@@ -210,7 +210,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_await(
         return st;
     }
     // SAFETY: checks abort flag.
-    if unsafe { is_aborted(m) } {
+    if unsafe { is_aborted(&*(m)) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         return unsafe { raise_abort(m, err) };
     }
@@ -229,7 +229,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_arrive(
 ) -> SiftStatus {
     // SAFETY: checks abort flag and arrives at barrier inside `SIFT_HOST_TRY`.
     unsafe {
-        if !is_aborted(m) {
+        if !is_aborted(&*(m)) {
             sift_progress_wait(wait_event);
             let st = sift_r3_host_par_barrier_arrive_wait((*m).b, wait_event, err);
             sift_progress_wait(0);
@@ -237,7 +237,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_arrive(
                 return st;
             }
         }
-        *out_ok = !is_aborted(m);
+        *out_ok = !is_aborted(&*(m));
     }
     SiftStatus::Ok
 }

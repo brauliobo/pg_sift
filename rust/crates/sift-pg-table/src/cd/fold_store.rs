@@ -8,14 +8,12 @@ use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
 use sift_abi::{HostBufFile, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_table_f2::col_delta::chain_ops::PlacedRow;
-use sift_table_f2::col_delta::fold_btree::{FOLD_PAGE_WIRE_BYTES, FoldBTree, FoldSpillBackend};
-
-use crate::ffi_guard;
 use sift_pg_base::c_host::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write, sift_host_mem_budget_bytes,
 };
+use sift_table_f2::col_delta::chain_ops::PlacedRow;
+use sift_table_f2::col_delta::fold_btree::{FOLD_PAGE_WIRE_BYTES, FoldBTree, FoldSpillBackend};
 
 use crate::cd::bridge::CPlaced;
 use crate::common::{host_call, host_err};
@@ -126,7 +124,7 @@ pub unsafe fn sift_rs_fold_store_want_add(
     added_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller guarantees `ptr` is a valid `PgFoldStore` handle.
         let Some(store) = (unsafe { ptr.cast::<PgFoldStore>().as_mut() }) else {
             return Ok(());
@@ -134,7 +132,8 @@ pub unsafe fn sift_rs_fold_store_want_add(
         let added = store.want_add(tid)?;
         *added_out = added;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Looks up the placed `(part_gen, granule_id, row)` for `tid`.

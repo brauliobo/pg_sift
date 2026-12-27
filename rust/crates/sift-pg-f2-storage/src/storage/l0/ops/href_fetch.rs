@@ -278,10 +278,12 @@ pub unsafe fn sift_r3_href_rows(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     want_cols: *const bool,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0h_href_rows_try(index, snap, px, refs, n, rb, want_cols, eb) }
-    })
+        sift_pg_base::host_result!(sift_r3_l0h_href_rows_try(
+            index, snap, px, refs, n, rb, want_cols
+        ))
+    }
 }
 
 fn read_chain_impl(

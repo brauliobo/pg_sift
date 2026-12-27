@@ -514,9 +514,15 @@ pub(super) unsafe fn serializable_check(
     arg: u64,
     op: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|err| unsafe {
-        sift_f2_pg_ser_op_try(rel, snapshot, arg, op, core::ptr::null_mut(), err)
-    })
+    unsafe {
+        sift_pg_base::host_result!(sift_f2_pg_ser_op_try(
+            rel,
+            snapshot,
+            arg,
+            op,
+            core::ptr::null_mut()
+        ))
+    }
 }
 
 pub unsafe fn sift_f2_pg_ser_op_try(

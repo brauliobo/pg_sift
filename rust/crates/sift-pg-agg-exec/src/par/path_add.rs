@@ -54,7 +54,7 @@ use crate::par::path::*;
 
 unsafe fn unsafe_wk(
     r: *mut sift_abi::HostPlannerInfo,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     out: *const c_void,
     hv: *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -62,8 +62,8 @@ unsafe fn unsafe_wk(
     unsafe {
         let of = node_fields(18, out)?;
         let target_exprs: *mut sift_abi::PgList = u64_p(of[1]);
-        Ok(!c_try(|| is_parallel_safe(r, (*sp).indexqual))?
-            || !c_try(|| is_parallel_safe(r, (*sp).filter))?
+        Ok(!c_try(|| is_parallel_safe(r, sp.indexqual))?
+            || !c_try(|| is_parallel_safe(r, sp.filter))?
             || !c_try(|| is_parallel_safe(r, target_exprs.cast()))?
             || !c_try(|| is_parallel_safe(r, hv))?)
     }
@@ -303,13 +303,13 @@ unsafe fn par_safe_ch(
 
 unsafe fn lk_ser_why(
     r: *mut sift_abi::HostPlannerInfo,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     cp: *mut c_void,
     passes: f64,
 ) -> Result<*const c_char, SiftError> {
     // SAFETY: validates star lookup join parallel safety.
     unsafe {
-        let x = &*(*sp).ext;
+        let x = &*sp.ext;
         if x.ndims > 0 && cp.is_null() {
             return Ok(c"the plan of a lookup table is not parallel safe".as_ptr());
         }
@@ -326,7 +326,7 @@ unsafe fn lk_ser_why(
             if !c_try(|| is_parallel_safe(r, x.on[d]))? {
                 return Ok(c"an expression of its joins is not parallel safe".as_ptr());
             }
-            if (*sp).rows && mode_preserves_dim(x.dim[d].mode as i32) {
+            if sp.rows && mode_preserves_dim(x.dim[d].mode as i32) {
                 return Ok(c"the join emits unmatched lookup rows".as_ptr());
             }
         }
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             let mut sp = *serial;
             if !sift_parallel_scan
                 || c_try(|| agg_query_has_rls(root))?
-                || unsafe_wk(root, &raw const sp, out, ptr::null_mut())?
+                || unsafe_wk(root, &sp, out, ptr::null_mut())?
             {
                 return Ok(c"a condition, an output or the scan is not parallel safe".as_ptr());
             }
@@ -447,7 +447,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                     })?;
                     ps *= pt;
                 }
-                let wl = lk_ser_why(root, &raw const sp, ch, ps)?;
+                let wl = lk_ser_why(root, &sp, ch, ps)?;
                 if !wl.is_null() {
                     return Ok(wl);
                 }
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 }
             }
             if sift_agg_ext_piped(sp.ext.cast()) {
-                let wl = lk_ser_why(root, &raw const sp, cp, passes)?;
+                let wl = lk_ser_why(root, &sp, cp, passes)?;
                 if !wl.is_null() {
                     return Ok(wl);
                 }
@@ -692,7 +692,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             let mut hazard = sift_agg_par_distinct_why(&raw const sp);
             if hazard.is_null() && sp.text_indexoid != 0 {
                 hazard = c"the text search of its index runs in one process".as_ptr();
-            } else if hazard.is_null() && unsafe_wk(root, &raw const sp, out, hv)? {
+            } else if hazard.is_null() && unsafe_wk(root, &sp, out, hv)? {
                 hazard =
                     c"a condition, an output or the HAVING of it is not parallel safe".as_ptr();
             }
@@ -841,7 +841,7 @@ pub unsafe extern "C" fn sift_agg_join_parallel_safe(
                 || (*sp).nparts > 0
                 || (agg_exact_float() && sift_agg_has_float_sum_avg(sp.cast()))
                 || !c_try(|| sift_agg_spec_serial_why(root, sp.cast()))?.is_null()
-                || unsafe_wk(root, sp, out, hv)?
+                || unsafe_wk(root, &*(sp), out, hv)?
             {
                 return Ok(false);
             }

@@ -434,10 +434,16 @@ pub unsafe fn sift_rs_f2_marks_join(
             for i in 0..nu {
                 let mut b = ptr::null_mut();
                 let mut l = 0u64;
-                if let Err(e) = crate::guard::host_try(|eb| {
+                if let Err(e) = unsafe {
                     // SAFETY: reads section `tag` under SIFT_HOST_TRY.
-                    unsafe { sift_f2d_part_read_sec_try(rel, *src.add(i), tag, &mut l, &mut b, eb) }
-                }) {
+                    sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
+                        rel,
+                        *src.add(i),
+                        tag,
+                        &mut l,
+                        &mut b
+                    ))
+                } {
                     for pb in &blobs[..i] {
                         if !pb.is_null() {
                             // SAFETY: frees partial blobs on error.

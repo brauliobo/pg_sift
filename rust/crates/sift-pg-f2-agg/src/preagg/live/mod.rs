@@ -514,7 +514,7 @@ pub(crate) unsafe fn live_open_view(
     unsafe {
         let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_preagg_v2_subtract_cols(cd, reads.cast(), want, ncols as c_int)
         });
         return_on_error!(err);
@@ -563,11 +563,11 @@ pub(crate) unsafe fn live_cell_from(
         if p.is_null() {
             let r = row;
             if kind == SIFT_CELL_INT {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_granule_point_ints(v.cast(), leaf, &r, 1, &mut cell.i, &mut cell.isnull)
                 });
             } else if kind == SIFT_CELL_F8 {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_granule_point_f8(v.cast(), leaf, &r, 1, &mut cell.f, &mut cell.isnull)
                 });
             } else if kind == SIFT_CELL_STR {
@@ -576,7 +576,7 @@ pub(crate) unsafe fn live_cell_from(
                     len: 0,
                     isnull: false,
                 };
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())
                 });
                 cell.isnull = sc.isnull;

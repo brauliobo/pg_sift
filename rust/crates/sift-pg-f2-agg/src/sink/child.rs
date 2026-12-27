@@ -590,7 +590,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
         while unsafe { *ahead_n_ptr < (SIFT_PF_WINDOW_GRANULES as c_int) } {
             let mut has_next = false;
             let _ = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_f2_pull_prune_next(prune, &mut g, stats, &mut has_next)
                 })
             };

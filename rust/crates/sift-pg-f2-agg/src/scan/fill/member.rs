@@ -330,17 +330,17 @@ pub unsafe extern "C" fn sift_f2_agg_dict_resolve_cached(
     }
 }
 
-unsafe fn row_doc(s: *mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf) -> *mut c_void {
+unsafe fn row_doc(s: &mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf) -> *mut c_void {
     // SAFETY: `s` and `c.member` are valid.
     unsafe {
-        if (*s).reread.heap.is_null() {
-            let old = mcxt_switch((*s).cx);
+        if s.reread.heap.is_null() {
+            let old = mcxt_switch(s.cx);
             sift_pg_scan_exec_op(
                 1,
-                ptr::addr_of_mut!((*s).reread).cast(),
-                (*s).rows_rel,
-                (*s).rows_snap,
-                (*s).stats.cast(),
+                ptr::addr_of_mut!(s.reread).cast(),
+                s.rows_rel,
+                s.rows_snap,
+                s.stats.cast(),
                 ptr::null_mut(),
                 0,
                 err,
@@ -349,14 +349,14 @@ unsafe fn row_doc(s: *mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
             return_on_error!(err, ptr::null_mut());
         }
         doc_cache_get_impl(
-            ptr::addr_of_mut!((*s).reread).cast(),
-            (*s).stats,
-            (*s).batch_cx,
-            ptr::addr_of_mut!((*s).doc_cache),
-            ptr::addr_of_mut!((*s).doc_cache_n),
-            ptr::addr_of_mut!((*s).doc_cache_cap),
-            ptr::addr_of_mut!((*s).doc_cache_has_tid),
-            ptr::addr_of_mut!((*s).doc_cache_last_tid),
+            ptr::addr_of_mut!(s.reread).cast(),
+            s.stats,
+            s.batch_cx,
+            ptr::addr_of_mut!(s.doc_cache),
+            ptr::addr_of_mut!(s.doc_cache_n),
+            ptr::addr_of_mut!(s.doc_cache_cap),
+            ptr::addr_of_mut!(s.doc_cache_has_tid),
+            ptr::addr_of_mut!(s.doc_cache_last_tid),
             (*c.member).doc_att,
             tid,
             err,
@@ -365,7 +365,7 @@ unsafe fn row_doc(s: *mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
 }
 
 unsafe fn jsonb_cell(
-    s: *mut CAggScan,
+    s: &mut CAggScan,
     payload: *const c_char,
     len: u32,
     name: *const c_char,
@@ -381,7 +381,7 @@ unsafe fn jsonb_cell(
             ptr::null(),
             payload,
             len,
-            (*s).batch_cx,
+            s.batch_cx,
             ptr::null_mut(),
             &mut pay_out,
             &mut plen_out,
@@ -404,7 +404,7 @@ pub(super) unsafe fn row_cell(
 ) -> Cell {
     // SAFETY: `s` and `c.member` are valid.
     unsafe {
-        let jb = row_doc(s, c, tid, err);
+        let jb = row_doc(&mut *(s), c, tid, err);
         if err_failed(err) || jb.is_null() {
             return Cell::NULL;
         }
@@ -492,7 +492,13 @@ pub(super) unsafe fn cut_cell(
         if g.xpay.is_null() || (*g.xpay.add(r)).is_null() {
             return row_cell(s, c, tid, err);
         }
-        let m = jsonb_cell(s, *g.xpay.add(r), *g.xplen.add(r), (*c.member).name, err);
+        let m = jsonb_cell(
+            &mut *(s),
+            *g.xpay.add(r),
+            *g.xplen.add(r),
+            (*c.member).name,
+            err,
+        );
         if tests_key(c) {
             Cell::int(i64::from(m.kind != CellKind::Null))
         } else {
@@ -528,7 +534,7 @@ pub(super) unsafe fn leaf_cell(s: &CAggScan, v: &CColView, i: usize) -> Cell {
     }
 }
 
-unsafe fn not_array_cell(s: *mut CAggScan, tag: u8, err: *mut SiftErrBuf) -> Cell {
+unsafe fn not_array_cell(s: &mut CAggScan, tag: u8, err: *mut SiftErrBuf) -> Cell {
     let mut is_obj = i64::from(tag == SIFT_COLTAG_OBJECT);
     let mut pay_out = ptr::null();
     let mut plen_out = 0u32;
@@ -540,7 +546,7 @@ unsafe fn not_array_cell(s: *mut CAggScan, tag: u8, err: *mut SiftErrBuf) -> Cel
             ptr::null(),
             ptr::null(),
             0,
-            (*s).batch_cx,
+            s.batch_cx,
             &mut is_obj,
             &mut pay_out,
             &mut plen_out,
@@ -576,7 +582,7 @@ unsafe fn length_cell(
             return row_cell(s, c, tid, err);
         }
         if (SIFT_COLTAG_STRING..=SIFT_COLTAG_OBJECT).contains(&tag) || tag == SIFT_COLTAG_JNULL {
-            not_array_cell(s, tag, err)
+            not_array_cell(&mut *(s), tag, err)
         } else {
             Cell::NULL
         }

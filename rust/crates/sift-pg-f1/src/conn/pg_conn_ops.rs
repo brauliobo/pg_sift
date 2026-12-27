@@ -121,7 +121,7 @@ unsafe fn journal_record(
     member: bool,
     kind: u16,
     flags: u16,
-    rec: *mut SiftTombC,
+    rec: &mut SiftTombC,
 ) -> Result<bool, SiftError> {
     if !unsafe { sift_col_track_on(index) } || unsafe { journal_lineage(index)? } == 0 {
         return Ok(false);
@@ -132,7 +132,7 @@ unsafe fn journal_record(
     let xid = unsafe { xid_op(1)? };
     let cid = unsafe { sift_col_stmt_cid() };
     // SAFETY: `rec` is writable.
-    unsafe {
+    {
         *rec = SiftTombC {
             key: SIFT_TOMB_KEYS_KEY,
             xid,
@@ -589,7 +589,7 @@ pub unsafe extern "C" fn sift_conn_record(
                 false,
                 SIFT_TOMB_KEYCHG as u16,
                 flags,
-                rec,
+                &mut *(rec),
             )?;
             Ok(())
         });

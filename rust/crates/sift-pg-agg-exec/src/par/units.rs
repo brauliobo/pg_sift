@@ -105,21 +105,18 @@ unsafe fn units_arena(u: *mut UnitsHdr) -> *mut CSiftSpoolArena {
 }
 
 unsafe fn spec_zord(
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     desc: &mut bool,
     nf: &mut bool,
     att: &mut i16,
 ) -> Result<bool, SiftError> {
     // SAFETY: inspects `sp` leading Top-K key for zone ordering eligibility.
     unsafe {
-        if !(*sp).rows
-            || ((*sp).par_strategy as u32) != SAGG_P_ROWS
-            || (*sp).rows_unbounded
-            || (*sp).ntopk <= 0
+        if !sp.rows || (sp.par_strategy as u32) != SAGG_P_ROWS || sp.rows_unbounded || sp.ntopk <= 0
         {
             return Ok(false);
         }
-        let k0 = &*(*sp).key.add((*sp).topk_item[0].pos as usize);
+        let k0 = &*sp.key.add(sp.topk_item[0].pos as usize);
         if k0.derive != 0
             || k0.src != SAGG_SRC_ATTR
             || k0.jmember > 0
@@ -128,9 +125,9 @@ unsafe fn spec_zord(
         {
             return Ok(false);
         }
-        let ordering = ordering_op_properties((*sp).topk_item[0].sortop)?;
+        let ordering = ordering_op_properties(sp.topk_item[0].sortop)?;
         *desc = ordering.is_some_and(|(_, _, strategy)| strategy == SIFT_CMP_GT);
-        *nf = (*sp).topk_item[0].nulls_first;
+        *nf = sp.topk_item[0].nulls_first;
         *att = k0.attno as i16;
         Ok(true)
     }
@@ -284,7 +281,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             let mut zd = false;
             let mut znf = false;
             let mut ta = 0i16;
-            let zord = spec_zord((*pn).spec, &mut zd, &mut znf, &mut ta)?;
+            let zord = spec_zord(&*((*pn).spec), &mut zd, &mut znf, &mut ta)?;
             let has_hdr = !(*pn).hdr.is_null();
             let fixed_base = if has_hdr {
                 0
@@ -392,7 +389,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                 w.child = k as u16;
                 w.ops = ops;
                 w.scan = sc;
-                w.zone_order = zord && spec_zord((*src).spec, &mut sd, &mut sn, &mut sa)?;
+                w.zone_order = zord && spec_zord(&*((*src).spec), &mut sd, &mut sn, &mut sa)?;
                 w.attno = sa;
                 let rtr = (*src).router;
                 let win_b = budget - fixed;

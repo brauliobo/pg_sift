@@ -95,12 +95,12 @@ unsafe fn reserve_locked(
 unsafe fn reserve_over_shared_limit(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
-    host: *const CMaintHost,
+    host: &CMaintHost,
     t: CMaintTicket,
 ) -> bool {
     // SAFETY: caller does not hold `m->lock`; `other_workers` is non-throwing.
     unsafe {
-        let other = (*host).other_workers.map_or(0, |f| f());
+        let other = host.other_workers.map_or(0, |f| f());
         let over = (load_u32(v.active_workers) as i32) + other > (load_u32(v.max_workers) as i32);
         if over {
             sift_maint_begin(m);
@@ -114,12 +114,11 @@ unsafe fn reserve_over_shared_limit(
 unsafe fn effective_max_of(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
-    host: *const CMaintHost,
+    host: &CMaintHost,
 ) -> i32 {
     // SAFETY: `effective_max` is non-throwing.
     unsafe {
-        (*host)
-            .effective_max
+        host.effective_max
             .map_or_else(|| load_u32(v.max_workers) as i32, |f| f(m))
     }
 }
@@ -241,11 +240,11 @@ pub unsafe extern "C" fn sift_maint_worker_reserve(
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let v = fetch_full_view(m);
-        let cap = effective_max_of(m, &v, host);
+        let cap = effective_max_of(m, &v, &*(host));
         sift_maint_begin(m);
         let t = reserve_locked(&v, db, tier, now, cap, pool_of_tier(tier));
         sift_maint_end(m);
-        if t.worker >= 0 && reserve_over_shared_limit(m, &v, host, t) {
+        if t.worker >= 0 && reserve_over_shared_limit(m, &v, &*(host), t) {
             CMaintTicket {
                 worker: -1,
                 ..CMaintTicket::default()
@@ -450,7 +449,7 @@ pub(crate) unsafe fn sift_maint_kick_but(
             let db_deferred = !rescan
                 && (defer_has(Some(&defer), db)
                     || (has_worker && (*host).defer_cold.is_some_and(|f| f(db))));
-            let cap = effective_max_of(m, &v, host);
+            let cap = effective_max_of(m, &v, &*(host));
             sift_maint_begin(m);
             lower_claimed = has_lower_claim(&v, tier);
             if rescan {
@@ -487,7 +486,7 @@ pub(crate) unsafe fn sift_maint_kick_but(
             }
             sift_maint_end(m);
         }
-        if res == SIFT_KICK_SPAWNED && reserve_over_shared_limit(m, &v, host, t) {
+        if res == SIFT_KICK_SPAWNED && reserve_over_shared_limit(m, &v, &*(host), t) {
             res = SIFT_KICK_NOSLOT;
         }
         if nwake > 0 {

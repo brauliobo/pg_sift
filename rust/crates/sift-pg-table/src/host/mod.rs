@@ -21,7 +21,7 @@ macro_rules! host_call {
         /// # Safety
         /// The contract of the registered target.
         pub unsafe fn $n($($a: $t),*) -> Result<(), sift_host::SiftError> {
-            sift_pg_base::guard::host_try(|err| unsafe { ($crate::host::host().$g.$n)($($a,)* err) })
+            unsafe { sift_pg_base::host_result!(($crate::host::host().$g.$n)($($a),*)) }
         }
     };
     (@unsafe [$($abi:tt)*] $g:ident $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {

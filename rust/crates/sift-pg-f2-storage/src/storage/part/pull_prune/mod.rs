@@ -19,7 +19,6 @@ use crate::f2::storage::part::prune::{
     sift_rs_f2_granule_spans, sift_rs_f2_key_set,
 };
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use crate::ffi_guard;
 
 pub mod abi;
 use abi::*;

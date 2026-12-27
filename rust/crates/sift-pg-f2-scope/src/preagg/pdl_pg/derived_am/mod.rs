@@ -209,7 +209,7 @@ pub(super) fn derived_validate_spec(
             // SAFETY: runs inside `host_try` via zero-Drop closure.
             let lookup_ptr = unsafe { &raw const (*preagg).lookup };
             let mut view = unsafe {
-                crate::f2::preagg::host_try::host_try(ptr::null_mut(), || {
+                sift_pg_f2_storage::host::host_try(ptr::null_mut(), || {
                     sift_derived_list_prepare_on(lookup_ptr.cast(), false)
                 })
             };
@@ -219,7 +219,7 @@ pub(super) fn derived_validate_spec(
                 // Re-run through `leaf_a` isn't needed; re-raise via `host_try` with real errbuf.
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
                 let res = unsafe {
-                    crate::f2::preagg::host_try::host_try(&mut eb, || {
+                    sift_pg_f2_storage::host::host_try(&mut eb, || {
                         sift_derived_list_prepare_on(lookup_ptr.cast(), false)
                     })
                 };
@@ -270,7 +270,7 @@ pub(crate) fn subxact_is_building(arg: *mut BuildingSubCtx) {
         let mp = (&raw const meta).cast::<c_void>();
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
-            crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 sift_derived_ledger_first(idx_p, mp, hp, ptr::null_mut());
             })
         };
@@ -356,7 +356,7 @@ pub(super) fn populate_index(
     }
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     let st = unsafe {
-        crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
             let _ = sift_derived_refresh(heap, index, base.cast(), sync, info, ptr::null_mut());
             crate::host::sift_fsm_meta_pool_drain(index);
             crate::host::sift_fsm_mark_clean_init(index);
@@ -386,7 +386,7 @@ pub(crate) fn subxact_vac_check(arg: *mut VacCheckCtx) {
         let ctx = unsafe { &mut *arg };
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let res = unsafe {
-            crate::f2::preagg::host_try::host_try(&mut eb, || {
+            sift_pg_f2_storage::host::host_try(&mut eb, || {
                 sift_derived_needs_refresh(ctx.heap, ctx.index)
             })
         };
@@ -411,7 +411,7 @@ pub(crate) fn subxact_vac_step(arg: *mut VacStepCtx) {
         let oid = unsafe { (*arg).indexoid };
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
-            crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 let _ = sift_derived_step(oid);
             })
         };

@@ -320,18 +320,19 @@ fn register_int_gucs() -> Result<(), SiftError> {
 /// Must be called during extension `_PG_init` on the PostgreSQL backend thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_test_gucs(err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        register_bool_gucs()?;
-        register_int_gucs()?;
-        reg_real(
-            c"sift.test_col_merge_frag",
-            c"Testing: units listed per superblock from which a sift_col index is fragmented.",
-            &raw mut sift_col_auto_merge_fragmentation,
-            2.0,
-            1.0,
-            1000.0,
-        )?;
-        reg_real(
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            register_bool_gucs()?;
+            register_int_gucs()?;
+            reg_real(
+                c"sift.test_col_merge_frag",
+                c"Testing: units listed per superblock from which a sift_col index is fragmented.",
+                &raw mut sift_col_auto_merge_fragmentation,
+                2.0,
+                1.0,
+                1000.0,
+            )?;
+            reg_real(
             c"sift.test_col_merge_wal_pct",
             c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).",
             &raw mut sift_col_auto_merge_wal_pct,
@@ -339,32 +340,33 @@ pub unsafe extern "C" fn sift_rs_col_test_gucs(err: *mut SiftErrBuf) -> SiftStat
             0.0,
             100.0,
         )?;
-        reg_real(
-            c"sift.test_col_merge_buf_pct",
-            c"Testing: percent of its rows the write buffer holds above which it is due.",
-            &raw mut sift_col_auto_merge_buffer_pct,
-            1.0,
-            0.0,
-            100.0,
-        )?;
-        reg_str(
+            reg_real(
+                c"sift.test_col_merge_buf_pct",
+                c"Testing: percent of its rows the write buffer holds above which it is due.",
+                &raw mut sift_col_auto_merge_buffer_pct,
+                1.0,
+                0.0,
+                100.0,
+            )?;
+            reg_str(
             c"sift.test_dsm_fail",
             c"Testing: the shared tables whose name has one of these parts (comma separated; bgworker: before a part: background workers only) cannot be made, as when /dev/shm is full.",
             &raw mut sift_test_dsm_fail,
             0,
         )?;
-        reg_str(
+            reg_str(
             c"sift.test_maint_crash",
             c"Testing: index relation name whose background maintenance step calls abort() to simulate a server crash.",
             &raw mut sift_test_maint_crash,
             0,
         )?;
-        reg_str(
-            c"sift.test_col_open_stats",
-            c"Testing: what the last sift_col build by open units did.",
-            ptr::null_mut(),
-            1,
-        )?;
-        Ok(())
-    })
+            reg_str(
+                c"sift.test_col_open_stats",
+                c"Testing: what the last sift_col build by open units did.",
+                ptr::null_mut(),
+                1,
+            )?;
+            Ok(())
+        })
+    }
 }

@@ -274,7 +274,7 @@ unsafe fn step_result(
     status: SiftStatus,
     result: u64,
     busy: u64,
-    res_out: *mut c_int,
+    res_out: &mut c_int,
     busy_out: *mut u64,
 ) -> SiftStatus {
     if status.is_ok() {
@@ -304,7 +304,7 @@ pub unsafe fn host_promote_next_try(
     };
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { a.call(err) };
-    unsafe { step_result(st, a.value0, a.value1, res_out, busy_out) }
+    unsafe { step_result(st, a.value0, a.value1, &mut *(res_out), busy_out) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -328,7 +328,7 @@ pub unsafe fn host_merge_next_try(
     };
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { a.call(err) };
-    unsafe { step_result(st, a.value0, a.value2, res_out, busy_out) }
+    unsafe { step_result(st, a.value0, a.value2, &mut *(res_out), busy_out) }
 }
 
 pub unsafe fn host_seal_try(
@@ -431,14 +431,17 @@ pub unsafe fn host_async_request_try(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if leaf_q(2, ptr::null(), ptr::null(), 0) != 0 {
-            // SAFETY: `ops` is valid.
-            let wk = unsafe { (*ops.cast::<CMaintOpsHead>()).worker };
-            let _ = request_worker_impl(index, wk)?;
-        }
-        Ok(())
-    })
+    {
+        let _f = || {
+            if leaf_q(2, ptr::null(), ptr::null(), 0) != 0 {
+                // SAFETY: `ops` is valid.
+                let wk = unsafe { (*ops.cast::<CMaintOpsHead>()).worker };
+                let _ = request_worker_impl(index, wk)?;
+            }
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 pub unsafe fn host_rewrite_due_try(
@@ -471,9 +474,10 @@ pub unsafe fn host_cut_free_end_try(
     released: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        super::vacuum::cut_free_end_impl(ops, index, released)
-    })
+    {
+        let _f = || super::vacuum::cut_free_end_impl(ops, index, released);
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 pub unsafe fn host_log_rewrite_try(
@@ -516,11 +520,14 @@ pub unsafe fn host_schedule_f1_retry_try(
     retry_at: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `index` is valid.
-        unsafe { sift_maint_schedule_f1_retry(index, retry_at) };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: `index` is valid.
+            unsafe { sift_maint_schedule_f1_retry(index, retry_at) };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 pub use super::core_ops_req::*;

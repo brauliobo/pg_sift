@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
 unsafe fn pack_sort_row(
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
-    k: *const SortKeysC,
+    k: &SortKeysC,
     buf: *mut StringInfoDataC,
 ) {
     // SAFETY: resets PG StringInfo and writes varlena header + 8-byte ver + packed row.
@@ -72,7 +72,7 @@ unsafe fn pack_sort_row(
             *(*buf).data = 0;
         }
         appendStringInfoSpaces(buf, 4);
-        crate::pg::externs::appendBinaryStringInfo(buf.cast(), (*k).ver.as_ptr().cast(), 8);
+        crate::pg::externs::appendBinaryStringInfo(buf.cast(), k.ver.as_ptr().cast(), 8);
         sift_colrow_pack(buf.cast(), schema, row);
         let sz = ((*buf).len as u32) << 2;
         ptr::write_unaligned((*buf).data.cast::<u32>(), sz);
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: packs row into `buf` in Rust, then puts slot into PG tuplesort under `SIFT_HOST_TRY`.
-    unsafe { pack_sort_row(schema, row, k, buf) };
+    unsafe { pack_sort_row(schema, row, &*(k), buf) };
 
     // SAFETY: `buf` is valid after `pack_sort_row`.
 
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
 ) -> SiftStatus {
     // SAFETY: packs row and reads `buf.len`.
     unsafe {
-        pack_sort_row(schema, row, k, buf);
+        pack_sort_row(schema, row, &*(k), buf);
         *len_out = (*buf).len as u32;
     }
     SiftStatus::Ok

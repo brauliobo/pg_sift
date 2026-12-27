@@ -477,7 +477,7 @@ fn call_point_dir_build(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_point_dir_build` returns `SiftStatus`.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_point_dir_build(
                 (&raw const *rows).cast(),
                 gstart.as_ptr(),
@@ -712,7 +712,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_rs_point_dir_open` returns `SiftStatus`.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_point_dir_open(rel.raw(), part, cx, &mut dir)
             })
         };

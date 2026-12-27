@@ -140,7 +140,7 @@ unsafe fn cal_key_open_impl(
     cx: *mut HostMemCtx,
     spec_p: *const CSiftAggSpec,
     lay: *const SiftSrcLayoutC,
-    leaf_out: *mut c_int,
+    leaf_out: &mut c_int,
 ) -> Result<*mut SiftF1CalKeyC, SiftError> {
     let spec = unsafe { &*spec_p };
     let key = unsafe { &*spec.key };
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_f1_cal_key_open(
     let mut out = ptr::null_mut();
     unsafe {
         pg_result(ptr::null_mut(), || {
-            out = cal_key_open_impl(cx, spec, lay, leaf)?;
+            out = cal_key_open_impl(cx, spec, lay, &mut *(leaf))?;
             Ok(())
         });
     }

@@ -1,6 +1,5 @@
 use super::client::SiftApArgs;
 use super::{exec, scope};
-use crate::guard::host_try;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
@@ -14,7 +13,7 @@ macro_rules! pg_operation {
         #[inline]
         pub(crate) fn $name(a: &mut SiftApArgs) -> Result<(), SiftError> {
             // SAFETY: the planner owns the arguments and the host traps PostgreSQL errors.
-            host_try(|err| unsafe { $ffi(a, err) })
+            unsafe { sift_pg_base::host_result!($ffi(a)) }
         }
     };
 }

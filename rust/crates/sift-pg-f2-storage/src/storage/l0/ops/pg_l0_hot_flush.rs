@@ -9,6 +9,12 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use super::pg_l0::{sift_r3_l0_hot_scan_dir_try, sift_r3_l0_part_lock_acquire_try};
+use super::pg_l0_hot::{
+    DirFlushStamp, HotFlushCtx, hot_gate, hot_part_lock_release, hot_shm_load_sync, hot_xid_floor,
+    requeue_draining_flush, rs_add_flush_stamp, rs_admit_hot_part, rs_flush_anchor,
+    rs_flush_publish,
+};
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
 use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
@@ -30,14 +36,6 @@ use crate::f2::storage::l0::ops::{
 };
 use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_new_named, sift_rowbuf_free};
 use crate::f2::storage::root::stor_pg::stor_rel_info;
-use crate::guard::host_try;
-
-use super::pg_l0::{sift_r3_l0_hot_scan_dir_try, sift_r3_l0_part_lock_acquire_try};
-use super::pg_l0_hot::{
-    DirFlushStamp, HotFlushCtx, hot_gate, hot_part_lock_release, hot_shm_load_sync, hot_xid_floor,
-    requeue_draining_flush, rs_add_flush_stamp, rs_admit_hot_part, rs_flush_anchor,
-    rs_flush_publish,
-};
 unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
     let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
     edit.part_id = hf.part_id;
@@ -61,9 +59,13 @@ unsafe fn hot_flush_read_write_part(
     adm_ptr: *const c_void,
     budgeted_gate: bool,
 ) -> Result<bool, SiftError> {
-    host_try(|eb| unsafe {
-        sift_r3_rowbuf_new_named(spec.cast(), c"sift f2 rowbuf".as_ptr(), rb, eb)
-    })?;
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
+            spec.cast(),
+            c"sift f2 rowbuf".as_ptr(),
+            rb
+        ))
+    }?;
     let _dummy_ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_r3_l0_slab_read_full(
             rel,

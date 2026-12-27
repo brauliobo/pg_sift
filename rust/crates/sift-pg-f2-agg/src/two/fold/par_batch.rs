@@ -97,7 +97,7 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
 /// # Safety
 /// `ctx` must be a valid `TwoPreaggCtx *` with `ctx.gcx`, `ctx.outer_spec`, and `ctx.keyvec` set.
 pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if ctx.is_null() {
             return Ok(());
         }
@@ -167,7 +167,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             cr.batch = leaked.cast::<c_void>();
         }
         Ok(())
-    });
+    })();
 }
 
 #[inline]
@@ -407,13 +407,16 @@ pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        if !arg.is_null() {
-            // SAFETY: `arg` is `TwoPreaggCtx *`.
-            unsafe { two_preagg_batch_flush_rs(&mut *arg.cast::<CTwoPreaggCtx>(), err) };
-        }
-        Ok(())
-    });
+    let _ = {
+        let _f = || {
+            if !arg.is_null() {
+                // SAFETY: `arg` is `TwoPreaggCtx *`.
+                unsafe { two_preagg_batch_flush_rs(&mut *arg.cast::<CTwoPreaggCtx>(), err) };
+            }
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }
 

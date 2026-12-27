@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_f1_ktab_begin(
             let mut rcaps =
                 pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
             let _ = rcaps.try_call();
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_f1_ktab_begin(
                     ar.stats,
                     cx,

@@ -1,6 +1,4 @@
 //! Rust-owned slab-view read/build/locate/flush orchestration
-
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::host_result;
@@ -56,9 +54,13 @@ unsafe fn copy_rowbuf_filtered(
         let mut keep = if !snap.is_null() && nr > 0 {
             let mut k = vec![0u8; nr as usize];
 
-            if let Err(e) = host_try(|eb| {
-                f2e_slab_visible(snap, (*rb).xmin, (*rb).cmin, k.as_mut_ptr(), nr, eb)
-            }) {
+            if let Err(e) = sift_pg_base::host_result!(f2e_slab_visible(
+                snap,
+                (*rb).xmin,
+                (*rb).cmin,
+                k.as_mut_ptr(),
+                nr
+            )) {
                 sift_rowbuf_free(copy);
                 return Err(e);
             }

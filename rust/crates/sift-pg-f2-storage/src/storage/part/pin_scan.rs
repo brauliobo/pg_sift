@@ -144,12 +144,12 @@ unsafe fn class_blocks_pred(
     true
 }
 
-unsafe fn pin_keep(pin: *mut CSiftF2PartPin, read_ptr: *mut c_void, len: u64) -> *mut c_void {
+unsafe fn pin_keep(pin: &mut CSiftF2PartPin, read_ptr: *mut c_void, len: u64) -> *mut c_void {
     if read_ptr.is_null() {
         return ptr::null_mut();
     }
     // SAFETY: `pin` points to a valid `SiftF2PartPin`.
-    let cx = unsafe { (*pin).cx };
+    let cx = pin.cx;
     // SAFETY: copies into `pin->cx` and frees `read_ptr`.
     let kept = unsafe { pg_alloc(cx, (len as usize).max(1), false) };
     if !kept.is_null() && len > 0 {
@@ -424,11 +424,11 @@ unsafe fn classify_exc_lazy(
 
 unsafe fn pin_read_optional_sec(
     rel: *mut HostRel,
-    pin: *mut CSiftF2PartPin,
+    pin: &mut CSiftF2PartPin,
     tag: u16,
 ) -> Result<Option<(*const CSiftPart, *mut c_void, u64)>, sift_host::SiftError> {
     // SAFETY: `pin` points to a valid `SiftF2PartPin`.
-    let part = unsafe { (*pin).part.cast_const() };
+    let part = pin.part.cast_const();
     // SAFETY: checks whether section `tag` is present in `part`.
     if unsafe { sift_f2d_part_section(part, tag) }.is_null() {
         return Ok(None);
@@ -521,10 +521,10 @@ pub unsafe fn sift_rs_f2_pin_exc(
     if !unsafe { (*pin_p).exc_read } {
         // SAFETY: reads optional `SEC_VARIANT_EXC` section from `pin`.
         let (kept, nexc) = if let Some((_part, raw, len)) =
-            unsafe { pin_read_optional_sec(rel, pin_p, SEC_VARIANT_EXC)? }
+            unsafe { pin_read_optional_sec(rel, &mut *(pin_p), SEC_VARIANT_EXC)? }
         {
             // SAFETY: copies into `pin->cx` and frees `raw`.
-            let k = unsafe { pin_keep(pin_p, raw, len) }.cast::<CVariantExcSummary>();
+            let k = unsafe { pin_keep(&mut *(pin_p), raw, len) }.cast::<CVariantExcSummary>();
             let n = if k.is_null() {
                 0
             } else {
@@ -689,7 +689,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let kept = unsafe {
             pin_keep(
-                pin_p,
+                &mut *(pin_p),
                 raw,
                 (n as u64) * (core::mem::size_of::<CRangeZone>() as u64),
             )
@@ -734,7 +734,7 @@ pub unsafe fn sift_rs_f2_pin_dyn(
     // SAFETY: `pin_p` points to a valid `SiftF2PartPin`.
     if !unsafe { (*pin_p).dyn_read } {
         // SAFETY: reads optional `SEC_DYN_JSONB` section from `pin`.
-        let dyn_sec = unsafe { pin_read_optional_sec(rel, pin_p, SEC_DYN_JSONB)? };
+        let dyn_sec = unsafe { pin_read_optional_sec(rel, &mut *(pin_p), SEC_DYN_JSONB)? };
         if let Some((_part, buf, len)) = dyn_sec {
             // SAFETY: `pin_p` is valid.
             let cx = unsafe { (*pin_p).cx };
@@ -769,10 +769,10 @@ pub unsafe fn sift_rs_f2_pin_daymask(
     // SAFETY: `pin_p` points to a valid `SiftF2PartPin`.
     if !unsafe { (*pin_p).daymask_read } {
         // SAFETY: reads optional `SEC_TIME_DAYMASK` section from `pin`.
-        let dm_sec = unsafe { pin_read_optional_sec(rel, pin_p, SEC_TIME_DAYMASK)? };
+        let dm_sec = unsafe { pin_read_optional_sec(rel, &mut *(pin_p), SEC_TIME_DAYMASK)? };
         if let Some((part, blob, len)) = dm_sec {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let kept = unsafe { pin_keep(pin_p, blob, len) };
+            let kept = unsafe { pin_keep(&mut *(pin_p), blob, len) };
             // SAFETY: `pin_p` and `part` are valid.
             let (cx, ng) = unsafe { ((*pin_p).cx, (*part).hdr.ngranules) };
             let mut dm_ptr = ptr::null_mut();

@@ -34,8 +34,8 @@ const SIFT_TIER_NAN_BIT: u64 = 0x8;
 const SIFT_TIER_CNT_SHIFT: u32 = 4;
 
 #[inline]
-unsafe fn tiered_tag(acc: *const CAggAcc) -> u32 {
-    ((unsafe { (*acc).n } as u64) & SIFT_TIER_TAG_MASK) as u32
+unsafe fn tiered_tag(acc: &CAggAcc) -> u32 {
+    ((acc.n as u64) & SIFT_TIER_TAG_MASK) as u32
 }
 
 pub unsafe fn sift_r3_dt_tiered_add_nan(acc: *mut CAggAcc) {
@@ -347,7 +347,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
                 let acc = sift_ht_ext_ptr(ht, s)
                     .add(*(*g).off.add(j) as usize)
                     .cast::<CAggAcc>();
-                let tag = tiered_tag(acc);
+                let tag = tiered_tag(&*(acc));
                 if groups_in_pairs && tag == 0 {
                     let st = crate::group::dist_ops::group_dist_note_group(g, set, s);
                     if !st.is_ok() {

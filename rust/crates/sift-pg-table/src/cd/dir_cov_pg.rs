@@ -565,12 +565,16 @@ pub unsafe fn sift_rs_cddir_read_selected(
                 &*ent.add(i as usize),
             )
         };
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: reads data page inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_cdd_read_page_try(rdr.read, rdr.ctx, e_cur.blkno, dst.cast(), &mut why, eb)
-            }
-        })?;
+            sift_pg_base::host_result!(sift_r3_cdd_read_page_try(
+                rdr.read,
+                rdr.ctx,
+                e_cur.blkno,
+                dst.cast(),
+                &mut why
+            ))
+        }?;
         if why.is_null() {
             // SAFETY: checks delta page.
             why = unsafe { sift_col_delta_page_check(dst) };
@@ -623,7 +627,7 @@ pub unsafe fn sift_rs_cddir_read_entries(
     }
     // SAFETY: forwards to `sift_rs_cddir_read_selected`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
         })
     }
@@ -691,7 +695,7 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
     }
     // SAFETY: reads selected pages.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
         })
     }

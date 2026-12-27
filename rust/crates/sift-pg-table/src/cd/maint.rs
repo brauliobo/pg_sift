@@ -19,7 +19,6 @@ use crate::cd::dir_cov_pg::{
 };
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
-use crate::ffi_guard;
 use crate::host::{sift_col_delta_run_feed, sift_col_delta_run_init};
 use crate::host_helpers::{host_alloc, host_free};
 use crate::types::CSiftColDeltaStage;
@@ -56,7 +55,7 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     let mut nlive: c_int = 0;
     // SAFETY: delegates directly to `stage`.
     host_call(|eb| unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord)
         })
     })?;
@@ -196,7 +195,7 @@ pub unsafe fn sift_rs_cdf_build_batch(
             while at < n {
                 let h = read_hdr(out.as_ptr().add(at));
                 host_call(|eb| {
-                    sift_pg_base::guard::run_ffi(eb, || {
+                    crate::guard::run_ffi(eb, || {
                         sift_rs_col_delta_batch_add(batch, next_fxid, out.as_ptr().add(at))
                     })
                 })?;
@@ -224,7 +223,7 @@ pub unsafe fn sift_rs_cdf_release_run(
             let idx = *ord.add(k as usize);
             if !(*stage.items.add(idx as usize)).rec.is_null() {
                 host_call(|eb| {
-                    sift_pg_base::guard::run_ffi(eb, || sift_rs_col_delta_stage_release(cd, idx))
+                    crate::guard::run_ffi(eb, || sift_rs_col_delta_stage_release(cd, idx))
                 })?;
             }
         }
@@ -255,7 +254,7 @@ pub unsafe fn sift_rs_cdf_split_fallback(
     };
     // SAFETY: releases `ord[lo..sp]`.
     host_call(|eb| unsafe {
-        sift_pg_base::guard::run_ffi(eb, || sift_rs_cdf_release_run(cd, ord, lo, sp))
+        crate::guard::run_ffi(eb, || sift_rs_cdf_release_run(cd, ord, lo, sp))
     })?;
     // SAFETY: `sp_out` is writable.
     unsafe { *sp_out = sp };
@@ -283,7 +282,7 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     unsafe {
         *why_out = ptr::null();
         host_call(|eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_rs_cddir_read_dir_chain(
                     anchor,
                     reader,
@@ -341,7 +340,7 @@ unsafe fn collect_page_checked(
     let mut ok = false;
     // SAFETY: caller guarantees valid collector, page, and ops pointers.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(eb, || {
+        crate::guard::run_ffi(eb, || {
             crate::host::sift_rs_col_delta_collect_page(
                 col, pg, from, to, part_gen, ngranules, granule, ops, &mut why, &mut ok,
             )
@@ -384,82 +383,86 @@ pub unsafe fn sift_rs_mc_collect_page(
     use crate::host::{sift_rs_col_delta_collect_page_by_gen, sift_rs_col_delta_page_cut};
     use sift_abi::SIFT_RS_BLCKSZ;
 
-    ffi_guard!(err, {
-        // SAFETY: `pg` is an 8192-byte page; `cut_*_io` and `ok_out` are writable.
-        unsafe {
-            let page_bytes = opt_slice(pg.cast::<u8>(), SIFT_RS_BLCKSZ);
-            let used = sift_table_f2::col_delta::watch_page_used(page_bytes);
-            let mut eb = SiftErrBuf::zeroed();
-            if (*cut_pg_io).is_null() {
-                let mut cut = used;
-                host_call(|eb| {
-                    sift_pg_base::guard::run_ffi(eb, || {
-                        sift_rs_col_delta_page_cut(
-                            pg.cast::<u8>(),
-                            from,
-                            spg,
-                            sk_fn,
-                            sk_ctx,
-                            &mut cut,
-                        )
-                    })
-                })?;
-                if spg == 0 {
+    {
+        let _f = || {
+            // SAFETY: `pg` is an 8192-byte page; `cut_*_io` and `ok_out` are writable.
+            unsafe {
+                let page_bytes = opt_slice(pg.cast::<u8>(), SIFT_RS_BLCKSZ);
+                let used = sift_table_f2::col_delta::watch_page_used(page_bytes);
+                let mut eb = SiftErrBuf::zeroed();
+                if (*cut_pg_io).is_null() {
+                    let mut cut = used;
                     host_call(|eb| {
-                        sift_pg_base::guard::run_ffi(eb, || {
-                            sift_rs_col_delta_collect_page_by_gen(
+                        crate::guard::run_ffi(eb, || {
+                            sift_rs_col_delta_page_cut(
                                 pg.cast::<u8>(),
                                 from,
-                                cut,
-                                ops,
-                                for_gen_fn,
-                                for_gen_ctx,
+                                spg,
+                                sk_fn,
+                                sk_ctx,
+                                &mut cut,
                             )
                         })
                     })?;
-                } else if !collect_page_checked(
-                    c,
+                    if spg == 0 {
+                        host_call(|eb| {
+                            crate::guard::run_ffi(eb, || {
+                                sift_rs_col_delta_collect_page_by_gen(
+                                    pg.cast::<u8>(),
+                                    from,
+                                    cut,
+                                    ops,
+                                    for_gen_fn,
+                                    for_gen_ctx,
+                                )
+                            })
+                        })?;
+                    } else if !collect_page_checked(
+                        c,
+                        pg.cast::<u8>(),
+                        from,
+                        cut,
+                        spg,
+                        rng,
+                        sg,
+                        ops,
+                        &mut eb,
+                    )? {
+                        *ok_out = false;
+                        return Ok(());
+                    }
+                    if cut == used {
+                        *ok_out = true;
+                        return Ok(());
+                    }
+                    let copy =
+                        host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
+                    if copy.is_null() {
+                        return Err(SiftError::Oom {
+                            msg: "out of memory copying mapcache cut page".to_owned(),
+                            hint: String::new(),
+                        });
+                    }
+                    ptr::copy_nonoverlapping(pg, copy, SIFT_RS_BLCKSZ);
+                    *cut_pg_io = copy;
+                    *cut_blk_io = blk;
+                    *cut_used_io = cut;
+                    from = cut;
+                }
+                *ok_out = collect_page_checked(
+                    tail,
                     pg.cast::<u8>(),
                     from,
-                    cut,
-                    spg,
+                    used,
+                    rpg,
                     rng,
-                    sg,
-                    ops,
+                    g,
+                    tail_ops,
                     &mut eb,
-                )? {
-                    *ok_out = false;
-                    return Ok(());
-                }
-                if cut == used {
-                    *ok_out = true;
-                    return Ok(());
-                }
-                let copy = host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
-                if copy.is_null() {
-                    return Err(SiftError::Oom {
-                        msg: "out of memory copying mapcache cut page".to_owned(),
-                        hint: String::new(),
-                    });
-                }
-                ptr::copy_nonoverlapping(pg, copy, SIFT_RS_BLCKSZ);
-                *cut_pg_io = copy;
-                *cut_blk_io = blk;
-                *cut_used_io = cut;
-                from = cut;
+                )?;
             }
-            *ok_out = collect_page_checked(
-                tail,
-                pg.cast::<u8>(),
-                from,
-                used,
-                rpg,
-                rng,
-                g,
-                tail_ops,
-                &mut eb,
-            )?;
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }

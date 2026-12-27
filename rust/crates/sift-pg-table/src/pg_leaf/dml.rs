@@ -1,7 +1,6 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_dml_pg.c`.
 
 use crate::common::CSiftTblF2Bulk;
-use crate::guard::host_try;
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
 use sift_pg_base::host_result;
 #[path = "dml_ops.rs"]
@@ -238,9 +237,12 @@ pub unsafe fn bi_bulk_insert_try(
         };
         let old = unsafe { sift_r3_mcxt_switch(cx) };
         let mut bcx = ptr::null_mut();
-        let r = host_try(|eb| unsafe {
-            sift_f2s3_chk_mcxt_create_try(c"sift cache bulk insert batch".as_ptr(), &mut bcx, eb)
-        });
+        let r = unsafe {
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
+                c"sift cache bulk insert batch".as_ptr(),
+                &mut bcx
+            ))
+        };
         unsafe { sift_r3_mcxt_switch(old) };
         r?;
         b.batch_cx = bcx;

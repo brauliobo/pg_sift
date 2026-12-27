@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     0,
                     eb,
                 );
-                let _ = sift_pg_base::guard::run_ffi(eb, || {
+                let _ = crate::guard::run_ffi(eb, || {
                     sift_rs_vis_f2_manifest_now((*s).rel, ptr::addr_of_mut!((*v).manifest_ver))
                 });
                 (*s).vet = v;
@@ -507,35 +507,23 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = crate::ffi_guard!(err, {
-        // SAFETY: `estate`, `in_p`, `out` are valid.
-        unsafe {
-            if (*in_p).is_table {
-                let rel = ScanRelation::Table.open((*in_p).indexoid, err);
-                return_on_error!(err, Ok(()));
-                let mut meta = CF2ScanRelMeta::default();
-                let _ = sift_pg_scan_rel_meta(rel.cast(), true, &mut meta, err);
-                let (_qcx, snap) = pg_estate_info(estate, err);
-                let mut opts: CSiftStoreScanOpts = core::mem::zeroed();
-                opts.rel = rel.cast();
-                opts.store = meta.store;
-                opts.snap = snap;
-                let scan = sift_pg_src_store_op(
-                    0,
-                    ptr::addr_of_mut!(opts).cast(),
-                    false,
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                    err,
-                );
-                if !err_failed(err) {
-                    let _ = sift_r3_rs_f2_store_par_plan(scan, out, err);
-                    let _ = sift_pg_src_store_op(
-                        5,
-                        scan,
+    let _ = {
+        let _f = || {
+            // SAFETY: `estate`, `in_p`, `out` are valid.
+            unsafe {
+                if (*in_p).is_table {
+                    let rel = ScanRelation::Table.open((*in_p).indexoid, err);
+                    return_on_error!(err, Ok(()));
+                    let mut meta = CF2ScanRelMeta::default();
+                    let _ = sift_pg_scan_rel_meta(rel.cast(), true, &mut meta, err);
+                    let (_qcx, snap) = pg_estate_info(estate, err);
+                    let mut opts: CSiftStoreScanOpts = core::mem::zeroed();
+                    opts.rel = rel.cast();
+                    opts.store = meta.store;
+                    opts.snap = snap;
+                    let scan = sift_pg_src_store_op(
+                        0,
+                        ptr::addr_of_mut!(opts).cast(),
                         false,
                         ptr::null_mut(),
                         0,
@@ -544,23 +532,47 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                         ptr::null_mut(),
                         err,
                     );
+                    if !err_failed(err) {
+                        let _ = sift_r3_rs_f2_store_par_plan(scan, out, err);
+                        let _ = sift_pg_src_store_op(
+                            5,
+                            scan,
+                            false,
+                            ptr::null_mut(),
+                            0,
+                            0,
+                            ptr::null(),
+                            ptr::null_mut(),
+                            err,
+                        );
+                    }
+                    ScanRelation::Table.close(rel.cast(), false, err);
+                } else {
+                    let irel = ScanRelation::Index.open((*in_p).indexoid, err);
+                    return_on_error!(err, Ok(()));
+                    let mut meta = CF2ScanRelMeta::default();
+                    let _ = sift_pg_scan_rel_meta(irel.cast(), false, &mut meta, err);
+                    let heap = ScanRelation::Table.open(meta.indrelid, err);
+                    if !err_failed(err) {
+                        let _ = sift_pg_src_store_op(
+                            9,
+                            irel,
+                            false,
+                            heap,
+                            0,
+                            0,
+                            out,
+                            estate.cast(),
+                            err,
+                        );
+                    }
+                    ScanRelation::Table.close(heap.cast(), false, err);
+                    ScanRelation::Index.close(irel.cast(), false, err);
                 }
-                ScanRelation::Table.close(rel.cast(), false, err);
-            } else {
-                let irel = ScanRelation::Index.open((*in_p).indexoid, err);
-                return_on_error!(err, Ok(()));
-                let mut meta = CF2ScanRelMeta::default();
-                let _ = sift_pg_scan_rel_meta(irel.cast(), false, &mut meta, err);
-                let heap = ScanRelation::Table.open(meta.indrelid, err);
-                if !err_failed(err) {
-                    let _ =
-                        sift_pg_src_store_op(9, irel, false, heap, 0, 0, out, estate.cast(), err);
-                }
-                ScanRelation::Table.close(heap.cast(), false, err);
-                ScanRelation::Index.close(irel.cast(), false, err);
             }
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    };
     err_status(err)
 }

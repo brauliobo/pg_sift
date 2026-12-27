@@ -17,8 +17,6 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::granule::codes::sift_granule_part_dict;
-use crate::ffi_guard;
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_fsst_len_decoded: AtomicU64 = AtomicU64::new(0);
@@ -154,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_fsst_chunk_open(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `c` and `f` are valid.
         let (cr, fr) = unsafe { (&*c, &mut *f) };
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -167,7 +165,8 @@ pub unsafe extern "C" fn sift_rs_fsst_chunk_open(
         // SAFETY: `ok_out` is writable.
         unsafe { *ok_out = ok };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

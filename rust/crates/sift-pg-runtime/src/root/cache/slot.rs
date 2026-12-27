@@ -43,13 +43,13 @@ unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
 }
 
 #[inline]
-unsafe fn lru_add(q: *mut SiftPinLru, node: *mut DListNode, held: bool) {
+unsafe fn lru_add(q: &mut SiftPinLru, node: *mut DListNode, held: bool) {
     // SAFETY: `q` and `node` are valid writable pointers.
     unsafe {
         let target = if held {
-            ptr::addr_of_mut!((*q).held)
+            ptr::addr_of_mut!(q.held)
         } else {
-            ptr::addr_of_mut!((*q).eligible)
+            ptr::addr_of_mut!(q.eligible)
         };
         dlist_push_tail(target, node);
     }
@@ -60,7 +60,7 @@ unsafe fn lru_move(q: *mut SiftPinLru, node: *mut DListNode, held: bool) {
     // SAFETY: `node` is linked and `q` is valid.
     unsafe {
         dlist_delete(node);
-        lru_add(q, node, held);
+        lru_add(&mut *(q), node, held);
     }
 }
 
@@ -337,7 +337,7 @@ pub unsafe fn sift_pin_cache_fill(
             stale: false,
         };
         lru_add(
-            ptr::addr_of_mut!((*c).lru),
+            &mut *(ptr::addr_of_mut!((*c).lru)),
             ptr::addr_of_mut!((*s).node),
             false,
         );

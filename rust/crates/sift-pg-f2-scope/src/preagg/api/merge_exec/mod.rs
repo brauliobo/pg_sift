@@ -188,7 +188,7 @@ unsafe extern "C" fn corr_intern_cb(
     // SAFETY: delegates PG-throwing work through `host_try`.
     unsafe {
         *ok = false;
-        super::super::host_try::host_try_unit(err, || {
+        sift_pg_f2_storage::host::host_try_unit(err, || {
             let mut call = CorrInternCall {
                 ctx: arg.cast(),
                 leaf,

@@ -10,7 +10,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::ffi_guard;
 
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -205,7 +204,7 @@ pub(crate) fn run_eb(
     err: *mut SiftErrBuf,
     f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
 ) -> SiftStatus {
-    ffi_guard!(err, { call_eb(f) })
+    unsafe { crate::guard::run_ffi(err, || call_eb(f)) }
 }
 
 /// Ensures `*buf` has at least `need` bytes in `mcxt` (or `CurrentMemoryContext` if null).

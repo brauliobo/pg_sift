@@ -94,12 +94,15 @@ fn decode_column(
                 (ptr::null(), 0)
             };
             if p.is_null() && !d.nv[ru] {
-                crate::guard::host_try(|eb| {
+                unsafe {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_rb_num64_datum_try(iv[ru], num64_scale as u8, &mut p, &mut sl, eb)
-                    }
-                })?;
+                    sift_pg_base::host_result!(sift_r3_rb_num64_datum_try(
+                        iv[ru],
+                        num64_scale as u8,
+                        &mut p,
+                        &mut sl
+                    ))
+                }?;
             }
             d.sv[(r - from) as usize] = CStrCell {
                 p,
@@ -574,13 +577,16 @@ pub unsafe extern "C" fn sift_r3_rowbuf_new_named(
     out: *mut *mut CRowBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rb = rowbuf_new_named_impl(unsafe { &*spec }, name)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = rb };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let rb = rowbuf_new_named_impl(unsafe { &*spec }, name)?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *out = rb };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -715,15 +721,18 @@ pub unsafe extern "C" fn sift_r3_row_key(
     key: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        pack_row_key(
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*spec },
-            cells,
-            if has_tid { Some(tid) } else { None },
-            key,
-        )
-    })
+    {
+        let _f = || {
+            pack_row_key(
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe { &*spec },
+                cells,
+                if has_tid { Some(tid) } else { None },
+                key,
+            )
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

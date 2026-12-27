@@ -616,7 +616,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let u = unsafe { &*registry()? };
         let mut n = 0i64;
@@ -628,7 +628,8 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = n };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -638,10 +639,11 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(
     stripe: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let u = unsafe { &mut *registry()? };
         sweep_ended(u, stripe as usize);
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

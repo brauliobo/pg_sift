@@ -79,7 +79,7 @@ unsafe fn read_strs(
     c: *const SiftCChunkC,
     idx: *const u32,
     m: u32,
-    vec: *mut SiftColVecC,
+    vec: &mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     // SAFETY: `vec` is valid.
@@ -92,8 +92,8 @@ unsafe fn read_strs(
             err,
         ))?;
         let vo = vo_p as *mut u64;
-        (*vec).voff = vo;
-        (*vec).vbytes = EMPTY_CSTR.as_ptr() as *const c_char;
+        vec.voff = vo;
+        vec.vbytes = EMPTY_CSTR.as_ptr() as *const c_char;
         if c.is_null() {
             return Ok(());
         }
@@ -111,7 +111,7 @@ unsafe fn read_strs(
             };
             *vo.add(k + 1) = *vo.add(k) + len as u64;
         }
-        (*vec).vbytes = bytes;
+        vec.vbytes = bytes;
         if idx.is_null() {
             return Ok(());
         }
@@ -134,7 +134,7 @@ unsafe fn read_strs(
                 );
             }
         }
-        (*vec).vbytes = dst as *const c_char;
+        vec.vbytes = dst as *const c_char;
         Ok(())
     }
 }
@@ -249,7 +249,7 @@ unsafe fn read_positions(
                 if present { &c } else { ptr::null() },
                 idx,
                 m,
-                vec,
+                &mut *(vec),
                 err,
             )?,
             _ => {
@@ -265,36 +265,36 @@ unsafe fn read_positions(
 
 unsafe fn sel_positions(
     cu: *mut ColUnitC,
-    sel: *const SiftColSelC,
+    sel: &SiftColSelC,
     err: *mut SiftErrBuf,
 ) -> Result<*const u32, SiftStatus> {
     // SAFETY: `cu` and `sel` are valid.
     unsafe {
         let sc = &mut (*cu).selc;
         let same = !sc.idx.is_null()
-            && sc.n == (*sel).n
-            && sc.count == (*sel).count
-            && core::slice::from_raw_parts(sc.bits, (*sel).nwords as usize)
-                == core::slice::from_raw_parts((*sel).bits, (*sel).nwords as usize);
+            && sc.n == sel.n
+            && sc.count == sel.count
+            && core::slice::from_raw_parts(sc.bits, sel.nwords as usize)
+                == core::slice::from_raw_parts(sel.bits, sel.nwords as usize);
         if !same {
             let arena = src_field((*cu).src, CS_OFF_ARENA);
             sc.gen_id += 1;
-            sc.n = (*sel).n;
-            sc.count = (*sel).count;
-            let bbytes = (*sel).nwords as usize * size_of::<u64>();
+            sc.n = sel.n;
+            sc.count = sel.count;
+            let bbytes = sel.nwords as usize * size_of::<u64>();
             let mut bp = ptr::null_mut();
             check_status(alloc_in_try(arena, bbytes, &mut bp, err))?;
-            ptr::copy_nonoverlapping((*sel).bits as *const u8, bp as *mut u8, bbytes);
+            ptr::copy_nonoverlapping(sel.bits as *const u8, bp as *mut u8, bbytes);
             sc.bits = bp as *mut u64;
             let mut ip = ptr::null_mut();
             check_status(alloc_in_try(
                 arena,
-                ((*sel).count as usize + SIFT_COL_IDXPAD) * size_of::<u32>(),
+                (sel.count as usize + SIFT_COL_IDXPAD) * size_of::<u32>(),
                 &mut ip,
                 err,
             ))?;
             sc.idx = ip as *mut u32;
-            bits_to_idx((*sel).bits, (*sel).nwords, 0, sc.idx);
+            bits_to_idx(sel.bits, sel.nwords, 0, sc.idx);
         }
         Ok(sc.idx)
     }
@@ -302,7 +302,7 @@ unsafe fn sel_positions(
 
 unsafe fn group_expand(
     arena: *mut HostMemCtx,
-    g: *const ColGroupC,
+    g: &ColGroupC,
     idx: *const u32,
     m: u32,
     offsets: &mut *mut u32,
@@ -314,7 +314,7 @@ unsafe fn group_expand(
     unsafe {
         let mut ne = 0u32;
         for k in 0..m as usize {
-            ne += *(*g).counts.add(*idx.add(k) as usize);
+            ne += *g.counts.add(*idx.add(k) as usize);
         }
         let off_arr = crate::common::alloc_in_typed::<u32>(arena, m as usize + 1, err)?;
         let pos_arr = crate::common::alloc_in_typed::<u32>(arena, ne as usize + 1, err)?;
@@ -322,7 +322,7 @@ unsafe fn group_expand(
         for k in 0..m as usize {
             *off_arr.add(k) = ne;
             let r = *idx.add(k) as usize;
-            for e in *(*g).eoff.add(r)..*(*g).eoff.add(r + 1) {
+            for e in *g.eoff.add(r)..*g.eoff.add(r + 1) {
                 *pos_arr.add(ne as usize) = e;
                 ne += 1;
             }
@@ -375,7 +375,7 @@ unsafe fn read_idx_impl(
             let (mut offsets, mut pos, mut ne) = (ptr::null_mut(), ptr::null_mut(), 0u32);
             group_expand(
                 src_field((*cu).src, CS_OFF_ARENA),
-                g,
+                &*(g),
                 idx,
                 m,
                 &mut offsets,
@@ -406,7 +406,7 @@ unsafe fn read_sel_impl(
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
         let parent = (*(*schema).cols.add(col as usize)).parent as c_int;
         let idx = if !sel.is_null() {
-            sel_positions(cu, sel, err)?
+            sel_positions(cu, &*(sel), err)?
         } else {
             ptr::null()
         };
@@ -421,7 +421,7 @@ unsafe fn read_sel_impl(
             if (*g).selgen != (*cu).selc.gen_id {
                 group_expand(
                     src_field((*cu).src, CS_OFF_ARENA),
-                    g,
+                    &*(g),
                     idx,
                     m,
                     &mut (*g).seloff,

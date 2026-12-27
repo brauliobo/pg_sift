@@ -14,7 +14,7 @@ use sift_agg_vexpr::group_ops::{
 use sift_host::SiftError;
 use sift_vec::VEC_WORDS;
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::hooks::aggk;
 use crate::hooks::group_dist_tiers;
 use crate::hooks::group_filter_take;
@@ -236,10 +236,16 @@ pub unsafe fn fold_row_inner(
         return Ok(());
     }
     if is_ext_call(call.kind, call.arg.typid) {
-        return host_try(|eb| {
+        return unsafe {
             // SAFETY: delegates directly to `sift_rs_group_ext_fold_row`.
-            unsafe { sift_rs_group_ext_fold_row(g.cast(), a.cast(), acc_p, v_p, r, eb) }
-        });
+            sift_pg_base::host_result!(sift_rs_group_ext_fold_row(
+                g.cast(),
+                a.cast(),
+                acc_p,
+                v_p,
+                r
+            ))
+        };
     }
     let mut acc = to_acc(acc_c);
     match call.kind {
@@ -377,26 +383,35 @@ pub unsafe fn plain_batch_inner(
             if fused_idx >= 0 {
                 // SAFETY: `grp.dfused_arm` covers `slot`.
                 if unsafe { *grp.dfused_arm.add(slot) } == 0 {
-                    host_try(|eb| {
+                    unsafe {
                         // SAFETY: delegates directly to `sift_rs_group_dist_fused_plain`.
-                        unsafe { sift_rs_group_dist_fused_plain(g, set, fused_idx, bs, argvec, eb) }
-                    })?;
+                        sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(
+                            g, set, fused_idx, bs, argvec
+                        ))
+                    }?;
                 }
             } else {
-                host_try(|eb| {
+                unsafe {
                     // SAFETY: delegates directly to `sift_rs_group_dist_plain`.
-                    unsafe { sift_rs_group_dist_plain(g, set, j as c_int, n_raw, mk, argvec, eb) }
-                })?;
+                    sift_pg_base::host_result!(sift_rs_group_dist_plain(
+                        g, set, j as c_int, n_raw, mk, argvec
+                    ))
+                }?;
             }
             continue;
         }
         if is_ext_call(a.kind, a.arg.typid) {
-            host_try(|eb| {
+            unsafe {
                 // SAFETY: delegates directly to `sift_rs_group_ext_plain`.
-                unsafe {
-                    sift_rs_group_ext_plain(g.cast(), a_ptr.cast(), acc_ptr, v_ptr, mk, n_raw, eb)
-                }
-            })?;
+                sift_pg_base::host_result!(sift_rs_group_ext_plain(
+                    g.cast(),
+                    a_ptr.cast(),
+                    acc_ptr,
+                    v_ptr,
+                    mk,
+                    n_raw
+                ))
+            }?;
             continue;
         }
         if v.r#type == SVEC_STRVIEW {

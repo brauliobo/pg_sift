@@ -346,9 +346,11 @@ pub unsafe extern "C" fn sift_r3_wide_read_ranges(
     mode: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        wide_read_ranges_impl(rel, part, ranges, n, dst_base, mode)
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            wide_read_ranges_impl(rel, part, ranges, n, dst_base, mode)
+        })
+    }
 }
 
 /// # Safety
@@ -365,7 +367,7 @@ pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let wp_p = part_wide(part).cast::<CWidePart>();
         if wp_p.is_null() || nspans <= 0 || max_pages == 0 || !part_remote(part).is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -491,7 +493,8 @@ pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = npages };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

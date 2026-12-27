@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
                 return s;
             }
             let mut out = 0i64;
-            let s = sift_pg_base::guard::run_ffi(eb, || {
+            let s = crate::guard::run_ffi(eb, || {
                 crate::seg::maint_exports::sift_rs_cseg_bulkdelete(
                     seg,
                     cb as *const c_void,

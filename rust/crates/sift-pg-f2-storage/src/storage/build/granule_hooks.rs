@@ -266,7 +266,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
     let mut cs: SiftColStatsC = unsafe { zeroed() };
     let mut ok = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::marks::sift_rs_part_col_stats(
                 rel,
                 part,
@@ -332,7 +332,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     };
     let mut room = 0;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::sift_r3_rows_granule_len(
                 ptr::addr_of!(all).cast(),
                 from,
@@ -362,7 +362,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     gi.cols = gcols.as_ptr();
     let mut wide = false;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::put::sift_rs_granule_has_wide_str(&gi, &mut wide)
         })
     };
@@ -432,7 +432,7 @@ unsafe fn open_l0_granule_batch(
 ) -> Result<(u32, u32, u32), SiftStatus> {
     let hdr = unsafe { &*b.cast::<CL0BatchKeyHeader>() };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::core::sift_rs_granule_open(
                 b.add(SIFT_L0_BATCH_HDR_SIZE).cast(),
                 hdr.bytes.saturating_sub(SIFT_L0_BATCH_HDR_SIZE as u32),
@@ -475,7 +475,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     if tid != 0 {
         let mut tids = [0u64; SIFT_GRANULE_ROWS];
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_granule_tids_head(
                     &v,
                     nrows as c_int,
@@ -494,7 +494,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
             let mut vers = vec![CRowVer { xmin: 0, cmin: 0 }; r + 1];
             vers[r] = CRowVer { xmin, cmin };
             return unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                         rb.cast(),
                         ptr::addr_of!(v),
@@ -513,7 +513,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     }
     if !want_cols.is_null() {
         return unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                     rb.cast(),
                     ptr::addr_of!(v),
@@ -530,7 +530,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     }
     let vers = vec![CRowVer { xmin, cmin }; nrows as usize];
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                 rb.cast(),
                 ptr::addr_of!(v),
@@ -558,7 +558,7 @@ pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
         Err(st) => return st,
     };
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids)
         })
     }
@@ -603,7 +603,7 @@ pub unsafe fn sift_f2d_l0_dir_release_try(
         ..CL0ScanVisitor::default()
     };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_scan(
                 io_p,
                 anchor,
@@ -727,7 +727,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
     }
     let mut ver = 0u16;
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
                 rel, 0, &mut ver,
             )

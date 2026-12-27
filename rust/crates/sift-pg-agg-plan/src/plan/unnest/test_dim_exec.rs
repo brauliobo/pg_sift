@@ -601,7 +601,7 @@ unsafe extern "C" fn dim_on_pred_cb(
     vals_out: *mut *const usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `arg` points to stack `DimOnCtx`.
         unsafe {
             let c = &*arg.cast::<DimOnCtx>();
@@ -616,7 +616,8 @@ unsafe extern "C" fn dim_on_pred_cb(
             *vals_out = vals.cast();
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 #[allow(clippy::too_many_arguments)]

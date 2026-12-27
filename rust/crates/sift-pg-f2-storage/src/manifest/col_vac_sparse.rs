@@ -135,7 +135,7 @@ unsafe fn sift_r3_vac_open_part_masks_try(
         }
         let ng = (*(*part_p)).hdr.ngranules;
         let mut masks = ptr::null_mut();
-        sift_pg_base::try_status!(sift_pg_base::guard::run_ffi(err, || {
+        sift_pg_base::try_status!(crate::guard::run_ffi(err, || {
             sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks)
         }));
         (*masks_p, *out_ngranules) = (masks.cast(), ng);
@@ -180,7 +180,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
         let p = &*part;
         (*out_se_off, *out_se_flags, *out_inline_payload) =
             ((*se).off, u32::from((*se).flags), p.inline_payload.cast());
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(
                 rel,
                 part,

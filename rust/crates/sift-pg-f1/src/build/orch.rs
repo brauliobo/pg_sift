@@ -70,8 +70,8 @@ fn range_of_val(g: &ColRangesC, v: &SiftColValueC) -> usize {
 }
 
 #[inline]
-fn range_of_row(g: &ColRangesC, b: *const SiftColBatchC, r: u32) -> usize {
-    let kv = unsafe { &*(*b).col.add(g.leaf as usize) };
+fn range_of_row(g: &ColRangesC, b: &SiftColBatchC, r: u32) -> usize {
+    let kv = unsafe { &*b.col.add(g.leaf as usize) };
     let bit = |p: *const u64| -> bool {
         !p.is_null() && unsafe { ((*p.add((r >> 6) as usize)) >> (r & 63)) & 1 != 0 }
     };
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
         let mut rng = vec![0u16; nr as usize];
         let mut start = vec![0u32; ng + 1];
         for r in 0..nr {
-            let i = range_of_row(gr, batch, r);
+            let i = range_of_row(gr, unsafe { &*(batch) }, r);
             rng[r as usize] = i as u16;
             start[i + 1] += 1;
         }

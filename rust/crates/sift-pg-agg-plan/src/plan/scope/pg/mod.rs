@@ -20,15 +20,13 @@ use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::ffi_guard;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 
 use crate::plan::scope::pg::nodes::{scope_expr, scope_node, scope_struct};
 
@@ -489,12 +487,13 @@ pub unsafe extern "C" fn sift_scope_pg_cb(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let res = pg_raw_ap(ctx, op, a, b, c)?;
         if !out.is_null() {
             // SAFETY: caller passes a 4-element writable output array.
             unsafe { ptr::copy_nonoverlapping(res.as_ptr(), out, 4) };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

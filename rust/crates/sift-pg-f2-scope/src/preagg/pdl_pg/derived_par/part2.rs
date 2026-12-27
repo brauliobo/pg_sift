@@ -133,7 +133,7 @@ pub(super) fn run_schedule(
         participant_begin(p)?;
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
-            crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
+            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 sift_rs_derived_sched_dispatch(s, walk.cast(), rp.use_sort);
             })
         };
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_derived_schedule(
             )?;
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let more = match unsafe {
-                crate::f2::preagg::host_try::host_try(&mut eb, || {
+                sift_pg_f2_storage::host::host_try(&mut eb, || {
                     crate::host::sift_manifest_walk_partitions(
                         walk_buf.as_ptr().cast(),
                         sift_rs_derived_sched_visit_parts as *const c_void,

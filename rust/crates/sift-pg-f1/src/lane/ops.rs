@@ -508,7 +508,7 @@ pub(crate) fn new_wbuf_seg_rs(
     let mut first = INVALID_BLOCK_NUMBER;
     // SAFETY: `bufs[1..]` holds `SIFT_LANES` buffer slots.
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f1_alloc_extent(
                 index,
                 SIFT_LANES as u32,

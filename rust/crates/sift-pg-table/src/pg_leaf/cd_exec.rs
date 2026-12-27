@@ -51,7 +51,6 @@ use crate::common::{
 };
 use crate::f2::chain_cache::{sift_rs_col_delta_log, sift_rs_col_delta_log_fits};
 use crate::f2::mvcc::{sift_rs_tbl_f2_delta_visible, sift_rs_tbl_f2_vis_begin};
-use crate::ffi_guard;
 use crate::host::{
     part_tail_read_captured_inner, part_tail_read_inner, partentry_disk_tail_blk,
     sift_col_delta_apply_cells, sift_col_delta_build_part_map, sift_col_delta_chain_append,
@@ -326,10 +325,11 @@ unsafe extern "C" fn cdp_collect_try_cb(
     h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         unsafe { sift_col_delta_collect_record(col, rec, h) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub unsafe fn cdp_visit_page_try(
@@ -350,7 +350,7 @@ pub unsafe fn cdp_visit_page_try(
         },
     );
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cdp_visit_page(
                 pg,
                 rev,
@@ -487,15 +487,20 @@ pub unsafe fn cds_alloc_holders_try(
     pth: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let p1 = alloc_zero_holder::<CParViewHolder>(cx)?;
         let p2 = alloc_zero_holder::<CPointTailHolder>(cx)?;
         *ph = p1.cast();
         *pth = p2.cast();
-        host_try(|eb| unsafe {
-            sift_host_mcxt_register_cb(cx, sift_rs_col_delta_scan_release, ds, eb)
-        })
-    })
+        unsafe {
+            sift_pg_base::host_result!(sift_host_mcxt_register_cb(
+                cx,
+                sift_rs_col_delta_scan_release,
+                ds
+            ))
+        }
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub fn cds_gate_scan_view() {

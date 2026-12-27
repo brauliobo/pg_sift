@@ -458,7 +458,7 @@ unsafe fn inv_add_common(
     // SAFETY: delegates to Rust inv driver.
     let st = unsafe {
         let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_ib_add(
                 (*b).rs,
                 b.cast(),
@@ -586,7 +586,7 @@ unsafe fn inv_write_tracked_inner(
                         sift_segw_track(sw, progress, arg);
                         (*b).sw = sw;
                         (*b).bt = bt;
-                        st4 = sift_pg_base::guard::run_ffi(eb, || {
+                        st4 = crate::guard::run_ffi(eb, || {
                             sift_rs_ib_write((*b).rs, b.cast(), &INV_HOST_OPS)
                         });
                         (*b).sw = ptr::null_mut();
@@ -668,7 +668,7 @@ unsafe fn spill_to_inner(
             st1
         } else {
             (*b).io = &mut io;
-            let st2 = sift_pg_base::guard::run_ffi(eb, || {
+            let st2 = crate::guard::run_ffi(eb, || {
                 sift_rs_ib_spill((*b).rs, b.cast(), &INV_HOST_OPS, &mut meta)
             });
             (*b).io = ptr::null_mut();

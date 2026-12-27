@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_long_words(
 
 unsafe fn cstr_to_datum_datum_numeric_in(
     s: *const c_char,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = 0u64;
@@ -206,12 +206,12 @@ unsafe fn cstr_to_datum_datum_numeric_in(
             pg::sift_crt_pg_numeric_in(s.cast_mut().cast(), result, err)
         })
     });
-    unsafe { *out = d as usize };
+    *out = d as usize;
     SiftStatus::Ok
 }
 unsafe fn cstr_to_datum_datum_cstr_text(
     s: *const c_char,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = 0u64;
@@ -220,7 +220,7 @@ unsafe fn cstr_to_datum_datum_cstr_text(
             pg::sift_crt_pg_cstring_text(s.cast_mut().cast(), result, err)
         })
     });
-    unsafe { *out = d as usize };
+    *out = d as usize;
     SiftStatus::Ok
 }
 
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_sql_host_text_datum(
     out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { cstr_to_datum_datum_cstr_text(s, out, err) }
+    unsafe { cstr_to_datum_datum_cstr_text(s, &mut *(out), err) }
 }
 
 pub(crate) unsafe fn sift_sql_host_percent_datum(
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_sql_host_percent_datum(
 ) -> SiftStatus {
     let mut buf: [c_char; 64] = [0; 64];
     unsafe { sift_rs_api_percent_str(part, whole, buf.as_mut_ptr(), buf.len()) };
-    unsafe { cstr_to_datum_datum_numeric_in(buf.as_ptr(), out, err) }
+    unsafe { cstr_to_datum_datum_numeric_in(buf.as_ptr(), &mut *(out), err) }
 }
 
 pub(crate) unsafe fn sift_sql_host_ratio_datum(
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_sql_host_ratio_datum(
 ) -> SiftStatus {
     let mut buf: [c_char; 64] = [0; 64];
     unsafe { sift_rs_api_ratio_str(num, den, buf.as_mut_ptr(), buf.len()) };
-    unsafe { cstr_to_datum_datum_numeric_in(buf.as_ptr(), out, err) }
+    unsafe { cstr_to_datum_datum_numeric_in(buf.as_ptr(), &mut *(out), err) }
 }
 
 pub(crate) unsafe fn sift_sql_host_parts_run(

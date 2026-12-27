@@ -324,11 +324,14 @@ pub unsafe extern "C" fn sift_rs_maint_worker_step(
     out_res: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let r = worker_step_impl(indexoid, last)?;
-        unsafe { *out_res = r };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let r = worker_step_impl(indexoid, last)?;
+            unsafe { *out_res = r };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }
 
 /// # Safety
@@ -340,11 +343,14 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
     out_d: *mut usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let d = maint_sql_impl(which, fcinfo)?;
-        unsafe { *out_d = d };
-        Ok(())
-    })
+    {
+        let _f = || {
+            let d = maint_sql_impl(which, fcinfo)?;
+            unsafe { *out_d = d };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }
 
 /// # Safety
@@ -475,13 +481,16 @@ pub unsafe fn sift_rs_scope_stamp_concurrent(
     index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut c = crate::maint::worker_dispatch::ScopeStampConc {
-            arg0: (index).cast(),
-            ..Default::default()
+    {
+        let _f = || {
+            let mut c = crate::maint::worker_dispatch::ScopeStampConc {
+                arg0: (index).cast(),
+                ..Default::default()
+            };
+            c.execute()
         };
-        c.execute()
-    })
+        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    }
 }
 
 use crate::col::pg_prim::sift_cpg_mcxt_switch as sift_cpg_mnt_mcxt_switch_cb;

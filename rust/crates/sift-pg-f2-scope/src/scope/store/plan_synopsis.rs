@@ -219,10 +219,14 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     // SAFETY: `out` is writable.
     unsafe { ptr::write_bytes(out, 0, 1) };
     let mut raw = core::mem::MaybeUninit::<CPlanSynopsisBuildRaw>::zeroed();
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: `sift_f2b_hook_syn_collect` guards all PG catalog/storage reads in `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_syn_collect(index, ledger.cast(), raw.as_mut_ptr(), eb) }
-    })?;
+        sift_pg_base::host_result!(sift_f2b_hook_syn_collect(
+            index,
+            ledger.cast(),
+            raw.as_mut_ptr()
+        ))
+    }?;
     // SAFETY: populated by `sift_f2b_hook_syn_collect`.
     let raw = unsafe { raw.assume_init() };
     if !raw.eligible {
@@ -370,20 +374,17 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
         && page_ok
         && usize::from(ntop) <= SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS;
     let syn_bytes = if valid { synopsis_bytes(ntop) } else { 0 };
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: `sift_f2b_hook_syn_apply` guards tail apply in `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_syn_apply(
-                page,
-                syn,
-                syn_bytes,
-                valid,
-                12, // offsetof(SiftScopePlanSynopsisHdr, crc32c)
-                SCOPE_SYN_CRC_FROM,
-                eb,
-            )
-        }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_syn_apply(
+            page,
+            syn,
+            syn_bytes,
+            valid,
+            12,
+            SCOPE_SYN_CRC_FROM
+        ))
+    }
 }
 
 /// Replaces `sift_scope_plan_synopsis_read_meta` (`src/col/f2/scope/plan_synopsis.c`).

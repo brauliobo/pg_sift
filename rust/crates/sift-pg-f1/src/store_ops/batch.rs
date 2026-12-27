@@ -28,7 +28,6 @@ use crate::common::err_from_buf;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::unsupported_err;
 use crate::core::store_card::SiftSrcLeafC;
-use crate::ffi_guard;
 use crate::store_ops::elem::{SiftF1ElemsC, f1_elems_unit_impl, f1_src_fill_elems_impl};
 use crate::store_ops::member::{f1_member_put_impl, f1_member_unit_impl, sift_f1_member_batch};
 
@@ -177,10 +176,16 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
             (*sp).rows_read += unit.nrow as u64;
         }
         for k in 0..nread {
-            crate::guard::host_try(|eb| {
+            unsafe {
                 // SAFETY: reads leaf `read_leaf[k]` into `read_vec[k]`.
-                unsafe { rd_read_try(rd, src, unit_ptr, (*sp).read_leaf[k], read_vec.add(k), eb) }
-            })?;
+                sift_pg_base::host_result!(rd_read_try(
+                    rd,
+                    src,
+                    unit_ptr,
+                    (*sp).read_leaf[k],
+                    read_vec.add(k)
+                ))
+            }?;
         }
         for i in 0..ncols {
             // SAFETY: `col_mem[i]` is null or valid `SiftF1MemberC*`.
@@ -203,9 +208,9 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
     }
 }
 
-unsafe fn unit_take(sp: *mut SiftF1SrcC, cap: usize) -> usize {
+unsafe fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
     // SAFETY: `sp` points to a valid `SiftF1Src`.
-    let (nrow, pos, bits) = unsafe { ((*sp).unit.nrow as usize, (*sp).pos as usize, (*sp).bits) };
+    let (nrow, pos, bits) = (sp.unit.nrow as usize, sp.pos as usize, sp.bits);
     let nw = nrow.div_ceil(64);
     let mut k = 0usize;
     let start_w = pos >> 6;
@@ -221,19 +226,19 @@ unsafe fn unit_take(sp: *mut SiftF1SrcC, cap: usize) -> usize {
         while word != 0 && k < cap {
             let bit = word.trailing_zeros() as usize;
             // SAFETY: `k < cap <= SIFT_VEC_LEN`.
-            unsafe { (*sp).ords[k] = (w * 64 + bit) as u32 };
+            sp.ords[k] = (w * 64 + bit) as u32;
             k += 1;
             word &= word - 1;
         }
     }
     let next_pos = if k == cap {
         // SAFETY: `k > 0`.
-        unsafe { ((*sp).ords[k - 1] as usize) + 1 }
+        (sp.ords[k - 1] as usize) + 1
     } else {
         nrow
     };
     // SAFETY: writes `s->pos`.
-    unsafe { (*sp).pos = next_pos as c_int };
+    sp.pos = next_pos as c_int;
     k
 }
 
@@ -256,23 +261,23 @@ pub(crate) unsafe fn srcdict_lookup(
     Ok((ptr_out, l))
 }
 
-unsafe fn src_vet_batch(base: *mut c_void, out: *mut SiftAggBatchC) -> Result<bool, SiftError> {
+unsafe fn src_vet_batch(base: *mut c_void, out: &mut SiftAggBatchC) -> Result<bool, SiftError> {
     let sp = base.cast::<SiftF1SrcC>();
     let mut ok = false;
     // SAFETY: calls `sift_rs_f1_src_vet` directly in Rust (zero C roundtrip).
     unsafe {
         crate::engine::misc_driver::sift_rs_f1_src_vet(
             base,
-            c_int::from((*out).n),
+            c_int::from(out.n),
             (*sp).unit.nrow,
             (*sp).vet_from,
             (*sp).ords.as_ptr(),
-            (*out).mask,
+            out.mask,
             (*sp).mask.as_mut_ptr(),
             &mut ok,
         )
     }?;
-    unsafe { (*out).mask = (*sp).mask.as_ptr() };
+    unsafe { out.mask = (*sp).mask.as_ptr() };
     Ok(ok)
 }
 
@@ -317,15 +322,14 @@ unsafe fn code_datum(
 }
 
 unsafe fn datum_of(
-    sp: *mut SiftF1SrcC,
+    sp: &mut SiftF1SrcC,
     i: usize,
     l: &SiftSrcLeafC,
     v: &SiftSrcVecC,
     r: u32,
 ) -> Result<usize, SiftError> {
     // SAFETY: `sp` points to a valid `SiftF1Src` and `i < SIFT_AGG_MAX_COLS`.
-    let (typid, is_table, batch_cx) =
-        unsafe { ((*sp).r#in.col[i].typid, (*sp).r#in.is_table, (*sp).batch_cx) };
+    let (typid, is_table, batch_cx) = (sp.r#in.col[i].typid, sp.r#in.is_table, sp.batch_cx);
     if l.vtype == SCV_CODE {
         // SAFETY: `v` and `batch_cx` are valid.
         return unsafe { code_datum(batch_cx, typid, v, r, l.wide || l.arrhead) };
@@ -510,7 +514,11 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
                 }
             }
             _ => {
-                *(dp as *mut usize).add(n) = if valid { datum_of(sp, i, l, v, r)? } else { 0 };
+                *(dp as *mut usize).add(n) = if valid {
+                    datum_of(&mut *(sp), i, l, v, r)?
+                } else {
+                    0
+                };
             }
         }
     }
@@ -533,37 +541,34 @@ fn strview_inline(bytes: &[u8]) -> SiftStrViewC {
     }
 }
 
-unsafe fn batch_start(sp: *mut SiftF1SrcC) {
+unsafe fn batch_start(sp: &mut SiftF1SrcC) {
     // SAFETY: `sp` points to a valid `SiftF1Src`.
     unsafe {
-        let (batch_cx, ncols, nmasks) = (
-            (*sp).batch_cx,
-            (*sp).r#in.ncols as usize,
-            (*sp).r#in.nmasks as usize,
-        );
+        let (batch_cx, ncols, nmasks) =
+            (sp.batch_cx, sp.r#in.ncols as usize, sp.r#in.nmasks as usize);
         sift_r3_mcxt_reset(batch_cx);
-        (*sp).has_raises = false;
+        sp.has_raises = false;
         for i in 0..ncols {
-            ptr::write_bytes((*sp).valid[i], 0, SIFT_VEC_WORDS);
-            ptr::write_bytes((*sp).nan[i], 0, SIFT_VEC_WORDS);
-            (*sp).has_nan[i] = false;
-            (*sp).has_unheld[i] = false;
-            let mp = (*sp).col_mem[i];
+            ptr::write_bytes(sp.valid[i], 0, SIFT_VEC_WORDS);
+            ptr::write_bytes(sp.nan[i], 0, SIFT_VEC_WORDS);
+            sp.has_nan[i] = false;
+            sp.has_unheld[i] = false;
+            let mp = sp.col_mem[i];
             if !mp.is_null() {
                 sift_f1_member_batch(mp);
             }
-            let up = (*sp).unheld[i];
+            let up = sp.unheld[i];
             if !up.is_null() {
                 ptr::write_bytes(up, 0, SIFT_VEC_WORDS);
             }
-            let rp = (*sp).raises[i];
+            let rp = sp.raises[i];
             if !rp.is_null() {
                 ptr::write_bytes(rp, 0, SIFT_VEC_WORDS);
             }
         }
         for m in 0..nmasks {
-            ptr::write_bytes((*sp).mbits[m], 0, SIFT_VEC_WORDS);
-            ptr::write_bytes((*sp).mvalid[m], 0, SIFT_VEC_WORDS);
+            ptr::write_bytes(sp.mbits[m], 0, SIFT_VEC_WORDS);
+            ptr::write_bytes(sp.mvalid[m], 0, SIFT_VEC_WORDS);
         }
     }
 }
@@ -571,7 +576,7 @@ unsafe fn batch_start(sp: *mut SiftF1SrcC) {
 unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
     let s = sp.cast::<c_void>();
     // SAFETY: resets batch buffers.
-    unsafe { batch_start(sp) };
+    unsafe { batch_start(&mut *(sp)) };
     // SAFETY: sets `vet_from = -1` and reads loop invariants.
     let (rd, src, batch_cx, ncols, nmasks, nelem, score_col, unit_ptr, ords, tids, has_raises) = unsafe {
         (*sp).vet_from = -1;
@@ -605,7 +610,7 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
         }
         let cap = SIFT_VEC_LEN - n;
         // SAFETY: extracts up to `cap` ordinals into `sp->ords`.
-        let k = unsafe { unit_take(sp, cap) };
+        let k = unsafe { unit_take(&mut *(sp), cap) };
         // SAFETY: reads TIDs for the `k` ordinals.
         unsafe { rd_tids_try(rd, src, unit_ptr, ords, k as c_int, tids) }?;
         for j in 0..k {
@@ -719,115 +724,121 @@ pub unsafe extern "C" fn sift_rs_f1_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let sp = base as *mut SiftF1SrcC;
-        // SAFETY: `sp` points to a valid `SiftF1Src`.
-        let (ndocs, quals, bridge, tid_range, vec_ptr, masks_ptr, mask_ptr, tag_ptr) = unsafe {
-            (
-                (*sp).ndocs,
-                (*sp).quals as *const c_void,
-                (*sp).bridge,
-                (*sp).tid_range,
-                ptr::addr_of!((*sp).vec).cast::<c_void>(),
-                ptr::addr_of!((*sp).masks).cast(),
-                ptr::addr_of!((*sp).mask).cast::<u64>(),
-                ptr::addr_of!((*sp).tag).cast::<u64>(),
-            )
-        };
+    {
+        let _f = || {
+            let sp = base as *mut SiftF1SrcC;
+            // SAFETY: `sp` points to a valid `SiftF1Src`.
+            let (ndocs, quals, bridge, tid_range, vec_ptr, masks_ptr, mask_ptr, tag_ptr) = unsafe {
+                (
+                    (*sp).ndocs,
+                    (*sp).quals as *const c_void,
+                    (*sp).bridge,
+                    (*sp).tid_range,
+                    ptr::addr_of!((*sp).vec).cast::<c_void>(),
+                    ptr::addr_of!((*sp).masks).cast(),
+                    ptr::addr_of!((*sp).mask).cast::<u64>(),
+                    ptr::addr_of!((*sp).tag).cast::<u64>(),
+                )
+            };
 
-        loop {
-            // SAFETY: fills next batch from units.
-            let n = unsafe { batch_fill(sp)? };
-            if n == 0 {
+            loop {
+                // SAFETY: fills next batch from units.
+                let n = unsafe { batch_fill(sp)? };
+                if n == 0 {
+                    // SAFETY: `got_out` is valid.
+                    unsafe { *got_out = false };
+                    return Ok(());
+                }
+                let docs_before_quals = ndocs > 0 && !quals.is_null();
+                // SAFETY: writes `out`.
+                unsafe {
+                    *out = SiftAggBatchC {
+                        n: n as u16,
+                        col: vec_ptr,
+                        masks: masks_ptr,
+                        mask: ptr::null(),
+                        tag: tag_ptr,
+                        pad_40: 0,
+                    };
+                }
+                if !bridge.is_null() {
+                    // SAFETY: calls `sift_rs_f1_src_bridge_narrow` directly in Rust.
+                    let kept: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+                        let sc = (*sp).score_col;
+                        let (sdst, sval) = if sc >= 0 {
+                            (
+                                (*sp).data[sc as usize].cast::<f64>(),
+                                (*sp).valid[sc as usize],
+                            )
+                        } else {
+                            (ptr::null_mut(), ptr::null_mut())
+                        };
+                        crate::engine::misc_driver::sift_rs_f1_src_bridge_narrow(
+                            base,
+                            c_int::from((*out).n),
+                            (*out).tag,
+                            sc,
+                            (*sp).score.as_ptr(),
+                            sdst,
+                            sval,
+                            output,
+                            eb,
+                        )
+                    })?;
+                    if kept <= 0 {
+                        continue;
+                    }
+                    unsafe { (*out).mask = (*sp).kept.as_ptr() };
+                }
+                // SAFETY: reads `sp->vet_from`.
+                let vet_from = unsafe { (*sp).vet_from };
+                if docs_before_quals {
+                    // SAFETY: vets batch when `vet_from >= 0`.
+                    if vet_from >= 0 && !unsafe { src_vet_batch(base, &mut *(out))? } {
+                        continue;
+                    }
+                    // SAFETY: fills jsonb docs via `SIFT_HOST_TRY`.
+                    unsafe { src_fill_docs_try(base, out) }?;
+                }
+                if !quals.is_null() {
+                    // SAFETY: covers & evaluates vexpr quals via `SIFT_HOST_TRY`.
+                    let kept = unsafe { vexpr_filter_try(base, out) }?;
+                    if kept == 0 {
+                        continue;
+                    }
+                    // SAFETY: sets `out->mask`.
+                    unsafe { (*out).mask = mask_ptr };
+                }
+                if tid_range {
+                    // SAFETY: narrows batch by TID range via `SIFT_HOST_TRY`.
+                    let ok = unsafe { src_tid_narrow_try(base, out) }?;
+                    if !ok {
+                        continue;
+                    }
+                }
+                // SAFETY: vets batch when `vet_from >= 0`.
+                if !docs_before_quals
+                    && vet_from >= 0
+                    && !unsafe { src_vet_batch(base, &mut *(out))? }
+                {
+                    continue;
+                }
+                unsafe {
+                    crate::engine::misc_driver::sift_rs_f1_src_fill_heap(
+                        base,
+                        out.cast(),
+                        !docs_before_quals,
+                    )
+                }?;
+                // SAFETY: fills shredded array elements.
+                unsafe { f1_src_fill_elems_impl(base, &*out)? };
                 // SAFETY: `got_out` is valid.
-                unsafe { *got_out = false };
+                unsafe { *got_out = true };
                 return Ok(());
             }
-            let docs_before_quals = ndocs > 0 && !quals.is_null();
-            // SAFETY: writes `out`.
-            unsafe {
-                *out = SiftAggBatchC {
-                    n: n as u16,
-                    col: vec_ptr,
-                    masks: masks_ptr,
-                    mask: ptr::null(),
-                    tag: tag_ptr,
-                    pad_40: 0,
-                };
-            }
-            if !bridge.is_null() {
-                // SAFETY: calls `sift_rs_f1_src_bridge_narrow` directly in Rust.
-                let kept: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-                    let sc = (*sp).score_col;
-                    let (sdst, sval) = if sc >= 0 {
-                        (
-                            (*sp).data[sc as usize].cast::<f64>(),
-                            (*sp).valid[sc as usize],
-                        )
-                    } else {
-                        (ptr::null_mut(), ptr::null_mut())
-                    };
-                    crate::engine::misc_driver::sift_rs_f1_src_bridge_narrow(
-                        base,
-                        c_int::from((*out).n),
-                        (*out).tag,
-                        sc,
-                        (*sp).score.as_ptr(),
-                        sdst,
-                        sval,
-                        output,
-                        eb,
-                    )
-                })?;
-                if kept <= 0 {
-                    continue;
-                }
-                unsafe { (*out).mask = (*sp).kept.as_ptr() };
-            }
-            // SAFETY: reads `sp->vet_from`.
-            let vet_from = unsafe { (*sp).vet_from };
-            if docs_before_quals {
-                // SAFETY: vets batch when `vet_from >= 0`.
-                if vet_from >= 0 && !unsafe { src_vet_batch(base, out)? } {
-                    continue;
-                }
-                // SAFETY: fills jsonb docs via `SIFT_HOST_TRY`.
-                unsafe { src_fill_docs_try(base, out) }?;
-            }
-            if !quals.is_null() {
-                // SAFETY: covers & evaluates vexpr quals via `SIFT_HOST_TRY`.
-                let kept = unsafe { vexpr_filter_try(base, out) }?;
-                if kept == 0 {
-                    continue;
-                }
-                // SAFETY: sets `out->mask`.
-                unsafe { (*out).mask = mask_ptr };
-            }
-            if tid_range {
-                // SAFETY: narrows batch by TID range via `SIFT_HOST_TRY`.
-                let ok = unsafe { src_tid_narrow_try(base, out) }?;
-                if !ok {
-                    continue;
-                }
-            }
-            // SAFETY: vets batch when `vet_from >= 0`.
-            if !docs_before_quals && vet_from >= 0 && !unsafe { src_vet_batch(base, out)? } {
-                continue;
-            }
-            unsafe {
-                crate::engine::misc_driver::sift_rs_f1_src_fill_heap(
-                    base,
-                    out.cast(),
-                    !docs_before_quals,
-                )
-            }?;
-            // SAFETY: fills shredded array elements.
-            unsafe { f1_src_fill_elems_impl(base, &*out)? };
-            // SAFETY: `got_out` is valid.
-            unsafe { *got_out = true };
-            return Ok(());
-        }
-    })
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

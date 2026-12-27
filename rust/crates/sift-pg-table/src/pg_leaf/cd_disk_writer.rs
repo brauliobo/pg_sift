@@ -421,177 +421,186 @@ pub(super) unsafe extern "C" fn dd_op_rs(
         }
         return SiftStatus::Ok;
     }
-    ffi_guard!(err, {
-        match op {
-            1 => {
-                let lm = if a.flag_a {
-                    BUFFER_LOCK_SHARE
-                } else {
-                    BUFFER_LOCK_EXCLUSIVE
-                };
-                let (b, pg) = dir_buf_read(d.rel, a.blk, x.pid, lm)?;
-                let why = unsafe { sift_cddir_page_check(pg.cast()) };
-                if !why.is_null() {
-                    unsafe { sift_f2_pg_buf_unlock_release(b) };
-                    let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
-                    return Err(cd_corrupt_err(
-                        d.rel,
-                        &format!("{ws} (partition {}).", x.pid),
-                    ));
+    {
+        let _f = || {
+            match op {
+                1 => {
+                    let lm = if a.flag_a {
+                        BUFFER_LOCK_SHARE
+                    } else {
+                        BUFFER_LOCK_EXCLUSIVE
+                    };
+                    let (b, pg) = dir_buf_read(d.rel, a.blk, x.pid, lm)?;
+                    let why = unsafe { sift_cddir_page_check(pg.cast()) };
+                    if !why.is_null() {
+                        unsafe { sift_f2_pg_buf_unlock_release(b) };
+                        let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
+                        return Err(cd_corrupt_err(
+                            d.rel,
+                            &format!("{ws} (partition {}).", x.pid),
+                        ));
+                    }
+                    x.hbuf = b;
+                    a.page_out = pg.cast();
                 }
-                x.hbuf = b;
-                a.page_out = pg.cast();
-            }
-            3 => {
-                let pat = if a.i32_a == 1 {
-                    c"cddir_ovf_split"
-                } else {
-                    c"col_delta_dir_commit"
-                };
-                crate::pg_leaf::cd_check_dsm_fail(pat)?;
-                if a.i32_a == 0 {
-                    crate::pg_leaf::cd_check_dsm_fail(c"manifest_held")?;
+                3 => {
+                    let pat = if a.i32_a == 1 {
+                        c"cddir_ovf_split"
+                    } else {
+                        c"col_delta_dir_commit"
+                    };
+                    crate::pg_leaf::cd_check_dsm_fail(pat)?;
+                    if a.i32_a == 0 {
+                        crate::pg_leaf::cd_check_dsm_fail(c"manifest_held")?;
+                    }
                 }
-            }
-            4 => {
-                let tbf = lock_tail_buf_rs(d.rel, d.tail_blk, x.pid)?;
-                unsafe {
-                    sift_cddir_xlog_append(
-                        d.rel.cast(),
-                        x.hbuf,
-                        tbf,
-                        a.xl,
-                        ptr::null(),
-                        a.ents.cast(),
-                        a.cov.cast(),
-                        a.u32_a,
-                    );
-                    sift_f2_pg_buf_unlock_release(tbf);
-                    sift_f2_pg_buf_unlock_release(x.hbuf);
-                }
-                x.hbuf = 0;
-            }
-            5 => {
-                let mut xlog = [0u8; 96];
-                let mut io = CSiftF2PgIo {
-                    a: 0,
-                    p0: d.rel.cast(),
-                    p1: xlog.as_mut_ptr().cast(),
-                    b: x.hbuf as u32,
-                    b0: false,
-                    ..Default::default()
-                };
-                cd_op(7, &mut io)?;
-                let p: *mut c_char = io.p2.cast();
-                if a.flag_a {
+                4 => {
+                    let tbf = lock_tail_buf_rs(d.rel, d.tail_blk, x.pid)?;
                     unsafe {
-                        sift_cddir_cov_page_append(
-                            p,
-                            a.ents,
-                            a.i32_a,
-                            a.cov,
+                        sift_cddir_xlog_append(
+                            d.rel.cast(),
+                            x.hbuf,
+                            tbf,
+                            a.xl,
+                            ptr::null(),
+                            a.ents.cast(),
+                            a.cov.cast(),
                             a.u32_a,
-                            a.u32_b,
-                            CFullTransactionId { value: a.u64_a },
-                            CFullTransactionId { value: a.u64_b },
+                        );
+                        sift_f2_pg_buf_unlock_release(tbf);
+                        sift_f2_pg_buf_unlock_release(x.hbuf);
+                    }
+                    x.hbuf = 0;
+                }
+                5 => {
+                    let mut xlog = [0u8; 96];
+                    let mut io = CSiftF2PgIo {
+                        a: 0,
+                        p0: d.rel.cast(),
+                        p1: xlog.as_mut_ptr().cast(),
+                        b: x.hbuf as u32,
+                        b0: false,
+                        ..Default::default()
+                    };
+                    cd_op(7, &mut io)?;
+                    let p: *mut c_char = io.p2.cast();
+                    if a.flag_a {
+                        unsafe {
+                            sift_cddir_cov_page_append(
+                                p,
+                                a.ents,
+                                a.i32_a,
+                                a.cov,
+                                a.u32_a,
+                                a.u32_b,
+                                CFullTransactionId { value: a.u64_a },
+                                CFullTransactionId { value: a.u64_b },
+                            );
+                        }
+                    } else {
+                        unsafe {
+                            sift_cddir_page_append_batch(
+                                p, a.ents, a.i32_a, a.u32_b, a.u64_a, a.u64_b,
+                            );
+                        }
+                    }
+                    let mut lio = CSiftF2PgIo {
+                        a: 2,
+                        cp0: c"legacy_delta_header".as_ptr().cast(),
+                        ..Default::default()
+                    };
+                    let _ = cd_op(2, &mut lio);
+                    if lio.b0 {
+                        unsafe {
+                            *p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() &=
+                                !SIFT_CDDIR_CHAIN_MASK;
+                            *p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() =
+                                INVALID_BLOCK_NUMBER;
+                        }
+                        let _ = cd_op(
+                            7,
+                            &mut CSiftF2PgIo {
+                                a: 7,
+                                p1: p.cast(),
+                                ..Default::default()
+                            },
                         );
                     }
-                } else {
-                    unsafe {
-                        sift_cddir_page_append_batch(p, a.ents, a.i32_a, a.u32_b, a.u64_a, a.u64_b);
-                    }
-                }
-                let mut lio = CSiftF2PgIo {
-                    a: 2,
-                    cp0: c"legacy_delta_header".as_ptr().cast(),
-                    ..Default::default()
-                };
-                let _ = cd_op(2, &mut lio);
-                if lio.b0 {
-                    unsafe {
-                        *p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() &= !SIFT_CDDIR_CHAIN_MASK;
-                        *p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = INVALID_BLOCK_NUMBER;
-                    }
-                    let _ = cd_op(
+                    cd_op(
                         7,
                         &mut CSiftF2PgIo {
-                            a: 7,
-                            p1: p.cast(),
+                            a: 1,
+                            p1: xlog.as_mut_ptr().cast(),
                             ..Default::default()
                         },
-                    );
+                    )?;
+                    x.hbuf = 0;
                 }
-                cd_op(
-                    7,
-                    &mut CSiftF2PgIo {
-                        a: 1,
-                        p1: xlog.as_mut_ptr().cast(),
+                6 => a.blk = unsafe { sift_fsm_alloc_meta_page(d.rel) },
+                7 => a.u64_a = unsafe { sift_manifest_new_gen(d.rel, a.u32_a) },
+                8 => x.tbuf = lock_tail_buf_rs(d.rel, d.tail_blk, x.pid)?,
+                10 => {
+                    let mut bio = CSiftF2PgIo {
+                        a: 8,
+                        p0: d.rel.cast(),
+                        b: a.blk,
                         ..Default::default()
-                    },
-                )?;
-                x.hbuf = 0;
-            }
-            6 => a.blk = unsafe { sift_fsm_alloc_meta_page(d.rel) },
-            7 => a.u64_a = unsafe { sift_manifest_new_gen(d.rel, a.u32_a) },
-            8 => x.tbuf = lock_tail_buf_rs(d.rel, d.tail_blk, x.pid)?,
-            10 => {
-                let mut bio = CSiftF2PgIo {
-                    a: 8,
-                    p0: d.rel.cast(),
-                    b: a.blk,
-                    ..Default::default()
-                };
-                cd_op(7, &mut bio)?;
-                let obuf = bio.i0 as i32;
-                unsafe {
-                    sift_cddir_xlog_append(
-                        d.rel.cast(),
-                        obuf,
-                        x.tbuf,
-                        a.xl,
-                        a.nh,
-                        a.ents.cast(),
-                        a.cov.cast(),
-                        a.u32_a,
-                    );
-                    if x.tbuf != 0 {
-                        sift_f2_pg_buf_unlock_release(x.tbuf);
-                        x.tbuf = 0;
+                    };
+                    cd_op(7, &mut bio)?;
+                    let obuf = bio.i0 as i32;
+                    unsafe {
+                        sift_cddir_xlog_append(
+                            d.rel.cast(),
+                            obuf,
+                            x.tbuf,
+                            a.xl,
+                            a.nh,
+                            a.ents.cast(),
+                            a.cov.cast(),
+                            a.u32_a,
+                        );
+                        if x.tbuf != 0 {
+                            sift_f2_pg_buf_unlock_release(x.tbuf);
+                            x.tbuf = 0;
+                        }
+                        sift_f2_pg_buf_unlock_release(obuf);
                     }
-                    sift_f2_pg_buf_unlock_release(obuf);
                 }
-            }
-            11 => fmt_dir_pg_gen(
-                d.rel,
-                a.blk,
-                a.u64_a,
-                x.pid,
-                a.next_blk,
-                a.u32_b,
-                a.blks as usize as u32,
-                a.ents,
-                a.i32_a,
-                a.flag_a,
-                a.cov,
-                a.u32_a,
-                a.u64_b,
-                a.u64_c,
-            )?,
-            13 => {
-                d.tail_committed = a.flag_a;
-                if a.flag_b && a.blk != INVALID_BLOCK_NUMBER {
-                    d.replace_blks.push(a.blk);
-                }
-                if !a.blks.is_null() && a.i32_a > 0 {
-                    for &b in unsafe { sift_pg_base::guard::opt_slice(a.blks, a.i32_a as usize) } {
-                        if b != INVALID_BLOCK_NUMBER {
-                            d.alloc_blks.push(b);
+                11 => fmt_dir_pg_gen(
+                    d.rel,
+                    a.blk,
+                    a.u64_a,
+                    x.pid,
+                    a.next_blk,
+                    a.u32_b,
+                    a.blks as usize as u32,
+                    a.ents,
+                    a.i32_a,
+                    a.flag_a,
+                    a.cov,
+                    a.u32_a,
+                    a.u64_b,
+                    a.u64_c,
+                )?,
+                13 => {
+                    d.tail_committed = a.flag_a;
+                    if a.flag_b && a.blk != INVALID_BLOCK_NUMBER {
+                        d.replace_blks.push(a.blk);
+                    }
+                    if !a.blks.is_null() && a.i32_a > 0 {
+                        for &b in
+                            unsafe { sift_pg_base::guard::opt_slice(a.blks, a.i32_a as usize) }
+                        {
+                            if b != INVALID_BLOCK_NUMBER {
+                                d.alloc_blks.push(b);
+                            }
                         }
                     }
                 }
+                _ => {}
             }
-            _ => {}
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }

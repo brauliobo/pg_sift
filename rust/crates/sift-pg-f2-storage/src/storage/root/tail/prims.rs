@@ -298,7 +298,7 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
     let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
     if need_fsm_stats {
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel, &mut fsm_shrink)
             })
         };
@@ -395,7 +395,7 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
         match action {
             1 => {
                 let mut r = crate::f2::manifest::fsm_shrink::CSiftTailShrinkResult::default();
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     fsm_shrink::sift_rs_fsm_tail_shrink(rel, a != 0, &mut r)
                 })
             }
@@ -421,7 +421,7 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
                         sift_f2s3_tail_visit(8);
                         fsm_check::sift_rs_fsm_rehome_cut(rel, a as u32, b as u32, &mut u, err)
                     }
-                    _ => sift_pg_base::guard::run_ffi(err, || {
+                    _ => crate::guard::run_ffi(err, || {
                         fsm_rehome_coalesce::sift_rs_fsm_rehome_lists(rel, a as u32, &mut u)
                     }),
                 };
@@ -433,7 +433,7 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
                 let s = if action == 10 {
                     fsm_check::sift_rs_fsm_rehome_ready(rel, a as u32, b as u32, &mut ok, err)
                 } else {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         fsm_rehome_coalesce::sift_rs_fsm_slab_room_below(rel, a as u32, &mut ok)
                     })
                 };
@@ -442,13 +442,13 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
             }
             12 => {
                 let mut blk = 0u64;
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     fsm_shrink::sift_rs_fsm_suffix_blocks(rel, a as u32, &mut v, &mut blk)
                 })
             }
             14 => {
                 let mut r = crate::f2::manifest::fsm_shrink::CSiftTailShrinkResult::default();
-                let s = sift_pg_base::guard::run_ffi(err, || {
+                let s = crate::guard::run_ffi(err, || {
                     fsm_shrink::sift_rs_fsm_tail_lock(rel, false, &mut r)
                 });
                 if !out_lock.is_null() {
@@ -585,7 +585,7 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
                 rel,
                 part,

@@ -298,7 +298,7 @@ unsafe fn fuse_run_scopes(
         _pad: 0,
     };
     let mut status = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f2b_fuse_parts_gen_map(pts, h.merge_nparts, (&raw mut gm).cast())
         })
     };
@@ -503,7 +503,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
             if status == SiftStatus::Ok {
                 h.merge_nparts = npl;
                 status = unsafe {
-                    sift_pg_base::guard::run_ffi(err, || {
+                    crate::guard::run_ffi(err, || {
                         sift_rs_f2b_fuse_parts_gen_map(pl, npl, (&raw mut gm).cast())
                     })
                 };

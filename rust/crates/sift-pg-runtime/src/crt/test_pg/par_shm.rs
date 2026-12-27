@@ -279,14 +279,14 @@ pub(crate) fn par_emit_cb(arg: *mut c_void, worker: i32, row: *mut c_void) {
     t.tally[worker as usize].rows += cnt;
 }
 
-fn barrier_flag(t: *mut BarrierShared, f: *const AtomicU32, err: *mut SiftErrBuf) -> CtResult<()> {
-    unsafe { (*f).store(1, Ordering::Release) };
-    let mut a = pg_leaf!(TestParallel; n1: 1, n0: 7, p0: unsafe { ptr::addr_of_mut!((*t).cv) });
+fn barrier_flag(t: &mut BarrierShared, f: &AtomicU32, err: *mut SiftErrBuf) -> CtResult<()> {
+    f.store(1, Ordering::Release);
+    let mut a = pg_leaf!(TestParallel; n1: 1, n0: 7, p0: ptr::addr_of_mut!(t.cv));
     crate::crt::test_pg::checked(unsafe { a.call(err) })
 }
 
-fn barrier_await(t: *mut BarrierShared, f: *const AtomicU32, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = pg_leaf!(TestParallel; n1: 2, n0: 7, p1: f.cast_mut(), p0: unsafe { ptr::addr_of_mut!((*t).cv) });
+fn barrier_await(t: &mut BarrierShared, f: *const AtomicU32, err: *mut SiftErrBuf) -> CtResult<()> {
+    let mut a = pg_leaf!(TestParallel; n1: 2, n0: 7, p1: f.cast_mut(), p0: ptr::addr_of_mut!(t.cv));
     crate::crt::test_pg::checked(unsafe { a.call(err) })
 }
 
@@ -301,7 +301,11 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     let t = a.p1.cast::<BarrierShared>();
     let sc = unsafe { (*t).scenario };
     if sc == 4 {
-        return barrier_await(t, unsafe { ptr::addr_of!((*t).tested) }, err);
+        return barrier_await(
+            unsafe { &mut *(t) },
+            unsafe { ptr::addr_of!((*t).tested) },
+            err,
+        );
     }
     let mut m = [0u8; 32];
     let mut ba = pg_leaf!(TestParallel; n1: 5, n0: 7, p1: unsafe { ptr::addr_of_mut!((*t).b) }, p0: m.as_mut_ptr());
@@ -335,7 +339,11 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
                 ));
             }
             if sc == 2 {
-                barrier_await(t, unsafe { ptr::addr_of!((*t).held) }, err)?;
+                barrier_await(
+                    unsafe { &mut *(t) },
+                    unsafe { ptr::addr_of!((*t).held) },
+                    err,
+                )?;
                 barrier_cancel_self(err)?;
             }
             if arrive(err)? {
@@ -346,12 +354,20 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
             }
         } else {
             if sc == 2 {
-                barrier_await(t, unsafe { ptr::addr_of!((*t).first_gone) }, err)?;
+                barrier_await(
+                    unsafe { &mut *(t) },
+                    unsafe { ptr::addr_of!((*t).first_gone) },
+                    err,
+                )?;
             }
             if arrive(err)? {
                 unsafe { (*t).passed.fetch_add(1, Ordering::Relaxed) };
             }
-            barrier_flag(t, unsafe { ptr::addr_of!((*t).tested) }, err)?;
+            barrier_flag(
+                unsafe { &mut *(t) },
+                unsafe { &*(ptr::addr_of!((*t).tested)) },
+                err,
+            )?;
             if arrive(err)? {
                 unsafe { (*t).passed.fetch_add(1, Ordering::Relaxed) };
             }
@@ -364,8 +380,8 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     let _ = crate::crt::test_pg::checked(unsafe { la.call(&mut cleanup_eb) });
     if wno == 0 {
         let _ = barrier_flag(
-            t,
-            unsafe { ptr::addr_of!((*t).first_gone) },
+            unsafe { &mut *(t) },
+            unsafe { &*(ptr::addr_of!((*t).first_gone)) },
             &mut cleanup_eb,
         );
     }
@@ -802,8 +818,16 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
             let mut ha = InspectRuntime::default();
             ha.n0 = 0;
             unsafe { ha.read() };
-            barrier_flag(t, unsafe { ptr::addr_of!((*t).held) }, err)?;
-            barrier_await(t, unsafe { ptr::addr_of!((*t).tested) }, err)?;
+            barrier_flag(
+                unsafe { &mut *(t) },
+                unsafe { &*(ptr::addr_of!((*t).held)) },
+                err,
+            )?;
+            barrier_await(
+                unsafe { &mut *(t) },
+                unsafe { ptr::addr_of!((*t).tested) },
+                err,
+            )?;
             ha.n0 = 1;
             unsafe { ha.read() };
             let p = unsafe { (*t).passed.load(Ordering::Relaxed) };

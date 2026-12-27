@@ -417,7 +417,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     host_try_uninit(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 sift_r3_gb_granule_open_part_try(
                     rel,
                     part.cast(),

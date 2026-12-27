@@ -286,7 +286,7 @@ impl WatchReadHost for PgWatchReadHost {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: calls `sift_rs_cddir_read_dir_chain` directly.
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cddir_read_dir_chain(
                     self.anchor,
                     self.reader,

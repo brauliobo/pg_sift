@@ -24,7 +24,6 @@ use crate::f2::storage::abi::granule::{
     sift_prefix_derive, sift_prefix_format, sift_prefix_typed, sift_promo_prefix_infer,
 };
 use crate::f2::storage::common::{corrupt_data, err_from_buf, oom_err};
-use crate::ffi_guard;
 
 const SIFT_PROMO_SAMPLE: usize = 4096;
 const SIFT_PROMO_MIN_ROWS: usize = 64;

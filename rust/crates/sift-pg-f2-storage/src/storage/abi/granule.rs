@@ -270,7 +270,7 @@ pub unsafe fn sift_f2d_gran_chunk_ints_sel_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints_sel(c, idx, m, out)
         })
     }
@@ -292,7 +292,7 @@ pub unsafe fn sift_f2d_gran_chunk_strs_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::dec::exports::sift_r3_chunk_strs_own(
                 c,
                 k0,
@@ -316,7 +316,7 @@ pub unsafe fn sift_f2d_gran_chunk_str_one_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::dec::exports::sift_r3_chunk_str_one(c, k, p, len)
         })
     }
@@ -334,7 +334,7 @@ pub unsafe fn sift_f2d_gran_chunk_fixed16_sel_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::dec::exports::sift_r3_chunk_fixed16_sel(c, idx, m, p, len)
         })
     }
@@ -370,7 +370,7 @@ pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::enc_str::dict::sift_r3_chunk_put_spliced(
                 body, col, n, ref_, opt,
             )
@@ -389,7 +389,7 @@ pub unsafe fn sift_f2d_gran_cc_blob_open_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::dec::exports::sift_r3_cc_blob_open(
                 p,
                 avail,

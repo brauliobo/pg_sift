@@ -411,10 +411,14 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         pair
     };
     if !cube.is_null() {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: allocates child context and copies cube inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_scube_copy_in_cx(cube, &mut cube_cx, &mut cube_copy, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_f2b_hook_scube_copy_in_cx(
+                cube,
+                &mut cube_cx,
+                &mut cube_copy
+            ))
+        }?;
         if !cube_cx.is_null() {
             // SAFETY: adopts `cube_cx` under `slot_cx` with `GONE` unborrowed.
             unsafe { sift_cache_adopt_in(cube_cx, slot_cx) };

@@ -79,27 +79,27 @@ pub unsafe fn list_set(sh: &mut CSiftShred, n: *const CSiftShredNode, st: u8, ta
 
 unsafe fn list_overflow(
     sh: &mut CSiftShred,
-    n: *const CSiftShredNode,
+    n: &CSiftShredNode,
     ev: *const c_void,
     tag: u8,
 ) -> Result<(), SiftError> {
     // SAFETY: `n` and group indices are valid.
     let (group, p) = unsafe {
-        let p = (*sh.doc.grp.add((*n).pgroup as usize)).n - 1;
-        let gr = &mut *sh.doc.grp.add((*n).group as usize);
+        let p = (*sh.doc.grp.add(n.pgroup as usize)).n - 1;
+        let gr = &mut *sh.doc.grp.add(n.group as usize);
         *gr.lstate.add(p as usize) = SIFT_SHRED_OVERFLOW;
         *gr.ltag.add(p as usize) = tag;
-        ((*n).group, p)
+        (n.group, p)
     };
     // SAFETY: records payload for group overflow.
     unsafe { pay_keep(sh, ev, -(1 + group), p, tag) }
 }
 
-unsafe fn leaf_set(sh: &mut CSiftShred, n: *const CSiftShredNode, st: u8, reason: u32, tag: u8) {
+unsafe fn leaf_set(sh: &mut CSiftShred, n: &CSiftShredNode, st: u8, reason: u32, tag: u8) {
     // SAFETY: `n.col` and `n.group` are valid.
     unsafe {
-        let col = &mut *sh.doc.col.add((*n).col as usize);
-        let i = ((*sh.doc.grp.add((*n).group as usize)).n - 1) as usize;
+        let col = &mut *sh.doc.col.add(n.col as usize);
+        let i = ((*sh.doc.grp.add(n.group as usize)).n - 1) as usize;
         *col.state.add(i) = st;
         *col.tag.add(i) = tag;
         col.ovf |= reason;
@@ -114,7 +114,7 @@ unsafe fn leaf_overflow(
 ) -> Result<(), SiftError> {
     // SAFETY: sets leaf state and records payload if `pay_fn` is installed.
     unsafe {
-        leaf_set(sh, n, SIFT_SHRED_OVERFLOW, reason, tag);
+        leaf_set(sh, &*(n), SIFT_SHRED_OVERFLOW, reason, tag);
         let col_key = (*n).col;
         let slot = (*sh.doc.grp.add((*n).group as usize)).n - 1;
         let ev = sh.ev;
@@ -122,9 +122,9 @@ unsafe fn leaf_overflow(
     }
 }
 
-unsafe fn text_kind(sh: &CSiftShred, t: *const CSiftShredNode) -> u8 {
+unsafe fn text_kind(sh: &CSiftShred, t: &CSiftShredNode) -> u8 {
     // SAFETY: `t` is valid.
-    if unsafe { (*t).ty } == SIFT_SHRED_ASTEXT && sh.evtag != SIFT_COLTAG_STRING {
+    if t.ty == SIFT_SHRED_ASTEXT && sh.evtag != SIFT_COLTAG_STRING {
         sh.evtag
     } else {
         SIFT_COLTAG_UNKNOWN
@@ -164,7 +164,7 @@ unsafe fn mark_overflow(
             }
             _ => {
                 let ev = sh.ev;
-                list_overflow(sh, n, ev, tag)?;
+                list_overflow(sh, &*(n), ev, tag)?;
                 flag_leaves(sh, (*n).elem, reason);
                 Ok(())
             }
@@ -194,7 +194,7 @@ unsafe fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, Sift
         if sh.doc.nelems >= sh.limits.max_elems {
             let ev = (*f_ptr).ev;
             let evtag = (*f_ptr).evtag;
-            list_overflow(sh, n, ev, evtag)?;
+            list_overflow(sh, &*(n), ev, evtag)?;
             flag_leaves(sh, (*n).elem, SIFT_SHRED_OVF_TRUNC);
             (*f_ptr).truncated = true;
             return Ok(ptr::null());
@@ -290,8 +290,8 @@ unsafe fn leaf_text(
                 len: ulen,
             };
             sh.doc.ntext += ulen;
-            let tk = text_kind(sh, t);
-            leaf_set(sh, t, SIFT_SHRED_VALUE, 0, tk);
+            let tk = text_kind(sh, &*(t));
+            leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, tk);
             Ok(())
         }
     }
@@ -352,7 +352,7 @@ unsafe fn leaf_number(
             let evtag = sh.evtag;
             leaf_overflow(sh, t, SIFT_SHRED_OVF_RANGE, evtag)
         } else {
-            leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
+            leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
             Ok(())
         }
     }
@@ -544,7 +544,7 @@ unsafe fn shred_leaf_slot(
         }
         let gi = ((*sh.doc.grp.add((*t).group as usize)).n - 1) as usize;
         write((*sh.doc.col.add((*t).col as usize)).val.add(gi));
-        leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
+        leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
         Ok(())
     }
 }
@@ -573,7 +573,7 @@ pub unsafe fn shred_null_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
         match (*t).kind {
             N_OBJ => scalar_in_object(sh, t),
             N_LEAF => {
-                leaf_set(sh, t, SIFT_SHRED_NULL, 0, SIFT_COLTAG_JNULL);
+                leaf_set(sh, &*(t), SIFT_SHRED_NULL, 0, SIFT_COLTAG_JNULL);
                 Ok(())
             }
             _ => {
@@ -623,7 +623,7 @@ pub unsafe fn shred_bool_impl(sh: *mut CSiftShred, b: bool) -> Result<(), SiftEr
             } else {
                 let gi = ((*sh.doc.grp.add((*t).group as usize)).n - 1) as usize;
                 (*(*sh.doc.col.add((*t).col as usize)).val.add(gi)).i = i64::from(b);
-                leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
+                leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
                 Ok(())
             }
         })

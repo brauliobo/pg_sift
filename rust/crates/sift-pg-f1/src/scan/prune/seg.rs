@@ -1,6 +1,4 @@
 use super::*;
-use crate::guard::host_try;
-
 pub(crate) unsafe fn scan_keep_cached_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
@@ -35,9 +33,13 @@ pub(crate) unsafe fn scan_keep_cached_impl(
     }
     if sigcx.is_null() {
         // SAFETY: creates keep-cache context in `mcxt`.
-        host_try(|eb| unsafe {
-            allocset_create(mcxt, c"sift column keep cache".as_ptr(), &mut sigcx, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(allocset_create(
+                mcxt,
+                c"sift column keep cache".as_ptr(),
+                &mut sigcx
+            ))
+        }?;
         // SAFETY: stores `sp->sigcx`.
         unsafe { (*sp).sigcx = sigcx };
     } else {

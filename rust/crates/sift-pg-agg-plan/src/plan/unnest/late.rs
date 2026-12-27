@@ -228,7 +228,7 @@ unsafe extern "C" fn late_gate_cb(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         let p = ctx;
         let n = a as usize as *mut c_void;
         // SAFETY: `out` has room for 4 u64s; `p` is valid `AggPlan`.
@@ -269,7 +269,8 @@ unsafe extern "C" fn late_gate_cb(
             }
             Ok(())
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 fn resolve_placeholders(p: *mut c_void, n: *mut c_void) -> Result<*mut c_void, SiftError> {

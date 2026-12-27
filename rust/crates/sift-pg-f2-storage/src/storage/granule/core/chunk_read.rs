@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
     isnull: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         // SAFETY: opens chunk `col + 1`.
         unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
@@ -130,7 +130,8 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
         // SAFETY: closes chunk.
         unsafe { sift_chunk_close(cr) };
         res
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -271,7 +272,7 @@ pub fn exc_payload_one(
     let mut eb = SiftErrBuf::zeroed();
     let st =
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p)) };
+        unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p)) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_exc_reader_close(&mut er) };
     if st != SiftStatus::Ok {

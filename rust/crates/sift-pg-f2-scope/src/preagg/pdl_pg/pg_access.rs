@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus, c_void, host_try};
+use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use core::ffi::c_char;
 
 leaf!(sift_pdl_pg_build_reloptions(p1: *mut c_void, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64) -> (out_p0: *mut c_void));

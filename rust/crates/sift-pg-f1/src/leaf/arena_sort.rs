@@ -255,7 +255,7 @@ pub(crate) unsafe fn lane_extents_try(
     let mut ne = 0;
     let mut exts = ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::lane::lane::sift_rs_f1_blocks_to_extents(
                 blks,
                 nb,
@@ -298,7 +298,7 @@ pub(crate) unsafe fn lane_verify_try(
 ) -> SiftStatus {
     let mut w = PageWalkC { index, hs, schema };
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_f1_lane_verify(
                 index,
                 entry.cast(),
@@ -349,7 +349,7 @@ pub(crate) unsafe fn seal_limit_try(
         if e.kind == SIFT_SEG_WBUF_OPEN {
             let mut full = false;
             res = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_wbuf_arena_full(index, e.seg_gen, (limit as usize) * BLCKSZ, &mut full)
                 })
             };

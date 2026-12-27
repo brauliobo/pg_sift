@@ -14,7 +14,6 @@ use crate::core::{
     SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
     SiftCChunkC, SiftCKeyedWalkC, SiftCUnitViewC,
 };
-use crate::ffi_guard;
 use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
 
@@ -445,13 +444,14 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_load(
     v: *const SiftCUnitViewC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() {
             return Ok(());
         }
         // SAFETY: caller guarantees valid `v`.
         unsafe { keyed_load_inner(v.cast_mut()) }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust backend for `sift_cunit_page_offsets_all`.
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
     w: *mut SiftCKeyedWalkC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if v.is_null() || w.is_null() {
             return Ok(());
         }
@@ -566,7 +566,8 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
             };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 #[inline]
@@ -608,7 +609,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if w.is_null()
             || blk_out.is_null()
             || row_out.is_null()
@@ -656,7 +657,8 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
         // SAFETY: `n_out` is writable.
         unsafe { *n_out = n };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust backend for `sift_cunit_keyed_walk_end`.
@@ -668,7 +670,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_end(
     w: *const SiftCKeyedWalkC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if w.is_null() {
             return Ok(());
         }
@@ -678,5 +680,6 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_end(
             return Err(keyed_corrupt_err());
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

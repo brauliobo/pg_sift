@@ -229,36 +229,35 @@ pub(crate) unsafe fn sift_rs_f2b_dj_verify(
 ) -> Result<(), sift_host::SiftError> {
     let mut hdr = CScopeDeltaJournalHdr::default();
     if !read_dj_hdr_inner(rel, part, &mut hdr)? {
-        return crate::guard::host_try(|eb| {
+        return unsafe {
             // SAFETY: raises `SIFT_SEG_CORRUPT` via `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_dj_corrupt(
-                    rel,
-                    part.cast(),
-                    c"Invalid scope delta journal header.".as_ptr(),
-                    eb,
-                )
-            }
-        });
+            sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
+                rel,
+                part.cast(),
+                c"Invalid scope delta journal header.".as_ptr()
+            ))
+        };
     }
     let raw = decode_dj_payload_palloc(rel, part, &hdr)?;
     if raw.is_null() {
-        return crate::guard::host_try(|eb| {
+        return unsafe {
             // SAFETY: raises `SIFT_SEG_CORRUPT` via `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_dj_corrupt(
-                    rel,
-                    part.cast(),
-                    c"Damaged scope delta journal payload.".as_ptr(),
-                    eb,
-                )
-            }
-        });
+            sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
+                rel,
+                part.cast(),
+                c"Damaged scope delta journal payload.".as_ptr()
+            ))
+        };
     }
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: validates decoded object and base ctree inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_dj_verify_finish(rel, part.cast(), &raw const hdr, raw, eb) }
-    })
+        sift_pg_base::host_result!(sift_f2b_hook_dj_verify_finish(
+            rel,
+            part.cast(),
+            &raw const hdr,
+            raw
+        ))
+    }
 }
 
 /// Replaces `sift_scope_dj_write` (`src/col/f2/scope/delta_journal.c`).

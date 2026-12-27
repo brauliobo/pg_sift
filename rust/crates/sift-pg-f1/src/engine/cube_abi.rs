@@ -15,8 +15,6 @@ use crate::col::pg_prim::sift_cpg_mcxt_register_drop;
 use crate::engine::preagg_orch::{
     CubeAggFlatC, SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC,
 };
-use crate::guard::host_try;
-
 pub(super) const CUBE_KEYS: usize = 2;
 pub(super) use crate::consts::{SF1P_NULL, SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 
@@ -101,9 +99,14 @@ unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
 
 pub(super) fn register_box<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
     let raw = Box::into_raw(Box::new(val));
-    if let Err(e) = host_try(|eb| unsafe {
-        sift_cpg_mcxt_register_drop(cx, raw.cast(), drop_boxed::<T>, ptr::null_mut(), eb)
-    }) {
+    if let Err(e) = unsafe {
+        sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
+            cx,
+            raw.cast(),
+            drop_boxed::<T>,
+            ptr::null_mut()
+        ))
+    } {
         drop(unsafe { Box::from_raw(raw) });
         return Err(e);
     }
@@ -215,10 +218,10 @@ pub(crate) fn with_f1_rel<T>(
         heap: ptr::null_mut(),
     };
     let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel), b0: true, u32s_0: relid, b1: is_table);
-    host_try(|err| unsafe { request.call(err) })?;
+    unsafe { sift_pg_base::host_result!(request.call()) }?;
     let res = body(&rel);
     // SAFETY: closes what was opened above.
     request.b0 = false;
-    let _ = host_try(|err| unsafe { request.call(err) });
+    let _ = unsafe { sift_pg_base::host_result!(request.call()) };
     res
 }

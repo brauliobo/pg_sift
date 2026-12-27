@@ -2,7 +2,7 @@
 //!
 //! `f1 ⊥ f2`: the manifest depends on no `sift-f2-*` crate.
 
-pub(crate) use sift_pg_base::{c_host, ffi_guard, guard, try_status};
+pub(crate) use sift_pg_base::{c_host, guard, try_status};
 
 pub mod abi;
 #[cfg(feature = "host-pg")]

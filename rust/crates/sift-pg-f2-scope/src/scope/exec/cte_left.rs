@@ -7,7 +7,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_vec::cte_plan_ops::pg_host::PgAstHost;
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 /// Shared generic PG AST callback signature (`sift_cte_pg_cb`, wrapped in `SIFT_HOST_TRY`).
@@ -120,17 +119,20 @@ pub(crate) unsafe fn run_pg_host_ffi<F>(
 where
     F: FnOnce(&mut PgCallbackHost, &[u64], &[u64], &[i32], &mut [u64]) -> Result<(), SiftError>,
 {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid slices matching passed lengths.
-        let (a, us, is, ov) = unsafe {
-            (
-                opt_slice(args, n_args.max(0) as usize),
-                opt_slice(u64s, n_u64s.max(0) as usize),
-                opt_slice(i32s, n_i32s.max(0) as usize),
-                opt_slice_mut(out_vals, out_cap.max(0) as usize),
-            )
+    {
+        let _f = || {
+            // SAFETY: caller guarantees valid slices matching passed lengths.
+            let (a, us, is, ov) = unsafe {
+                (
+                    opt_slice(args, n_args.max(0) as usize),
+                    opt_slice(u64s, n_u64s.max(0) as usize),
+                    opt_slice(i32s, n_i32s.max(0) as usize),
+                    opt_slice_mut(out_vals, out_cap.max(0) as usize),
+                )
+            };
+            let mut host = PgCallbackHost { ctx, pg_cb, ext_cb };
+            f(&mut host, a, us, is, ov)
         };
-        let mut host = PgCallbackHost { ctx, pg_cb, ext_cb };
-        f(&mut host, a, us, is, ov)
-    })
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }

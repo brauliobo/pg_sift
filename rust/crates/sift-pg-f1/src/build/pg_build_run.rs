@@ -70,7 +70,7 @@ pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), 
     let mut eb = SiftErrBuf::zeroed();
     let ubase = if b.spill_final { b.unit_base } else { 0 };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+        crate::guard::run_ffi(&mut eb, || {
             sift_rs_colk_write(
                 b.w,
                 arr.as_ptr(),
@@ -115,7 +115,7 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
         let (nulls, nrows) = unsafe { ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows) };
         let mut n = 0u32;
         let st2 = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_scope_fill_expand(
                     b.sfill,
                     s as c_int,
@@ -503,7 +503,7 @@ pub(super) unsafe fn colb_begin(
         b.metagen = true;
         let mut eb = SiftErrBuf::zeroed();
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::guard::run_ffi(&mut eb, || {
                 sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill)
             })
         };

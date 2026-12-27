@@ -13,8 +13,6 @@ use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
 use sift_pg_core::c_host::sift_host_free;
 
 pub const HEAR_EVENT_0: c_int = 1;
@@ -227,10 +225,15 @@ fn plan_list_append(
     item: *mut c_void,
     unique: bool,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: appends `item` to PG `List`.
-        unsafe { sift_r3_th_list_append_ptr((*list).cast(), item, unique, list, eb) }
-    })
+        sift_pg_base::host_result!(sift_r3_th_list_append_ptr(
+            (*list).cast(),
+            item,
+            unique,
+            list
+        ))
+    }
 }
 
 fn compute_witness(trigs: &[*mut CHearTrig], event: c_int) -> u32 {
@@ -429,14 +432,19 @@ pub unsafe fn sift_rs_col_hear_tables(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let tables = collect_hear_tables(heapoid, row)?;
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: builds PG OID `List` from `tables`.
-            unsafe { sift_r3_th_oid_list_make(tables.as_ptr(), tables.len() as c_int, out, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_th_oid_list_make(
+                tables.as_ptr(),
+                tables.len() as c_int,
+                out
+            ))
+        }?;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -447,12 +455,13 @@ pub unsafe fn sift_rs_col_hear_find(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let list = find_trigs_list(index, row)?;
         // SAFETY: `out` is writable.
         unsafe { *out = list };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -497,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_read(
     h_out: *mut CHear,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let vec = extract_trigs(trigs)?;
         let h = hear_read_impl(heapoid, index, &vec)?;
         // SAFETY: `h_out` holds 2 writable `CHear` slots.
@@ -506,7 +515,8 @@ pub unsafe extern "C" fn sift_rs_col_hear_read(
             *h_out.add(1) = h[1];
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety
@@ -593,7 +603,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_plan(
     out_plan: *mut CHearPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: reads OID of `heap`.
         let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
         let tables = collect_hear_tables(heap_oid, track_ctid(index)?)?;
@@ -644,7 +654,8 @@ pub unsafe extern "C" fn sift_rs_col_hear_plan(
         // SAFETY: `out_plan` is writable.
         unsafe { *out_plan = plan };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// # Safety

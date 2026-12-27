@@ -574,7 +574,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
     let mut lsn = 0u64;
     // SAFETY: delegates to `sift_r3_dv_read_page_lsn_try`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_r3_dv_read_page_lsn_try(rel, blk, dv_gen, out_data, out_used, &mut lsn)
         })
     }

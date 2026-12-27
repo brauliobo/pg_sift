@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus, c_void, host_try};
+use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use core::ffi::c_char;
 
 leaf!(sift_pdl_pg_parse_where(p0: *mut c_void) -> (out_p1: *mut c_void, out_p2: *mut c_void, out_u0: u64));

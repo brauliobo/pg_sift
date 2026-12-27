@@ -27,13 +27,12 @@ use crate::f2::storage::l0::gbuf::{
 };
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::uniq::sift_r3_uniq_top_xact_cx;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 #[inline]
-unsafe fn desc_is_slab(d: *const CPartDesc) -> bool {
+unsafe fn desc_is_slab(d: &CPartDesc) -> bool {
     // SAFETY: `ext_flags` is at byte offset 9 of `SiftPartDesc` (high byte of `CPartDesc::level`).
-    let ext_flags = unsafe { ((*d).level >> 8) as u8 };
+    let ext_flags = (d.level >> 8) as u8;
     (ext_flags & SIFT_PART_EXT_SLAB) != 0
 }
 
@@ -209,7 +208,7 @@ pub unsafe fn sift_f2_pin_is_cached(
     d: *const CPartDesc,
 ) -> bool {
     // SAFETY: `d` is valid; checks slab flag.
-    if unsafe { desc_is_slab(d) } {
+    if unsafe { desc_is_slab(&*(d)) } {
         return false;
     }
     let empty = PIN_CACHE.with(|c| c.borrow().is_empty());
@@ -404,9 +403,9 @@ pub unsafe extern "C" fn sift_r3_pin_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `d` is valid.
-        let is_slab = unsafe { desc_is_slab(d) };
+        let is_slab = unsafe { desc_is_slab(&*(d)) };
         let cache_off = PIN_CACHE.with(|c| c.borrow().cache_off);
         let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
             let mut pin_p = ptr::null_mut();
@@ -477,7 +476,8 @@ pub unsafe extern "C" fn sift_r3_pin_open(
         // SAFETY: `out` is null-checked before writing.
         unsafe { write_opt(out, pin_p) };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Replaces `sift_f2_gbuf_single_row` (`src/col/f2/gbuf/pg.c`).

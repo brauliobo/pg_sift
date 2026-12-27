@@ -15,7 +15,7 @@ use sift_host::SiftError;
 use crate::analyze::{
     sift_analyzer_config_agrees, sift_analyzer_config_default, sift_analyzer_reset,
 };
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::index_access::host_system::{
     Bm25aFuncArgs, Bm25aSupportInfo, bm25a_analyze_tokens_try, bm25a_analyzer_cfg_lookup_try,
     bm25a_analyzer_create_try, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try,
@@ -745,7 +745,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_info(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
-        host_try(|eb| unsafe { build_info_srf_rs(fcinfo, eb) })
+    status_from_err(err, || unsafe {
+        sift_pg_base::host_result!(build_info_srf_rs(fcinfo))
     })
 }

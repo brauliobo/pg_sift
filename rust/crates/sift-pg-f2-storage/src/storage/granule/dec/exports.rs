@@ -123,13 +123,16 @@ pub unsafe fn sift_r3_chunk_exc_mask(
     out: *mut *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk and output pointer.
-        let m = chunk_exc_mask_impl(unsafe { &*c })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = m };
-        Ok(())
-    })
+    {
+        let _f = || {
+            // SAFETY: caller passes valid chunk and output pointer.
+            let m = chunk_exc_mask_impl(unsafe { &*c })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *out = m };
+            Ok(())
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety
@@ -211,10 +214,13 @@ pub unsafe fn sift_r3_chunk_f8_sel(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk, indices, and output buffer.
-        chunk_f8_sel_impl(unsafe { &*c }, idx, m, out)
-    })
+    {
+        let _f = || {
+            // SAFETY: caller passes valid chunk, indices, and output buffer.
+            chunk_f8_sel_impl(unsafe { &*c }, idx, m, out)
+        };
+        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    }
 }
 
 /// # Safety

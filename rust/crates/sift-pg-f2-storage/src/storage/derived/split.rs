@@ -552,10 +552,16 @@ fn split_lineage_part(
     }
     let mut cur_dv = ptr::null_mut();
     if desc.dv_blk != INVALID_BLOCK_NUMBER && dirty_bits.is_null() {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: wraps `sift_dv_read` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_derived_dv_read_try(base_rel, &desc, part_id, dir, &mut cur_dv, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_derived_dv_read_try(
+                base_rel,
+                &desc,
+                part_id,
+                dir,
+                &mut cur_dv
+            ))
+        }?;
         if cur_dv.is_null() {
             return Ok(false);
         }
@@ -696,16 +702,23 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
     let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
     let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
     let mut it = [0u8; SIZEOF_RITER];
-    crate::guard::host_try(|eb| {
+    unsafe {
         // SAFETY: wraps `sift_derived_range_iter_init` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_derived_range_iter_init_try(it.as_mut_ptr(), previous, desc.part_gen, eb) }
-    })?;
+        sift_pg_base::host_result!(sift_r3_derived_range_iter_init_try(
+            it.as_mut_ptr(),
+            previous,
+            desc.part_gen
+        ))
+    }?;
     let mut has_next = false;
     if !previous.is_null() && !dirty_bits.is_null() {
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_derived_range_iter_next_try(
+                it.as_mut_ptr(),
+                &mut has_next
+            ))
+        }?;
     }
     if !has_next {
         if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
@@ -884,10 +897,13 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
             )?;
         }
         covered = end;
-        crate::guard::host_try(|eb| {
+        unsafe {
             // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_r3_derived_range_iter_next_try(
+                it.as_mut_ptr(),
+                &mut has_next
+            ))
+        }?;
         if !has_next {
             break;
         }

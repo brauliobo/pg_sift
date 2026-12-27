@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                 )
             },
             SEC_SCOPE_ENT_ROUTE => unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_f2b_handoff_rewrite_ent_route(
                         sw,
                         (&raw const old.ent_route).cast(),
@@ -657,7 +657,7 @@ unsafe fn rewrite_l1_section(
         let sw_off = unsafe { (*sw.cast::<CScopeWrite>()).len } - sec_start;
         let mut is64 = false;
         status = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f2b_handoff_patch_l1_node(
                     &raw mut nd,
                     merged.as_mut_ptr(),

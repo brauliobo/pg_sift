@@ -1,8 +1,6 @@
 //! Rust-owned track trigger orchestration (`op 103`), `TrackCtx`/`TrackTarget` lifecycle,
 //! and test SQL helpers for `f2_root_pg.c`.
 
-#[cfg(feature = "testing")]
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -327,9 +325,12 @@ unsafe fn stage_for_target(
     if !staged && held {
         let mut fc = leaf::RootFlushDelete::default();
         unsafe {
-            crate::guard::host_try(|eb| {
-                leaf::f2r_flush_delete(idx.cast(), t.stage, tid_u64, &mut fc, eb)
-            })
+            sift_pg_base::host_result!(leaf::f2r_flush_delete(
+                idx.cast(),
+                t.stage,
+                tid_u64,
+                &mut fc
+            ))
         }?;
         let cur_xid = fc.xid;
         let sub_id = fc.subid;
@@ -646,9 +647,9 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                         5 => c"gone",
                         _ => c"other",
                     };
-                    host_try(|e| {
-                        crate::f2::storage::root::maint::maint_sql::f2e_text(name.as_ptr(), out, e)
-                    })?;
+                    sift_pg_base::host_result!(
+                        crate::f2::storage::root::maint::maint_sql::f2e_text(name.as_ptr(), out)
+                    )?;
                 }
                 #[cfg(feature = "testing")]
                 6 => {

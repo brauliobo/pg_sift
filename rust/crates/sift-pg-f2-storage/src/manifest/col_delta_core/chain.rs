@@ -7,18 +7,16 @@ use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
 
-use crate::c_host::sift_host_check_interrupts;
-use crate::f2::manifest::col_delta_types::{
-    CSiftColDeltaBatch, SIFT_CDPG_LEAVES, SIFT_COL_DELTA_MAX_REC_BYTES,
-};
-use crate::ffi_guard;
-
 use super::super::{
     INVALID_BLOCK_NUMBER, err_from_buf, internal_err, page_get_used, page_init_part,
     page_layout_ok, page_opaque_flags, page_opaque_type, page_seal, page_set_used, page_sum_ok,
     sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
 };
 use super::*;
+use crate::c_host::sift_host_check_interrupts;
+use crate::f2::manifest::col_delta_types::{
+    CSiftColDeltaBatch, SIFT_CDPG_LEAVES, SIFT_COL_DELTA_MAX_REC_BYTES,
+};
 
 ///
 /// # Safety
@@ -286,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     seen: *mut CSiftColDeltaBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller provides valid `page` and writable `seen`.
         let (buf, out) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), &mut *seen) };
         *out = empty_batch();
@@ -306,7 +304,8 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
             off += rh.rec_bytes as usize;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_page_check`.

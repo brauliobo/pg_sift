@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
 /// # Safety
 /// `err` must be valid.
 pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: gets arena pointer.
         let a = unsafe { arena_get()? };
         if a.is_null() {
@@ -239,7 +239,8 @@ pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: *mut SiftErrBuf) ->
             unsafe { arena_trim(a) };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub(crate) unsafe fn wbuf_arena_read_impl(
@@ -597,7 +598,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
 /// # Safety
 /// `vals` must point to 9 writable `i64` slots; `err` must be valid.
 pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: gets arena pointer.
         let a = unsafe { arena_get()? };
         if a.is_null() {
@@ -634,7 +635,8 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf
             arena_spin_release(a.cast());
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// C-ABI FFI entrypoint for `wbuf_arena_test_slots` (testing builds).

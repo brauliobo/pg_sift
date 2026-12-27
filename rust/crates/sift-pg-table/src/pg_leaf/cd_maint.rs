@@ -39,7 +39,6 @@ use crate::f2::api_dml_scan::sift_tbl_f2_publish_staged;
 use crate::f2::api_slot_vac::sift_tbl_f2_store_locked_row;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 use crate::f2::mvcc::sift_rs_tbl_f2_delta_visible;
-use crate::ffi_guard;
 use crate::host::{
     locate_checked_packed_res, part_tail_read_inner, partentry_disk_tail_blk, pg_mcxt_delete,
     pg_mcxt_reset, read_parts_vec, sift_cache_commit, sift_cache_limit_bytes, sift_cache_register,

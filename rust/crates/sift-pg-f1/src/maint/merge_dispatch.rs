@@ -130,7 +130,7 @@ pub(super) fn rewrite_stats(
         let mut nsegs = 0;
         let segs = unsafe { sift_r3_dir_segs(snapshot, &mut nsegs) };
         crate::try_status!(unsafe {
-            sift_pg_base::guard::run_ffi(eb, || {
+            crate::guard::run_ffi(eb, || {
                 crate::store::store::sift_rs_f1_dir_shared_sbs(
                     segs.cast(),
                     nsegs,
@@ -288,7 +288,7 @@ pub(super) fn begin_step() -> Result<BeginStepResult, SiftError> {
 pub(super) fn redecide(index: *mut HostRel, busy: bool) -> Result<bool, SiftError> {
     sift_pg_base::guard::host_out(bool::default(), |output, eb| {
         if busy {
-            unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_col_redecide_busy(index, output)) }
+            unsafe { crate::guard::run_ffi(eb, || sift_rs_col_redecide_busy(index, output)) }
         } else {
             unsafe { sift_rs_col_auto_redecide(index, eb) }
         }

@@ -13,12 +13,6 @@ use crate::plan::consts::OR_EXPR;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::pg::{TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::guard::host_try;
 use crate::hooks::pg_op;
 use crate::hooks::{
     sift_rs_agg_search_key_first_cmp, sift_rs_text_recheck_page, sift_rs_text_union_pick,
@@ -28,6 +22,10 @@ use crate::hooks::{
     sift_rs_periodic_windows_ranges,
 };
 use crate::ile_pg_entry;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::pg::{TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
@@ -80,7 +78,7 @@ unsafe fn per_win_step(
     win: c_int,
     val: i64,
     next: u64,
-    out: *mut i64,
+    out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `ctx` points to live `PeriodicStep`.
@@ -100,7 +98,7 @@ unsafe fn per_win_step(
     };
     if st == SiftStatus::Ok {
         // SAFETY: `out` is writable.
-        unsafe { *out = o[0] as i64 };
+        *out = o[0] as i64;
     }
     st
 }
@@ -113,7 +111,7 @@ unsafe extern "C" fn per_wstart_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards to `per_win_step`.
-    unsafe { per_win_step(ctx, win, x, 0, out, err) }
+    unsafe { per_win_step(ctx, win, x, 0, &mut *(out), err) }
 }
 
 unsafe extern "C" fn per_wnext_cb(
@@ -124,7 +122,7 @@ unsafe extern "C" fn per_wnext_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards to `per_win_step`.
-    unsafe { per_win_step(ctx, win, ws, 1, out, err) }
+    unsafe { per_win_step(ctx, win, ws, 1, &mut *(out), err) }
 }
 
 unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
@@ -343,27 +341,24 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             reset_calls: per_reset_cb,
         };
         let mut ok = false;
-        let run_res = host_try(|eb| {
+        let run_res = unsafe {
             // SAFETY: `hops`, `cuts`, `out`, `ok`, and `eb` are valid.
-            unsafe {
-                sift_rs_periodic_windows_ranges(
-                    &hops,
-                    win,
-                    slot,
-                    min_i64,
-                    max_i64,
-                    if cuts.is_empty() {
-                        ptr::null()
-                    } else {
-                        cuts.as_ptr()
-                    },
-                    cuts.len() as c_int,
-                    out,
-                    &mut ok,
-                    eb,
-                )
-            }
-        });
+            sift_pg_base::host_result!(sift_rs_periodic_windows_ranges(
+                &hops,
+                win,
+                slot,
+                min_i64,
+                max_i64,
+                if cuts.is_empty() {
+                    ptr::null()
+                } else {
+                    cuts.as_ptr()
+                },
+                cuts.len() as c_int,
+                out,
+                &mut ok
+            ))
+        };
         let _ = mcxt_switch(old);
         let _ = leaf::delete_context(calls_cx);
         run_res?;
@@ -683,10 +678,14 @@ fn text_arm_next(t: &mut RsAggText, i: usize) -> Result<(), SiftError> {
             plan: t.plans[i],
         };
         let pm = &raw mut t.arm_pm[i];
-        host_try(|eb| {
+        unsafe {
             // SAFETY: `pm`, `rc`, `text_row_cb`, and `eb` are valid.
-            unsafe { sift_rs_text_recheck_page(pm, (&raw mut rc).cast(), text_row_cb, eb) }
-        })?;
+            sift_pg_base::host_result!(sift_rs_text_recheck_page(
+                pm,
+                (&raw mut rc).cast(),
+                text_row_cb
+            ))
+        }?;
     }
     Ok(())
 }

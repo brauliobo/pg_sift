@@ -1,4 +1,3 @@
-use crate::guard::host_try;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -12,7 +11,7 @@ macro_rules! pg_call {
         pub(crate) fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
             let mut result = Default::default();
             // SAFETY: the host writes the typed output on success and traps PostgreSQL errors.
-            host_try(|err| unsafe { $ffi($($arg,)* &raw mut result, err) })?;
+            unsafe { sift_pg_base::host_result!($ffi($($arg,)* &raw mut result)) }?;
             Ok(result)
         }
     };
@@ -106,7 +105,7 @@ macro_rules! pg_action {
         #[inline]
         pub(crate) fn $name($($arg: $ty),*) -> Result<(), SiftError> {
             // SAFETY: the host traps errors raised while processing live planner arguments.
-            host_try(|err| unsafe { $ffi($($arg,)* err) })
+            unsafe { sift_pg_base::host_result!($ffi($($arg),*)) }
         }
     };
 }

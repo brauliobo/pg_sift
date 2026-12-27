@@ -6,6 +6,7 @@ pub(crate) mod jexpr;
 pub(crate) use init::*;
 pub use jexpr::sift_rs_map_dim_open_rcol_expr;
 
+use crate::guard::run_ffi;
 use core::ffi::c_int;
 use core::ptr;
 
@@ -201,7 +202,7 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
     hi_out: *mut i64,
 ) -> bool {
     let mut ok = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if p.is_null() || z.is_null() {
             return Ok(());
         }
@@ -223,7 +224,7 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
             ok = true;
         }
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -396,7 +397,7 @@ pub(crate) unsafe fn map_select_in_pred_rs(
     ncols: c_int,
 ) -> c_int {
     let mut picked: c_int = -1;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         if m.is_null() || schema_cols.is_null() || ncols <= 0 {
             return Ok(());
         }
@@ -447,7 +448,7 @@ pub(crate) unsafe fn map_select_in_pred_rs(
             }
         }
         Ok(())
-    });
+    })();
     picked
 }
 
@@ -532,67 +533,71 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
-    let _ = crate::ffi_guard!(err, {
-        if m.is_null() || o.is_null() {
-            return Ok(());
-        }
-        // SAFETY: pointers checked non-null.
-        unsafe {
-            let mr = &mut *m;
-            let or = &*o;
-            let nreq = mr.dim_ctx.nreq.max(0) as usize;
-            let exc = mr.pb.pbind.exc;
-            let nexc = mr.pb.pbind.nexc;
-            for i in 0..nreq {
-                mr.req_const_null[i] = false;
-                mr.req_const_val[i] = 0;
-                if mr.pb.db.req[i].dim >= 0 {
-                    continue;
+    let _ = {
+        let _f = || {
+            if m.is_null() || o.is_null() {
+                return Ok(());
+            }
+            // SAFETY: pointers checked non-null.
+            unsafe {
+                let mr = &mut *m;
+                let or = &*o;
+                let nreq = mr.dim_ctx.nreq.max(0) as usize;
+                let exc = mr.pb.pbind.exc;
+                let nexc = mr.pb.pbind.nexc;
+                for i in 0..nreq {
+                    mr.req_const_null[i] = false;
+                    mr.req_const_val[i] = 0;
+                    if mr.pb.db.req[i].dim >= 0 {
+                        continue;
+                    }
+                    if or.gd.is_null() {
+                        return Ok(());
+                    }
+                    let phys = mr.pb.db.req[i].phys_leaf;
+                    if !*mr.pb.db.req_zones_done.add(i) {
+                        let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
+                        return_on_error!(err, Ok(()));
+                        *mr.pb.db.req_zones.add(i) = zs;
+                        *mr.pb.db.req_zones_done.add(i) = true;
+                    }
+                    let zp = *mr.pb.db.req_zones.add(i);
+                    if zp.is_null() || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
+                        return Ok(());
+                    }
+                    let z = &*zp.add(or.g as usize);
+                    let gd_nrows = u32::from((*or.gd).nrows);
+                    if z.nnull == gd_nrows {
+                        if i as c_int == mr.dim_ctx.ldim_req {
+                            *pruned = true;
+                            ok = true;
+                            return Ok(());
+                        }
+                        mr.req_const_null[i] = true;
+                    } else if z.nnull == 0
+                        && zone_has_int_range(z)
+                        && (z.min_bits as i64) == (z.max_bits as i64)
+                    {
+                        mr.req_const_val[i] = z.min_bits as i64;
+                    } else {
+                        return Ok(());
+                    }
                 }
-                if or.gd.is_null() {
-                    return Ok(());
-                }
-                let phys = mr.pb.db.req[i].phys_leaf;
-                if !*mr.pb.db.req_zones_done.add(i) {
-                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
-                    return_on_error!(err, Ok(()));
-                    *mr.pb.db.req_zones.add(i) = zs;
-                    *mr.pb.db.req_zones_done.add(i) = true;
-                }
-                let zp = *mr.pb.db.req_zones.add(i);
-                if zp.is_null() || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
-                    return Ok(());
-                }
-                let z = &*zp.add(or.g as usize);
-                let gd_nrows = u32::from((*or.gd).nrows);
-                if z.nnull == gd_nrows {
-                    if i as c_int == mr.dim_ctx.ldim_req {
+                if mr.dim_ctx.ldim >= 0 && mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim < 0 {
+                    let dim =
+                        &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
+                    if ldim_lookup_impl(dim, mr.req_const_val[mr.dim_ctx.ldim_req as usize]) == 0 {
                         *pruned = true;
                         ok = true;
                         return Ok(());
                     }
-                    mr.req_const_null[i] = true;
-                } else if z.nnull == 0
-                    && zone_has_int_range(z)
-                    && (z.min_bits as i64) == (z.max_bits as i64)
-                {
-                    mr.req_const_val[i] = z.min_bits as i64;
-                } else {
-                    return Ok(());
                 }
+                ok = true;
             }
-            if mr.dim_ctx.ldim >= 0 && mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim < 0 {
-                let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
-                if ldim_lookup_impl(dim, mr.req_const_val[mr.dim_ctx.ldim_req as usize]) == 0 {
-                    *pruned = true;
-                    ok = true;
-                    return Ok(());
-                }
-            }
-            ok = true;
-        }
-        Ok(())
-    });
+            Ok(())
+        };
+        unsafe { run_ffi(err, _f) }
+    };
     // SAFETY: caller provides a valid writable `out` pointer (or null).
     unsafe { finish_out(out, err, ok) }
 }

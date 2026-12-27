@@ -215,9 +215,14 @@ pub unsafe fn sift_r3_f2_build_par(
                 } else {
                     ptr::null_mut()
                 };
-                crate::guard::host_try(|eb| {
-                    sift_r3_f2_build_scan(leader, info, pscan, true, sort_arg, &mut reltuples, eb)
-                })?;
+                sift_pg_base::host_result!(sift_r3_f2_build_scan(
+                    leader,
+                    info,
+                    pscan,
+                    true,
+                    sort_arg,
+                    &mut reltuples
+                ))?;
 
                 if ranged {
                     sift_r3_par_barrier_lead_try(&mut phase)?;
@@ -270,9 +275,11 @@ pub unsafe fn sift_r3_f2_build_par(
                     }
                     sift_r3_f2_build_note_tiny(leader, sh.tiny);
                 } else {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_f2_build_commit_hands(leader, (*ldr).parts.cast(), np, eb)
-                    })?;
+                    sift_pg_base::host_result!(sift_r3_f2_build_commit_hands(
+                        leader,
+                        (*ldr).parts.cast(),
+                        np
+                    ))?;
                 }
                 sift_r3_st_progress_build_unit();
                 (*res).heap_tuples = reltuples + sh.reltuples;
@@ -324,9 +331,10 @@ unsafe fn stage_merge_and_note_tiny(
 ) -> Result<(), SiftError> {
     // SAFETY: `bs` and `sh` are valid per caller contract.
     unsafe {
-        crate::guard::host_try(|eb| {
-            sift_r3_f2_build_stage_merge(bs, (&raw mut sh.claims).cast(), eb)
-        })?;
+        sift_pg_base::host_result!(sift_r3_f2_build_stage_merge(
+            bs,
+            (&raw mut sh.claims).cast()
+        ))?;
         if sift_r3_f2_build_tiny(bs) {
             sift_r3_par_spin_acquire(&mut sh.mutex);
             sh.tiny = true;

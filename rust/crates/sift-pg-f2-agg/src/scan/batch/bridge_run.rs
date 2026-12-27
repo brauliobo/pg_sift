@@ -36,8 +36,8 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::part::prune::sift_rs_f2_granule_spans;
 
 unsafe fn read_run_granule(
-    s: *mut CF2Src,
-    r: *mut F2Run,
+    s: &mut CF2Src,
+    r: &mut F2Run,
     cx: *mut HostMemCtx,
     g: u32,
     err: *mut SiftErrBuf,
@@ -46,12 +46,12 @@ unsafe fn read_run_granule(
     unsafe {
         let old = mcxt_switch(cx);
         let _ = sift_r3_rs_f2agg_granule(
-            (*s).c.cast(),
-            (*r).part.cast_const().cast(),
+            s.c.cast(),
+            r.part.cast_const().cast(),
             g,
-            (*s).leaves.as_ptr(),
-            (*s).nleaves,
-            ptr::addr_of_mut!((*r).cur),
+            s.leaves.as_ptr(),
+            s.nleaves,
+            ptr::addr_of_mut!(r.cur),
             err,
         );
         mcxt_switch(old);
@@ -102,7 +102,7 @@ unsafe fn run_next_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) 
                 (*s).skips.granules += 1;
                 continue;
             }
-            (*r).live = read_run_granule(s, r, (*r).cx, g, err);
+            (*r).live = read_run_granule(&mut *(s), &mut *(r), (*r).cx, g, err);
             return (*r).live;
         }
         (*r).live = false;
@@ -501,45 +501,45 @@ pub(super) unsafe fn batch_finish(
     }
 }
 
-unsafe fn slice_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) -> c_int {
+unsafe fn slice_granule(s: *mut CF2Src, r: &mut F2Run, err: *mut SiftErrBuf) -> c_int {
     // SAFETY: `s` and `r` are valid.
     unsafe {
-        let n = (VEC_LEN as c_int).min((*r).cur.n - (*r).pos);
+        let n = (VEC_LEN as c_int).min(r.cur.n - r.pos);
         batch_reset(s, err);
         return_on_error!(err, 0);
-        (*s).batch_why = f2agg_part_why((*s).c.cast(), (*r).part.cast());
-        let cur = (*r).cur;
-        fill_rows(s, &cur, (*r).pos, n, 0, false, err);
+        (*s).batch_why = f2agg_part_why((*s).c.cast(), r.part.cast());
+        let cur = r.cur;
+        fill_rows(s, &cur, r.pos, n, 0, false, err);
         return_on_error!(err, 0);
         (*s).live_mask.fill(0);
         let words = (n as usize).div_ceil(64);
         ptr::copy_nonoverlapping(
-            (*r).cur.live.add(((*r).pos as usize) / 64),
+            r.cur.live.add((r.pos as usize) / 64),
             (*s).live_mask.as_mut_ptr(),
             words,
         );
         if (n & 63) != 0 {
             (*s).live_mask[(n as usize) / 64] &= (1u64 << (n & 63)) - 1;
         }
-        (*r).pos += n;
+        r.pos += n;
         n
     }
 }
 
 unsafe fn ensure_run_gran_cx(
-    s: *mut CF2Src,
+    s: &mut CF2Src,
     run_name: *const c_char,
     gran_name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: `s` is valid.
     unsafe {
-        if (*s).run_cx.is_null() {
-            (*s).run_cx = sift_f2agg_mcxt_create((*s).cx, run_name, err);
+        if s.run_cx.is_null() {
+            s.run_cx = sift_f2agg_mcxt_create(s.cx, run_name, err);
             return_on_error!(err, false);
         }
-        if (*s).gran_cx.is_null() {
-            (*s).gran_cx = sift_f2agg_mcxt_create((*s).cx, gran_name, err);
+        if s.gran_cx.is_null() {
+            s.gran_cx = sift_f2agg_mcxt_create(s.cx, gran_name, err);
             return_on_error!(err, false);
         }
         true
@@ -557,7 +557,7 @@ unsafe fn slice_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
             let r = (*s).runs.add((*s).cur_run as usize);
             if !(*r).opened {
                 if !ensure_run_gran_cx(
-                    s,
+                    &mut *(s),
                     c"sift f2 agg run".as_ptr(),
                     c"sift f2 agg granule".as_ptr(),
                     err,
@@ -580,7 +580,7 @@ unsafe fn slice_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
                 }
                 continue;
             }
-            return slice_granule(s, r, err);
+            return slice_granule(s, &mut *(r), err);
         }
     }
 }
@@ -590,7 +590,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
     unsafe {
         let r = ptr::addr_of_mut!((*s).par_run);
         if !ensure_run_gran_cx(
-            s,
+            &mut *(s),
             c"sift f2 agg par run".as_ptr(),
             c"sift f2 agg par gran".as_ptr(),
             err,
@@ -677,7 +677,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 continue;
             }
             let _ = sift_host_pg_mcxt_reset((*s).gran_cx, err);
-            if !read_run_granule(s, r, (*s).gran_cx, g, err) {
+            if !read_run_granule(&mut *(s), &mut *(r), (*s).gran_cx, g, err) {
                 return false;
             }
             (*r).pos = 0;
@@ -825,7 +825,7 @@ unsafe fn src_batch(s: *mut CF2Src, out: *mut CSiftAggBatch, err: *mut SiftErrBu
                 {
                     return false;
                 }
-                let n = slice_granule(s, ptr::addr_of_mut!((*s).par_run), err);
+                let n = slice_granule(s, &mut *(ptr::addr_of_mut!((*s).par_run)), err);
                 return_on_error!(err, false);
                 if batch_finish(s, n, out, err) {
                     return true;

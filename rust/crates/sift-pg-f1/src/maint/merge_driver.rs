@@ -170,10 +170,10 @@ fn clean_apart(
     Ok(apart)
 }
 
-fn close_view_segs(v: *const RewriteViewC) -> Result<(), SiftError> {
-    let n = unsafe { (*v).n }.max(0) as usize;
+fn close_view_segs(v: &RewriteViewC) -> Result<(), SiftError> {
+    let n = v.n.max(0) as usize;
     for i in 0..n {
-        let seg = unsafe { *(*v).seg.add(i) };
+        let seg = unsafe { *v.seg.add(i) };
         unsafe { cseg_close_impl(seg) }?;
     }
     Ok(())
@@ -205,7 +205,7 @@ fn pick_big_overlays_impl(
         let vc = merge::open_view(index, snap.cast(), cx.cast())?;
         let v = vc.view.cast::<RewriteViewC>();
         let n = unsafe { sift_rs_maint_pick_big_overlays_view(v, sel) };
-        close_view_segs(v)?;
+        close_view_segs(unsafe { &*(v) })?;
         Ok(n)
     })();
     let _ = unsafe { host_mcxt_delete(cx) };
@@ -261,7 +261,7 @@ pub(crate) fn pick_rewrite_impl(
                 &mut nsel,
             )
         };
-        let close_res = close_view_segs(v);
+        let close_res = close_view_segs(unsafe { &*(v) });
         p_res?;
         close_res?;
         if rs.on {

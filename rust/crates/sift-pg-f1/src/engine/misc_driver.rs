@@ -729,7 +729,7 @@ pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
     out_kept: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+    let _f = || {
         let nu = n.max(0) as usize;
         let words = (nu + 63) / 64;
         let mut live = [u64::MAX; SIFT_VEC_WORDS];
@@ -749,5 +749,6 @@ pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
         }
         unsafe { *out_kept = kept };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(eb, _f) }
 }

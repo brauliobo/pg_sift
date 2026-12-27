@@ -6,15 +6,6 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_pg_base::host_result;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_quarantine::QuarSkip;
-use sift_quarantine::orch::{
-    PersistWriteStep, SIFT_META_QUARANTINED, can_ask_persist, can_check_needs_mark,
-    can_persist_before_write, plan_persist_before_write, skip_refuses_unique_write,
-    skip_wants_sync_persist,
-};
-
-use crate::guard::host_try;
 use crate::hooks::{
     sift_rs_quar_ask_due, sift_rs_quar_cache_gen, sift_rs_quar_cache_has,
     sift_rs_quar_cache_refresh, sift_rs_quar_cost_estimate, sift_rs_quar_enqueue_ask,
@@ -25,8 +16,15 @@ use crate::hooks::{
     sift_rs_quar_record_local, sift_rs_quar_skip_local, sift_rs_quar_spill_has,
     sift_rs_quar_unpublished_get, sift_rs_quar_unpublished_set, sift_rs_quar_warn_due,
 };
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::sys::runtime::quarantine::{
     C_QUAR_REASON_LEN, CQuarEntry, CQuarKey, CQuarShmView,
+};
+use sift_quarantine::QuarSkip;
+use sift_quarantine::orch::{
+    PersistWriteStep, SIFT_META_QUARANTINED, can_ask_persist, can_check_needs_mark,
+    can_persist_before_write, plan_persist_before_write, skip_refuses_unique_write,
+    skip_wants_sync_persist,
 };
 
 pub use crate::plan::quarantine::pg_entry::{
@@ -408,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_quar_orch_cost(
     let mut is_q = false;
     // SAFETY: checks quarantined status under ffi_guard.
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_rs_quar_orch_is_quarantined(index, &mut is_q))
+        crate::guard::run_ffi(err, || sift_rs_quar_orch_is_quarantined(index, &mut is_q))
     });
     if is_q {
         // SAFETY: schedules mark if needed and writes high cost estimates.
@@ -585,10 +583,10 @@ unsafe fn persist_before_write_inner(
         PersistWriteStep::Skip => Ok(false),
         PersistWriteStep::FlagNow => {
             sift_rs_quar_persisting_set(true);
-            let res = host_try(|eb| {
+            let res = unsafe {
                 // SAFETY: flags metapage; marks unflaggable on damage error (mode 1 = is_damaged).
-                unsafe { sift_quar_host_flag_index_try(index, 1, key, eb) }
-            });
+                sift_pg_base::host_result!(sift_quar_host_flag_index_try(index, 1, key))
+            };
             sift_rs_quar_persisting_set(false);
             res?;
             Ok(true)

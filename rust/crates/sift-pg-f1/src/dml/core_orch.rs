@@ -179,7 +179,7 @@ pub unsafe fn sift_tbl_ovf_piece(page: *const u8, gen_id: u64) -> u32 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), 0u32, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_f1_tbl_ovf_piece(page, gen_id, out))
+            crate::guard::run_ffi(eb, || sift_rs_f1_tbl_ovf_piece(page, gen_id, out))
         })
     }
 }

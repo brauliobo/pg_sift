@@ -721,7 +721,7 @@ pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize
                 sift_cpg_arg_i32(fcinfo, 1)
             };
             let (mut done, mut left) = (0, 0);
-            crate::try_status!(sift_pg_base::guard::run_ffi(eb, || {
+            crate::try_status!(crate::guard::run_ffi(eb, || {
                 sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left)
             }));
             let v: [usize; 2] = [done as u32 as usize, left as u32 as usize];

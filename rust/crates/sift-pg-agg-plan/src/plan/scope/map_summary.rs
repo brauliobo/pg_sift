@@ -4,12 +4,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_host::SiftError;
-use sift_scope_plan::map_each_core::{
-    MapMeasCand, finalize_map_each, map_bin_cmp_mask, prepare_map_slots,
-};
-
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::{CScopePlan, SCOPE_LAYOUT_MEAS};
 use crate::plan::common::write_opt;
@@ -20,6 +14,10 @@ use crate::plan::scope::lookup_map::map_each::{
 };
 use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, p2u, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
+use sift_host::SiftError;
+use sift_scope_plan::map_each_core::{
+    MapMeasCand, finalize_map_each, map_bin_cmp_mask, prepare_map_slots,
+};
 
 /// Candidate measure descriptor for `prepare_map_slots`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -43,7 +41,7 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
     is_text_out: *mut bool,
 ) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let mut col = 0i32;
         let mut is_text = false;
         ok = fn_rel_path(
@@ -72,7 +70,7 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
             }
         }
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -91,7 +89,7 @@ fn find_in_expr_list(
 
 pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -104,13 +102,13 @@ pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) 
         }
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }
 
 pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void) -> c_int {
     let mut col = -1;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -127,13 +125,13 @@ pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void
             plan.spec.nmap_groups += 1;
         }
         Ok(())
-    });
+    })();
     col
 }
 
 pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -215,7 +213,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
             ok = true;
         }
         Ok(())
-    });
+    })();
     ok
 }
 
@@ -285,7 +283,7 @@ pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
 
 pub unsafe fn sift_agg_scope_map_each_prepare(p: *mut CScopePlan) -> bool {
     let mut ok = false;
-    let _ = ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
@@ -344,6 +342,6 @@ pub unsafe fn sift_agg_scope_map_each_prepare(p: *mut CScopePlan) -> bool {
         plan.spec.map_each = true;
         ok = true;
         Ok(())
-    });
+    })();
     ok
 }

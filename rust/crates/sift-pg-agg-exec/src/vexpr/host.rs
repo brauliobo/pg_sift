@@ -45,7 +45,7 @@ use crate::common::{
 pub type CSiftDictSeen = CSiftOwnedHandle<SiftRsDictSeen>;
 
 unsafe fn dictseen_flush_pending(
-    d: *mut CSiftDictSeen,
+    d: &mut CSiftDictSeen,
     emit: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -53,7 +53,7 @@ unsafe fn dictseen_flush_pending(
     let mut len = 0u32;
     let mut i = 0u32;
     // SAFETY: `d` is valid; `emit` runs inside `SIFT_HOST_TRY`.
-    while unsafe { sift_rs_dictseen_next_emit((*d).rs, &mut bytes, &mut len) } {
+    while unsafe { sift_rs_dictseen_next_emit(d.rs, &mut bytes, &mut len) } {
         if (i & 4095) == 0 {
             check_interrupts()?;
         }
@@ -96,7 +96,7 @@ pub unsafe fn sift_dictseen_batch(
     pg_run_void(|| unsafe {
         ok = sift_rs_dictseen_batch((*d).rs, src, code, take, valid, n_raw);
         if ok {
-            dictseen_flush_pending(d, emit, arg)?;
+            dictseen_flush_pending(&mut *(d), emit, arg)?;
         }
         Ok(())
     });
@@ -112,7 +112,7 @@ pub unsafe fn sift_dictseen_part(
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         sift_rs_dictseen_part((*d).rs, src);
-        dictseen_flush_pending(d, emit, arg)
+        dictseen_flush_pending(&mut *(d), emit, arg)
     });
 }
 
@@ -127,7 +127,7 @@ pub unsafe fn sift_dictseen_exact(
     pg_run_void(|| unsafe {
         let mut cnt = 0u64;
         exact = sift_rs_dictseen_exact((*d).rs, &mut cnt);
-        dictseen_flush_pending(d, emit, arg)?;
+        dictseen_flush_pending(&mut *(d), emit, arg)?;
         *count = cnt;
         Ok(())
     });
@@ -138,7 +138,7 @@ pub unsafe fn sift_dictseen_drain(d: *mut CSiftDictSeen, emit: *const c_void, ar
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         sift_rs_dictseen_drain((*d).rs);
-        dictseen_flush_pending(d, emit, arg)
+        dictseen_flush_pending(&mut *(d), emit, arg)
     });
 }
 

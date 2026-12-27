@@ -100,7 +100,7 @@ unsafe fn cd_walk_source(
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     plan: *const c_void,
     ledger: *const SiftDerivedLedger,
-    source: *const SiftDerivedSourcePart,
+    source: &SiftDerivedSourcePart,
     dirty_bits: *mut u64,
     stop_first: bool,
     ok_out: *mut bool,
@@ -109,14 +109,14 @@ unsafe fn cd_walk_source(
     unsafe {
         let att_bloom = (*spec).att_bloom;
         let base_rel = (*base.cast::<super::super::abi::CDerivedBase>()).rel;
-        let pgen = (*source).part.part_gen;
+        let pgen = source.part.part_gen;
         let by_granule = (*ledger).header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let cd_map = sift_preagg_cd_load_part(
             base_rel.cast(),
             plan,
-            (*source).part_id,
+            source.part_id,
             pgen,
-            (*source).part.ngranules,
+            source.part.ngranules,
             att_bloom,
         );
         let mut pos = sift_derived_lower(ledger, pgen);
@@ -130,7 +130,7 @@ unsafe fn cd_walk_source(
             let ng = if by_granule {
                 record_granule_span(&item)
             } else {
-                (*source).part.ngranules
+                source.part.ngranules
             };
             if stop_first {
                 if item.link.derived_gen == 0
@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
             spec,
             plan,
             ledger,
-            source,
+            &*(source),
             ptr::null_mut(),
             true,
             &mut ok,
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
             spec,
             plan,
             ledger,
-            source,
+            &*(source),
             dirty_bits,
             false,
             ptr::null_mut(),

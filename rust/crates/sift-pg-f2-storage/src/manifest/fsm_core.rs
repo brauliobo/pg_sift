@@ -4,6 +4,7 @@
 
 use core::{ptr, slice};
 
+use super::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse, page_mut, page_ref};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::coalesce::{coalesce_extents, cut_into_classes, release_guard_check_batch};
 use sift_f2_fsm::pages::{FsmListPage, FsmRootPage};
@@ -14,10 +15,6 @@ use sift_f2_fsm::wire::{
     SiftQueueDirectory, class_floor,
 };
 use sift_host::{BlockNo, ExtentRange, SiftError};
-
-use crate::ffi_guard;
-
-use super::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse, page_mut, page_ref};
 
 /// Direct C-ABI export replacing `sift_fsm_class_floor` (`src/core/f2/fsm/fsm.c`).
 pub fn sift_fsm_class_floor(nblocks: u64) -> i32 {
@@ -215,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
     out_n: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if out_n.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_fsm_coalesce_and_cut: out_n must not be null".to_owned(),
@@ -273,5 +270,6 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

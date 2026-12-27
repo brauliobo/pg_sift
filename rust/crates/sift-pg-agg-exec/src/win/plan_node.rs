@@ -83,7 +83,7 @@ unsafe fn add_keys(
     inp: *mut CSiftAggInput,
     vars: *const sift_abi::PgList,
     slots: *mut c_int,
-    n: *mut c_int,
+    n: &mut c_int,
     collids: *mut u32,
     partsort: bool,
     regroup_part: bool,
@@ -167,16 +167,16 @@ unsafe fn bound_value(bound: *const c_void, params: *mut c_void) -> Result<i64, 
     Ok(k)
 }
 
-unsafe fn ps_order(ints: *const sift_abi::PgList, out: *mut CSiftAggWindowSpec) {
+unsafe fn ps_order(ints: *const sift_abi::PgList, out: &mut CSiftAggWindowSpec) {
     // SAFETY: populates `out->ps.ord` from `ints[8 + j]`.
     unsafe {
-        if !(*out).partsort {
+        if !out.partsort {
             return;
         }
-        for j in 0..((*out).win.n_ord as usize) {
+        for j in 0..(out.win.n_ord as usize) {
             let fl = list_nth_i32(ints, 8 + (j as i32));
-            *(*out).ps.ord.cast_mut().add(j) = CSiftWinPsKey {
-                slot: *(*out).ord_slot.add(j),
+            *out.ps.ord.cast_mut().add(j) = CSiftWinPsKey {
+                slot: *out.ord_slot.add(j),
                 desc: (fl & 1) != 0,
                 nulls_first: ((fl >> 1) & 1) != 0,
                 _pad: [0; 2],
@@ -234,7 +234,7 @@ pub unsafe fn build_window_spec(
             inp,
             part.cast(),
             (*out).part_slot,
-            &raw mut (*out).win.n_part,
+            &mut (*out).win.n_part,
             (*out).part_collid,
             ps,
             rg,
@@ -242,7 +242,7 @@ pub unsafe fn build_window_spec(
             inp,
             ord.cast(),
             (*out).ord_slot,
-            &raw mut (*out).win.n_ord,
+            &mut (*out).win.n_ord,
             (*out).ord_collid,
             ps,
             false,
@@ -265,10 +265,10 @@ pub unsafe fn build_window_spec(
             (*out).win.n_funcs = wx.spec.nfuncs;
             wx.spec.n_part = (*out).win.n_part;
             wx.spec.n_ord = (*out).win.n_ord;
-            ps_order(ints.cast(), out);
+            ps_order(ints.cast(), &mut *(out));
             return Ok(true);
         }
-        ps_order(ints.cast(), out);
+        ps_order(ints.cast(), &mut *(out));
         let nfr = list_len(frames.cast());
         for f in 0..nfuncs {
             let wf = list_nth_ptr(funcs.cast(), f);

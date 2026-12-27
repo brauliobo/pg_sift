@@ -125,7 +125,7 @@ pub unsafe fn sift_r3_gpw_point_dir_build_try(
         Err(st) => return st,
     };
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::f2_part::sift_rs_point_dir_build(
                 rows,
                 gstart,
@@ -183,7 +183,7 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
     let rh = unsafe { &*rows.cast::<crate::host::types::SiftRowsHeadC>() };
     let mut uf = core::ptr::null_mut();
     let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::f2_store::sift_rs_uniq_filter_begin(
                 rel,
                 rh.nrows as u64,
@@ -196,7 +196,7 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
         return st;
     }
     crate::try_status!(unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::host::f2_store::sift_rs_uniq_filter_add_cols(
                 uf,
                 rh.cols.cast(),

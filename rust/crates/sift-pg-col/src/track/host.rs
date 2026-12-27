@@ -51,7 +51,7 @@ pub unsafe fn sift_r3_th_direct_parents(
 unsafe fn th_list_to_ptr_array(
     list: *const c_void,
     out_ptrs: *mut *mut *mut c_void,
-    out_n: *mut c_int,
+    out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_r3_th_list_to_trigs(
     out_n: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), out_n, err) }
+    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), &mut *(out_n), err) }
 }
 
 pub unsafe extern "C" fn sift_r3_th_list_to_wants(
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_r3_th_list_to_wants(
     out_n: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), out_n, err) }
+    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), &mut *(out_n), err) }
 }
 
 pub unsafe fn sift_r3_th_alloc_want(

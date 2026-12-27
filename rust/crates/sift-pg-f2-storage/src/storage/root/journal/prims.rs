@@ -404,7 +404,7 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
                 sift_rs_f2_meta_seal(p0, m.common.struct_size as usize);
                 #[cfg(feature = "testing")]
                 {
-                    crate::guard::host_try(|eb| sift_jrnl_test_make(eb))?;
+                    sift_pg_base::host_result!(sift_jrnl_test_make())?;
                 }
                 x.finish()?;
                 published = true;

@@ -211,7 +211,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
     let mut v: CGranuleView = unsafe { zeroed() };
     let mut er: CExcReader = unsafe { zeroed() };
     let mut st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
                 rel,
                 part,
@@ -224,7 +224,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
     };
     if st == SiftStatus::Ok {
         st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_granule_open_part(
                     rel,
                     part,
@@ -238,7 +238,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
     }
     if st == SiftStatus::Ok {
         st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_exc_reader_open(&v, col, &mut er)
             })
         };
@@ -489,7 +489,7 @@ pub unsafe fn sift_f2d_granule_point_ints_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::core::sift_rs_granule_point_ints(
                 v.cast(),
                 col,
@@ -512,7 +512,7 @@ pub unsafe fn sift_f2d_granule_point_strs_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::codes::sift_rs_granule_point_strs(
                 v.cast(),
                 col,

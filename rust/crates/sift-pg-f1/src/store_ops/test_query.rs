@@ -16,8 +16,6 @@ use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColZoneC};
 use crate::col::pg_prim::sift_cpg_tid_datum;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::SiftColPredC;
-use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::SiftCHistDimC;
 use crate::pagg::unit::sift_rs_col_unit_hist;
@@ -81,9 +79,13 @@ fn parse_value_rs(
         let mut cbuf = Vec::with_capacity(tok.len() + 1);
         cbuf.extend_from_slice(tok.as_bytes());
         cbuf.push(0);
-        host_try(|eb| unsafe {
-            (cbs.parse_special)(def, cbuf.as_ptr().cast::<c_char>(), &mut v, eb)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!((cbs.parse_special)(
+                def,
+                cbuf.as_ptr().cast::<c_char>(),
+                &mut v
+            ))
+        }?;
         return Ok(v);
     }
     match def.store {
@@ -111,7 +113,7 @@ fn parse_value_rs(
 }
 
 fn parse_pred_rs(
-    sc: *const SiftColSchema,
+    sc: &SiftColSchema,
     item: &str,
     mcxt: *mut HostMemCtx,
     cbs: &QueryTestCbs,
@@ -126,14 +128,14 @@ fn parse_pred_rs(
         None => (rest, None),
     };
     let col = leaf_s.parse::<c_int>().unwrap_or(-1);
-    let ncols = unsafe { (*sc).ncols };
+    let ncols = sc.ncols;
     if col < 0 || col >= ncols {
         return Err(SiftError::InvalidParam {
             msg: format!("sift test: no leaf {col}"),
         });
     }
     let op = parse_op_str(op_s)?;
-    let def = unsafe { &*(*sc).cols.add(col as usize) };
+    let def = unsafe { &*sc.cols.add(col as usize) };
     let mut vals_vec = Vec::new();
     if let Some(vs) = vals_opt {
         for tok in vs.split('|') {
@@ -190,11 +192,11 @@ pub unsafe fn sift_rs_test_parse_query(
             let gnum = head.trim_end_matches('!').parse::<c_int>().unwrap_or(0);
             grpof.push(gnum);
             neg.push(is_neg);
-            all.push(parse_pred_rs(sc, rest, mcxt, cb)?);
+            all.push(parse_pred_rs(unsafe { &*(sc) }, rest, mcxt, cb)?);
         } else {
             grpof.push(-1);
             neg.push(false);
-            all.push(parse_pred_rs(sc, item, mcxt, cb)?);
+            all.push(parse_pred_rs(unsafe { &*(sc) }, item, mcxt, cb)?);
         }
     }
     let n = all.len().max(1);
@@ -260,11 +262,11 @@ fn next_unit(
     unit: &mut SiftColUnitC,
     cbs: &QueryTestCbs,
 ) -> Result<bool, SiftError> {
-    host_try(|eb| unsafe { (cbs.check_holdoff)(false, eb) })?;
+    unsafe { sift_pg_base::host_result!((cbs.check_holdoff)(false)) }?;
     let more = host_out(false, |output, err| unsafe {
         sift_rs_col_next(src.cast(), unit, output, err)
     })?;
-    host_try(|eb| unsafe { (cbs.check_holdoff)(true, eb) })?;
+    unsafe { sift_pg_base::host_result!((cbs.check_holdoff)(true)) }?;
     Ok(more)
 }
 
@@ -277,7 +279,7 @@ fn select_unit(
     flags: c_int,
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
-    host_try(|eb| unsafe { sift_rs_col_sel_all(unit, sel, eb) })?;
+    unsafe { sift_pg_base::host_result!(sift_rs_col_sel_all(unit, sel)) }?;
     let mut used = false;
     let ok = host_out(false, |output, err| unsafe {
         sift_rs_col_filter_points(unit, top, ntop, sel, &mut used, output, err)
@@ -362,7 +364,7 @@ pub unsafe fn sift_rs_test_col_tids(
             };
             sel.count as usize
         ];
-        host_try(|eb| unsafe { sift_rs_col_tids(&unit, &sel, tids.as_mut_ptr(), eb) })?;
+        unsafe { sift_pg_base::host_result!(sift_rs_col_tids(&unit, &sel, tids.as_mut_ptr())) }?;
         for t in &tids {
             let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
             qt_put_tid(rsi, blk, t.ip_posid, unit.sb as i32)?;
@@ -382,7 +384,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
     cbs: *const QueryTestCbs,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let cb = unsafe { &*cbs };
         let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
         while next_unit(src.cast(), &mut unit, cb)? {
@@ -410,7 +412,8 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
             )?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust implementation of `sift_test_col_types`.
@@ -443,9 +446,9 @@ pub unsafe fn sift_rs_test_col_types(
         let mut ovf = vec![0u64; nwords.max(1)];
         let mut known = false;
         let mut dummy = false;
-        host_try(|eb| unsafe { sift_rs_col_sel_all(&unit, &mut sel, eb) })?;
-        host_try(|eb| unsafe {
-            sift_rs_col_filter_types(
+        unsafe { sift_pg_base::host_result!(sift_rs_col_sel_all(&unit, &mut sel)) }?;
+        unsafe {
+            sift_pg_base::host_result!(sift_rs_col_filter_types(
                 &unit,
                 leaf,
                 tagmask,
@@ -453,13 +456,17 @@ pub unsafe fn sift_rs_test_col_types(
                 mixed,
                 &mut sel,
                 &mut known,
-                &mut dummy,
-                eb,
-            )
-        })?;
-        host_try(|eb| unsafe {
-            sift_rs_col_ovf_bits(&unit, leaf, ovf.as_mut_ptr(), &mut dummy, eb)
-        })?;
+                &mut dummy
+            ))
+        }?;
+        unsafe {
+            sift_pg_base::host_result!(sift_rs_col_ovf_bits(
+                &unit,
+                leaf,
+                ovf.as_mut_ptr(),
+                &mut dummy
+            ))
+        }?;
         let novf: i64 = ovf
             .iter()
             .take(nwords)
@@ -575,7 +582,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
     cbs: *const QueryTestCbs,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let cb = unsafe { &*cbs };
         let (mut units, mut jnull) = (0i64, 0i64);
         let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -604,5 +611,6 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
             *jnull_out = jnull;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

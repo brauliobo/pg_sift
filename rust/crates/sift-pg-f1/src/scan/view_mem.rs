@@ -408,10 +408,9 @@ pub unsafe fn sift_rs_scan_load_mem(
 
 // ---- hfblocks.c ----
 
-unsafe fn hf_blocks_make(sp: *mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
+unsafe fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
     // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (mcxt, hfgen, old) =
-        unsafe { ((*sp).mcxt, (*sp).hfgen, (*sp).hfblocks as *mut ColHfBlocksC) };
+    let (mcxt, hfgen, old) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
     // SAFETY: allocates new hash table in `mcxt`.
     let c = unsafe { pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? } as *mut ColHfBlocksC;
     // SAFETY: allocates entries array in `mcxt`.
@@ -444,7 +443,7 @@ unsafe fn hf_blocks_make(sp: *mut SiftColSourceC, cap: u32) -> Result<(), SiftEr
             pg_free((*old).e);
             pg_free(old);
         }
-        (*sp).hfblocks = c.cast();
+        sp.hfblocks = c.cast();
     }
     Ok(())
 }
@@ -458,7 +457,7 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
         // SAFETY: resets `hfblocks` and creates table.
         unsafe {
             (*sp).hfblocks = ptr::null_mut();
-            hf_blocks_make(sp, 64)?;
+            hf_blocks_make(&mut *(sp), 64)?;
             c = (*sp).hfblocks as *mut ColHfBlocksC;
         }
     }
@@ -510,7 +509,7 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
         let next_cap = cr.cap * 2;
         // SAFETY: doubles table capacity.
         unsafe {
-            hf_blocks_make(sp, next_cap)?;
+            hf_blocks_make(&mut *(sp), next_cap)?;
             c = (*sp).hfblocks as *mut ColHfBlocksC;
         }
         // SAFETY: `c` is valid.

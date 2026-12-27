@@ -18,7 +18,6 @@ use sift_host::SiftError;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_tid_datum};
 use crate::core::SiftCZoneC;
-use crate::ffi_guard;
 use crate::root::verify_orch::SiftDirPartC;
 use crate::scan::cseg_unit_of_block;
 use crate::seg::SiftColSegmentC;
@@ -81,7 +80,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
     op_code: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         let mut kv = if which == 6 {
             vec![0i64; SIFT_CGORD_CAP]
         } else {
@@ -347,7 +346,8 @@ pub unsafe fn sift_rs_test_seg_inspect(
             })?;
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Rust implementation of `sift_test_col_part_bounds` loop.

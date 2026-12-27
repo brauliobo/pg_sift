@@ -472,13 +472,13 @@ pub(crate) unsafe fn run_worker_body_rs(
                     if pass == 0 {
                         let (mut rd, mut sd) = (false, false);
                         let _ = unsafe {
-                            sift_pg_base::guard::run_ffi(eb, || {
+                            crate::guard::run_ffi(eb, || {
                                 sift_rs_maint_wbuf_read_due_idx(idx.cast(), &mut rd)
                             })
                         };
                         if !rd {
                             let _ = unsafe {
-                                sift_pg_base::guard::run_ffi(eb, || {
+                                crate::guard::run_ffi(eb, || {
                                     sift_rs_maint_wbuf_share_due_idx(idx.cast(), &mut sd)
                                 })
                             };
@@ -486,7 +486,7 @@ pub(crate) unsafe fn run_worker_body_rs(
                         if rd || sd {
                             let mut sg = 0u64;
                             let _ = unsafe {
-                                sift_pg_base::guard::run_ffi(eb, || {
+                                crate::guard::run_ffi(eb, || {
                                     sift_rs_cwbuf_seal(idx.cast(), true, &mut sg)
                                 })
                             };
@@ -494,15 +494,13 @@ pub(crate) unsafe fn run_worker_body_rs(
                     } else {
                         let mut fd = false;
                         let _ = unsafe {
-                            sift_pg_base::guard::run_ffi(eb, || {
-                                sift_rs_col_fold_due(idx.cast(), &mut fd)
-                            })
+                            crate::guard::run_ffi(eb, || sift_rs_col_fold_due(idx.cast(), &mut fd))
                         };
                         if fd {
                             let fs = unsafe { sift_cpg_now_ts() };
                             let mut rem = 0u64;
                             let st = unsafe {
-                                sift_pg_base::guard::run_ffi(eb, || {
+                                crate::guard::run_ffi(eb, || {
                                     sift_rs_col_fold_marks(idx.cast(), &mut rem)
                                 })
                             };

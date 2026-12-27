@@ -6,12 +6,10 @@ use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
 use core::slice;
 
+use crate::{SiftFst, SiftQNode};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::dict::fst::{FstBuilder, FstView};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-use crate::{SiftFst, SiftQNode};
 
 /// Optional C hash function override for collision testing (`SiftFstHashFn`).
 pub type SiftFstHashFn = Option<unsafe extern "C" fn(*const u8, usize) -> u64>;
@@ -181,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_fst_open_mem(
     out: *mut SiftFst,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if out.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_fst_open_mem: null output".to_owned(),
@@ -199,7 +197,8 @@ pub unsafe extern "C" fn sift_rs_fst_open_mem(
             };
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 #[inline]
@@ -256,7 +255,7 @@ pub unsafe extern "C" fn sift_rs_fst_scan_collect(
     handled: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if out_blocks.is_null() || out_count.is_null() || handled.is_null() {
             return Err(SiftError::InvalidParam {
                 msg: "sift_rs_fst_scan_collect: null output pointer".to_owned(),
@@ -322,5 +321,6 @@ pub unsafe extern "C" fn sift_rs_fst_scan_collect(
         // SAFETY: `handled` validated non-null above.
         unsafe { *handled = true };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

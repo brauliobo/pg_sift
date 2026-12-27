@@ -1,6 +1,7 @@
 //! Thin C-ABI FFI shim for source folding, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::src_fold`.
 
+use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -8,7 +9,6 @@ use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
 use sift_host::SiftError;
 
 use super::host_cb::{PgHost, PgOpCb};
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
     is_new_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: caller passes valid handle.
         let s = unsafe { st.cast::<SrcFoldState>().as_mut() }.ok_or_else(|| {
             SiftError::InvalidParam {
@@ -67,15 +67,16 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
         )?;
         // SAFETY: output pointers are valid stack pointers from C.
         unsafe {
-            if let Some(p) = slot_out.as_mut() {
-                *p = slot;
+            if !slot_out.is_null() {
+                *slot_out = slot;
             }
-            if let Some(p) = is_new_out.as_mut() {
-                *p = is_new;
+            if !is_new_out.is_null() {
+                *is_new_out = is_new;
             }
         }
         Ok(())
-    })
+    };
+    unsafe { run_ffi(err, _f) }
 }
 
 /// # Safety

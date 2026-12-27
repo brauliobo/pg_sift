@@ -20,7 +20,6 @@ use crate::amscan::ord_merge_cut_group::{
 };
 use crate::amscan::{SiftOrdBoundC, SiftOrdMergeC};
 use crate::engine::sift_rs_eng_walk_budget_calc;
-use crate::guard::host_try;
 use crate::scan::SiftColZoneTestC;
 use crate::scan::prune::sift_rs_col_zone_rows;
 use crate::table::host_helpers::host_alloc;
@@ -413,17 +412,16 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         let use_units = need_row && gn >= GORD_VALUES_MIN && uquals && (thrown || sp.ukeys);
         let mut lead_val: usize = 0;
         if !gr.isnull {
-            host_try(|eb| unsafe {
-                (cb.lead_datum)(
+            unsafe {
+                sift_pg_base::host_result!((cb.lead_datum)(
                     host,
                     false,
                     gr.key,
                     gr.str_bytes.as_ptr(),
                     gr.str_bytes.len() as u32,
-                    &mut lead_val,
-                    eb,
-                )
-            })?;
+                    &mut lead_val
+                ))
+            }?;
         }
         let mut uv: Vec<i64> = Vec::new();
         let mut ust: Vec<u8> = Vec::new();
@@ -524,15 +522,14 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 continue;
             }
             if !slot.is_null() {
-                host_try(|eb| unsafe {
-                    (cb.extract_keys)(
+                unsafe {
+                    sift_pg_base::host_result!((cb.extract_keys)(
                         host,
                         slot.cast(),
                         tmp_val.as_mut_ptr(),
-                        tmp_nul.as_mut_ptr(),
-                        eb,
-                    )
-                })?;
+                        tmp_nul.as_mut_ptr()
+                    ))
+                }?;
                 win_val.extend_from_slice(&tmp_val[..nk]);
                 win_nul.extend_from_slice(&tmp_nul[..nk]);
             } else {
@@ -605,9 +602,14 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 gr.nheld += 1;
                 let mut tv = [0usize; SIFT_AGG_MAX_KEYS];
                 let mut tn = [false; SIFT_AGG_MAX_KEYS];
-                host_try(|eb| unsafe {
-                    (cb.extract_keys)(host, ptr::null_mut(), tv.as_mut_ptr(), tn.as_mut_ptr(), eb)
-                })?;
+                unsafe {
+                    sift_pg_base::host_result!((cb.extract_keys)(
+                        host,
+                        ptr::null_mut(),
+                        tv.as_mut_ptr(),
+                        tn.as_mut_ptr()
+                    ))
+                }?;
                 gr.val.extend_from_slice(&tv[..nk]);
                 gr.nul.extend_from_slice(&tn[..nk]);
                 idx

@@ -46,7 +46,7 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
     out: &mut f64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `seg.schema` is valid.
         let ncols = unsafe { (*(*seg).schema).ncols };
         let mut n = 0.0f64;
@@ -71,7 +71,8 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
         }
         *out = n;
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 unsafe fn sample_offer(zs: &mut SiftColZonesC) -> bool {

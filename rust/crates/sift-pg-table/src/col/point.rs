@@ -321,9 +321,9 @@ unsafe fn point_build(
     packed: bool,
     par: *mut SiftCPackParC,
     out: *mut c_void,
-    nslots_out: *mut u32,
-    nkeys_out: *mut u32,
-    words_out: *mut u32,
+    nslots_out: &mut u32,
+    nkeys_out: &mut u32,
+    words_out: &mut u32,
     nrows_out: *mut u32,
 ) {
     let is_tid = !tid.is_null();
@@ -490,9 +490,9 @@ pub unsafe fn sift_cpoint_build(
             packed,
             par,
             out,
-            nslots,
-            nkeys,
-            words,
+            &mut *(nslots),
+            &mut *(nkeys),
+            &mut *(words),
             nrows,
         );
     }
@@ -526,9 +526,9 @@ pub unsafe extern "C" fn sift_cpoint_build_tids(
             packed,
             par,
             out,
-            nslots,
-            nkeys,
-            words,
+            &mut *(nslots),
+            &mut *(nkeys),
+            &mut *(words),
             &mut nrows,
         );
     }

@@ -40,7 +40,6 @@ use crate::cd::trail::{
     sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_set_from,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::ffi_guard;
 use sift_pg_base::c_host::sift_host_free;
 use sift_pg_core::sys::common::CFullTransactionId;
 
@@ -82,165 +81,178 @@ unsafe extern "C" fn gc_op_cb(
         unsafe { (*a).u64_a = sift_pg_cd_xlog_pages_written() };
         return SiftStatus::Ok;
     }
-    ffi_guard!(err, {
-        // SAFETY: executes GC host step on active `GcHostCtx`.
-        unsafe {
-            let g = &mut *ctx.cast::<GcHostCtx>();
-            let arg = &mut *a;
-            if op == 1 {
-                arg.flag = sift_pg_cd_part_lock(g.rel, g.pid, 1, true, true);
-            } else if op == 2 {
-                let _ = sift_pg_cd_part_lock(g.rel, g.pid, 0, true, false);
-            } else if op == 3 {
-                sift_pg_cd_part_unlock(g.rel, g.pid, 0, true);
-                sift_pg_cd_part_unlock(g.rel, g.pid, 1, true);
-            } else if op == 4 {
-                sift_tbl_cd_fresh_entry_into(g.rel.cast(), g.pid, g.klo, g.e.as_mut_ptr().cast());
-                arg.flag = trail_open(&mut g.t, g.rel, g.e.as_ptr().cast(), None);
-            } else if op == 5 {
-                trail_free(&mut g.t);
-                if !g.live.is_null() {
-                    sift_host_free(g.live);
-                    g.live = ptr::null_mut();
-                }
-                if !g.parts.is_null() {
-                    sift_host_free(g.parts);
-                    g.parts = ptr::null_mut();
-                }
-            } else if op == 6 {
-                g.src = CSiftColDeltaPageSource {
-                    ctx: (&raw mut g.t).cast(),
-                    npages: g.t.npages,
-                    page: trail_page_cb,
-                    skip: 0,
-                };
-                g.parts = sift_pg_cd_manifest_read_parts(g.rel, g.e.as_ptr().cast(), &mut g.np);
-                g.live = sift_col_delta_sorted_gens(g.parts, g.np);
-                sift_pg_cd_hc_new_on_stack(g.ofx, &mut g.hc, &mut g.hz);
-                if sift_pg_cd_rel_is_index(g.rel) {
-                    sift_col_delta_freeze_plan(&g.src, g.live, g.np, &g.hz, &mut g.plan);
-                } else {
-                    sift_col_delta_compact_stream(
-                        &g.src,
-                        ptr::null(),
-                        0,
-                        g.live,
-                        g.np,
-                        &g.hz,
-                        u32::MAX,
-                        &mut g.plan,
+    {
+        let _f = || {
+            // SAFETY: executes GC host step on active `GcHostCtx`.
+            unsafe {
+                let g = &mut *ctx.cast::<GcHostCtx>();
+                let arg = &mut *a;
+                if op == 1 {
+                    arg.flag = sift_pg_cd_part_lock(g.rel, g.pid, 1, true, true);
+                } else if op == 2 {
+                    let _ = sift_pg_cd_part_lock(g.rel, g.pid, 0, true, false);
+                } else if op == 3 {
+                    sift_pg_cd_part_unlock(g.rel, g.pid, 0, true);
+                    sift_pg_cd_part_unlock(g.rel, g.pid, 1, true);
+                } else if op == 4 {
+                    sift_tbl_cd_fresh_entry_into(
+                        g.rel.cast(),
+                        g.pid,
+                        g.klo,
+                        g.e.as_mut_ptr().cast(),
                     );
-                }
-                arg.u32_a = g.plan.ncarry as u32;
-                arg.u64_a = g.plan.stripped;
-                arg.u32_b = g.plan.ndropped as u32;
-            } else if op == 7 {
-                sift_col_delta_compact_plan_free(&mut g.plan);
-            } else if op == 8 {
-                let mut nr = 0;
-                let mut ndir = 0;
-                let rl = sift_rs_trail_extents(g.t.rs, 0, 0, &mut nr);
-                let db = sift_rs_trail_copy_dir_blks(g.t.rs, &mut ndir);
-                sift_pg_cd_gc_commit_empty(g.rel, g.pid, g.e.as_ptr().cast(), rl, nr, db, ndir);
-                if !db.is_null() {
-                    sift_host_free(db);
-                }
-                if !rl.is_null() {
-                    sift_host_free(rl);
-                }
-            } else if op == 9 {
-                let none = CSiftColDeltaAnchor {
-                    delta_head_blkno: u32::MAX,
-                    ..Default::default()
-                };
-                sift_pg_cd_gc_replace_segment(
-                    g.rel,
-                    g.e.as_ptr().cast(),
-                    g.t.rs,
-                    &g.src,
-                    &g.plan,
-                    &none,
-                );
-            } else if op == 10 {
-                let mut ndir = 0;
-                let mut pages = 0;
-                g.shrink_prefix = CSiftColDeltaAnchor {
-                    delta_head_blkno: u32::MAX,
-                    ..Default::default()
-                };
-                sift_rs_trail_info(
-                    g.t.rs,
-                    ptr::null_mut(),
-                    &mut ndir,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-                if ndir > 1 {
-                    let mut lo = 0;
-                    let mut hi = 0;
-                    let mut dir_pg: [c_char; 8192] = [0; 8192];
-                    let blk0 = sift_rs_trail_dir_blk_at(g.t.rs, 0);
-                    let mut why = (g.t.reader.read_dir)(g.t.reader.ctx, blk0, dir_pg.as_mut_ptr());
-                    if why.is_null() {
-                        why = sift_cddir_page_span(
-                            dir_pg.as_ptr(),
-                            g.t.npages,
-                            true,
-                            &mut lo,
-                            &mut hi,
+                    arg.flag = trail_open(&mut g.t, g.rel, g.e.as_ptr().cast(), None);
+                } else if op == 5 {
+                    trail_free(&mut g.t);
+                    if !g.live.is_null() {
+                        sift_host_free(g.live);
+                        g.live = ptr::null_mut();
+                    }
+                    if !g.parts.is_null() {
+                        sift_host_free(g.parts);
+                        g.parts = ptr::null_mut();
+                    }
+                } else if op == 6 {
+                    g.src = CSiftColDeltaPageSource {
+                        ctx: (&raw mut g.t).cast(),
+                        npages: g.t.npages,
+                        page: trail_page_cb,
+                        skip: 0,
+                    };
+                    g.parts = sift_pg_cd_manifest_read_parts(g.rel, g.e.as_ptr().cast(), &mut g.np);
+                    g.live = sift_col_delta_sorted_gens(g.parts, g.np);
+                    sift_pg_cd_hc_new_on_stack(g.ofx, &mut g.hc, &mut g.hz);
+                    if sift_pg_cd_rel_is_index(g.rel) {
+                        sift_col_delta_freeze_plan(&g.src, g.live, g.np, &g.hz, &mut g.plan);
+                    } else {
+                        sift_col_delta_compact_stream(
+                            &g.src,
+                            ptr::null(),
+                            0,
+                            g.live,
+                            g.np,
+                            &g.hz,
+                            u32::MAX,
+                            &mut g.plan,
                         );
                     }
-                    if !why.is_null() {
-                        sift_pg_cd_corrupt_why(g.rel, why, g.pid);
-                    }
-                    sift_rs_trail_set_from(g.t.rs, lo);
-                    sift_pg_cd_manifest_read_cd(g.rel, g.e.as_ptr().cast(), &mut g.shrink_prefix);
-                    g.shrink_prefix.delta_head_blkno = sift_rs_trail_dir_blk_at(g.t.rs, 1);
-                    g.shrink_prefix.npages = lo as u16;
-                    g.src.npages = hi - lo;
+                    arg.u32_a = g.plan.ncarry as u32;
+                    arg.u64_a = g.plan.stripped;
+                    arg.u32_b = g.plan.ndropped as u32;
+                } else if op == 7 {
                     sift_col_delta_compact_plan_free(&mut g.plan);
-                    sift_col_delta_compact_stream(
-                        &g.src,
-                        ptr::null(),
-                        0,
-                        g.live,
-                        g.np,
-                        &g.hz,
-                        u32::MAX,
-                        &mut g.plan,
-                    );
-                    if g.plan.ndropped == 0 {
-                        arg.flag = false;
-                        return Ok(());
+                } else if op == 8 {
+                    let mut nr = 0;
+                    let mut ndir = 0;
+                    let rl = sift_rs_trail_extents(g.t.rs, 0, 0, &mut nr);
+                    let db = sift_rs_trail_copy_dir_blks(g.t.rs, &mut ndir);
+                    sift_pg_cd_gc_commit_empty(g.rel, g.pid, g.e.as_ptr().cast(), rl, nr, db, ndir);
+                    if !db.is_null() {
+                        sift_host_free(db);
                     }
+                    if !rl.is_null() {
+                        sift_host_free(rl);
+                    }
+                } else if op == 9 {
+                    let none = CSiftColDeltaAnchor {
+                        delta_head_blkno: u32::MAX,
+                        ..Default::default()
+                    };
+                    sift_pg_cd_gc_replace_segment(
+                        g.rel,
+                        g.e.as_ptr().cast(),
+                        g.t.rs,
+                        &g.src,
+                        &g.plan,
+                        &none,
+                    );
+                } else if op == 10 {
+                    let mut ndir = 0;
+                    let mut pages = 0;
+                    g.shrink_prefix = CSiftColDeltaAnchor {
+                        delta_head_blkno: u32::MAX,
+                        ..Default::default()
+                    };
+                    sift_rs_trail_info(
+                        g.t.rs,
+                        ptr::null_mut(),
+                        &mut ndir,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    );
+                    if ndir > 1 {
+                        let mut lo = 0;
+                        let mut hi = 0;
+                        let mut dir_pg: [c_char; 8192] = [0; 8192];
+                        let blk0 = sift_rs_trail_dir_blk_at(g.t.rs, 0);
+                        let mut why =
+                            (g.t.reader.read_dir)(g.t.reader.ctx, blk0, dir_pg.as_mut_ptr());
+                        if why.is_null() {
+                            why = sift_cddir_page_span(
+                                dir_pg.as_ptr(),
+                                g.t.npages,
+                                true,
+                                &mut lo,
+                                &mut hi,
+                            );
+                        }
+                        if !why.is_null() {
+                            sift_pg_cd_corrupt_why(g.rel, why, g.pid);
+                        }
+                        sift_rs_trail_set_from(g.t.rs, lo);
+                        sift_pg_cd_manifest_read_cd(
+                            g.rel,
+                            g.e.as_ptr().cast(),
+                            &mut g.shrink_prefix,
+                        );
+                        g.shrink_prefix.delta_head_blkno = sift_rs_trail_dir_blk_at(g.t.rs, 1);
+                        g.shrink_prefix.npages = lo as u16;
+                        g.src.npages = hi - lo;
+                        sift_col_delta_compact_plan_free(&mut g.plan);
+                        sift_col_delta_compact_stream(
+                            &g.src,
+                            ptr::null(),
+                            0,
+                            g.live,
+                            g.np,
+                            &g.hz,
+                            u32::MAX,
+                            &mut g.plan,
+                        );
+                        if g.plan.ndropped == 0 {
+                            arg.flag = false;
+                            return Ok(());
+                        }
+                    }
+                    sift_col_delta_compact_carry(
+                        &g.plan,
+                        &g.src,
+                        sift_pg_cd_read_next_fxid(),
+                        ptr::null(),
+                        count_page_cb,
+                        (&raw mut pages).cast(),
+                    );
+                    arg.flag = true;
+                    arg.i32_a = g.src.npages;
+                    arg.i32_b = pages;
+                } else if op == 11 {
+                    sift_pg_cd_gc_replace_segment(
+                        g.rel,
+                        g.e.as_ptr().cast(),
+                        g.t.rs,
+                        &g.src,
+                        &g.plan,
+                        &g.shrink_prefix,
+                    );
                 }
-                sift_col_delta_compact_carry(
-                    &g.plan,
-                    &g.src,
-                    sift_pg_cd_read_next_fxid(),
-                    ptr::null(),
-                    count_page_cb,
-                    (&raw mut pages).cast(),
-                );
-                arg.flag = true;
-                arg.i32_a = g.src.npages;
-                arg.i32_b = pages;
-            } else if op == 11 {
-                sift_pg_cd_gc_replace_segment(
-                    g.rel,
-                    g.e.as_ptr().cast(),
-                    g.t.rs,
-                    &g.src,
-                    &g.plan,
-                    &g.shrink_prefix,
-                );
             }
-        }
-        Ok(())
-    })
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    }
 }
 
 pub unsafe fn cdfo_gc_run_rs(
@@ -277,7 +289,7 @@ pub unsafe fn cdfo_gc_run_rs(
             },
             shrink_prefix: crate::cd::xlog::CSiftColDeltaAnchor::default(),
         };
-        sift_pg_base::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
             sift_rs_cdfo_gc_run(
                 (&raw mut g).cast(),
                 gc_op_cb,

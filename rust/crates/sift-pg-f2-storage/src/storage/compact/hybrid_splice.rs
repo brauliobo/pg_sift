@@ -39,7 +39,6 @@ use crate::f2::storage::compact::xform_ops::pg_dup_slice;
 use crate::f2::storage::granule::enc_str::sift_dict_find;
 use crate::f2::storage::preagg::rollup::sift_preagg_sec_gran_cells;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assemble};
 use crate::host::{sift_preagg_copy_sketches, sift_preagg_v2_cells_fit};
@@ -356,163 +355,166 @@ pub unsafe fn sift_hybrid_splice_preagg(
     let h = unsafe { &*hx };
     let plan = &h.pa_plan;
     let splice = |out: &mut *mut c_void, err| {
-        ffi_guard!(err, {
-            let nc = (plan.ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
-            let ng_u = ng as usize;
-            // SAFETY: input arrays match declared counts.
-            // SAFETY: `grans` and `dir` hold `ng_u` entries.
-            // SAFETY: `dir` holds `ng_u` mutable entries.
-            let (cins, cgrs, dirs) = unsafe {
-                (
-                    opt_slice(h.in_parts, h.ngens.max(0) as usize),
-                    opt_slice(grans, ng_u),
-                    opt_slice_mut(dir, ng_u),
-                )
-            };
-            let dplan = &h.dp;
-            let mut cubes = plan.cube[..nc].to_vec();
-            let mut flags = 0u32;
-            for c in &cubes {
-                if c.ndims > 1 {
-                    flags |= SIFT_PAG_HAS_MULTIKEY;
-                }
-                if c.ndistinct > 0 {
-                    flags |= SIFT_PAG_HAS_DISTINCT;
-                }
-                for m in 0..usize::from(c.nmeasures).min(16) {
-                    if c.meas_kind[m] >= SIFT_PMEAS_F4 {
-                        flags |= SIFT_PAG_HAS_FLOAT;
-                    }
-                }
-            }
-            let mut budget = PreaggBudgetState::new(h.slack);
-            for (g, og) in cgrs.iter().enumerate() {
-                budget.add_granule(
-                    u64::from(dirs[g].data_len),
-                    u32::from(dirs[g].nrows),
-                    plan.ncols.max(0) as usize,
-                );
-                if og.is_pass {
-                    let pp = cins[usize::from(og.src_part)].pp.cast::<CPreaggPart>();
-                    if !pp.is_null() {
-                        // SAFETY: `pp` is valid `SiftPreaggPart`.
-                        flags |= unsafe { (*pp).hdr.flags };
-                    }
-                } else if !og.rew_pa_sec.is_null() {
-                    // SAFETY: `rew_pa_sec` starts with `SiftPreaggSecHdr`.
-                    flags |= unsafe { (*og.rew_pa_sec.cast::<SiftPreaggSecHdr>()).flags };
-                }
-            }
-
-            let (mut cells, mut dist, mut first_vecs) = init_preagg_bufs(nc, ng_u);
-            let dom = dplan.dominant as usize;
-            let ncols = dplan.ncols.max(0) as usize;
-
-            let res = (|| -> Result<(*mut c_void, u64), SiftError> {
-                for k in 0..nc {
-                    let csize = u64::from(cubes[k].cell_size());
-                    let elements = (cubes[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-                    let explicit_cube = ((plan.exempt >> k) & 1) != 0;
-                    for (g, og) in cgrs.iter().enumerate() {
-                        let budgeted = !(og.is_pass && usize::from(og.src_part) == dom);
-                        let at = cells[k].len;
-                        let dat = dist.len;
-                        first_vecs[k][g] = (at / csize) as u32;
-                        if og.is_pass {
-                            let sp = usize::from(og.src_part);
-                            let hin = &cins[sp];
-                            let pp = hin.pp.cast::<CPreaggPart>();
-                            // SAFETY: `pp` valid for pass-through granule.
-                            let in_cubes = unsafe { (*pp).cube.as_ptr() };
-                            // SAFETY: `k < ncubes`.
-                            cubes[k].flags |= unsafe { (*in_cubes.add(k)).flags };
-                            splice_one_gran_cells(
-                                hin.pa_blob.cast::<u8>(),
-                                hin.pa_len,
-                                in_cubes,
-                                k,
-                                og.src_g,
-                                &mut cells[k],
-                                &mut dist,
-                                true,
-                                Some((dplan, sp, ncols)),
-                                [None, None],
-                            )?;
-                        } else if !og.rew_pa_sec.is_null() {
-                            // SAFETY: `rew_pa_sec` starts with `SiftPreaggSecHdr`.
-                            let rh = unsafe { &*og.rew_pa_sec.cast::<SiftPreaggSecHdr>() };
-                            // SAFETY: `rh.cubes_off` points to `SiftPreaggCubeDesc[]`.
-                            let rcd = unsafe {
-                                og.rew_pa_sec
-                                    .byte_add(rh.cubes_off as usize)
-                                    .cast::<SiftPreaggCubeDesc>()
-                            };
-                            // SAFETY: `k < ncubes`.
-                            cubes[k].flags |= unsafe { (*rcd.add(k)).flags };
-                            splice_one_gran_cells(
-                                og.rew_pa_sec.cast::<u8>(),
-                                og.rew_pa_len,
-                                rcd,
-                                k,
-                                0,
-                                &mut cells[k],
-                                &mut dist,
-                                false,
-                                None,
-                                [None, None],
-                            )?;
-                        }
-                        let bytes = (cells[k].len - at) + (dist.len - dat);
-                        if bytes == 0 {
-                            continue;
-                        }
-                        // SAFETY: pure Rust size check in `f2c_preagg_derived_ffi`.
-                        let cfit = unsafe {
-                            sift_preagg_v2_cells_fit(
-                                nc as c_int,
-                                cubes.as_ptr(),
-                                ng,
-                                cells.as_ptr(),
-                                &dist,
-                                cells[k].len / csize,
-                            )
-                        };
-                        let bfit = !budgeted
-                            || if explicit_cube {
-                                budget.exempt_fits(bytes)
-                            } else {
-                                budget.fits(elements, bytes)
-                            };
-                        if !cfit || !bfit {
-                            cells[k].len = at;
-                            dist.len = dat;
-                            dirs[g].flags |= SIFT_GDESC_PREAGG_SKIP;
-                        } else {
-                            budget.record_use(explicit_cube, elements, bytes);
-                        }
-                    }
-                    first_vecs[k][ng_u] = (cells[k].len / csize) as u32;
-                }
-                // SAFETY: assembles PAG2 section from populated cell buffers.
-                Ok(unsafe {
-                    assemble_preagg_bufs(
-                        &cubes,
-                        plan.sketches.as_ptr(),
-                        ng,
-                        flags,
-                        &mut first_vecs,
-                        &cells,
-                        &dist,
+        {
+            let _f = || {
+                let nc = (plan.ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
+                let ng_u = ng as usize;
+                // SAFETY: input arrays match declared counts.
+                // SAFETY: `grans` and `dir` hold `ng_u` entries.
+                // SAFETY: `dir` holds `ng_u` mutable entries.
+                let (cins, cgrs, dirs) = unsafe {
+                    (
+                        opt_slice(h.in_parts, h.ngens.max(0) as usize),
+                        opt_slice(grans, ng_u),
+                        opt_slice_mut(dir, ng_u),
                     )
-                })
-            })();
+                };
+                let dplan = &h.dp;
+                let mut cubes = plan.cube[..nc].to_vec();
+                let mut flags = 0u32;
+                for c in &cubes {
+                    if c.ndims > 1 {
+                        flags |= SIFT_PAG_HAS_MULTIKEY;
+                    }
+                    if c.ndistinct > 0 {
+                        flags |= SIFT_PAG_HAS_DISTINCT;
+                    }
+                    for m in 0..usize::from(c.nmeasures).min(16) {
+                        if c.meas_kind[m] >= SIFT_PMEAS_F4 {
+                            flags |= SIFT_PAG_HAS_FLOAT;
+                        }
+                    }
+                }
+                let mut budget = PreaggBudgetState::new(h.slack);
+                for (g, og) in cgrs.iter().enumerate() {
+                    budget.add_granule(
+                        u64::from(dirs[g].data_len),
+                        u32::from(dirs[g].nrows),
+                        plan.ncols.max(0) as usize,
+                    );
+                    if og.is_pass {
+                        let pp = cins[usize::from(og.src_part)].pp.cast::<CPreaggPart>();
+                        if !pp.is_null() {
+                            // SAFETY: `pp` is valid `SiftPreaggPart`.
+                            flags |= unsafe { (*pp).hdr.flags };
+                        }
+                    } else if !og.rew_pa_sec.is_null() {
+                        // SAFETY: `rew_pa_sec` starts with `SiftPreaggSecHdr`.
+                        flags |= unsafe { (*og.rew_pa_sec.cast::<SiftPreaggSecHdr>()).flags };
+                    }
+                }
 
-            free_preagg_bufs(&mut cells, &mut dist);
-            let (ptr_out, l_out) = res?;
-            *out = ptr_out;
-            *len = l_out;
-            Ok(())
-        })
+                let (mut cells, mut dist, mut first_vecs) = init_preagg_bufs(nc, ng_u);
+                let dom = dplan.dominant as usize;
+                let ncols = dplan.ncols.max(0) as usize;
+
+                let res = (|| -> Result<(*mut c_void, u64), SiftError> {
+                    for k in 0..nc {
+                        let csize = u64::from(cubes[k].cell_size());
+                        let elements = (cubes[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
+                        let explicit_cube = ((plan.exempt >> k) & 1) != 0;
+                        for (g, og) in cgrs.iter().enumerate() {
+                            let budgeted = !(og.is_pass && usize::from(og.src_part) == dom);
+                            let at = cells[k].len;
+                            let dat = dist.len;
+                            first_vecs[k][g] = (at / csize) as u32;
+                            if og.is_pass {
+                                let sp = usize::from(og.src_part);
+                                let hin = &cins[sp];
+                                let pp = hin.pp.cast::<CPreaggPart>();
+                                // SAFETY: `pp` valid for pass-through granule.
+                                let in_cubes = unsafe { (*pp).cube.as_ptr() };
+                                // SAFETY: `k < ncubes`.
+                                cubes[k].flags |= unsafe { (*in_cubes.add(k)).flags };
+                                splice_one_gran_cells(
+                                    hin.pa_blob.cast::<u8>(),
+                                    hin.pa_len,
+                                    in_cubes,
+                                    k,
+                                    og.src_g,
+                                    &mut cells[k],
+                                    &mut dist,
+                                    true,
+                                    Some((dplan, sp, ncols)),
+                                    [None, None],
+                                )?;
+                            } else if !og.rew_pa_sec.is_null() {
+                                // SAFETY: `rew_pa_sec` starts with `SiftPreaggSecHdr`.
+                                let rh = unsafe { &*og.rew_pa_sec.cast::<SiftPreaggSecHdr>() };
+                                // SAFETY: `rh.cubes_off` points to `SiftPreaggCubeDesc[]`.
+                                let rcd = unsafe {
+                                    og.rew_pa_sec
+                                        .byte_add(rh.cubes_off as usize)
+                                        .cast::<SiftPreaggCubeDesc>()
+                                };
+                                // SAFETY: `k < ncubes`.
+                                cubes[k].flags |= unsafe { (*rcd.add(k)).flags };
+                                splice_one_gran_cells(
+                                    og.rew_pa_sec.cast::<u8>(),
+                                    og.rew_pa_len,
+                                    rcd,
+                                    k,
+                                    0,
+                                    &mut cells[k],
+                                    &mut dist,
+                                    false,
+                                    None,
+                                    [None, None],
+                                )?;
+                            }
+                            let bytes = (cells[k].len - at) + (dist.len - dat);
+                            if bytes == 0 {
+                                continue;
+                            }
+                            // SAFETY: pure Rust size check in `f2c_preagg_derived_ffi`.
+                            let cfit = unsafe {
+                                sift_preagg_v2_cells_fit(
+                                    nc as c_int,
+                                    cubes.as_ptr(),
+                                    ng,
+                                    cells.as_ptr(),
+                                    &dist,
+                                    cells[k].len / csize,
+                                )
+                            };
+                            let bfit = !budgeted
+                                || if explicit_cube {
+                                    budget.exempt_fits(bytes)
+                                } else {
+                                    budget.fits(elements, bytes)
+                                };
+                            if !cfit || !bfit {
+                                cells[k].len = at;
+                                dist.len = dat;
+                                dirs[g].flags |= SIFT_GDESC_PREAGG_SKIP;
+                            } else {
+                                budget.record_use(explicit_cube, elements, bytes);
+                            }
+                        }
+                        first_vecs[k][ng_u] = (cells[k].len / csize) as u32;
+                    }
+                    // SAFETY: assembles PAG2 section from populated cell buffers.
+                    Ok(unsafe {
+                        assemble_preagg_bufs(
+                            &cubes,
+                            plan.sketches.as_ptr(),
+                            ng,
+                            flags,
+                            &mut first_vecs,
+                            &cells,
+                            &dist,
+                        )
+                    })
+                })();
+
+                free_preagg_bufs(&mut cells, &mut dist);
+                let (ptr_out, l_out) = res?;
+                *out = ptr_out;
+                *len = l_out;
+                Ok(())
+            };
+            unsafe { crate::guard::run_ffi(err, _f) }
+        }
     };
     // SAFETY: the frame raises only after the splice drops its buffers.
     unsafe { crate::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), splice) }
@@ -540,7 +542,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_lookup_splice_full(
     len_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if dp.is_null()
             || derived_hdr.is_null()
             || derived_cubes.is_null()
@@ -772,7 +774,8 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_lookup_splice_full(
             }
         }
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 /// Complete `sift_derived_list_assemble` (`hybrid_lookup.c`).

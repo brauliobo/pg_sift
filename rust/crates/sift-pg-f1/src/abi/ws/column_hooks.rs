@@ -78,7 +78,7 @@ pub unsafe fn cseg_prune_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment prune.
     unsafe {
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        let st = crate::guard::run_ffi(err, || {
             crate::seg::prune::sift_rs_cseg_prune(
                 seg,
                 col,
@@ -105,7 +105,7 @@ pub unsafe fn cseg_zone_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment zone.
     unsafe {
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        let st = crate::guard::run_ffi(err, || {
             crate::seg::zone_prune::sift_rs_cseg_zone(seg, col, u, z)
         });
         crate::seg::hooks::seg_direct_status(seg, st)
@@ -125,7 +125,7 @@ pub unsafe fn cseg_run_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment run.
     unsafe {
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        let st = crate::guard::run_ffi(err, || {
             crate::seg::sets_exports::sift_rs_cseg_run(seg, col, u, r, at, out)
         });
         crate::seg::hooks::seg_direct_status(seg, st)
@@ -143,7 +143,7 @@ pub unsafe fn cseg_run_heads_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment run heads.
     unsafe {
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        let st = crate::guard::run_ffi(err, || {
             crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, r, e)
         });
         crate::seg::hooks::seg_direct_status(seg, st)

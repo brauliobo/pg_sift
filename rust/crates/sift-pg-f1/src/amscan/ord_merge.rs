@@ -238,7 +238,7 @@ unsafe fn cur_group(
 }
 
 #[inline]
-unsafe fn cur_cut(g: *const SiftOrdMergeC, c: *const OrdMergeCurC, nulls: bool) -> bool {
+unsafe fn cur_cut(g: &SiftOrdMergeC, c: *const OrdMergeCurC, nulls: bool) -> bool {
     // SAFETY: `g` and `c` are valid.
     unsafe {
         if !(*c).ends {
@@ -247,7 +247,7 @@ unsafe fn cur_cut(g: *const SiftOrdMergeC, c: *const OrdMergeCurC, nulls: bool) 
         if nulls {
             return (*c).cuts.null_cut;
         }
-        if (*g).desc {
+        if g.desc {
             (*c).cuts.lo_cut && (*c).vs <= (*c).cuts.lo
         } else {
             (*c).cuts.hi_cut && (*c).ve >= (*c).cuts.hi
@@ -371,7 +371,7 @@ unsafe fn cur_next(
                     continue;
                 }
             }
-            if cur_cut(g, c, nulls) {
+            if cur_cut(&*(g), c, nulls) {
                 (*g).short_ = true;
                 (*c).region = 2;
                 continue;
@@ -661,8 +661,8 @@ pub(crate) unsafe fn ordm_open_from_impl(
             if (*g).in_arr.is_null()
                 && (bad_range || ((*c).vs >= (*c).ve && ((*g).bounded || (*c).ns >= (*c).ne)))
             {
-                (*g).short_ |=
-                    !bad_range && (cur_cut(g, c, false) || (!(*g).bounded && cur_cut(g, c, true)));
+                (*g).short_ |= !bad_range
+                    && (cur_cut(&*(g), c, false) || (!(*g).bounded && cur_cut(&*(g), c, true)));
                 (*g).ncur -= 1;
                 ordm_buf_put((*c).buf);
                 continue;

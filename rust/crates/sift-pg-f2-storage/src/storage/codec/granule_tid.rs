@@ -13,8 +13,6 @@ use crate::c_host::CAbiHost;
 pub use crate::f2::storage::abi::CSiftChunkRef;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
-use crate::ffi_guard;
-
 #[inline]
 fn tier_from_c(t: c_int) -> CompressTier {
     match t {
@@ -105,7 +103,7 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
     out: *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         if w <= 0 {
             return Ok(());
         }
@@ -121,5 +119,6 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
             )
         };
         decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

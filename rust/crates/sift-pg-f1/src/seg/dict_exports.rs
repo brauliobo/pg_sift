@@ -63,13 +63,14 @@ pub unsafe extern "C" fn sift_rs_cseg_dict(
     out: *mut *mut SiftCDictC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::ffi_guard!(err, {
+    let _f = || {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
         let d = unsafe { cseg_dict_impl(seg, col)? };
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = d };
         Ok(())
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }
 
 pub(super) enum DictPeekResult {

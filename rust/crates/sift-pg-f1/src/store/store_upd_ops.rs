@@ -97,7 +97,7 @@ pub fn store_update_rs(
     };
     if !publish && chg.nrelease > 0 {
         let st = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_prepare_free(index, mb, chg.release, chg.nrelease, safexid, &mut plan)
             })
         };
@@ -188,7 +188,7 @@ pub fn store_update_rs(
             let mut op = ptr::null_mut();
             let mut n = 0i32;
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_f1_dirchain_load(
                         index,
                         root,
@@ -348,7 +348,7 @@ pub fn store_update_rs(
             }
         };
         let cst = unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
+            crate::guard::run_ffi(err, || {
                 sift_rs_f1_check_dir_result(
                     index,
                     b_magic,
@@ -433,7 +433,7 @@ pub fn store_update_rs(
                 INVALID_BLOCK_NUMBER
             };
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_f1_dirchain_write(
                         index,
                         mb,
@@ -515,7 +515,7 @@ pub fn store_update_rs(
         unsafe { ptr::write_unaligned(dpage.cast::<u32>(), ver as u32) };
         if enrel > 0 {
             let st = unsafe {
-                sift_pg_base::guard::run_ffi(err, || {
+                crate::guard::run_ffi(err, || {
                     sift_rs_f1_prepare_free(index, mb, erel, enrel, safexid, &mut plan)
                 })
             };

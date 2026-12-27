@@ -461,10 +461,10 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 
-unsafe fn ps_eval_qual(node: *mut c_void, b: *mut CProjSortBody, err: *mut SiftErrBuf) -> bool {
+unsafe fn ps_eval_qual(node: *mut c_void, b: &mut CProjSortBody, err: *mut SiftErrBuf) -> bool {
     let mut kept = false;
     unsafe {
-        sift_f2agg_projection_qual(node, (*b).vet_slot, &mut kept, err) == SiftStatus::Ok && kept
+        sift_f2agg_projection_qual(node, b.vet_slot, &mut kept, err) == SiftStatus::Ok && kept
     }
 }
 
@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             }
             true
         }
-        3 => unsafe { ps_eval_qual(node, b, err) },
+        3 => unsafe { ps_eval_qual(node, &mut *(b), err) },
         4 => {
             let mut a = leaf::custom_scan_pg::TableBeginscan::new(heap, snap);
             if unsafe { a.call(err) } != SiftStatus::Ok {
@@ -563,7 +563,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                 if unsafe { cfi.call(err) } != SiftStatus::Ok {
                     return false;
                 }
-                if unsafe { ps_eval_qual(node, b, err) } {
+                if unsafe { ps_eval_qual(node, &mut *(b), err) } {
                     let mut pt =
                         leaf::custom_scan_pg::TuplesortPuttupleslot::new(br.sort, br.vet_slot);
                     if unsafe { pt.call(err) } != SiftStatus::Ok {

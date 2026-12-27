@@ -311,7 +311,7 @@ unsafe fn try_fold_rows_used(
     gidx: u32,
     entity_id: i64,
     is_excl: u8,
-    used_rows_out: *mut bool,
+    used_rows_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut folded = false;
@@ -319,7 +319,7 @@ unsafe fn try_fold_rows_used(
     crate::check_status(unsafe { fold_rows(a, src, gidx, entity_id, is_excl, &mut folded, err) })?;
     if folded {
         // SAFETY: `used_rows_out` is valid.
-        unsafe { *used_rows_out = true };
+        *used_rows_out = true;
     }
     Ok(folded)
 }
@@ -448,7 +448,9 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     let entity_id = hr.member.min;
     if by_month && hr.time.nnull > 0 && hr.time.nnull < hr.nrows {
         // SAFETY: tries folding individual rows.
-        match unsafe { try_fold_rows_used(a, src, gidx, entity_id, is_excl, used_rows_out, err) } {
+        match unsafe {
+            try_fold_rows_used(a, src, gidx, entity_id, is_excl, &mut *(used_rows_out), err)
+        } {
             Ok(true) => return SiftStatus::Ok,
             Ok(false) => {}
             Err(st) => return st,
@@ -487,7 +489,9 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     }
     if by_month && hr.time.nnull == 0 && hr.nrows > 0 {
         // SAFETY: folds individual rows.
-        match unsafe { try_fold_rows_used(a, src, gidx, entity_id, is_excl, used_rows_out, err) } {
+        match unsafe {
+            try_fold_rows_used(a, src, gidx, entity_id, is_excl, &mut *(used_rows_out), err)
+        } {
             Ok(true) => return SiftStatus::Ok,
             Ok(false) => {}
             Err(st) => return st,

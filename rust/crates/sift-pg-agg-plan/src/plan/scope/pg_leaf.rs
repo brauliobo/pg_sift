@@ -579,7 +579,7 @@ pub unsafe fn walk_plan_outs(
     ) -> Result<bool, SiftError>,
 ) -> bool {
     let mut ok = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
+    let _: Result<(), sift_host::SiftError> = (|| {
         // SAFETY: caller passes valid `CScopePlan`.
         let Some(plan) = (unsafe { p.as_ref() }) else {
             return Ok(());
@@ -590,6 +590,6 @@ pub unsafe fn walk_plan_outs(
             walk(p, out, extra)?
         };
         Ok(())
-    });
+    })();
     ok
 }

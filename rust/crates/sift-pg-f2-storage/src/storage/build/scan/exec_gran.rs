@@ -660,7 +660,7 @@ unsafe fn price_filter(
     info: &CScanPgInfo,
     pin: *mut CSiftF2PartPin,
     pp: &CPartPreds,
-    schema: *const CSiftColSchema,
+    schema: &CSiftColSchema,
 ) -> Result<(), SiftError> {
     if info.flag(FLG_AF_SEEN_ANY) || info.npreds <= 0 {
         return Ok(());
@@ -685,7 +685,7 @@ unsafe fn price_filter(
         let has_dict = dop.b1;
         let is_int_eq = !has_dict
             && p.op == COLOP_EQ
-            && unsafe { (*(*schema).cols.add(p.col as usize)).store } == SIFT_COLS_INT;
+            && unsafe { (*schema.cols.add(p.col as usize)).store } == SIFT_COLS_INT;
         let esel = if is_int_eq {
             let mut zop = CScanOp {
                 rel,
@@ -788,7 +788,7 @@ pub(crate) unsafe fn part_open_slot_impl(
     };
     pg_op(21, &mut sop)?;
     let info = unsafe { CScanPgInfo::load(s) };
-    unsafe { price_filter(rel, s, &info, pin, &cxr.pp, schema)? };
+    unsafe { price_filter(rel, s, &info, pin, &cxr.pp, &*(schema))? };
     if info.npreds > 0 && info.flag(FLG_HAS_PART_SINK) {
         let mut psop = CScanOp {
             s,

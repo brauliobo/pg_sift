@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
             if (*g).nb == 0 || d >= (*g).nb as u64 {
                 return Ok((*g).nvals);
             }
-            gmem_sort(g, d as u32, err)?;
+            gmem_sort(&mut *g, d as u32, err)?;
             let mut lo = *(*g).bstart.add(d as usize);
             let mut hi = *(*g).bstart.add(d as usize + 1);
             while lo < hi {

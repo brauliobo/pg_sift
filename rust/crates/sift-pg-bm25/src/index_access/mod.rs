@@ -118,7 +118,7 @@ pub(crate) fn zeroed_analyzer_cfg() -> crate::SiftAnalyzerConfig {
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     // SAFETY: lock-free volatile read followed by `SIFT_HOST_TRY`-guarded `CHECK_FOR_INTERRUPTS`.
     if unsafe { crate::c_host::sift_host_interrupt_pending() } {
-        host_try(|eb| unsafe { host_system::bm25a_check_interrupts_try(eb) })?;
+        unsafe { sift_pg_base::host_result!(host_system::bm25a_check_interrupts_try()) }?;
     }
     Ok(())
 }
@@ -126,7 +126,7 @@ pub(crate) fn check_interrupts() -> Result<(), SiftError> {
 /// Checks PostgreSQL stack depth safely via `SIFT_HOST_TRY`.
 #[inline]
 pub(crate) fn check_stack_depth() -> Result<(), SiftError> {
-    host_try(|eb| unsafe { host_system::bm25a_check_stack_try(eb) })
+    unsafe { sift_pg_base::host_result!(host_system::bm25a_check_stack_try()) }
 }
 
 pub(crate) fn create_sub_mcxt(
@@ -178,9 +178,14 @@ pub(crate) unsafe fn register_box_drop<T>(
     }
     let raw = Box::into_raw(val);
     let mut slot = core::ptr::null_mut();
-    let res = host_try(|eb| unsafe {
-        host_system::bm25a_rs_own_try(mcxt, raw.cast::<c_void>(), drop_boxed::<T>, &mut slot, eb)
-    });
+    let res = unsafe {
+        sift_pg_base::host_result!(host_system::bm25a_rs_own_try(
+            mcxt,
+            raw.cast::<c_void>(),
+            drop_boxed::<T>,
+            &mut slot
+        ))
+    };
     if let Err(e) = res {
         // SAFETY: registration failed before PG took ownership; reclaim `raw`.
         drop(unsafe { Box::from_raw(raw) });
@@ -201,7 +206,9 @@ pub(crate) fn pg_ereport(
     let h = hint.and_then(|s| std::ffi::CString::new(s).ok());
     let dp: *const c_char = d.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
     let hp: *const c_char = h.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
-    match host_try(|eb| unsafe { host_system::bm25a_ereport_try(code, m.as_ptr(), dp, hp, eb) }) {
+    match unsafe {
+        sift_pg_base::host_result!(host_system::bm25a_ereport_try(code, m.as_ptr(), dp, hp))
+    } {
         Err(e) => e,
         Ok(()) => SiftError::Invariant {
             msg: msg.to_owned(),

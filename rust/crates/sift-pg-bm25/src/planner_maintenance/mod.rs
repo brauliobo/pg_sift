@@ -2,7 +2,7 @@
 
 macro_rules! host_status {
     ($func:path $(, $arg:expr)* $(,)?) => {
-        crate::guard::host_try(|eb| unsafe { $func($($arg,)* eb) })
+        unsafe { sift_pg_base::host_result!(($func)($($arg),*)) }
     };
 }
 
@@ -48,9 +48,6 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
-
 /// Generic column datum kind codes for `pg_emit_row` / `pg_result_row`.
 pub(crate) const COL_I64: u8 = 0;
 pub(crate) const COL_I32: u8 = 1;
@@ -123,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
     isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
+    let _f = || {
         // SAFETY: `out` and `isnull` are valid writable pointers.
         let (o, n) = unsafe { (&mut *out, &mut *isnull) };
         *o = 0;
@@ -169,5 +166,6 @@ pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
                 msg: format!("unknown bm25_sql_entry id {id}"),
             }),
         }
-    })
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
 }

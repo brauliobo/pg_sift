@@ -157,12 +157,12 @@ fn span_ok(off: u32, len: u32, limit: u64) -> bool {
     uo >= (size_of::<CDerivedListHdr>() as u64) && uo <= limit && u64::from(len) <= limit - uo
 }
 
-unsafe fn seg_corrupt_ref_trunc(dlp: *const SiftDerivedListPart) -> ! {
+unsafe fn seg_corrupt_ref_trunc(dlp: &SiftDerivedListPart) -> ! {
     // SAFETY: `dlp` and `dlp.part` are valid.
     unsafe {
-        let part = (*dlp).part;
+        let part = dlp.part;
         sift_host_lookup_seg_corrupt(
-            (*dlp).source.cast(),
+            dlp.source.cast(),
             (*part).hdr.part_gen,
             c"A derived list granule reference is truncated.".as_ptr(),
             ptr::null(),
@@ -768,7 +768,7 @@ pub unsafe fn sift_derived_list_refs_match(
             return true;
         }
         if corrupt {
-            seg_corrupt_ref_trunc(dlp);
+            seg_corrupt_ref_trunc(&*(dlp));
         }
         let skip_unlisted_fk =
             !dirty.is_null() && (*dirty).lookup_unchanged && (*dirty).entity_exact;
@@ -840,7 +840,7 @@ pub unsafe fn sift_derived_list_refs_match(
                 }
             };
             if pref_corrupt {
-                seg_corrupt_ref_trunc(dlp);
+                seg_corrupt_ref_trunc(&*(dlp));
             }
             if nfks > 0 && !fks_pg.is_null() {
                 sift_derived_cache_prefetch_fks(cache, fks_pg, nfks, sift_f2c_current_mem_ctx());
@@ -855,7 +855,7 @@ pub unsafe fn sift_derived_list_refs_match(
             if rr.key_len[0] == u32::MAX
                 || ((rr.key_len[1] == u32::MAX) != (dh.lk_key_attnum[1] == 0))
             {
-                seg_corrupt_ref_trunc(dlp);
+                seg_corrupt_ref_trunc(&*(dlp));
             }
             let mut key = CDerivedLookupKey {
                 p: [ptr::null(); 3],
@@ -919,7 +919,7 @@ pub unsafe fn sift_derived_list_refs_match(
             }
         }
         if corrupt {
-            seg_corrupt_ref_trunc(dlp);
+            seg_corrupt_ref_trunc(&*(dlp));
         }
         true
     }

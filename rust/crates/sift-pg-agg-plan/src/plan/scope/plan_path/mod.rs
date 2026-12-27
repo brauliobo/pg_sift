@@ -26,7 +26,6 @@ use sift_vec::scope_plan_ops::spec_codec::{
     InputLayoutError, InputLayoutParams, compute_input_layout,
 };
 
-use crate::ffi_guard;
 use crate::plan::abi::scope::{CScopePlan, CScopeSpec, plain_agg_col};
 use crate::plan::scope::compile::{compile_fact_quals_rs, sift_rs_scope_plan_compile_agg};
 use crate::plan::scope::dim_compose::dimension_groups::{CScopeTopkDim, topk_dim_expr};
