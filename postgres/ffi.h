@@ -36,8 +36,19 @@ typedef struct SiftFfiFrame
 	ErrorData  *saved_err;		/* CopyErrorData() from caught host callback */
 	Relation	rel;			/* active Relation for SIFT_DAMAGE_*, or NULL */
 } SiftFfiFrame;
+/* Only the backend thread enters a frame or SIFT_HOST_TRY: PG_exception_stack is process-global. Test builds abort when a worker thread does. */
+#if defined(SIFT_TESTING) || defined(SIFT_RS_SHIM_HOST_PG)
 extern _Thread_local SiftFfiFrame *sift_ffi_top;
+#else
+extern SiftFfiFrame *sift_ffi_top;
+#endif
+#if defined(SIFT_TESTING) && !defined(SIFT_RS_SHIM_HOST_PG)
 extern void sift_ffi_bind_backend(void);
+extern void sift_ffi_check_backend(void);
+#else
+#define sift_ffi_bind_backend() ((void) 0)
+#define sift_ffi_check_backend() ((void) 0)
+#endif
 extern void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
 extern void sift_ffi_frame_pop(SiftFfiFrame *f);
 extern SiftStatus sift_pg_capture_error(SiftErrBuf *err);
@@ -77,7 +88,7 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 	do {																\
 		SiftStatus *const _sift_st_p = &(st_var);						\
 		SiftErrBuf *const _sift_eb_p = (err_out);						\
-		SiftFfiFrame *const _sift_saved_top = sift_ffi_top;				\
+		SiftFfiFrame *const _sift_saved_top = (sift_ffi_check_backend(), sift_ffi_top); \
 		*_sift_st_p = SIFT_STATUS_OK;									\
 		SIFT_PG_TRY_QUIET();											\
 		{

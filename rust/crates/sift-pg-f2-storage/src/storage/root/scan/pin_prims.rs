@@ -249,11 +249,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_pin_win_release_part(c_part: *mut c_void);
-    pub(super) fn sift_f2s3_pin_win_memo_new_try(
-        arena: *mut c_void,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub(super) fn sift_f2s3_pin_win_memo_new(arena: *mut c_void) -> *mut c_void;
     pub(super) fn sift_f2s3_pin_win_attach_part_try(
         cx: *mut HostMemCtx,
         schema: *const c_void,

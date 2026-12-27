@@ -85,10 +85,10 @@ pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try,
     sift_f2s3_pin_win_check_gran_try, sift_f2s3_pin_win_drain_batch_try,
     sift_f2s3_pin_win_feed_try, sift_f2s3_pin_win_gran_len, sift_f2s3_pin_win_init_cx_try,
-    sift_f2s3_pin_win_json_has_kinds, sift_f2s3_pin_win_memo_new_try,
-    sift_f2s3_pin_win_read_tids_try, sift_f2s3_pin_win_release_part, sift_f2s3_pin_win_replay_try,
-    sift_f2s3_pin_win_scan_cx_swap, sift_f2s3_pin_win_table_preds_try,
-    sift_f2s3_pin_win_take_check_try, sift_f2s3_pin_win_take_table_try,
+    sift_f2s3_pin_win_json_has_kinds, sift_f2s3_pin_win_memo_new, sift_f2s3_pin_win_read_tids_try,
+    sift_f2s3_pin_win_release_part, sift_f2s3_pin_win_replay_try, sift_f2s3_pin_win_scan_cx_swap,
+    sift_f2s3_pin_win_table_preds_try, sift_f2s3_pin_win_take_check_try,
+    sift_f2s3_pin_win_take_table_try,
 };
 unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     unsafe {
@@ -187,11 +187,7 @@ pub unsafe extern "C" fn sift_pin_slot_job(sl: *const c_void) -> u32 {
     unsafe { (*sl.cast::<CPinSlot>()).job }
 }
 pub unsafe extern "C" fn sift_pin_memo_new(a: *mut c_void) -> *mut c_void {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_f2s3_pin_win_memo_new_try(a, out, eb)
-        })
-    }
+    unsafe { sift_f2s3_pin_win_memo_new(a) }
 }
 pub unsafe extern "C" fn sift_pin_win_serial_head(w: *mut c_void, n: u32) {
     unsafe { (*w.cast::<PinWin>()).head = n };

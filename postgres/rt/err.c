@@ -1,4 +1,6 @@
 #include "postgres/ffi.h"
+#include <pthread.h>
+#include <unistd.h>
 #include "access/table.h"
 #include "common/hashfn.h"
 #include "storage/bufmgr.h"
@@ -16,14 +18,26 @@
 #include "core/runtime.h"
 #include "core/span.h"
 
+#ifdef SIFT_TESTING
 _Thread_local SiftFfiFrame *sift_ffi_top = NULL;
+static pthread_t sift_ffi_backend;
 
-void sift_ffi_bind_backend(void) {
+void sift_ffi_bind_backend(void) { sift_ffi_backend = pthread_self(); }
+void sift_ffi_check_backend(void) {
+	static const char msg[] = "sift: a worker thread entered a PostgreSQL error frame\n";
+	if (likely(pthread_equal(sift_ffi_backend, pthread_self())))
+		return;
+	(void) !write(STDERR_FILENO, msg, sizeof(msg) - 1);
+	abort();
 }
+#else
+SiftFfiFrame *sift_ffi_top = NULL;
+#endif
 struct HostXlog {
 	SiftXlog	x;
 };
 void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel) {
+	sift_ffi_check_backend();
 	f->prev = sift_ffi_top;
 	f->caller_cx = CurrentMemoryContext;
 	f->saved_err = NULL;

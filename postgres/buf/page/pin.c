@@ -551,7 +551,7 @@ void sift_f2s3_pin_win_release_part(SiftPinPart *c_part) {
 		sift_f2_pin_release(pin);
 	}
 }
-SiftStatus sift_f2s3_pin_win_memo_new_try(SiftArena *arena, SiftStrMemo **out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = sift_arena_alloc0(arena, sizeof(SiftStrMemo), SIFT_ARENA_ALIGN)); }
+SiftStrMemo *sift_f2s3_pin_win_memo_new(SiftArena *arena) { return sift_arena_alloc0(arena, sizeof(SiftStrMemo), SIFT_ARENA_ALIGN); }
 SiftStatus sift_f2s3_pin_win_attach_part_try(MemoryContext cx, const SiftColSchema *schema, SiftF2PartPin *pin,
 								  const PartPreds *pp, const SiftColPred *preds, int npreds,
 								  bool tids_unneeded, const void *host, SiftPinPart **c_part_out,
