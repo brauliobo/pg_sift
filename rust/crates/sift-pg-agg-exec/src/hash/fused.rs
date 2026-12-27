@@ -568,25 +568,20 @@ pub unsafe extern "C" fn sift_fused_add_batch(
         if n == 0 || gids.is_null() || vals.is_null() || masks.is_null() {
             return 0;
         }
-        let (Some(fd), gs, vs, ms) = (
-            f.as_mut(),
-            opt_slice(gids, n as usize),
-            opt_slice(vals, n as usize),
-            opt_slice(masks, n as usize),
-        ) else {
+        let Some(fd) = f.as_mut() else {
             return 0;
         };
         let n_us = n as usize;
-        let mut hashes = [0u64; FUSED_TILE];
+        let mut hashes_buf = [core::mem::MaybeUninit::<u64>::uninit(); FUSED_TILE];
         let mut base = 0usize;
         while base < n_us {
             let m = FUSED_TILE.min(n_us - base);
-            let hashes = &mut hashes[..m];
-            let gs = &gs[base..base + m];
-            let vs = &vs[base..base + m];
-            let ms = &ms[base..base + m];
-            for ((h, &v), &g) in hashes.iter_mut().zip(vs).zip(gs) {
-                *h = du64_pair_hash(v, g);
+            let hashes_ptr = hashes_buf.as_mut_ptr().cast::<u64>();
+            let gp = gids.add(base);
+            let vp = vals.add(base);
+            let mp = masks.add(base);
+            for k in 0..m {
+                *hashes_ptr.add(k) = du64_pair_hash(*vp.add(k), *gp.add(k));
             }
             let mut accepted = 0u64;
             let mut i = 0usize;
@@ -595,9 +590,9 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                 {
                     let mask_cap = fd.cap - 1;
                     let pre = m.min(FUSED_AHEAD);
-                    for &hi in &hashes[..pre] {
+                    for k in 0..pre {
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                            fd.tab.add((hi as usize) & mask_cap).cast(),
+                            fd.tab.add((*hashes_ptr.add(k) as usize) & mask_cap).cast(),
                         );
                     }
                 }
@@ -608,13 +603,13 @@ pub unsafe extern "C" fn sift_fused_add_batch(
 
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
                             fd.tab
-                                .add((hashes[i + FUSED_AHEAD] as usize) & mask_cap)
+                                .add((*hashes_ptr.add(i + FUSED_AHEAD) as usize) & mask_cap)
                                 .cast(),
                         );
                     }
-                    let mk = ms[i];
+                    let mk = *mp.add(i);
                     if mk != 0 {
-                        if !table_put_fast(fd, gs[i], vs[i], mk, hashes[i]) {
+                        if !table_put_fast(fd, *gp.add(i), *vp.add(i), mk, *hashes_ptr.add(i)) {
                             if let Some(st) = fd.stats.as_mut() {
                                 st.accepted += accepted;
                             }
@@ -632,9 +627,16 @@ pub unsafe extern "C" fn sift_fused_add_batch(
             if i < m {
                 let mut thresh = (fd.radix_cap.saturating_mul(2)).max(fd.kept);
                 while i < m {
-                    let mk = ms[i];
+                    let mk = *mp.add(i);
                     if mk != 0 {
-                        if !bucket_put_fast(fd, gs[i], vs[i], mk, hashes[i], thresh) {
+                        if !bucket_put_fast(
+                            fd,
+                            *gp.add(i),
+                            *vp.add(i),
+                            mk,
+                            *hashes_ptr.add(i),
+                            thresh,
+                        ) {
                             if let Some(st) = fd.stats.as_mut() {
                                 st.accepted += accepted;
                             }

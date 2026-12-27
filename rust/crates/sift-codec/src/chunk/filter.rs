@@ -10,7 +10,7 @@ use crate::kernels::{
 };
 use crate::{corrupt, read_i64_le};
 
-use super::decode::{cc_alp_key, cc_node_range, dbyte_prefix_u32, nd_i64, nd_u32};
+use super::decode::{cc_alp_key, cc_node_range, nd_i64, nd_u32};
 use super::{CcNode, CcTag, le_i64};
 
 #[inline]
@@ -273,6 +273,40 @@ fn filter_delta(
     Ok(true)
 }
 
+#[inline(always)]
+fn read_dbyte_delta(words: &[u8], off: usize, b: u8) -> u32 {
+    match b {
+        1 => u32::from(words[off]),
+        2 => u32::from(u16::from_le_bytes([words[off], words[off + 1]])),
+        3 => u32::from_le_bytes([words[off], words[off + 1], words[off + 2], 0]),
+        _ => u32::from_le_bytes([words[off], words[off + 1], words[off + 2], words[off + 3]]),
+    }
+}
+
+fn filter_dbyte(words: &[u8], b: u8, bits: &mut [u64], mut step: impl FnMut(bool, u32) -> bool) {
+    let width = usize::from(b);
+    let total = words.len() / width;
+    let mut i = 0usize;
+    for bit in bits.iter_mut() {
+        if i >= total {
+            break;
+        }
+        let end = (i + 64).min(total);
+        let mut w = 0u64;
+        for j in 0..(end - i) {
+            let first = i + j == 0;
+            let d = if first {
+                0
+            } else {
+                read_dbyte_delta(words, (i + j) * width, b)
+            };
+            w |= u64::from(step(first, d)) << j;
+        }
+        *bit = w;
+        i = end;
+    }
+}
+
 fn filter_decoded(
     nd: &CcNode<'_>,
     lo: i64,
@@ -291,26 +325,34 @@ fn filter_decoded(
             let width = usize::from(nd.b);
             let words = &nd.words_slice()?[..n * width];
             let mut run = nd.base.wrapping_sub(sub) as u32;
-            let mut buf = [0u32; 64];
-            buf[0] = run;
-            for (i, (block, bit)) in words.chunks(64 * width).zip(bits).enumerate() {
-                let skip = usize::from(i == 0);
-                let values = &mut buf[..block.len() / width];
-                run = dbyte_prefix_u32(
-                    &block[skip * width..],
-                    nd.b,
-                    run,
-                    nd.mind as u32,
-                    &mut values[skip..],
-                );
-                range_u32(values, l as u32, span as u32, core::slice::from_mut(bit));
-            }
+            let add = nd.mind as u32;
+            let (lo32, span32) = (l as u32, span as u32);
+            filter_dbyte(words, nd.b, bits, |first, d| {
+                if !first {
+                    run = run.wrapping_add(d.wrapping_add(add));
+                }
+                run.wrapping_sub(lo32) <= span32
+            });
             return Ok(());
         }
         let mut tmp = vec![0u32; n];
         nd_u32(nd, sub, &mut tmp)?;
         range_u32(&tmp, l as u32, span as u32, bits);
     } else {
+        if nd.tag == CcTag::DeltaByte {
+            let width = usize::from(nd.b);
+            let words = &nd.words_slice()?[..n * width];
+            let mut run = nd.base as u64;
+            let add_u = nd.mind as u64;
+            filter_dbyte(words, nd.b, bits, |first, d| {
+                if !first {
+                    run = run.wrapping_add(u64::from(d)).wrapping_add(add_u);
+                }
+                let v = run as i64;
+                v >= lo && v <= hi
+            });
+            return Ok(());
+        }
         let mut tmp = vec![0i64; n];
         nd_i64(nd, &mut tmp)?;
         range_i64(&tmp, lo, hi, bits);
