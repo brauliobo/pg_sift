@@ -16,7 +16,6 @@ use super::super::absorb_rt::sift_pg_manifest_read_parts;
 use super::super::dims_lin_rt::sift_pg_gen_map_find;
 #[cfg(feature = "testing")]
 use super::super::pg_leaf::debug1_str;
-use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::refresh_budget::CSiftF2PartDiff;
 use super::super::refresh_rt::sift_f2b_hook_part_shape_run;
 use super::super::store_structs::{

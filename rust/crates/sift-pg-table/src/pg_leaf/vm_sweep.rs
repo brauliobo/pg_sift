@@ -804,6 +804,7 @@ pub unsafe fn vm_io_try(
 #[cfg(feature = "testing")]
 mod test_vm_lease {
     use super::*;
+    use crate::ffi_guard;
     use crate::host::{
         sift_shm_tid_lease_acquire, sift_shm_tid_lease_release, sift_tid_dyn_test_disable,
     };

@@ -33,8 +33,10 @@ use super::pg_leaf::{
     sift_pg_part_open, sift_pg_part_read_sec_bytes, sift_pg_part_write_cost, sift_pg_seg_corrupt,
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
+#[cfg(feature = "testing")]
+use super::store_structs::CSiftPart;
 use super::store_structs::{
-    CPartHeaderData, CScopeWrite, CSecInput, CSiftExtent, CSiftPart, extent_slots, payload_pages,
+    CPartHeaderData, CScopeWrite, CSecInput, CSiftExtent, extent_slots, payload_pages,
     sift_pg_buffile_close, sift_pg_buffile_create_temp, sift_pg_buffile_write,
     sift_pg_col_meta_compat_flags, sift_pg_maint_step_active, sift_pg_maint_step_spent,
     sift_pg_meta_is_f2, sift_pg_rel_nblocks,
