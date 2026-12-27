@@ -1,5 +1,4 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::sift_vx_strview;
 use crate::hooks::{
     vx_abs_i16, vx_add_f32, vx_add_i16, vx_div_f32, vx_div_i16, vx_mod_i16, vx_mul_f32, vx_mul_i16,
     vx_neg_i16, vx_sub_f32, vx_sub_i16,
@@ -17,6 +16,7 @@ use sift_agg_vexpr::ext::{
     words_for_rows,
 };
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
+use sift_pg_agg_abi::vector::make_strview;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_shred::has_high_byte;
@@ -63,15 +63,7 @@ pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16
                 while m != 0 {
                     let row = 64 * w + m.trailing_zeros() as usize;
                     m &= m - 1;
-                    let c = codes[row] as usize;
-                    {
-                        let off0 = *dict.off.add(c) as usize;
-                        let off1 = *dict.off.add(c + 1) as usize;
-                        out[row] = sift_vx_strview(
-                            dict.bytes.add(off0).cast::<u8>(),
-                            (off1 - off0) as u32,
-                        );
-                    }
+                    out[row] = make_strview(dict.value(codes[row]));
                 }
             }
         } else if n > 0 {
@@ -299,7 +291,7 @@ pub unsafe fn sift_rs_vx_str_substr(
                         &bytes[pos as usize..end as usize]
                     }
                 };
-                out[row] = sift_vx_strview(sub.as_ptr(), sub.len() as u32);
+                out[row] = make_strview(sub);
             }
         }
     }

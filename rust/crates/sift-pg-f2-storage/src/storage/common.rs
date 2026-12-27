@@ -548,23 +548,7 @@ pub(crate) fn scope_alloc_t<T>(len: usize, zero: bool) -> Result<*mut T, SiftErr
     scope_alloc(bytes, zero).map(|p| p.cast::<T>())
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn raw_slice<'a, T>(ptr_arg: *const T, len: usize) -> &'a [T] {
-    if ptr_arg.is_null() || len == 0 {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(ptr_arg, len) }
-    }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn raw_slice_mut<'a, T>(ptr_arg: *mut T, len: usize) -> &'a mut [T] {
-    if ptr_arg.is_null() || len == 0 {
-        &mut []
-    } else {
-        unsafe { core::slice::from_raw_parts_mut(ptr_arg, len) }
-    }
-}
+pub(crate) use sift_pg_base::guard::{opt_slice as raw_slice, opt_slice_mut as raw_slice_mut};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn opt_raw_slice<'a, T>(ptr_arg: *const T, len: usize) -> Option<&'a [T]> {

@@ -255,14 +255,14 @@ const HOST_ERR_POOL_DEPTH: usize = 16;
 
 struct HostErrPool {
     depth: Cell<usize>,
-    bufs: UnsafeCell<[SiftErrBuf; HOST_ERR_POOL_DEPTH]>,
+    bufs: [UnsafeCell<SiftErrBuf>; HOST_ERR_POOL_DEPTH],
 }
 
 impl HostErrPool {
     const fn new() -> Self {
         Self {
             depth: Cell::new(0),
-            bufs: UnsafeCell::new([SiftErrBuf::zeroed(); HOST_ERR_POOL_DEPTH]),
+            bufs: [const { UnsafeCell::new(SiftErrBuf::zeroed()) }; HOST_ERR_POOL_DEPTH],
         }
     }
 }
@@ -283,21 +283,8 @@ thread_local! {
 
 #[cold]
 #[inline(never)]
-fn host_try_err(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
-    err_from_buf(st, eb)
-}
-
-#[cold]
-#[inline(never)]
-fn alloc_overflow_err_buf() -> *mut SiftErrBuf {
-    Box::into_raw(Box::<SiftErrBuf>::default())
-}
-
-#[cold]
-#[inline(never)]
-unsafe fn drop_overflow_err_buf(ptr: *mut SiftErrBuf) {
-    // SAFETY: `ptr` came from `Box::into_raw` in `alloc_overflow_err_buf`.
-    drop(unsafe { Box::from_raw(ptr) });
+fn alloc_overflow_err_buf() -> Box<SiftErrBuf> {
+    Box::<SiftErrBuf>::default()
 }
 
 #[inline]
@@ -344,50 +331,33 @@ pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), Si
 #[cold]
 #[inline(never)]
 fn host_try_err_and_clear(st: SiftStatus, eb: &mut SiftErrBuf) -> SiftError {
-    let err = host_try_err(st, eb);
+    let err = err_from_buf(st, eb);
     eb.clear_header();
     err
-}
-
-#[cold]
-#[inline(never)]
-unsafe fn finish_overflow_err(st: SiftStatus, eb: *mut SiftErrBuf) -> Result<(), SiftError> {
-    // SAFETY: `eb` came from `alloc_overflow_err_buf` and is uniquely owned here.
-    let res = if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(host_try_err(st, unsafe { &*eb }))
-    };
-    // SAFETY: `eb` came from `alloc_overflow_err_buf` and is no longer referenced.
-    unsafe { drop_overflow_err_buf(eb) };
-    res
 }
 
 impl HostErrPool {
     #[inline]
     fn run(&self, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-        let d = self.depth.get();
-        let (eb, overflow) = if d < HOST_ERR_POOL_DEPTH {
-            self.depth.set(d + 1);
-            // SAFETY: `d < HOST_ERR_POOL_DEPTH` and `depth` was incremented so slot `d` is
-            // exclusively borrowed for the duration of `f`; re-entrant calls use `d + 1`.
-            (unsafe { (*self.bufs.get()).as_mut_ptr().add(d) }, false)
-        } else {
-            (alloc_overflow_err_buf(), true)
-        };
-        // SAFETY: `eb` points to an exclusively owned `SiftErrBuf` slot.
-        let st = f(unsafe { &mut *eb });
-        if !overflow {
-            self.depth.set(d);
-            if st == SiftStatus::Ok {
+        let depth = self.depth.get();
+        let Some(slot) = self.bufs.get(depth) else {
+            let mut eb = alloc_overflow_err_buf();
+            let st = f(&mut eb);
+            return if st.is_ok() {
                 Ok(())
             } else {
-                // SAFETY: `eb` is still valid until the next call borrows slot `d`.
-                Err(host_try_err_and_clear(st, unsafe { &mut *eb }))
-            }
+                Err(err_from_buf(st, &eb))
+            };
+        };
+        self.depth.set(depth + 1);
+        // SAFETY: nested calls borrow distinct slots until this callback returns.
+        let eb = unsafe { &mut *slot.get() };
+        let st = f(eb);
+        self.depth.set(depth);
+        if st.is_ok() {
+            Ok(())
         } else {
-            // SAFETY: `eb` was heap-allocated by `alloc_overflow_err_buf`.
-            unsafe { finish_overflow_err(st, eb) }
+            Err(host_try_err_and_clear(st, eb))
         }
     }
 }

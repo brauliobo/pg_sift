@@ -1,7 +1,7 @@
 use crate::c::sift_host_alloc;
 pub use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 pub use sift_abi::agg::{
     SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64,
     SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
@@ -66,26 +66,39 @@ impl CSiftStrView {
         }
     }
     #[inline]
-    pub unsafe fn as_bytes(&self) -> &[u8] {
-        unsafe {
-            let len = self.len as usize;
-            if len == 0 {
-                return &[];
-            }
-            if len <= STRVIEW_INLINE_MAX {
-                let base = (self as *const Self)
-                    .cast::<u8>()
-                    .add(core::mem::offset_of!(Self, prefix));
-                slice::from_raw_parts(base, len)
-            } else {
-                let p = self.u.ptr;
-                if p.is_null() {
-                    return &[];
-                }
-                slice::from_raw_parts(p.cast::<u8>(), len)
-            }
+    pub unsafe fn as_ptr(&self) -> *const u8 {
+        if self.len as usize <= STRVIEW_INLINE_MAX {
+            ptr::addr_of!(self.prefix).cast()
+        } else {
+            unsafe { self.u.ptr.cast() }
         }
     }
+    #[inline]
+    pub unsafe fn as_bytes(&self) -> &[u8] {
+        unsafe { crate::guard::opt_slice(self.as_ptr(), self.len as usize) }
+    }
+}
+#[inline]
+pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
+    let mut sv = CSiftStrView::empty();
+    sv.len = bytes.len() as u32;
+    if bytes.len() <= STRVIEW_INLINE_MAX {
+        let p = bytes.len().min(4);
+        sv.prefix[..p].copy_from_slice(&bytes[..p]);
+        if bytes.len() > 4 {
+            let mut tail = [0u8; 8];
+            tail[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
+            sv.u = CSiftStrViewTail {
+                offset: u64::from_ne_bytes(tail),
+            };
+        }
+    } else {
+        sv.prefix.copy_from_slice(&bytes[..4]);
+        sv.u = CSiftStrViewTail {
+            ptr: bytes.as_ptr().cast(),
+        };
+    }
+    sv
 }
 pub use sift_pg_col::host::types::agg::CSiftBatchSel;
 #[inline]

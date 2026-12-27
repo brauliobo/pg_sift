@@ -604,11 +604,7 @@ pub unsafe extern "C" fn sift_rs_rows_text_at(
         } else {
             let sv = &*vref.data.cast::<CSiftStrView>().add(usize::from(row));
             *len_out = sv.len;
-            *ptr_out = if sv.len > 12 {
-                sv.u.ptr.cast()
-            } else {
-                sv.prefix.as_ptr()
-            };
+            *ptr_out = sv.as_ptr();
         }
     }
 }

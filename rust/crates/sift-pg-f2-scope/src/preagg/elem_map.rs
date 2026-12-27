@@ -11,7 +11,6 @@ use super::plan::{
     sift_pag_dict_codes_kept,
 };
 use core::ffi::c_int;
-use core::slice;
 use sift_f2_preagg::wire::{
     SIFT_PAG_ENUM_SLOTS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS,
     SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
@@ -34,7 +33,7 @@ pub unsafe fn sift_pag_plan_derived(
         let enum_exclude = [*raw, *raw.add(1)];
         let enum_leaf = pick_enum_leaf(r, dicts, group1, &enum_exclude);
         let mut dist: [c_int; SIFT_PREAGG_MAX_DIST] = [0; SIFT_PREAGG_MAX_DIST];
-        let ndist = sift_pag_derived_dist(rows, dicts, first, dist.as_mut_ptr()).max(0) as usize;
+        let ndist = sift_pag_derived_dist(r, dicts, first, &mut dist);
         pl.ncols = r.ncols;
         for n in 1..=(nout.max(0) as usize) {
             let dims = [fk, month, first, first + 1];
@@ -87,7 +86,7 @@ pub unsafe fn sift_pag_plan_derived(
                     (u32::from(rc), SIFT_PDIM_INT64)
                 } else {
                     let dp = *dicts.add(c);
-                    if sift_pag_dict_codes_kept(col, dp) {
+                    if sift_pag_dict_codes_kept(col, dp.as_ref()) {
                         ((*dp).n, SIFT_PDIM_DICT32)
                     } else {
                         continue;
@@ -342,37 +341,19 @@ unsafe fn add_map_row_dim_cubes(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pag_add_map_row_cubes(
-    rows: *const SiftRows,
+    r: &SiftRows,
     dicts: *const *const SiftDictEnc,
-    plan: *mut SiftPreaggPlan,
+    pl: &mut SiftPreaggPlan,
     row_first: c_int,
     row_last: c_int,
-    rank: *const u32,
-    cand_dims: *const c_int,
-    cand_kinds: *const u8,
-    ncand: c_int,
-    dist: *const c_int,
-    ndist: c_int,
+    rank_s: &[u32],
+    cdims: &[c_int],
+    ckinds: &[u8],
+    dist_s: &[c_int],
 ) {
     unsafe {
-        let (r, pl) = (&*rows, &mut *plan);
         let rf = row_first.max(0) as usize;
         let rl = row_last.max(0) as usize;
-        let rank_s = if rank.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(rank, rl)
-        };
-        let ncu = ncand.max(0) as usize;
-        let (cdims, ckinds) = (
-            crate::guard::opt_slice(cand_dims, ncu),
-            crate::guard::opt_slice(cand_kinds, ncu),
-        );
-        let dist_s = if ndist <= 0 || dist.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(dist, ndist as usize)
-        };
         let nelem = pl.ncubes.max(0) as usize;
         let nf_leaf = if rf < rl {
             best_nullflag_leaf(pl, rf, rl)

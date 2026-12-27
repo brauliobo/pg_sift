@@ -555,16 +555,18 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
         }
     }
 }
-pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
+pub unsafe fn sift_rs_test_shred_count_vals(sh: &CSiftShred) -> i64 {
     unsafe {
-        let (sh_ref, sp_ref) = (&*sh, &*(*sh).spec);
+        let spec = &*sh.spec;
         let mut total = 0i64;
         let mut counts = [0u32; 4];
         let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
-        for c in 0..(sp_ref.ncols as usize) {
-            let grp = (*sp_ref.cols.add(c)).group as usize;
-            let n = (*sh_ref.doc.grp.add(grp)).n;
-            let st = (*sh_ref.doc.col.add(c)).state;
+        let ncols = spec.ncols as usize;
+        let defs = sift_pg_base::guard::opt_slice(spec.cols, ncols);
+        let cols = sift_pg_base::guard::opt_slice(sh.doc.col, ncols);
+        for (def, col) in defs.iter().zip(cols) {
+            let n = (*sh.doc.grp.add(def.group as usize)).n;
+            let st = col.state;
             sift_cpg_shred_kern_run(
                 0,
                 st,

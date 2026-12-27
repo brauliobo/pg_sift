@@ -7,7 +7,6 @@ use crate::abi::vec::{
 use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes, set_err};
 use crate::shared::exec_abi_vec::CSiftVec;
-use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
@@ -169,14 +168,6 @@ pub fn sift_win_ps_type_ok(t: u32) -> bool {
             | SVEC_DATUM
     )
 }
-#[inline]
-pub unsafe fn sv_bytes(v: &CSiftStrView) -> *const u8 {
-    if v.len > 12 {
-        unsafe { v.u.ptr.cast() }
-    } else {
-        v.prefix.as_ptr()
-    }
-}
 pub unsafe fn sv_cmp(
     a: &CSiftStrView,
     b: &CSiftStrView,
@@ -187,9 +178,9 @@ pub unsafe fn sv_cmp(
         if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
             let mut c = 0i32;
             let st = sift_r3_ps_varstr_cmp(
-                sv_bytes(a),
+                a.as_ptr(),
                 a.len as i32,
-                sv_bytes(b),
+                b.as_ptr(),
                 b.len as i32,
                 collid,
                 &mut c,
@@ -198,17 +189,7 @@ pub unsafe fn sv_cmp(
             st.into_result()?;
             return Ok(i32::from(c > 0) - i32::from(c < 0));
         }
-        let m = a.len.min(b.len) as usize;
-        if m > 0 {
-            let sa = core::slice::from_raw_parts(sv_bytes(a), m);
-            let sb = core::slice::from_raw_parts(sv_bytes(b), m);
-            match sa.cmp(sb) {
-                Ordering::Less => return Ok(-1),
-                Ordering::Greater => return Ok(1),
-                Ordering::Equal => {}
-            }
-        }
-        Ok(i32::from(a.len > b.len) - i32::from(a.len < b.len))
+        Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
     }
 }
 pub unsafe fn cell_cmp(

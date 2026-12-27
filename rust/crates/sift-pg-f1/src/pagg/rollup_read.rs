@@ -601,8 +601,8 @@ pub unsafe fn sift_cpagg_leaves(
         let ncols = sr.ncols.max(0) as usize;
         let ns = slice::from_raw_parts_mut(need, ncols);
         let (cb, eb) = (
-            crate::core::slice_or_empty(blob, len),
-            crate::core::slice_or_empty(eblob, elen),
+            crate::guard::opt_slice(blob, len as usize),
+            crate::guard::opt_slice(eblob, elen as usize),
         );
         leaves_inner(sr, cb, eb, ns)
     }
@@ -728,8 +728,8 @@ unsafe fn open_check_ctx<'a>(
         let ncols = sr.ncols.max(0) as usize;
         let cslice = slice::from_raw_parts(cols, ncols);
         let (cb, eb) = (
-            crate::core::slice_or_empty(blob, len),
-            crate::core::slice_or_empty(eblob, elen),
+            crate::guard::opt_slice(blob, len as usize),
+            crate::guard::opt_slice(eblob, elen as usize),
         );
         let spec = spec_of_blobs(sr, cb, eb, format)?;
         Some((sr, cslice, cb, eb, spec))
@@ -814,8 +814,8 @@ pub unsafe fn sift_cpagg_check_excepts(
             return false;
         };
         let (xb, xeb) = (
-            crate::core::slice_or_empty(xblob, xlen),
-            crate::core::slice_or_empty(xeblob, xelen),
+            crate::guard::opt_slice(xblob, xlen as usize),
+            crate::guard::opt_slice(xeblob, xelen as usize),
         );
         let mut rd = Rd::new(xb);
         let leaf = rd.get_u();

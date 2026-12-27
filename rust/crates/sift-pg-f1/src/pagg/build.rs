@@ -748,8 +748,8 @@ pub unsafe fn sift_cpagg_excepts(
         let ncols = sr.ncols.max(0) as usize;
         let cslice = slice::from_raw_parts(cols, ncols);
         let (cbytes, ebytes) = (
-            crate::core::slice_or_empty(cube, clen),
-            crate::core::slice_or_empty(ecube, elen),
+            crate::guard::opt_slice(cube, clen as usize),
+            crate::guard::opt_slice(ecube, elen as usize),
         );
         let Some((xb, xe)) = build_excepts_vecs(sr, sp, cslice, eoff, nrows, leaf, cbytes, ebytes)
         else {

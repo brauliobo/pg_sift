@@ -1,6 +1,5 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes_ext};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::sift_vx_strview;
 use crate::plan::consts::{
     F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, SVD_ARITH, SVD_NUM_EXPR,
 };
@@ -23,6 +22,7 @@ use sift_agg_vexpr::{
 };
 use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
 pub use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
+use sift_pg_agg_abi::vector::make_strview;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 use sift_pg_agg_exec::consts::{
     CALL_OFF_ARG, CALL_OFF_KIND, COL_OFF_TYPID, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS,
@@ -124,10 +124,7 @@ pub unsafe fn sift_rs_coal_put_vec_native(
             SVEC_DICT32 => {
                 let d = &*v.dict.cast::<CSiftGranuleDict>();
                 scatter_vec::<u32, CSiftStrView>(v, out_data, base_r, need, take, |code| {
-                    let c = code as usize;
-                    let off0 = *d.off.add(c) as usize;
-                    let off1 = *d.off.add(c + 1) as usize;
-                    sift_vx_strview(d.bytes.add(off0).cast::<u8>(), (off1 - off0) as u32)
+                    make_strview(d.value(code))
                 });
             }
             SVEC_F64 => scatter_vec::<f64, f64>(v, out_data, base_r, need, take, |x| x),
@@ -183,23 +180,17 @@ pub unsafe fn sift_rs_val_cache_extract_text(
     unsafe {
         let vec = &*v;
         let idx = r as usize;
-        let (p, len) = if vec.r#type == SVEC_STRVIEW {
-            let bytes = (*vec.data.cast::<CSiftStrView>().add(idx)).as_bytes();
-            (bytes.as_ptr(), bytes.len() as u32)
-        } else if vec.r#type == SVEC_DICT32 {
-            {
+        let bytes = match vec.r#type {
+            SVEC_STRVIEW => (*vec.data.cast::<CSiftStrView>().add(idx)).as_bytes(),
+            SVEC_DICT32 => {
                 let d = &*vec.dict.cast::<CSiftGranuleDict>();
-                let code = *vec.data.cast::<u32>().add(idx) as usize;
-                let off0 = *d.off.add(code) as usize;
-                let off1 = *d.off.add(code + 1) as usize;
-                (d.bytes.add(off0).cast::<u8>(), (off1 - off0) as u32)
+                d.value(*vec.data.cast::<u32>().add(idx))
             }
-        } else {
-            return 0;
+            _ => return 0,
         };
-        *ptr_out = p;
-        *len_out = len;
-        if (len as usize) <= VAL_CACHE_MAX_KEY_LEN {
+        *ptr_out = bytes.as_ptr();
+        *len_out = bytes.len() as u32;
+        if bytes.len() <= VAL_CACHE_MAX_KEY_LEN {
             2
         } else {
             1

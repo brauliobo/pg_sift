@@ -4,6 +4,7 @@
 Hard ratchet gates (default mode exits 1 on any violation):
   (a) Zero `transmute` / `transmute_copy` in `rust/crates/*/src/**`.
   (b) Zero raw byte-offset `read_at`/`write_at` pointer helpers in `rust/crates/*/src/**`.
+  (b2) No rd_off, wr_off, ptr_off or ptr_off_mut helpers anywhere in rust/crates.
   (c) Zero `&'static mut` returned by `fn` in the FFI crates (`sift-ffi`, `sift-pg-sys`, `sift-pg-base`, `sift-pg-core`, `sift-pg-bm25`, `sift-pg-col`, `sift-pg-table`).
   (d) Zero Rust-owned `static mut` declarations (allows `extern "C" { static mut ...; }`).
 
@@ -35,6 +36,7 @@ FFI_CRATES = ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-pl
 TRANSMUTE_RE = re.compile(
     r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
 )
+OFFSET_HELPER_RE = re.compile(r"\b(?:rd_off|wr_off|ptr_off(?:_mut)?)\b(?=\s*(?:\(|<|::\s*<))")
 READ_WRITE_AT_RE = re.compile(r"\b(unsafe\s+)?fn\s+(read_at|write_at)\s*(?:<[^>]*>)?\s*\(")
 STATIC_MUT_RET_RE = re.compile(
     r"\bfn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\("
@@ -163,6 +165,7 @@ def scan_rust_safety(root):
     src_dir = root / "src"
 
     gates = {
+        "offset_helper": [],
         "transmute": [],
         "raw_read_write_at": [],
         "static_mut_ret": [],
@@ -188,14 +191,19 @@ def scan_rust_safety(root):
 
     for rs_path in sorted(rust_dir.rglob("*.rs")):
         parts = rs_path.relative_to(rust_dir).parts
-        if len(parts) < 2 or parts[1] != "src":
-            continue
         crate = parts[0]
         rel = rs_path.relative_to(root).as_posix()
         raw = rs_path.read_text(encoding="utf-8", errors="ignore")
         clean = strip_rs(raw)
-        lines = clean.splitlines()
         line_of = line_index(clean)
+        for m in OFFSET_HELPER_RE.finditer(clean):
+            gates["offset_helper"].append({
+                "file": rel, "line": line_of(m.start()),
+                "detail": f"replace {m.group()} with typed fields or bounded slices",
+            })
+        if len(parts) < 2 or parts[1] != "src":
+            continue
+        lines = clean.splitlines()
 
         # Locate extern "..." { ... } block spans (for static mut & C import extraction)
         extern_spans = []
@@ -351,6 +359,7 @@ def print_audit(gates, audit, elapsed):
     labels = [
         ("transmute", "(a) transmute / transmute_copy"),
         ("raw_read_write_at", "(b) raw pointer read_at / write_at"),
+        ("offset_helper", "(b2) raw offset helpers"),
         ("static_mut_ret", "(c) &'static mut returned by fn (FFI crates)"),
         ("rust_static_mut", "(d) Rust-owned static mut"),
     ]
@@ -426,7 +435,12 @@ def run_selftest():
         assert all(not v for v in gates.values()), f"clean gates failed: {gates}"
         assert not audit["from_raw_parts_unguarded"] and not audit["c_hooks_direct_err"] and not audit["unguarded_exports_panic_ops"], f"clean audit failed: {audit}"
 
-        # Planted violations across ALL 4 gates + ALL 3 audit checks
+        helpers = ("rd_off", "wr_off", "ptr_off", "ptr_off_mut")
+        (root / "rust/crates/sift-core/build.rs").write_text(
+            '// rd_off()\nconst MSG: &str = "wr_off";\nfn ptr_off_mutable(ptr_off: usize) {}\n'
+            + "".join(f"fn {name}<T>() {{}}\nfn use_{name}() {{ crate::{name}::<u8>();\n{name}(); }}\n" for name in helpers),
+            encoding="utf-8",
+        )
         (root / "src/host.c").write_text(
             "int bad_err_hook(int x) { ereport(ERROR, (errmsg(\"boom\"))); return 0; }\n"
             "void *bad_alloc_hook(int n) { return palloc(n); }\n",
@@ -444,6 +458,7 @@ def run_selftest():
             encoding="utf-8",
         )
         gates, audit = scan_rust_safety(root)
+        assert [v["line"] for v in gates["offset_helper"]] == list(range(4, 16)), gates
         assert len(gates["transmute"]) == 1, f"missed transmute: {gates}"
         assert len(gates["raw_read_write_at"]) == 1, f"missed read_at: {gates}"
         assert len(gates["static_mut_ret"]) == 1, f"missed &'static mut: {gates}"
@@ -453,7 +468,7 @@ def run_selftest():
         assert len(audit["c_hooks_pg_throw"]) == 1 and audit["c_hooks_pg_throw"][0]["symbol"] == "bad_alloc_hook", f"missed C pg throw: {audit}"
         assert len(audit["unguarded_exports_panic_ops"]) == 1 and audit["unguarded_exports_panic_ops"][0]["fn"] == "bad_exp", f"missed unguarded export: {audit}"
 
-    print("rust-ffi-safety: selftest passed (transmute, read_at, &'static mut, static mut, from_raw_parts, C PG_TRY, unguarded exports)")
+    print("rust-ffi-safety: selftest passed (offset helpers, transmute, read_at, &'static mut, static mut, from_raw_parts, C PG_TRY, unguarded exports)")
     return 0
 
 
@@ -485,7 +500,7 @@ def main():
             print(f"{it['file']}:{it['line']}: [{key}] {it['detail']}")
     print(f"rust-ffi-safety: {total} violation(s) "
           f"(transmute={len(gates['transmute'])}, raw_read_write_at={len(gates['raw_read_write_at'])}, "
-          f"static_mut_ret={len(gates['static_mut_ret'])}, rust_static_mut={len(gates['rust_static_mut'])}, {elapsed:.2f}s)")
+          f"offset_helper={len(gates['offset_helper'])}, static_mut_ret={len(gates['static_mut_ret'])}, rust_static_mut={len(gates['rust_static_mut'])}, {elapsed:.2f}s)")
     return 1 if total else 0
 
 

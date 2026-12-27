@@ -717,7 +717,7 @@ pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, 
             extra
         };
         (sift_rs_shred_jsonb((*cc).sh, jb))?;
-        Ok((sift_rs_test_shred_count_vals((*cc).sh)) as usize)
+        Ok((sift_rs_test_shred_count_vals(&*(*cc).sh)) as usize)
     }
 }
 pub(super) fn fold_result(

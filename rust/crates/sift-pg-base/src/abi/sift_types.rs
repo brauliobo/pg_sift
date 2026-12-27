@@ -11,6 +11,20 @@ pub struct SiftGranuleDict {
     pub part: bool,
     pub gcx_gen: u64,
 }
+impl SiftGranuleDict {
+    /// # Safety
+    /// The code must index two adjacent offsets into the live dictionary bytes.
+    #[inline]
+    pub unsafe fn value(&self, code: u32) -> &[u8] {
+        unsafe {
+            let [start, end] = *self.off.add(code as usize).cast::<[u32; 2]>();
+            core::slice::from_raw_parts(
+                self.bytes.add(start as usize).cast(),
+                (end - start) as usize,
+            )
+        }
+    }
+}
 /// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

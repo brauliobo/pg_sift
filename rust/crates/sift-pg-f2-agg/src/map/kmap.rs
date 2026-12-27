@@ -484,19 +484,6 @@ pub(crate) unsafe fn sift_agg_map_dim_kmap_keys_ok(m: *const CMapPreagg) -> bool
     let mut kidx = [0usize; SIFT_AGG_MAX_KEYS];
     unsafe { collect_kmap_keys(&*m, &mut kidx).is_some() }
 }
-#[inline]
-fn strview_bytes(s: &CSiftStrView) -> &[u8] {
-    unsafe {
-        let len = s.len as usize;
-        if len == 0 {
-            &[]
-        } else if len <= 12 {
-            core::slice::from_raw_parts(s.prefix.as_ptr(), len)
-        } else {
-            core::slice::from_raw_parts(s.u.ptr.cast::<u8>(), len)
-        }
-    }
-}
 fn inj_check_cell(
     inj: &mut KmapInjectiveSet,
     mr: &CMapPreagg,
@@ -515,7 +502,7 @@ fn inj_check_cell(
                 KeyPart::Null
             } else if v.r#type == SVEC_STRVIEW {
                 let sv = &*v.data.cast::<CSiftStrView>().add(r);
-                KeyPart::Bytes(strview_bytes(sv))
+                KeyPart::Bytes(sv.as_bytes())
             } else if v.r#type == SVEC_I32 {
                 KeyPart::Word(i64::from(*v.data.cast::<i32>().add(r)) as u64)
             } else if v.r#type == SVEC_BOOL {

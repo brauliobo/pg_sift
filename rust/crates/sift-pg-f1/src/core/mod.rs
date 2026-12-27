@@ -1,4 +1,3 @@
-use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int};
 #[inline]
 pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
@@ -236,8 +235,4 @@ pub(crate) fn reset_cvals_bitmaps(
             *v.voff = 0;
         }
     }
-}
-#[inline]
-pub(crate) unsafe fn slice_or_empty<'a>(p: *const u8, len: u32) -> &'a [u8] {
-    unsafe { opt_slice(p, len as usize) }
 }

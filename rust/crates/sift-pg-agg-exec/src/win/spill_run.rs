@@ -37,7 +37,6 @@ use sift_agg_exec::win::regroup::{CELL_VALUE, VEC_STRVIEW};
 use sift_agg_exec::win::spill_codec::{INLINE_STR_MAX, WinSpillCodec};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-const INLINE_STR: u32 = 12;
 const KEY_TEXT: u8 = 2;
 const KEY_NUMERIC: u8 = 3;
 const KEY_DATUM: u8 = 4;
@@ -137,11 +136,7 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
                     (&raw mut sv).cast(),
                     size_of::<CSiftStrView>(),
                 );
-                let ptr_s = if sv.len > INLINE_STR {
-                    sv.u.ptr
-                } else {
-                    sv.prefix.as_ptr().cast::<c_char>()
-                };
+                let ptr_s = sv.as_ptr().cast();
                 let len = sv.len as i32;
                 c_try(|| cstring_to_text_with_len(ptr_s, len) as usize as u64)
             }

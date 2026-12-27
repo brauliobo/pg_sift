@@ -474,24 +474,6 @@ pub(crate) unsafe fn eval_slab_wanted(s: *const CF2Src, tv: *const CSiftPartTail
         )
     }
 }
-pub(crate) unsafe fn eval_skips(s: *mut CF2Src) -> *mut CSiftAggSkipStats {
-    unsafe { ptr::addr_of_mut!((*s).skips) }
-}
-pub(crate) unsafe fn eval_leaves(s: *const CF2Src, n: *mut c_int) -> *const c_int {
-    unsafe {
-        *n = (*s).nleaves;
-        (*s).leaves.as_ptr()
-    }
-}
-pub(crate) unsafe fn eval_window(s: *const CF2Src) -> *const CSiftF2TimeWin {
-    unsafe { ptr::addr_of!((*s).win) }
-}
-pub(crate) unsafe fn eval_bound_leaf(s: *const CF2Src, b: c_int) -> c_int {
-    unsafe { (*s).bound_leaf[b as usize] }
-}
-pub(crate) unsafe fn eval_nbounds(s: *const CF2Src) -> c_int {
-    unsafe { (*s).quals.nbounds }
-}
 pub(crate) unsafe fn eval_ruled_out(
     s: *const CF2Src,
     zones: *const *const SiftZone,

@@ -13,22 +13,14 @@ pub struct SiftShredDec {
     pub ex: c_long,
 }
 #[inline]
-unsafe fn c_digits<'a>(p: *const c_char, n: c_int) -> &'a [u8] {
-    if n > 0 && !p.is_null() {
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), n as usize) }
-    } else {
-        &[]
-    }
-}
-#[inline]
-fn to_shred_dec<'a>(d: &SiftShredDec) -> ShredDec<'a> {
+unsafe fn to_shred_dec(d: &SiftShredDec) -> ShredDec<'_> {
     unsafe {
         #[allow(clippy::useless_conversion)]
         let exp = i64::from(d.ex);
         ShredDec {
             neg: d.neg,
-            int_digits: c_digits(d.ip, d.nint),
-            frac_digits: c_digits(d.fp, d.nfrac),
+            int_digits: sift_pg_base::guard::opt_slice(d.ip.cast(), d.nint.max(0) as usize),
+            frac_digits: sift_pg_base::guard::opt_slice(d.fp.cast(), d.nfrac.max(0) as usize),
             exp,
         }
     }

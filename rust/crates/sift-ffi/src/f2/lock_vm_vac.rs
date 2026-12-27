@@ -104,11 +104,8 @@ pub struct CSpans {
     pub cap: i32,
 }
 const _: () = assert!(size_of::<CSpans>() == 16);
-unsafe fn span_ranges(v: *const CSpan, n: c_int) -> Vec<(u64, u64)> {
-    unsafe { opt_slice(v, n.max(0) as usize) }
-        .iter()
-        .map(|s| (s.lo, s.hi))
-        .collect()
+fn span_ranges(spans: &[CSpan]) -> Vec<(u64, u64)> {
+    spans.iter().map(|s| (s.lo, s.hi)).collect()
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -154,17 +151,13 @@ pub unsafe extern "C" fn sift_vm_orphan_gaps(
     limit: u64,
 ) {
     unsafe {
-        if sw.is_null() || clean.is_null() || unfit.is_null() {
+        let (Some(sw_ref), Some(clean), Some(unfit)) =
+            (sw.as_mut(), clean.as_ref(), unfit.as_ref())
+        else {
             return;
-        }
-        let (sw_ref, clean_ranges, unfit_ranges) = {
-            let (clean_ref, unfit_ref) = (&*clean, &*unfit);
-            (
-                &mut *sw,
-                span_ranges(clean_ref.v, clean_ref.n),
-                span_ranges(unfit_ref.v, unfit_ref.n),
-            )
         };
+        let clean_ranges = span_ranges(opt_slice(clean.v, clean.n.max(0) as usize));
+        let unfit_ranges = span_ranges(opt_slice(unfit.v, unfit.n.max(0) as usize));
         let computed = vm_compute_orphan_gaps(&clean_ranges, &unfit_ranges, limit);
         let existing = sw_ref.ngaps.max(0) as usize;
         let total = existing + computed.len();

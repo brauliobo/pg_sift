@@ -1,5 +1,5 @@
 use crate::abi::vec::{
-    CSiftBatchSel, CSiftStrView, CSiftStrViewTail, SVEC_I64, SVEC_STRVIEW, host_alloc_in,
+    CSiftBatchSel, CSiftStrView, SVEC_I64, SVEC_STRVIEW, host_alloc_in, make_strview,
 };
 use crate::consts::{
     SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE, SVD_CASE_STR, SVD_STRLEN, SVD_URL_HOST,
@@ -7,7 +7,7 @@ use crate::consts::{
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
@@ -16,7 +16,7 @@ use sift_agg_vexpr::ext::{
     prepare_strlen_valid, set_valid_bit,
 };
 use sift_agg_vexpr::{url_host, utf8_char_len};
-use sift_vec::{STRVIEW_INLINE_MAX, VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
+use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 /// C-ABI mirror of `SiftAggDerive` in `src/agg/engine.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -80,28 +80,13 @@ pub unsafe extern "C" fn sift_vx_url_host(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView {
-    let mut v = CSiftStrView::empty();
-    v.len = len;
-    if len == 0 || p.is_null() {
-        return v;
+    if p.is_null() {
+        return CSiftStrView {
+            len,
+            ..CSiftStrView::empty()
+        };
     }
-    let l = len as usize;
-    unsafe {
-        let pfx_len = l.min(4);
-        ptr::copy_nonoverlapping(p, v.prefix.as_mut_ptr(), pfx_len);
-        if l <= STRVIEW_INLINE_MAX {
-            let mut tail = [0u8; 8];
-            if l > 4 {
-                ptr::copy_nonoverlapping(p.add(4), tail.as_mut_ptr(), l - 4);
-            }
-            v.u = CSiftStrViewTail { tail };
-        } else {
-            v.u = CSiftStrViewTail {
-                ptr: p.cast::<c_char>(),
-            };
-        }
-    }
-    v
+    make_strview(unsafe { core::slice::from_raw_parts(p, len as usize) })
 }
 pub unsafe fn sift_vx_out_init_sized(o: *mut CSiftVxOut, cx: *mut HostMemCtx, elem_bytes: usize) {
     if o.is_null() {
@@ -205,7 +190,7 @@ pub unsafe extern "C" fn sift_vx_derive(
                         ov[r] = if ok {
                             let (host_slice, matched) = url_host(sv[r].as_bytes());
                             if matched {
-                                sift_vx_strview(host_slice.as_ptr(), host_slice.len() as u32)
+                                make_strview(host_slice)
                             } else {
                                 sv[r]
                             }
@@ -231,12 +216,12 @@ pub unsafe extern "C" fn sift_vx_derive(
                 make_out_vec(o, bs_ref.n_raw, all_ok && bs_ref.all_active, SVEC_I64);
             }
             SVD_CASE_STR => {
-                let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as c_int) as u32;
+                let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as c_int) as usize;
                 let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as c_int) as usize;
                 let (sv, ov, else_view, conds) = (
                     opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
                     opt_slice_mut(o.data.cast::<CSiftStrView>(), n_raw),
-                    sift_vx_strview(d_ref.else_bytes.as_ptr(), else_len),
+                    make_strview(&d_ref.else_bytes[..else_len]),
                     opt_slice(cond, ncond),
                 );
                 for w in 0..nw {

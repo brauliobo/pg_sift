@@ -188,29 +188,8 @@ pub unsafe fn sift_dir_free(snap: *mut c_void) {
 pub unsafe fn aggk() -> &'static SiftAggKernels {
     unsafe { &*crate::vexpr::agg_kern::sift_aggk.load(core::sync::atomic::Ordering::Acquire) }
 }
+pub use crate::abi::vec::make_strview;
 pub use sift_pg_base::guard::opt_slice;
-#[inline]
-pub fn make_strview(bytes: &[u8]) -> crate::abi::vec::CSiftStrView {
-    let mut sv = crate::abi::vec::CSiftStrView::empty();
-    sv.len = bytes.len() as u32;
-    if bytes.len() <= 12 {
-        let p = bytes.len().min(4);
-        sv.prefix[..p].copy_from_slice(&bytes[..p]);
-        if bytes.len() > 4 {
-            let mut tail = [0u8; 8];
-            tail[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
-            sv.u = crate::abi::vec::CSiftStrViewTail {
-                offset: u64::from_ne_bytes(tail),
-            };
-        }
-    } else {
-        sv.prefix.copy_from_slice(&bytes[..4]);
-        sv.u = crate::abi::vec::CSiftStrViewTail {
-            ptr: bytes.as_ptr().cast(),
-        };
-    }
-    sv
-}
 #[inline]
 pub const fn agg_class_of_oid(typid: u32) -> u32 {
     match typid {

@@ -161,11 +161,11 @@ pub(crate) unsafe fn phrases_hold(c: *mut CPosCtx, s: c_int, page: c_int, off: c
         (*c).page = page;
         (*c).off = off;
         let nphr = (*p).nphr;
-        for i in 0..nphr {
-            let ph = (*p).phr.add(i as usize);
-            if (*ph).required && *(*p).phok.add((s * nphr + i) as usize) {
+        let phrases = crate::guard::opt_slice((*p).phr, nphr.max(0) as usize);
+        for (i, ph) in phrases.iter().enumerate() {
+            if ph.required && *(*p).phok.add((s * nphr) as usize + i) {
                 let mut ok = false;
-                let st = phrase_match_rs(c, &*(ph), &mut ok, &mut eb);
+                let st = phrase_match_rs(c, ph, &mut ok, &mut eb);
                 raise_r3_if_err(st, &eb);
                 if !ok {
                     return false;
@@ -232,18 +232,13 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
     let st = unsafe {
         let ctx = (*(*pc).ic).pos.cast::<CPosCtx>();
         let ph = (*(*ctx).plan).phr.add((*pc).ph as usize);
-        for i in 0..(*ph).nterms as usize {
-            let leaf = *(*ph).leaf.add(i) as usize;
-            let tc = *(*(*(*pc).ic).leafpc.add(leaf));
+        for &leaf in crate::guard::opt_slice((*ph).leaf, (*ph).nterms as usize) {
+            let tc = *(*(*(*pc).ic).leafpc.add(leaf as usize));
             let cur = sift_post_cursor(tc.cast::<CSiftPostingCursor>());
             if (*cur).state != 1 || (*cur).g.gid != (*g).gid {
                 raise_phrase_invariant((*g).gid);
             }
-            *(*ctx).pc.add(leaf) = tc;
-            *(*ctx).g.add(leaf) = &raw const (*cur).g;
-            *(*ctx).wpage.add(leaf) = 0;
-            *(*ctx).widx.add(leaf) = 0;
-            *(*ctx).wrank.add(leaf) = 0;
+            posctx_group(ctx, leaf, tc, &raw const (*cur).g);
         }
         let mut pctx = PhrasePredCtx { ctx, ph };
         crate::guard::run_ffi(&mut eb, || {

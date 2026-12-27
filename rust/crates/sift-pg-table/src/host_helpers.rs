@@ -6,7 +6,6 @@ use sift_pg_base::c::{
     sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc,
     sift_host_stringinfo_append, sift_host_stringinfo_len, sift_host_stringinfo_reset,
 };
-use sift_pg_base::guard::opt_slice;
 #[inline]
 pub unsafe fn host_alloc(
     cx: *mut HostMemCtx,
@@ -83,10 +82,6 @@ pub unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
         return &[];
     }
     unsafe { CStr::from_ptr(p) }.to_bytes()
-}
-#[inline]
-pub unsafe fn slice_or_empty<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    unsafe { opt_slice(p, n) }
 }
 #[inline]
 pub fn le_i64(b: &[u8], off: usize) -> i64 {

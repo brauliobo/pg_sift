@@ -134,14 +134,6 @@ unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
 unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
     unsafe { crate::common::vec_int_at(v, r) }
 }
-#[inline]
-fn strview_ptr(sv: &CSiftStrView) -> *const u8 {
-    if sv.len > 12 {
-        unsafe { sv.u.ptr.cast() }
-    } else {
-        sv.prefix.as_ptr()
-    }
-}
 pub unsafe fn with_win_func_flags<R>(
     spec: *const CSiftWindowSpec,
     flag_of: impl Fn(&CSiftWinFuncSpec) -> bool,
@@ -445,7 +437,7 @@ unsafe fn read_arg_cell(
             }
             SVEC_STRVIEW => {
                 let sv = &*v.data.cast::<CSiftStrView>().add(r);
-                let p = strview_ptr(sv);
+                let p = sv.as_ptr();
                 let ff = &mut *fb.func.add(f);
                 if !fb.spilled && ff.use_dict {
                     let (mut added, mut code) = (0u64, 0u32);
@@ -514,7 +506,7 @@ unsafe fn arg_cell_bytes(
         let ff = &*fb.func.add(f);
         if v.r#type == SVEC_STRVIEW {
             let sv = &*v.data.cast::<CSiftStrView>().add(r);
-            let p = strview_ptr(sv);
+            let p = sv.as_ptr();
             return Ok(if ff.use_dict {
                 sift_win_dict_extra_bytes(&raw const ff.dict, p, sv.len)
             } else {

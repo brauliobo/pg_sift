@@ -63,14 +63,6 @@ pub(crate) fn hash_insert_unique(seen: &mut [u64], mut h: u64) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn raw_slice_or_empty<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    unsafe { crate::guard::opt_slice(ptr, len) }
-}
-#[inline]
-pub(crate) unsafe fn raw_slice_mut_or_empty<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
-    unsafe { crate::guard::opt_slice_mut(ptr, len) }
-}
-#[inline]
 pub(crate) unsafe fn read_sec_pod<T: Default>(sec: *const c_void, len: u64) -> Option<T> {
     if sec.is_null() || (len as usize) < size_of::<T>() {
         return None;

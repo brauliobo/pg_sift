@@ -1,7 +1,6 @@
 use super::bridge::{
-    CF2AggGran, CSiftF2TimeWin, F2ScanQuals, eval_bound_leaf, eval_entry_meets_keys, eval_leaves,
-    eval_nbounds, eval_new_impl, eval_part_meets_keys, eval_ruled_out, eval_skips,
-    eval_slab_wanted, eval_window,
+    CF2AggGran, CSiftF2TimeWin, F2ScanQuals, eval_entry_meets_keys, eval_new_impl,
+    eval_part_meets_keys, eval_ruled_out, eval_slab_wanted,
 };
 pub(super) use super::topn_abi::{
     CSiftAggTopNDevice, CSiftGpuCand, CSiftTopNSchedTok, CSiftTournOps, CSiftTournStats,
@@ -249,16 +248,12 @@ pub(super) unsafe fn part_of(
             }
         }
         if !err_failed(err) {
-            let nb = eval_nbounds((*s).ev).max(0) as usize;
-            for b in 0..nb {
+            let ev = &*(*s).ev;
+            let bounds = &ev.bound_leaf[..ev.quals.nbounds.max(0) as usize];
+            for (b, &leaf) in bounds.iter().enumerate() {
                 let mut zout = ptr::null_mut();
-                let _ = sift_r3_rs_f2agg_zones(
-                    (*s).c.cast(),
-                    (*p).part.cast(),
-                    eval_bound_leaf((*s).ev, b as c_int),
-                    &mut zout,
-                    err,
-                );
+                let _ =
+                    sift_r3_rs_f2agg_zones((*s).c.cast(), (*p).part.cast(), leaf, &mut zout, err);
                 (*p).boundz[b] = zout.cast();
                 if err_failed(err) {
                     break;
@@ -348,7 +343,7 @@ pub(super) unsafe fn push_granule(
             UNKNOWN_BOUND
         };
         if eval_ruled_out((*s).ev, p.boundz.as_ptr().cast(), g, nrows) {
-            (*eval_skips((*s).ev)).granules += 1;
+            (*(*s).ev).skips.granules += 1;
             return;
         }
         let _ = tourn_push(
@@ -460,7 +455,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
             let plan = &*(*(*s).c).plan;
-            let skips = eval_skips((*s).ev);
+            let skips = ptr::addr_of_mut!((*(*s).ev).skips);
             let cap = sift_pg_topn_phase_and_cap(0);
             let _ = sift_pg_topn_op(4, t, ptr::null(), ptr::null_mut(), cap as c_int, eb);
             sift_pg_base::try_status!(err_status(eb));
@@ -522,7 +517,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 let _ = sift_r3_rs_f2agg_entry_meets_time(
                     (*s).c.cast(),
                     e,
-                    eval_window((*s).ev).cast(),
+                    ptr::addr_of!((*(*s).ev).win).cast(),
                     &mut meets_t,
                     eb,
                 );
@@ -618,14 +613,14 @@ pub(super) unsafe fn expand_partition(
                     (*s).c.cast(),
                     e,
                     d,
-                    eval_window((*s).ev).cast(),
+                    ptr::addr_of!((*(*s).ev).win).cast(),
                     &mut meets_t,
                     err,
                 );
                 return_on_error!(err);
             }
             if !meets_t || !eval_part_meets_keys((*s).ev, d.cast_const()) {
-                (*eval_skips((*s).ev)).parts += 1;
+                (*(*s).ev).skips.parts += 1;
                 continue;
             }
             let (best_val, null_prio) = if order_parts {
@@ -726,9 +721,11 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
             }
             let rel = &*(*(*s).c).rel;
             let defs = (*rel.schema).cols;
-            let evl = eval_leaves((*s).ev, ptr::addr_of_mut!((*s).n_eval_leaves));
-            (*s).nleaves = (*s).n_eval_leaves;
-            ptr::copy_nonoverlapping(evl, (*s).leaves.as_mut_ptr(), (*s).nleaves.max(0) as usize);
+            let ev = &*(*s).ev;
+            let n = ev.nleaves.max(0) as usize;
+            (*s).n_eval_leaves = ev.nleaves;
+            (*s).nleaves = ev.nleaves;
+            (&mut (*s).leaves)[..n].copy_from_slice(&ev.leaves[..n]);
             let f = &*(*(*s).c).f;
             for k in 0..((*spec).nkeys.max(0) as usize) {
                 let lf = *rel.first.add((*spec).key[k].attno as usize);
@@ -778,7 +775,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                 fetch: Some(top_fetch_cb),
                 close: Some(top_close_cb),
                 fetches: None,
-                skips: eval_skips((*s).ev),
+                skips: ptr::addr_of_mut!((*(*s).ev).skips),
                 skipped: 0,
                 unsorted_f2: !(*s).lead_key,
                 global_order: false,

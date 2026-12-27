@@ -205,6 +205,16 @@ fn expr_str_utf8_upper_url_host_and_strview() {
 }
 
 #[test]
+fn strview_round_trips_inline_and_external_bytes() {
+    let bytes = *b"abcd\0fghijklmnopqrstuv";
+    for len in 0..=bytes.len() {
+        let input = &bytes[..len];
+        let view = unsafe { sift_vx_strview(input.as_ptr(), len as u32) };
+        assert_eq!(unsafe { view.as_bytes() }, input);
+    }
+}
+
+#[test]
 fn filter_pivot_transpose_and_union() {
     let mut bs = CSiftBatchSel {
         mask: [0u64; 32],

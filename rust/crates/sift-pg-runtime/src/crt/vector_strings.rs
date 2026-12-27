@@ -3,41 +3,10 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_am::vexpr_eval::{fold_ascii_case, has_high_byte};
+use sift_pg_agg_exec::common::make_strview;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::vector::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
 use sift_pg_base::host_result;
-#[inline]
-fn make_strview(bytes: &[u8], ptr: *const u8) -> CSiftStrView {
-    let mut prefix = [0u8; 4];
-    let mut tail = [0u8; 8];
-    let pn = bytes.len().min(4);
-    prefix[..pn].copy_from_slice(&bytes[..pn]);
-    if bytes.len() <= 12 {
-        if bytes.len() > 4 {
-            let tn = bytes.len() - 4;
-            tail[..tn].copy_from_slice(&bytes[4..4 + tn]);
-        }
-    } else {
-        tail = (ptr as usize as u64).to_ne_bytes();
-    }
-    CSiftStrView {
-        len: bytes.len() as u32,
-        prefix,
-        u: sift_pg_agg_exec::CSiftStrViewTail { tail },
-    }
-}
-#[inline]
-fn strview_bytes(sv: &CSiftStrView) -> &[u8] {
-    unsafe {
-        let len = sv.len as usize;
-        if len <= 12 {
-            core::slice::from_raw_parts(sv.prefix.as_ptr(), len)
-        } else {
-            let p = u64::from_ne_bytes(sv.u.tail) as usize as *const u8;
-            core::slice::from_raw_parts(p, len)
-        }
-    }
-}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_ext_str_concat(
     bcx: *mut HostMemCtx,
@@ -71,11 +40,11 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
                 }
                 let ha = strict || ((va >> bit) & 1) != 0;
                 let hb = strict || ((vb >> bit) & 1) != 0;
-                let as_sl = if ha { strview_bytes(&av[row]) } else { &[] };
-                let bs_sl = if hb { strview_bytes(&bv[row]) } else { &[] };
+                let as_sl = if ha { av[row].as_bytes() } else { &[] };
+                let bs_sl = if hb { bv[row].as_bytes() } else { &[] };
                 let tot = as_sl.len() + bs_sl.len();
                 if tot == 0 {
-                    out[row] = make_strview(&[], core::ptr::null());
+                    out[row] = CSiftStrView::empty();
                 } else if bs_sl.is_empty() {
                     out[row] = av[row];
                 } else if as_sl.is_empty() {
@@ -84,7 +53,7 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
                     let mut ib = [0u8; 12];
                     ib[..as_sl.len()].copy_from_slice(as_sl);
                     ib[as_sl.len()..tot].copy_from_slice(bs_sl);
-                    out[row] = make_strview(&ib[..tot], core::ptr::null());
+                    out[row] = make_strview(&ib[..tot]);
                 } else {
                     let mut eb = SiftErrBuf::default();
                     let dst = sift_host_alloc(bcx, core::ptr::null_mut(), tot, 1, false, &mut eb)
@@ -93,7 +62,7 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
                         let dsl = core::slice::from_raw_parts_mut(dst, tot);
                         dsl[..as_sl.len()].copy_from_slice(as_sl);
                         dsl[as_sl.len()..tot].copy_from_slice(bs_sl);
-                        out[row] = make_strview(dsl, dst);
+                        out[row] = make_strview(dsl);
                     }
                 }
             }
@@ -153,15 +122,15 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                     if let Some(fp) = fail_at.as_mut() {
                         *fp = row as c_int;
                     }
-                    let s = strview_bytes(&av[row]);
+                    let s = av[row].as_bytes();
                     let len = s.len();
                     if len == 0 {
-                        out[row] = make_strview(&[], core::ptr::null());
+                        out[row] = CSiftStrView::empty();
                     } else if ascii_ok && (c_ctype || !has_high_byte(s)) {
                         if len <= 12 {
                             let mut ib = [0u8; 12];
                             fold_ascii_case(s, &mut ib[..len], upper);
-                            out[row] = make_strview(&ib[..len], core::ptr::null());
+                            out[row] = make_strview(&ib[..len]);
                         } else {
                             let mut eb = SiftErrBuf::default();
                             let dst =
@@ -170,7 +139,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                             if !dst.is_null() {
                                 let dsl = core::slice::from_raw_parts_mut(dst, len);
                                 fold_ascii_case(s, dsl, upper);
-                                out[row] = make_strview(dsl, dst);
+                                out[row] = make_strview(dsl);
                             }
                         }
                     } else {
@@ -187,7 +156,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                             return Ok(());
                         }
                         let res = opt_slice(ptr, out_len as usize);
-                        out[row] = make_strview(res, ptr);
+                        out[row] = make_strview(res);
                     }
                 }
             }

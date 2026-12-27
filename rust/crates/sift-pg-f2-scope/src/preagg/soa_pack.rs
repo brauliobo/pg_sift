@@ -300,9 +300,9 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         dist_off: 0,
     };
     let mut cd = [zero_cube_desc(); SIFT_PREAGG_MAX_CUBES];
-    let cube_s = unsafe { super::raw_slice_or_empty(cube, nc) };
-    let packed_s = unsafe { super::raw_slice_mut_or_empty(packed, nc) };
-    let wdir_s = unsafe { super::raw_slice_or_empty(wdir, nc) };
+    let cube_s = unsafe { crate::guard::opt_slice(cube, nc) };
+    let packed_s = unsafe { crate::guard::opt_slice_mut(packed, nc) };
+    let wdir_s = unsafe { crate::guard::opt_slice(wdir, nc) };
     let dist_ref = unsafe { &*dist };
     let nulls_count = nc.saturating_mul(ng_u);
     let mut at = size_of::<SiftPreaggSecHdr>()

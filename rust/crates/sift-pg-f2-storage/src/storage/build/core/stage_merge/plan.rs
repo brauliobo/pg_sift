@@ -154,16 +154,11 @@ pub(super) unsafe fn merge_parts(
         Ok(())
     }
 }
-pub(super) unsafe fn project_key_slices(slices: *mut CStageSlice, count: c_int) {
-    unsafe {
-        for i in 0..count as usize {
-            let s = &mut *slices.add(i);
-            s.offset += s.comp_len as i64;
-            s.comp_len = s.key_comp_len;
-            s.raw_len = s.key_raw_len;
-            s.keys_only = true;
-        }
-    }
+fn project_key_slice(s: &mut CStageSlice) {
+    s.offset += s.comp_len as i64;
+    s.comp_len = s.key_comp_len;
+    s.raw_len = s.key_raw_len;
+    s.keys_only = true;
 }
 pub(super) struct StageRunStream<'a> {
     input: CStageSliceIter,
@@ -179,16 +174,15 @@ pub(super) unsafe fn read_runs(
     level: c_int,
     span: u64,
     mut n: c_int,
-    batch: *mut CStageSlice,
+    batch: &mut [CStageSlice; SIFT_STAGE_FANIN_CAP],
 ) -> Result<c_int, SiftError> {
     unsafe {
         if level == 0 {
-            for i in 0..n as usize {
-                let s = stage_next_impl(stream.st, &mut stream.input)?;
-                *batch.add(i) = *s;
-            }
-            if stream.validate {
-                project_key_slices(batch, n);
+            for run in &mut batch[..n as usize] {
+                *run = *stage_next_impl(stream.st, &mut stream.input)?;
+                if stream.validate {
+                    project_key_slice(run);
+                }
             }
             return Ok(n);
         }
@@ -202,11 +196,11 @@ pub(super) unsafe fn read_runs(
                 level - 1,
                 span / (stream.fanin as u64),
                 take,
-                inputs.as_mut_ptr(),
+                &mut inputs,
             )?;
             let slot = ((level - 1) & 1) as usize;
             if take == 1 {
-                *batch.add(k as usize) = inputs[0];
+                batch[k as usize] = inputs[0];
             } else {
                 reduce_append(stream.st, stream.rd, slot)?;
                 reduce_into(
@@ -217,7 +211,7 @@ pub(super) unsafe fn read_runs(
                     stream.parents,
                     stream.rd,
                     slot as c_int,
-                    batch.add(k as usize),
+                    &mut batch[k as usize],
                 )?;
                 check_host(
                     sift_r3_stage_buffile_tell(
@@ -242,7 +236,7 @@ pub(super) unsafe fn epoch_runs(
     parents: *const bool,
     rd: &mut CStageReduce,
     validate: bool,
-    batch: *mut CStageSlice,
+    batch: &mut [CStageSlice; SIFT_STAGE_FANIN_CAP],
     rows: &mut u64,
     bytes: &mut u64,
 ) -> Result<c_int, SiftError> {
@@ -267,7 +261,7 @@ pub(super) unsafe fn epoch_runs(
             }
             let mut run = *s;
             if validate {
-                project_key_slices(&mut run, 1);
+                project_key_slice(&mut run);
             }
             let need = cursor_bytes(if validate { &st.key_spec } else { full_spec }, &run);
             cursor = cursor.max(need);
@@ -298,7 +292,15 @@ pub(super) unsafe fn epoch_runs(
                     fanin: f,
                 };
                 read_runs(&mut stream, 0, 1, n, batch)?;
-                return stage_reduce_impl(stream.st, cx, batch, n, f, parents, stream.rd);
+                return stage_reduce_impl(
+                    stream.st,
+                    cx,
+                    batch.as_mut_ptr(),
+                    n,
+                    f,
+                    parents,
+                    stream.rd,
+                );
             }
             f
         };
@@ -334,7 +336,7 @@ pub(super) unsafe fn merge_slices(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut batch = [CStageSlice::default(); SIFT_STAGE_FANIN_CAP];
-        let mut slices = batch.as_mut_ptr();
+        let mut slices;
         let (mut total_rows, mut est_bytes) = (0u64, 0u64);
         let validate = !unique.is_null();
         let spec = if validate {
@@ -347,18 +349,21 @@ pub(super) unsafe fn merge_slices(
         let k = if stage_spilled_impl(st, part_idx)
             || (stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE && tfl != 0)
         {
-            epoch_runs(
+            let count = epoch_runs(
                 st,
                 part_idx,
                 merge_cx,
                 is_group_parent,
                 rd,
                 validate,
-                slices,
+                &mut batch,
                 &mut total_rows,
                 &mut est_bytes,
-            )?
+            )?;
+            slices = batch.as_mut_ptr();
+            count
         } else {
+            slices = core::ptr::null_mut();
             let mut k0 = stage_collect_slices_impl(
                 st,
                 part_idx,
@@ -367,7 +372,9 @@ pub(super) unsafe fn merge_slices(
                 &mut est_bytes,
             )?;
             if validate {
-                project_key_slices(slices, k0);
+                for run in sift_pg_base::guard::opt_slice_mut(slices, k0 as usize) {
+                    project_key_slice(run);
+                }
             }
             let fanin = if tfl == 0 {
                 k0
