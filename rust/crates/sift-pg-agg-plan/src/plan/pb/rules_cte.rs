@@ -22,9 +22,9 @@ use super::rules::{
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC,
     PB_TAG_JOINEXPR as TAG_JOINEXPR, PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY,
-    PB_TAG_RTE as TAG_RTE, list_len, list_member_int, list_member_ptr, list_nth, list_nth_int,
-    list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut,
-    pg_expr_walk, pg_lappend, pg_list_make1, pg_query_walk,
+    PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int, list_member_ptr, list_nth,
+    list_nth_int, list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal,
+    pg_expr_mut, pg_lappend, pg_list_make1, walk_query_tree,
 };
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 
@@ -43,14 +43,13 @@ struct QueryFeatState {
     extra: u8,
 }
 
-fn query_features_walk(node: *mut c_void, st: &mut QueryFeatState) -> Result<bool, SiftError> {
-    if node.is_null() {
-        return Ok(false);
-    }
-    pg_check_interrupts()?;
-    let tag = node_tag(node);
+fn query_features(
+    node: *mut c_void,
+    tag: u64,
+    st: &mut QueryFeatState,
+) -> Result<WalkCtrl, SiftError> {
     if tag == super::PB_TAG_LIST && list_len(node) > 0 && node_tag(list_nth(node, 0)) == TAG_CONST {
-        return Ok(false);
+        return Ok(WalkCtrl::Skip);
     }
     if tag == TAG_QUERY {
         let qi = query::query_info(node);
@@ -90,9 +89,7 @@ fn query_features_walk(node: *mut c_void, st: &mut QueryFeatState) -> Result<boo
                 break;
             }
         }
-        return pg_query_walk(node, QTW_EXAMINE_RTES_BEFORE, &mut |child| {
-            query_features_walk(child, st)
-        });
+        return Ok(WalkCtrl::Recurse);
     }
     if tag == TAG_RTE {
         let rti = query::rte_info(node);
@@ -102,7 +99,7 @@ fn query_features_walk(node: *mut c_void, st: &mut QueryFeatState) -> Result<boo
         if (rti.flags & 2) != 0 {
             st.base |= 1 << 2; // lateral
         }
-        return Ok(false);
+        return Ok(WalkCtrl::Skip);
     }
     if tag == TAG_AGGREF {
         let ai = query::tail::aggref_info(node);
@@ -118,7 +115,7 @@ fn query_features_walk(node: *mut c_void, st: &mut QueryFeatState) -> Result<boo
             st.base |= 1 << 6;
         }
     }
-    pg_expr_walk(node, &mut |child| query_features_walk(child, st))
+    Ok(WalkCtrl::Recurse)
 }
 
 fn pass_extra_eligible(pass_id: u8, st: QueryFeatState) -> bool {
@@ -168,7 +165,9 @@ pub fn cte_rewrite_rs(
             }
             if dirty {
                 feats = QueryFeatState::default();
-                let _ = query_features_walk(q, &mut feats)?;
+                walk_query_tree(q, QTW_EXAMINE_RTES_BEFORE, &mut |n, tag| {
+                    query_features(n, tag, &mut feats)
+                })?;
                 dirty = false;
             }
             if (feats.base & req) != req || !pass_extra_eligible(pass_id, feats) {

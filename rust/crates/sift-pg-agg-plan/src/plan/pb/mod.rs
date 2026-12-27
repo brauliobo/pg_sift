@@ -110,6 +110,7 @@ pub const PB_TAG_SEQ_SCAN: u64 = 79;
 // Typed Helper Wrappers
 // ============================================================================
 
+use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client;
 pub use backend::query::map_pb_tag as node_tag;
 pub fn list_len(list: *const c_void) -> i32 {
@@ -230,6 +231,31 @@ struct PlannerWalkContext<'a> {
 
 struct MutCtx<'a> {
     f: &'a mut dyn FnMut(*mut c_void) -> Result<*mut c_void, SiftError>,
+}
+
+fn walk_query_tree(
+    node: *mut c_void,
+    flags: i32,
+    visit: &mut impl FnMut(*mut c_void, u64) -> Result<WalkCtrl, SiftError>,
+) -> Result<bool, SiftError> {
+    fn step(
+        n: u64,
+        flags: i32,
+        visit: &mut impl FnMut(*mut c_void, u64) -> Result<WalkCtrl, SiftError>,
+    ) -> Result<WalkCtrl, SiftError> {
+        let node = n as *mut c_void;
+        let tag = node_tag(node);
+        match visit(node, tag)? {
+            WalkCtrl::Recurse if tag == PB_TAG_QUERY => {
+                let hit = walk_query(n, flags as u64, false, &mut |child| {
+                    step(child, flags, visit)
+                })?;
+                Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip })
+            }
+            ctrl => Ok(ctrl),
+        }
+    }
+    walk_expr(node as u64, false, &mut |child| step(child, flags, visit))
 }
 
 pub fn pg_expr_walk(

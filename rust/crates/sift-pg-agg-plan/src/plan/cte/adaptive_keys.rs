@@ -728,9 +728,11 @@ pub fn probe_once_stats_hook_rs(
     if rel == 0 {
         return Ok(false);
     }
-    let has_ordered = p_list_vec(fd_get(rel, FD_REL_IDXLIST))
-        .into_iter()
-        .any(|idx| fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0);
+    let indexes = fd_get(rel, FD_REL_IDXLIST);
+    let has_ordered = (0..p_list_len(indexes)).any(|i| {
+        let idx = p_list_nth(indexes, i);
+        fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0
+    });
     if !has_ordered {
         return Ok(false);
     }

@@ -33,8 +33,8 @@ use super::range::{
     range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var,
 };
 use super::{
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, list_len, list_nth, list_nth_int,
-    list_nth_oid, node_tag, pg_equal, pg_expr_walk, pg_lappend, pg_query_walk,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth, list_nth_int,
+    list_nth_oid, node_tag, pg_equal, pg_lappend, walk_query_tree,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
 
@@ -578,27 +578,29 @@ fn scope_rw_see_table(
     Ok(())
 }
 
-fn scope_rw_tables_walk(
+fn scope_rw_tables(
+    n: *mut c_void,
+    visit: &mut impl FnMut(*mut c_void) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
+    walk_query_tree(n, QTW_EXAMINE_RTES_BEFORE, &mut |node, tag| {
+        if tag != TAG_RTE {
+            return Ok(WalkCtrl::Recurse);
+        }
+        Ok(if visit(node)? {
+            WalkCtrl::Stop
+        } else {
+            WalkCtrl::Skip
+        })
+    })
+}
+
+fn scope_rw_table(
     n: *mut c_void,
     seen: &mut Vec<u32>,
     key_rel: &mut *mut c_void,
     key_att: &mut *mut c_void,
     rels: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    let tag = node_tag(n);
-    if tag == TAG_QUERY {
-        return pg_query_walk(n, QTW_EXAMINE_RTES_BEFORE, &mut |ch| {
-            scope_rw_tables_walk(ch, seen, key_rel, key_att, rels)
-        });
-    }
-    if tag != TAG_RTE {
-        return pg_expr_walk(n, &mut |ch| {
-            scope_rw_tables_walk(ch, seen, key_rel, key_att, rels)
-        });
-    }
     let rti = query::rte_info(n);
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
         scope_rw_see_table(rti.relid as u32, seen, key_rel, key_att, rels)?;
@@ -614,34 +616,6 @@ fn scope_rw_tables_walk(
     Ok(false)
 }
 
-fn scope_rw_reads_walk(n: *mut c_void, rels: *mut c_void) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    let tag = node_tag(n);
-    if tag == TAG_QUERY {
-        return pg_query_walk(n, QTW_EXAMINE_RTES_BEFORE, &mut |ch| {
-            scope_rw_reads_walk(ch, rels)
-        });
-    }
-    if tag == TAG_RTE {
-        let rti = query::rte_info(n);
-        return Ok(rti.kind == RTE_RELATION && pb_list_member_oid(rels, rti.relid as u32));
-    }
-    pg_expr_walk(n, &mut |ch| scope_rw_reads_walk(ch, rels))
-}
-
-fn scope_rw_collect_queries(n: *mut c_void, qs: &mut *mut c_void) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    if node_tag(n) != TAG_QUERY {
-        return pg_expr_walk(n, &mut |ch| scope_rw_collect_queries(ch, qs));
-    }
-    *qs = pg_lappend(*qs, n)?;
-    pg_query_walk(n, 0, &mut |ch| scope_rw_collect_queries(ch, qs))
-}
-
 pub fn scope_rw_ext_cb_rs(
     op: u32,
     ua: u64,
@@ -653,13 +627,9 @@ pub fn scope_rw_ext_cb_rs(
         100 => {
             let mut seen = Vec::new();
             let (mut kr, mut ka, mut rl) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            scope_rw_tables_walk(
-                ua as usize as *mut c_void,
-                &mut seen,
-                &mut kr,
-                &mut ka,
-                &mut rl,
-            )?;
+            scope_rw_tables(ua as *mut _, &mut |n| {
+                scope_rw_table(n, &mut seen, &mut kr, &mut ka, &mut rl)
+            })?;
             // SAFETY: caller provides writable 3-word `out`.
             unsafe {
                 *out = kr as usize as u64;
@@ -668,7 +638,10 @@ pub fn scope_rw_ext_cb_rs(
             }
         }
         101 => {
-            let hit = scope_rw_reads_walk(ua as usize as *mut c_void, ub as usize as *mut c_void)?;
+            let hit = scope_rw_tables(ua as *mut _, &mut |n| {
+                let rti = query::rte_info(n);
+                Ok(rti.kind == RTE_RELATION && pb_list_member_oid(ub as *mut _, rti.relid as u32))
+            })?;
             // SAFETY: caller provides writable `out`.
             unsafe { *out = u64::from(hit) };
         }
@@ -694,7 +667,12 @@ pub fn scope_rw_ext_cb_rs(
         }
         104 if c == 0 => {
             let mut qs = ptr::null_mut();
-            scope_rw_collect_queries(ua as usize as *mut c_void, &mut qs)?;
+            walk_query_tree(ua as *mut _, 0, &mut |n, tag| {
+                if tag == TAG_QUERY {
+                    qs = pg_lappend(qs, n)?;
+                }
+                Ok(WalkCtrl::Recurse)
+            })?;
             // SAFETY: caller provides writable `out`.
             unsafe { *out = qs as usize as u64 };
         }
