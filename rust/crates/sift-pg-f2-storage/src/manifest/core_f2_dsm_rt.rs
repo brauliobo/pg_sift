@@ -461,7 +461,7 @@ pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
 
 thread_local! {
     static SWEPT_CLEAN: Cell<(PgHash, *mut sift_abi::HostMemCtx)> =
-        const { Cell::new((PgHash::EMPTY, core::ptr::null_mut())) };
+        const { Cell::new((PgHash::null(), core::ptr::null_mut())) };
     static SWEPT_TICK: Cell<u64> = const { Cell::new(0) };
 }
 

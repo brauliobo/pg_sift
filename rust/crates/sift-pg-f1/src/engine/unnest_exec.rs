@@ -34,8 +34,6 @@ pub(super) struct UnBatchInfoC {
     pub ntests: c_int,
     pub nst: c_int,
     pub nbq: c_int,
-    pub has_where: bool,
-    pub where_flags: bool,
     pub row_tests: bool,
     pub b_mask: *const u64,
     pub bs_mask: *mut u64,

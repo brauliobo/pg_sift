@@ -28,7 +28,9 @@ unsafe extern "C" {
 pub(crate) struct PgHash(*mut c_void);
 
 impl PgHash {
-    pub(crate) const EMPTY: Self = Self(ptr::null_mut());
+    pub(crate) const fn null() -> Self {
+        Self(ptr::null_mut())
+    }
     pub(crate) fn initialized(self) -> bool {
         !self.0.is_null()
     }

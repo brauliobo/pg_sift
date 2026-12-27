@@ -16,12 +16,6 @@ use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use crate::consts::OFF_S_SURVEY;
 const OFF_S_SURVEY_GRANULES: usize = 4040;
 
-pub(crate) unsafe fn bound_leaf(s: *const c_void) -> c_int {
-    let leaves = unsafe { rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES) };
-    let slot = unsafe { rd_off::<c_int>(s, OFF_S_BOUND_SINK_LEAF) };
-    unsafe { *leaves.add(slot as usize) }
-}
-
 /// Rust worker behind `sift_f2_scan_pinned_frontier` (`frontier.c`).
 ///
 /// # Safety
@@ -39,7 +33,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
-        let (b_ptr, bleaf) = unsafe { crate::scan::frontier::frontier_bound(s.cast()) };
+        let (b_ptr, bleaf) = unsafe { frontier_bound(s.cast()) };
         let bound_zones = unsafe {
             sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, bleaf as u32, err)
         }

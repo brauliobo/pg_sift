@@ -231,8 +231,6 @@ pub(super) unsafe fn prepare_batch(
         ntests: u.ntests,
         nst: u.nst,
         nbq: u.nbq,
-        has_where: u.has_where,
-        where_flags: u.where_flags,
         row_tests: unsafe { (*u.x).row_tests },
         b_mask: b.mask,
         bs_mask: u.bs.mask.as_mut_ptr(),
